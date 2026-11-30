@@ -624,7 +624,17 @@ internal sealed partial class GameplayService : IDisposable
         if (action is GameplayControlAction.Resume or GameplayControlAction.Retry)
             return PauseMenuReady() ? null : new(ErrorCode.InvalidGameState, "Resume/Retry requires the live paused, non-ending pause UI.");
         if (action is GameplayControlAction.SetSpeed or GameplayControlAction.Seek)
-            return PauseMenuReady() ? null : new(ErrorCode.InvalidGameState, "Value controls require the live paused, non-ending pause UI so all audio/game state can be prepared before mutation.");
+        {
+            if (!PauseMenuReady())
+                return new(ErrorCode.InvalidGameState, "Value controls require the live paused, non-ending pause UI so all audio/game state can be prepared before mutation.");
+            if (action == GameplayControlAction.Seek)
+            {
+                if (sampled?.Playing ?? capture.Playing)
+                    return new(ErrorCode.InvalidGameState, "Seek requires playback to have stopped on the pause menu.");
+                return capture.PauseReadinessError;
+            }
+            return null;
+        }
         if (action == GameplayControlAction.Pause && capture.PauseReadinessError is { } pauseError) return pauseError;
         return (sampled?.Playing ?? capture.Playing) && !(sampled?.Paused ?? capture.Paused)
             ? null : new(ErrorCode.InvalidGameState, "Pause/Skip requires actual playing and an unpaused UI.");

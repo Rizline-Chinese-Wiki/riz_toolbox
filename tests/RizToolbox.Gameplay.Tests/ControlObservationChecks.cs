@@ -9,6 +9,7 @@ internal static class ControlObservationChecks
     {
         ("control observations preserve actual run, per-action support and unavailable outcomes", ActualChanges),
         ("game-state readiness publishes countdown, pause-menu and per-action changes without dispatch", SampledActionReadiness),
+        ("Seek waits for the pause transition on observation, preparation and commit", SeekTransitionReadiness),
         ("the original pause readiness is checked again after the last publication", CommandRechecksReadiness),
         ("shared native observation reports the game's real pause timer and progress preparation fields", NativePauseReadiness),
         ("a failed native pause query leaves other actions and static support observable", IsolatedReadFailure),
@@ -60,6 +61,33 @@ internal static class ControlObservationChecks
         f.SampleControls();
         Check(changes.Last().State is null && changes.Last().Operations.All(op => op.StateReadiness is null)
             && f.Backend.Dispatches.Count == 0 && f.Backend.Preparations == 0, "A missing controller retained readiness or an observation dispatched a command.");
+    }
+
+    private static void SeekTransitionReadiness()
+    {
+        using var f = new Fixture(values: true);
+        f.Backend.Paused = true;
+        var lease = Need(f.Controls.Acquire(true));
+        var request = new GameplayControlRequest(GameplayControlAction.Seek, lease.ControllerGeneration,
+            lease.ObservedRunId, 15, GameplayControlValueUnit.GameSeconds);
+        GameplayControlAvailability Read(GameplayControlAction action)
+            => Need(f.SampledControlState()).Operations.Single(op => op.Action == action);
+        Check(Read(GameplayControlAction.Seek).StateReadiness?.Success == false, "Seek accepted a still-playing source.");
+        f.Backend.Playing = false;
+        Check(Read(GameplayControlAction.Seek).StateReadiness?.Success == true, "A settled pause menu refused Seek.");
+        f.Backend.PauseError = new(ErrorCode.InvalidGameState, "TouchBlocker.Blocked=true");
+        Check(lease.Execute(request).Error?.Message == f.Backend.PauseError.Message && f.Backend.Preparations == 0,
+            "A stale ready sample let Seek enter native preparation while input was blocked.");
+        Check(Read(GameplayControlAction.Seek).StateReadiness?.Error?.Message == f.Backend.PauseError.Message
+            && Read(GameplayControlAction.SetSpeed).StateReadiness?.Success == true, "Seek transition readiness leaked into SetSpeed.");
+        f.Backend.PauseError = null;
+        f.Backend.OnPrepare = () => f.Backend.PauseError = new(ErrorCode.InvalidGameState, "Window opened");
+        Check(lease.Execute(request).Error?.Message == "Window opened" && f.Backend.ValueCommits == 0,
+            "A new input owner during preparation allowed Seek to commit.");
+        f.Backend.PauseError = null;
+        f.Backend.OnPrepare = null;
+        Need(lease.Execute(request));
+        Check(f.Backend.ValueCommits == 1, "A settled pause menu did not release the same Seek lease.");
     }
 
     private static void CommandRechecksReadiness()
