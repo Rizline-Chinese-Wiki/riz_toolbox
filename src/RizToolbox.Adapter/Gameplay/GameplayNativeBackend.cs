@@ -73,7 +73,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
     private IntPtr _playerClass, _sourceClass, _clipClass;
     private bool _sourceIdentityMetadata;
     private GameplayProbe? _probe;
-    private string? _rateMetadataError;
+    private string? _rateMetadataError, _pauseGuardMetadataError;
     private readonly GameplayClockProfileCache<GameplayClockNativeProfile, NativePlaybackGetTimeHookLease> _clockProfiles;
     private bool _disposed;
     internal GameplayNativeBackend(NativeRuntime api, IMainThreadDispatcher main, INativePlaybackRateProvider? rateProvider = null,
@@ -144,6 +144,20 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             sources["controlSourceIdentity"] = ex.Message;
             if (_rateProvider is INativePlaybackRateSourceDescriptorProvider) _rateMetadataError ??= ex.Message;
         }
+        // Pause and Seek both depend on these native input and transition guards.
+        try
+        {
+            if (preconditions is not null) throw new UnsupportedSignatureException(preconditions);
+            foreach (var field in new[] { "_over", "_terminated" }) RequireField(_pause, field, "System.Boolean");
+            RequireField(_pause, "_pauseTime", "System.Single"); RequireField(_progress, "prepareToPlay", "System.Boolean");
+            _time = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time");
+            _touchBlocker = _api.Class("Assembly-CSharp.dll", "", "TouchBlocker");
+            _windowControl = _api.Class("Assembly-CSharp.dll", "", "WindowControl");
+            RequireMethod(_time, "get_timeSinceLevelLoad", "System.Single", true);
+            RequireMethod(_touchBlocker, "get_Blocked", "System.Boolean", true);
+            RequireMethod(_windowControl, "get_HasActiveWindow", "System.Boolean", true);
+        }
+        catch (Exception ex) { _pauseGuardMetadataError = ex.Message; }
         var operations = new List<GameplayControlAvailability>();
         foreach (var action in Enum.GetValues<GameplayControlAction>())
         {
@@ -162,14 +176,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 if (action == GameplayControlAction.Pause)
                 {
                     RequireMethod(_controller, "Pause", "System.Void");
-                    foreach (var field in new[] { "_over", "_terminated" }) RequireField(_pause, field, "System.Boolean");
-                    RequireField(_pause, "_pauseTime", "System.Single"); RequireField(_progress, "prepareToPlay", "System.Boolean");
-                    _time = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time");
-                    _touchBlocker = _api.Class("Assembly-CSharp.dll", "", "TouchBlocker");
-                    _windowControl = _api.Class("Assembly-CSharp.dll", "", "WindowControl");
-                    RequireMethod(_time, "get_timeSinceLevelLoad", "System.Single", true);
-                    RequireMethod(_touchBlocker, "get_Blocked", "System.Boolean", true);
-                    RequireMethod(_windowControl, "get_HasActiveWindow", "System.Boolean", true);
+                    if (_pauseGuardMetadataError is { } error) throw new UnsupportedSignatureException(error);
                 }
                 operations.Add(new(action, true, "Exact instance void() metadata; actual dispatch and full flow remain experimental."));
             }
@@ -397,8 +404,10 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                     return Refused("The initial 1.8 seconds of scene time have not elapsed.");
                 if (api.Read<bool>(_progress.Target, "prepareToPlay"))
                     return Refused("The game's progress controller is still preparing playback.");
-                if (api.Unbox<bool>(api.CallStatic(_owner._touchBlocker, "get_Blocked")) || api.Unbox<bool>(api.CallStatic(_owner._windowControl, "get_HasActiveWindow")))
-                    return Refused("The game's touch blocker or active window currently owns input.");
+                if (api.Unbox<bool>(api.CallStatic(_owner._touchBlocker, "get_Blocked")))
+                    return Refused("TouchBlocker.Blocked=true. The game is blocking input.");
+                if (api.Unbox<bool>(api.CallStatic(_owner._windowControl, "get_HasActiveWindow")))
+                    return Refused("WindowControl.HasActiveWindow=true. A game window owns input.");
                 return null;
             }
         }

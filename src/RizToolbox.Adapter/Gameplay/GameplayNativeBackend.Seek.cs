@@ -9,7 +9,7 @@ internal sealed partial class GameplayNativeBackend
         const string target = "gameplay.controller/Seek";
         try
         {
-            if (_rateMetadataError is { } metadata)
+            if ((_rateMetadataError ?? _pauseGuardMetadataError) is { } metadata)
                 return new(GameplayControlAction.Seek, false, "The current gameplay source metadata is unavailable.",
                     new(ErrorCode.UnsupportedSignature, metadata, GameplayCapabilityIds.Controls, target));
             if (_rateProvider is not INativePlaybackSeekProvider provider)
