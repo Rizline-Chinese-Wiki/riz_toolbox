@@ -4,14 +4,15 @@ internal sealed partial class NativeSeekRendererCommands
 {
     internal static NativeSeekRendererCommands Prepare(INativeSeekRendererAccess access, IReadOnlyList<SeekRendererCommand> commands)
     {
-        ArgumentNullException.ThrowIfNull(access); access.VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(access); ArgumentNullException.ThrowIfNull(commands); access.VerifyOwnerThread();
         var value = new NativeSeekRendererCommands(access);
         value.ReserveOwner(); // Rejection precedes adoption of caller-owned access.
-        return PrepareOwned(value, commands);
+        return PrepareOwned(value, () => commands);
     }
-    internal static NativeSeekRendererCommands Prepare(Func<INativeSeekRendererAccess> createAccess, IReadOnlyList<SeekRendererCommand> commands)
+    internal static NativeSeekRendererCommands Prepare(Func<INativeSeekRendererAccess> createAccess,
+        Func<IReadOnlyList<SeekRendererCommand>> planCommands)
     {
-        ArgumentNullException.ThrowIfNull(createAccess);
+        ArgumentNullException.ThrowIfNull(createAccess); ArgumentNullException.ThrowIfNull(planCommands);
         var value = new NativeSeekRendererCommands(null); value.ReserveOwner();
         try { value._access = createAccess() ?? throw new InvalidOperationException("The independent renderer access was not created."); }
         catch (Exception error)
@@ -26,9 +27,10 @@ internal sealed partial class NativeSeekRendererCommands
             else value.ReleaseOwner();
             throw;
         }
-        return PrepareOwned(value, commands);
+        return PrepareOwned(value, planCommands);
     }
-    private static NativeSeekRendererCommands PrepareOwned(NativeSeekRendererCommands value, IReadOnlyList<SeekRendererCommand> commands)
+    private static NativeSeekRendererCommands PrepareOwned(NativeSeekRendererCommands value,
+        Func<IReadOnlyList<SeekRendererCommand>> planCommands)
     {
         var access = value._access;
         try
@@ -36,7 +38,7 @@ internal sealed partial class NativeSeekRendererCommands
             access.BindLifetimeGuard(value.Lifetime);
             value.Operation(() =>
             {
-                value.VerifySource(); value.CopyCommands(commands);
+                value.VerifySource(); var byReference = value.CopyNoteReferences();
                 value._baseline = value.Read(); value._current = value._baseline;
                 value.Remember(value._baseline);
                 try { SeekRendererState.Validate(value._baseline, value._references); }
@@ -46,6 +48,8 @@ internal sealed partial class NativeSeekRendererCommands
                 {
                     throw SeekRendererTweenQueues.AddEvidence(error, conflict, observer);
                 }
+                value.Local(); var commands = planCommands(); value.Local();
+                value.CopyCommands(commands, byReference);
                 var budget = SeekRendererState.Estimate(value._baseline, value._commands);
                 if ((long)value._baseline.Children.Count + budget.NewChildren > MaximumTotalCapacity
                     || (long)value._baseline.Transforms.Count + budget.NewChildren > MaximumTotalCapacity)
@@ -101,9 +105,8 @@ internal sealed partial class NativeSeekRendererCommands
                 }
         }
     }
-    private void CopyCommands(IReadOnlyList<SeekRendererCommand> input)
+    private Dictionary<long, int> CopyNoteReferences()
     {
-        ArgumentNullException.ThrowIfNull(input);
         Local(); var notes = _access.RuntimeNotes; Local();
         Local(); var count = notes.Count; Local();
         if (count is < 0 or > MaximumNotes) throw new NotSupportedException("The actual renderer note map exceeds its complete bound.");
@@ -115,7 +118,14 @@ internal sealed partial class NativeSeekRendererCommands
                 throw new InvalidDataException("The independently owned renderer NoteView has an absent or duplicate identity.");
             _references[ordinal] = note.Reference;
         }
-        Local(); if (notes.Count != count || input.Count != count) throw new InvalidDataException("Renderer commands must cover every actual note exactly once."); Local();
+        Local(); if (notes.Count != count) throw new InvalidDataException("The independently owned renderer note map changed during copying."); Local();
+        return byReference;
+    }
+    private void CopyCommands(IReadOnlyList<SeekRendererCommand> input, Dictionary<long, int> byReference)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var count = _references.Length;
+        Local(); if (input.Count != count) throw new InvalidDataException("Renderer commands must cover every actual note exactly once."); Local();
         _commands = new SeekRendererCommand[count]; _rows = new SeekRendererCommandEffects?[count]; _ordinals = new int[count];
         var seen = new HashSet<long>();
         for (var index = 0; index < count; ++index)
