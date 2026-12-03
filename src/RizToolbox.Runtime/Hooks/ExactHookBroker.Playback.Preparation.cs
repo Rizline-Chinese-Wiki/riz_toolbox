@@ -203,9 +203,14 @@ internal sealed partial class ExactHookBroker
                 _hub.ConfigureProgressWatch(_targets.ProgressPlay.DeclaringClass, _targets.ProgressStartMoveNext.DeclaringClass);
                 if (_targets.HasProgressResource) _hub.ConfigureProgressResource();
                 if (_targets.HasDirectAudioControls)
-                    _hub.ConfigureStockStop(StockLeafCaller(NativePlaybackSourceRole.Replay, NativePlaybackSourceRole.AudioStop),
-                        StockLeafCaller(NativePlaybackSourceRole.Resume, NativePlaybackSourceRole.AudioStop),
-                        _targets.ReplayScheduled.MethodInfo, _targets.ResumeScheduled.MethodInfo);
+                {
+                    // Both addresses are inputs to one native registration. No callback or
+                    // native write separates the two reads of the original CALL instructions.
+                    VerifyCurrent();
+                    var replayStop = StockLeafCallerCore(NativePlaybackSourceRole.Replay, NativePlaybackSourceRole.AudioStop);
+                    var resumeStop = StockLeafCallerCore(NativePlaybackSourceRole.Resume, NativePlaybackSourceRole.AudioStop);
+                    _hub.ConfigureStockStop(replayStop, resumeStop, _targets.ReplayScheduled.MethodInfo, _targets.ResumeScheduled.MethodInfo);
+                }
             }
         }
 
