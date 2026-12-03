@@ -220,7 +220,7 @@ internal static partial class NativePlaybackStockMetadataChecks
             Case("stock fixed profile verifies all twenty physical entries and five independent readers", () =>
             {
                 var profile = new NativePlaybackStockCodeProfile(module); profile.VerifyCurrent(); unloadProfile = profile;
-                Check(NativePlaybackStockCodeProfile.HookBodies.Count == 20 && NativePlaybackStockCodeProfile.ReadOnlyBodies.Count == 5,
+                Check(NativePlaybackStockCodeProfile.HookBodies.Count == 20 && NativePlaybackStockCodeProfile.ReadOnlyBodies.Count == 6,
                     "A stock/inline/leaf/reader body was omitted.");
             });
             foreach (var body in NativePlaybackStockCodeProfile.HookBodies.Concat(NativePlaybackStockCodeProfile.ReadOnlyBodies))

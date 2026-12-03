@@ -323,7 +323,7 @@ internal static partial class NativePlaybackStockMetadataChecks
                 clockAttached.VerifyCurrent(); clockStartup.VerifyCurrent();
             }
             VerifyAll();
-            Assert(NativePlaybackStockCodeProfile.HookBodies.Count == 20 && NativePlaybackStockCodeProfile.ReadOnlyBodies.Count == 5,
+            Assert(NativePlaybackStockCodeProfile.HookBodies.Count == 20 && NativePlaybackStockCodeProfile.ReadOnlyBodies.Count == 6,
                 "The joint source path removed a fixed source or read-only body pin.");
             Assert(getTime.ReadHealth() is { Known: true, OriginalCalls: 0, AuthorityActive: false, InFlight: 0 }
                 && pitch.ReadHealth() is { Known: true, Armed: true, Entered: 0, Exited: 0, InFlight: 0 },

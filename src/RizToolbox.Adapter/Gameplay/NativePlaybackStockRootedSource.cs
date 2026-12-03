@@ -56,7 +56,7 @@ internal sealed partial class NativePlaybackStockRootedSource : IDisposable
         (_api, _binding, _origin, _group, _returned) = (api, binding, origin, group, returned);
         _withdrawn = withdrawn;
         _runAssociation = runAssociation;
-        _actual = new(api, binding, origin.Pause);
+        _actual = new(api, binding, origin.Pause, group.OwnedFixture ? IntPtr.Zero : group.Module);
         NativePlaybackStockOccurrenceProducer? producer = null;
         IDisposable? withdrawal = null;
         try
@@ -266,7 +266,8 @@ internal sealed partial class NativePlaybackStockRootedSource : IDisposable
     private void AcceptDsp(double value)
     {
         if (!double.IsFinite(value) || value < 0 || value < _lastDsp)
-            throw new GameplayStateException(ErrorCode.ObservationUnavailable, "The independently read native DSP clock regressed or became nonfinite.");
+            throw new GameplayStateException(ErrorCode.ObservationUnavailable, FormattableString.Invariant(
+                $"The independently read Unity audio DSP clock regressed or became invalid (previous={_lastDsp:R}, actual={value:R})."));
         _lastDsp = value;
     }
     private static void ValidateSample(NativePlaybackRateSample sample)

@@ -502,7 +502,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 _ => throw new GameplayStateException(ErrorCode.TargetExpired, "The native playback Clock is withdrawn.")
             };
             return new(true, new(readout.State.Revision, phase, readout.DspSeconds, readout.MediaSeconds, readout.State.Rate),
-                "Current registered native playback policy, actual rooted DspTimeService sample and canonical Single media return domain. Controlled provider scope remains experimental.");
+                "Current registered native playback policy, actual Unity audio DSP sample and canonical Single media return domain. Controlled provider scope remains experimental.");
         }
         internal override void VerifyPlaybackClock()
         {

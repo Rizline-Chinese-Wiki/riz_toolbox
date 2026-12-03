@@ -20,7 +20,7 @@ internal sealed partial class NativePlaybackStockRootedSource
             run.VerifyCurrent(_binding);
             _producer = new(group, new(_binding.Player), new(_binding.AudioSource), new(_binding.Progress), OnReturned);
             adoption.RegisterProducer(this, _producer); // Before any borrowed accessor/getter can reenter.
-            _actual = new(api, adoption, this);
+            _actual = new(api, adoption, this, group.OwnedFixture ? IntPtr.Zero : group.Module);
             VerifyGraph(); _lastDsp = _actual.ReadDsp();
             var initial = _actual.Read(checked((long)group.Epoch), 0);
             ValidateSample(initial); AcceptDsp(initial.DspSeconds); _selectedRate = initial.Pitch;

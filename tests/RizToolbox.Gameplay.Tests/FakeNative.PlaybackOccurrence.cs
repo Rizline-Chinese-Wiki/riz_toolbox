@@ -6,6 +6,7 @@ using RizToolbox.Runtime;
 sealed partial class FakeNative
 {
     internal bool OccurrenceAudioPlaying;
+    internal double OccurrenceSmoothedDsp = 100;
     internal bool OccurrenceDropSchedule, OccurrenceIgnorePitch;
     internal int OccurrenceFailPitchNumber, OccurrenceFailScheduleNumber, OccurrencePauseCalls, OccurrenceStopCalls;
     internal Action? AfterOccurrenceSchedule, BeforeOccurrenceMediaRead, AfterOccurrenceDspRead;
@@ -54,7 +55,8 @@ sealed partial class FakeNative
         AllGameplayReceiversRooted &= instance == IntPtr.Zero || HasRootFor(instance);
         switch (row.Name)
         {
-            case "get_DspTime":
+            case "get_DspTime": return Box(_gameplayDouble, BitConverter.GetBytes(OccurrenceSmoothedDsp));
+            case "get_dspTime":
                 var dsp = GameplayDsp; AfterOccurrenceDspRead?.Invoke(); return Box(_gameplayDouble, BitConverter.GetBytes(dsp));
             case "get_clip": return GameplayClip;
             case "get_isPlaying": return Box(Boolean, new[] { OccurrenceAudioPlaying ? (byte)1 : (byte)0 });

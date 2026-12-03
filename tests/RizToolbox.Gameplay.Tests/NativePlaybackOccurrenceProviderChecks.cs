@@ -143,12 +143,19 @@ internal static class NativePlaybackOccurrenceProviderChecks
     }
     private static void Resume()
     {
-        using var f = new Fixture(); SetRate(f); f.Producer.ResumeScheduled(.25f);
+        using var f = new Fixture();
+        using var actual = new NativePlaybackActualSource(f.Native.GameplayApi, f.Binding, f.Origin.Pause);
+        f.Native.OccurrenceSmoothedDsp = 100.09;
+        Check(actual.ReadDsp() == 100, "The paused accessor used the game's smoothed estimate rather than the audio DSP clock.");
+        SetRate(f); f.Producer.ResumeScheduled(.25f);
         var clock = f.Producer.Clock.Capture();
         Check(f.Native.OccurrenceScheduleArguments.Single() == 100.25 && clock.DspAnchorSeconds == 100.25
             && clock.MediaAnchorSeconds == 4 && f.Native.GameplayPosition == 4
             && f.Native.GameplayPitchAttempts.SequenceEqual(new[] { 2f, 1f, 2f }), "Resume lost the saved actual source media or selected rate.");
-        Time(f, 100.125, 3.875f); Time(f, 101.25, 6);
+        f.Native.OccurrenceSmoothedDsp = 100.04;
+        f.Native.GameplayDsp = 101.25;
+        Check(actual.ReadDsp() == 101.25, "A backward correction of the game estimate changed the resumed audio DSP watermark.");
+        Time(f, 100.125, 3.875f); Time(f, actual.ReadDsp(), 6);
         Console.WriteLine("OWNED-SCHEDULE Resume " + System.Text.Json.JsonSerializer.Serialize(f.Producer.LastOccurrence));
     }
     private static void PausePlaying()
