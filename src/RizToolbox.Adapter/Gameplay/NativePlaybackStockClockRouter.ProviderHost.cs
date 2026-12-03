@@ -10,8 +10,15 @@ internal sealed partial class NativePlaybackStockClockRouter
     private RateProviderHost? _rateHost;
     private bool _formalRateHost;
 
-    internal RateProviderHost AdoptFormalRateHost()
+    internal RateProviderHost GetOrAdoptFormalRateHost()
     {
+        // A canceled host publication may have constructed the private facade.
+        // Its caller must still verify the current session before exposing it.
+        if (_formalRateHost && _rateHost is { } host)
+        {
+            OpenOperation();
+            return host;
+        }
         Open();
         if (_rateHost is not null)
             throw new GameplayStateException(ErrorCode.Conflict, "This physical route already registered its stable provider host.");

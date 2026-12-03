@@ -1,6 +1,9 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using RizToolbox.Adapter;
 using RizToolbox.Adapter.Gameplay;
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
 var checks = 0;
@@ -56,6 +59,47 @@ try
     using (var native = new FakeNative())
     {
         native.ConfigurePlaybackOccurrence();
+        var state = new GameEventState();
+        state.Scene("Level");
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Controller(native.GameplayInformation.ToInt64(), true, false, "construction-identity", native.GameplayController.ToInt64());
+        var run = state.CaptureCurrentPlaybackRun();
+        var constructionBinding = new NativePlaybackBinding(run.RunId, run.SceneGeneration, run.Epoch, 1,
+            run.Controller, run.Information, native.GameplayProgress.ToInt64(), native.GameplayPlayer.ToInt64(),
+            native.GameplaySource.ToInt64(), native.GameplayClip.ToInt64(), native.GameplayGetTimeMethod.ToInt64());
+        var constructionOrigin = new NativePlaybackRateOrigin(run.RunId, run.Epoch, run.Controller, run.Information,
+            constructionBinding.Progress, native.GameplayPause.ToInt64());
+        // Install only the managed construction identity. There is no group,
+        // ticket or root from which this fixture could grant native authority.
+        var api = native.GameplayApi;
+        var type = typeof(NativePlaybackFreshSourceCapture);
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var capture = (NativePlaybackFreshSourceCapture)Activator.CreateInstance(type, privateInstance, null,
+            new object?[] { api, run, null, null }, null)!;
+        var router = new NativePlaybackStockClockRouter(api, constructionBinding, constructionOrigin, run);
+        var adoption = new NativePlaybackFreshSourceCapture.Adoption(capture, router);
+        void SetCapture(string field, object value) => type.GetField(field, privateInstance)!.SetValue(capture, value);
+        SetCapture("_adoption", adoption);
+        SetCapture("_binding", constructionBinding);
+        SetCapture("_origin", constructionOrigin);
+        SetCapture("_claimed", true);
+        var source = (NativePlaybackStockRootedSource)RuntimeHelpers.GetUninitializedObject(typeof(NativePlaybackStockRootedSource));
+        adoption.BindSource(source, api, run, null!, constructionBinding, constructionOrigin);
+        var beforeProjection = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+        var projected = adoption.ReadConstructionIdentity(source, api);
+        Check(ReferenceEquals(projected.Binding, constructionBinding) && ReferenceEquals(projected.Origin, constructionOrigin)
+            && NativePlaybackExecutableSeal.ReadThreadFullImageAudits() == beforeProjection && native.ActiveRoots == 0,
+            "Construction identity returns the same immutable data without an image audit or roots.");
+        Reject(() => adoption.ReadConstructionIdentity(null!, api), ErrorCode.TargetExpired);
+        Reject(() => adoption.ReadConstructionIdentity(source, null!), ErrorCode.TargetExpired);
+        Task.Run(() => Reject(() => adoption.ReadConstructionIdentity(source, api), ErrorCode.WrongThread)).GetAwaiter().GetResult();
+        SetCapture("_claimed", false);
+        Reject(() => adoption.ReadConstructionIdentity(source, api), ErrorCode.NotReady);
+        SetCapture("_claimed", true);
+        var constructionReads = (PlaybackFreshReadScopes)type.GetField("_reads", privateInstance)!.GetValue(capture)!;
+        constructionReads.Close();
+        Reject(() => adoption.ReadConstructionIdentity(source, api), ErrorCode.TargetExpired);
+
         var binding = new NativePlaybackBinding("legacy-accessor-only", 3, 1, 1,
             native.GameplayController.ToInt64(), native.GameplayInformation.ToInt64(), native.GameplayProgress.ToInt64(),
             native.GameplayPlayer.ToInt64(), native.GameplaySource.ToInt64(), native.GameplayClip.ToInt64(), native.GameplayGetTimeMethod.ToInt64());
@@ -85,7 +129,7 @@ try
         accessor.Dispose(); Check(native.ActiveRoots == 0 && native.FreedRoots == beforeFree + 7, "Owner frees exactly seven roots after the getter has left its stack");
         accessor.Dispose(); Check(native.FreedRoots == beforeFree + 7, "Legacy repeated cleanup remains idempotent");
     }
-    Console.WriteLine(JsonSerializer.Serialize(new { passed=true, checks, tested="fresh read responsibility mechanism and legacy accessor", formalAdoptionExecuted=false, stockRuntimeTested=false, productionAdmission=false, fabricatedAuthority=false }));
+    Console.WriteLine(JsonSerializer.Serialize(new { passed=true, checks, tested="fresh construction identity, read responsibility and legacy accessor", formalAdoptionExecuted=false, stockRuntimeTested=false, productionAdmission=false, fabricatedAuthority=false }));
     return 0;
 }
 catch (Exception error)
