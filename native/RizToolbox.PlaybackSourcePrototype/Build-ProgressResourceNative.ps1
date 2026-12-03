@@ -19,6 +19,7 @@ $null=New-Item -ItemType Directory -Path $root
 $frozen=Join-Path $root 'frozen-source'
 $null=New-Item -ItemType Directory -Path $frozen
 $inputs=@('native/PlaybackLogicalHandoff.h','native/PlaybackInitialization.h','native/PlaybackFreshSource.h','native/PlaybackFreshClock.h',
+    'native/RizToolbox.SingleReturnPrototype/SingleReturnContext.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.cpp','native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackPlayerWatch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackProgressWatch.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackUnityBackingWatch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackLowerPitch.inc',
