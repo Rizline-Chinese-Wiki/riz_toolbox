@@ -70,7 +70,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_root", type=Path, help="RizToolbox data directory containing config/")
     parser.add_argument("chart", nargs="?", help="Exact official chart ID ending in .EZ. Omit to read status only.")
-    parser.add_argument("--timeout", type=int, default=45, choices=range(2, 81), metavar="SECONDS")
+    parser.add_argument("--timeout", type=int, choices=range(2, 301), metavar="SECONDS",
+                        help="Overall request deadline (2–300 seconds). Defaults to 240 at the title and 60 in menus.")
     parser.add_argument("--wait-ready", type=int, default=0, choices=range(301), metavar="SECONDS",
                         help="Wait up to 300 seconds for the probe heartbeat before starting the command timeout.")
     args = parser.parse_args()
@@ -87,12 +88,13 @@ def main():
         scene = status.get("Scene")
         if scene not in ("GameStart", "MainMenu", "FakeMainMenu", "LevelList", "LevelOver"):
             raise ValueError(f"Observed scene {scene!r}. This command starts from the stock title, main menu, official level list or finished result.")
+        timeout = args.timeout or (240 if scene == "GameStart" else 60)
         activation, session = status["Activation"], status["Session"]
         nonce = uuid.uuid4().hex
-        deadline = datetime.now(timezone.utc) + timedelta(seconds=args.timeout)
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=timeout)
         write_request(folder, dict(Schema=1, Activation=activation, Session=session, Nonce=nonce,
                                    ChartId=args.chart, Deadline=deadline.isoformat()))
-        until = time.monotonic() + args.timeout + 2
+        until = time.monotonic() + timeout + 2
         last_progress = (None, None)
         while time.monotonic() < until:
             time.sleep(0.2)

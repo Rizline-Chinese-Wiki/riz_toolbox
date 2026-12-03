@@ -14,11 +14,11 @@ $DataRoot = Join-Path $Game 'BepInEx/RizToolbox'
 ./scripts/Send-HostCommand.ps1 -GameDirectory $Game -Action enable -PluginId probe.stock-official-play -WaitSeconds 45
 ```
 
-宿主收到启用命令后可能先返回 `waiting`。加上 `--wait-ready` 可等待探针发出新状态，随后开始计算开局超时。
+宿主收到启用命令后可能先返回 `waiting`。加上 `--wait-ready` 可等待探针发出新状态，随后开始计算开局超时。从标题出发默认等待 240 秒，主菜单、选曲或结算页默认 60 秒；可用 `--timeout` 指定 2 至 300 秒。
 
 ```powershell
 py -3 scripts/diagnostics/official_play.py $DataRoot --wait-ready 240
-py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ --timeout 80
+py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ
 ```
 
 第一条读取活跃插件的状态。`Scene` 来自宿主的实际生命周期快照，`CurrentChartId` 是选曲页或当前运行中的实读谱面，`ChartId` 是请求目标。第二条保存一份绑定当次插件激活、游戏会话和 nonce 的请求。工具在标准错误输出阶段变化，在标准输出给出最终回执。退出状态为 `0` 时，宿主实际观察到了指定官方谱面的新 `RunStarted`。`play-returned` 仅表示原版按钮处理函数返回。`2` 表示命令被拒绝、会话发生变化或规定时间内没有收到启动回执。超时后先读状态，CLI 不重发请求。
