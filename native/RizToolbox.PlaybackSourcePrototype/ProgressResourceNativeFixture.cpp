@@ -34,6 +34,7 @@ extern const unsigned char ResourceStopReturned, ResourceTimeReturned, ResourceP
 void* ResourceSetClipEntry{};
 void* ResourceEnginePitchEntry{};
 void* ResourceResumeEntry{};
+void* ResourceResumeProgress{};
 void* ResourceStopEntry{}; void* ResourceTimeEntry{}; void* ResourcePitchEntry{};
 void* ResourceLowerTimeEntry{}; void* ResourceLowerPitchEntry{}; void* ResourceScheduleEntry{};
 std::uint32_t ResourceResumeLeafMode{}, ResourceResumePitchBits{0x3f800000u};
@@ -707,6 +708,11 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
     void* selected = nullptr;
     const auto read = [&] { return capture(owner, &destination, &selected, &reason, &writers, &calls, &resume, &leaves); };
     CHECK(read() == 0 && selected && !reason && !leaves.InitializerOrdinal);
+    // This other Progress shares both the actual Player and AudioSource.
+    // The callsite and every leaf can still match while Update belongs to it.
+    Progress alias = destination;
+    const bool wrongProgress = std::strstr(mode, "wrong-progress") != nullptr;
+    if (wrongProgress) ResourceResumeProgress = &alias;
     const bool wrongSite = std::strstr(mode, "wrong-site") != nullptr;
     const bool wrongPitch = std::strstr(mode, "wrong-pitch") != nullptr;
     const bool callback = std::strstr(mode, "callback") != nullptr;
@@ -716,11 +722,17 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
     ResourceResumePitchBits = wrongPitch ? 0x3f000000u : 0x3f800000u;
     timeObserverWrites = callback;
     CHECK(CallResumeCatch() == stopThrows);
+    ResourceResumeProgress = &destination;
     if (afterReturn) pitchEntry(&destinationAudio, 1.0f, nullptr);
     const auto result = read();
     CHECK(result == (stopThrows ? 0u : 6u) && ((selected != nullptr) == stopThrows));
     CHECK(leaves.InitializerOrdinal == info.ordinal && stopCalls == 1 && !Health().InFlight
-        && Health().Entered == Health().Exited && resume.Outcome == (stopThrows ? RtDestinationWriterAbnormal : RtDestinationWriterReturned));
+        && Health().Entered == Health().Exited && resume.Outcome == (stopThrows ? RtDestinationWriterAbnormal
+            : wrongProgress ? RtDestinationWriterUnknown : RtDestinationWriterReturned));
+    if (wrongProgress) {
+        CHECK(leaves.Count == 8 && (leaves.Flags & RtDestinationWriterIncomplete) && timeCalls == 1 && writerCalls == 2);
+        return;
+    }
     if (wrongSite || stopThrows) {
         CHECK(leaves.Count == (stopThrows ? 1u : 0u) && (leaves.Flags & RtDestinationWriterIncomplete));
         CHECK(timeCalls == (stopThrows ? 0u : 1u));
@@ -868,6 +880,7 @@ void LateDestinationChecks(const char* mode) {
         CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
             && info.yieldSequence < info.finalSequence && info.finalSequence < info.childSequence);
         if (destinationWriterMode) DestinationWriterChecks(mode, completed, info);
+        ResourceResumeProgress = &destination;
         if (destinationResumeMode) DestinationResumeChecks(mode, info);
         if (destinationResumeLeafMode) DestinationResumeLeafChecks(mode, info);
     }

@@ -4,6 +4,7 @@ EXTERN ResourceResolveReference:PROC
 EXTERN ResourceSetClipEntry:QWORD
 EXTERN ResourceEnginePitchEntry:QWORD
 EXTERN ResourceResumeEntry:QWORD
+EXTERN ResourceResumeProgress:QWORD
 EXTERN ResourceStopEntry:QWORD
 EXTERN ResourceTimeEntry:QWORD
 EXTERN ResourcePitchEntry:QWORD
@@ -69,12 +70,16 @@ ResourceResumeTarget PROC
 ResourceResumeTarget ENDP
 ALIGN 16
 ResourceResumeSite PROC FRAME
-    sub rsp,28h
-    .allocstack 28h
+    push rbx
+    .pushreg rbx
+    sub rsp,20h
+    .allocstack 20h
     .endprolog
+    mov rbx,qword ptr [ResourceResumeProgress]
     call ResourceResumeTarget
 ResourceResumeReturned LABEL BYTE
-    add rsp,28h
+    add rsp,20h
+    pop rbx
     ret
 ResourceResumeSite ENDP
 ResourceStopTarget PROC

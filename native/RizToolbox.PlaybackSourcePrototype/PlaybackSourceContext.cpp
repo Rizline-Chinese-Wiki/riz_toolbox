@@ -376,7 +376,27 @@ Initialization* BeginDestinationResumeOriginal(Slot* slot, void* self, void* met
     ReleaseSRWLockExclusive(&owner->Lock);
     return observed;
 }
-void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, bool abnormal) {
+// The pinned Progress.Update holds its own receiver in RBX across its Resume call.
+// Recover that nonvolatile value only at the exact observed call. Both helper
+// frames have unwind metadata; a missing frame or a mismatched return slot
+// yields no identity. The recovered pointer is compared only, never dereferenced.
+__declspec(noinline) std::uint64_t ReadResumeUpdateProgress(void* caller, void* entryReturnSlot) {
+    CONTEXT context{};
+    __try {
+        RtlCaptureContext(&context);
+        for (unsigned i = 0; i < 2; ++i) {
+            DWORD64 image = 0, frame = 0;
+            void* data = nullptr;
+            auto* function = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
+            if (!function) return 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, function, &context, &data, &frame, nullptr);
+        }
+        if (context.Rip != reinterpret_cast<DWORD64>(caller)
+            || context.Rsp - sizeof(void*) != reinterpret_cast<DWORD64>(entryReturnSlot)) return 0;
+        return context.Rbx;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, std::uint64_t updateProgress, bool abnormal) {
     auto* owner = slot->OwnerValue;
     AcquireSRWLockExclusive(&owner->Lock);
     auto& evidence = owner->DestinationResume;
@@ -385,7 +405,8 @@ void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, bool abn
         evidence.ExitWriter = owner->Writer;
         evidence.ExitSource = owner->Source;
         evidence.ExitScheduling = owner->Scheduling;
-        const bool same = owner->Initializer == observed && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, observed)
+        const bool same = updateProgress && updateProgress == observed->Info.progress
+            && owner->Initializer == observed && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, observed)
             && DirectRelativeCallMatches(owner->DestinationResumeCaller, slot->Target);
         evidence.Outcome = abnormal ? RtDestinationWriterAbnormal : same ? RtDestinationWriterReturned : RtDestinationWriterUnknown;
     }
@@ -1172,6 +1193,7 @@ template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, 
             else {
                 // The filtered original still executes once. Observation creates no
                 // normal Scope, callback, ticket, fence or cleanup responsibility.
+                const auto updateProgress = ReadResumeUpdateProgress(caller, _AddressOfReturnAddress());
                 auto* previousResume = currentDestinationResume;
                 DestinationResumeCall activation{slot->OwnerValue, observed};
                 auto* owner = activation.Value;
@@ -1184,7 +1206,7 @@ template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, 
                 __try { original(self, value, method); }
                 __finally {
                     currentDestinationResume = previousResume;
-                    EndDestinationResumeOriginal(slot, observed, AbnormalTermination() != FALSE);
+                    EndDestinationResumeOriginal(slot, observed, updateProgress, AbnormalTermination() != FALSE);
                 }
             }
         }
