@@ -19,12 +19,15 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     private int _appearanceUnknown;
     internal string? AppearUnavailable { get; set; }
 
+    internal static bool IsAppearProbeRequested(IReadOnlyList<string>? processArguments = null)
+        => Environment.GetEnvironmentVariable(AppearProbeVariable) == "1"
+            || (processArguments ?? Environment.GetCommandLineArgs()).Skip(1).Contains(AppearProbeArgument, StringComparer.Ordinal);
+
     internal bool AttachRequestedAppearObservation(ExactHookBroker broker,
         Func<(VerifiedHookTarget Target, IntPtr PlanClass)> prepare, IReadOnlyList<string>? processArguments = null)
     {
         _main.VerifyAccess();
-        if (Environment.GetEnvironmentVariable(AppearProbeVariable) != "1"
-            && !(processArguments ?? Environment.GetCommandLineArgs()).Skip(1).Contains(AppearProbeArgument, StringComparer.Ordinal))
+        if (!IsAppearProbeRequested(processArguments))
             return false;
         var (target, planClass) = prepare();
         AttachAppearObservation(broker, target, planClass);

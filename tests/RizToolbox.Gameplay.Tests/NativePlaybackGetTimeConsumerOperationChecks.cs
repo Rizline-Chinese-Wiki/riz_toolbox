@@ -40,10 +40,14 @@ internal static partial class NativePlaybackStockMetadataChecks
         RetainedGroupEvidence.Add(broker); RetainedGroupEvidence.Add(hook);
         var retainedOwner = hook.OwnerForGroupAdoption();
         var auditStart = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+        var timing = new FreshSourceStartupTiming();
         hook.VerifyCurrent(module, target.Address, target.MethodInfo);
+        timing.Complete("standalone");
+        timing.Complete("managedOnly");
         var singleFullAudit = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - auditStart;
         auditStart = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
         nativeProfile.AttachGetTimeHook(hook);
+        timing.Complete("attach");
         var attachAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - auditStart;
         auditStart = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
         _ = new GameplayClockNativeProfile(api, fixture.ClockInformationClass, hook);
@@ -51,6 +55,12 @@ internal static partial class NativePlaybackStockMetadataChecks
         Console.WriteLine($"Clock code audits single={singleFullAudit} attach={attachAudits} construction={newProfileAudits}.");
         Assert(singleFullAudit > 0 && attachAudits == 2 * singleFullAudit && newProfileAudits == 2 * singleFullAudit,
             "Clock attachment and construction must verify exactly once before and once after the fixed consumer body reads.");
+        var stages = timing.Describe().Split(' ');
+        Assert(stages.Length == 4 && stages[0] == $"fullImageAudits={singleFullAudit + attachAudits}"
+            && stages[1].StartsWith("standaloneMs=") && stages[1].EndsWith($"/{singleFullAudit}")
+            && stages[2].StartsWith("managedOnlyMs=") && stages[2].EndsWith("/0")
+            && stages[3].StartsWith("attachMs=") && stages[3].EndsWith($"/{attachAudits}"),
+            "Fresh timing must attribute the actual image audit counts once, to the completed stage only.");
         var code = new GameplayClockCodeProfile(module, hook, target.MethodInfo);
         var fixedReturn = module.ToInt64() + NativePlaybackGetTimeCallProfile.ProgressUpdateReturnRva;
         Assert(consumer.AllowsCall(target.MethodInfo.ToInt64(), 0) && consumer.AllowsNull(fixedReturn),

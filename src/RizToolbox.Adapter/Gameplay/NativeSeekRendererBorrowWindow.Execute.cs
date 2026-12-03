@@ -24,13 +24,15 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     internal string? ExecuteUnavailable { get; set; }
     internal bool ExecutesObserved => ExecuteKnown && _executeBinding is not null;
 
+    internal static bool IsExecuteProbeRequested(IReadOnlyList<string>? processArguments = null)
+        => Environment.GetEnvironmentVariable(ExecuteProbeVariable) == "1"
+            || (processArguments ?? Environment.GetCommandLineArgs()).Skip(1).Contains(ExecuteProbeArgument, StringComparer.Ordinal);
+
     internal bool AttachRequestedExecuteObservation(NativeTweenSourceMetadata metadata, BindExecuteObservation bind,
         IReadOnlyList<string>? processArguments = null)
     {
         _main.VerifyAccess();
-        if (_appearBinding is null || _completionBinding is null
-            || Environment.GetEnvironmentVariable(ExecuteProbeVariable) != "1"
-                && !(processArguments ?? Environment.GetCommandLineArgs()).Skip(1).Contains(ExecuteProbeArgument, StringComparer.Ordinal))
+        if (_appearBinding is null || _completionBinding is null || !IsExecuteProbeRequested(processArguments))
             return false;
         Run.VerifyHostCurrent();
         if (!Known || _executeBinding is not null || metadata.OnComplete != _completionField || metadata.ManagerClass == IntPtr.Zero)

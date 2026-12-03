@@ -9,10 +9,10 @@ internal sealed partial class NativePlaybackStockClockRouter
     private readonly NativePlaybackFreshSourceCapture? _freshCapture;
     private NativePlaybackFreshSourceCapture.Adoption? _freshAdoption;
     internal static NativePlaybackStockClockRouter AdoptFresh(NativeRuntime api, NativePlaybackFreshSourceCapture capture,
-        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group)
-        => new(api, capture, run, group);
+        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing)
+        => new(api, capture, run, group, timing);
     private NativePlaybackStockClockRouter(NativeRuntime api, NativePlaybackFreshSourceCapture capture,
-        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group)
+        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing)
     {
         ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(capture);
         ArgumentNullException.ThrowIfNull(run); ArgumentNullException.ThrowIfNull(group);
@@ -21,10 +21,11 @@ internal sealed partial class NativePlaybackStockClockRouter
         try
         {
             var reservation = capture.ReserveAdoption(this, api, run, group);
+            timing.Complete("adoptReservation");
             var adoption = reservation.Adoption;
             _binding = reservation.Binding; _origin = reservation.Origin;
             var route = new object(); _sourceRoute = route;
-            _source = new(api, adoption, _binding, _origin, run, group,
+            _source = new(api, adoption, _binding, _origin, run, group, timing,
                 receipt => { if (ReferenceEquals(_sourceRoute, route)) _session?.Observe(receipt); },
                 reason => { if (ReferenceEquals(_sourceRoute, route)) adoption.Close(this, reason); });
         }

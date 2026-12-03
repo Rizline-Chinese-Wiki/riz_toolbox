@@ -39,6 +39,22 @@ python -B ./scripts/diagnostics/verify_official_seek.py --events ./exported-host
 
 `status: verified` exits `0` when the same host and run show a matching Seek command and independent paused readback. `status: refused` exits `2` and reports the numeric SDK error code and message when the exact archived request, pre-command status, SDK execute refusal and host event agree. `status: partial` also exits `2` and identifies missing or contradictory evidence, including a missing receipt after an unknown outcome. A saved request on its own records the bytes prepared for publication. The matching host event and receipt establish that the probe handled it. This verifier takes no game action and uses game-seconds because the playback sample exposes actual progress in seconds.
 
+## Inspect slow playback stages from an export
+
+Use the same exported host session to compare the game's run events with work on the game thread. This PowerShell command prints the events in recorded order, including maintenance before the song starts.
+
+```powershell
+Get-ChildItem -LiteralPath ./exported-host -Filter 'events-*.jsonl' |
+    Sort-Object Name | Get-Content -Encoding utf8 | ConvertFrom-Json |
+    Where-Object {
+        $_.eventCode -in 'game.run.started', 'game.run.finished' -or
+        $_.message -like 'Playback startup*' -or $_.message -like 'Playback first Pause*' -or
+        $_.message -like "Slow adapter phase 'playback-maintenance'*"
+    } | Select-Object sequence, timestamp, message | Format-List
+```
+
+For a startup stage lasting at least 100 ms, `Playback startup detail` reports milliseconds and the number of complete executable-image checks performed on that thread in each step. `Slow adapter phase` reports the enclosing maintenance duration. The two measurements overlap. The elapsed time between publishing a command and receiving its reply is a separate measurement.
+
 ## Mailbox location and contract
 
 For `GameDirectory` `<game>`, the actual directory derived by `ToolboxHost` and `StoragePaths.PluginDirectory` is:

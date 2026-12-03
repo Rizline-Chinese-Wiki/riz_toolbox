@@ -32,22 +32,28 @@ internal sealed partial class NativePlaybackFreshSourceCapture : IDisposable
 
     internal static NativePlaybackFreshSourceCapture Capture(NativeRuntime api,
         GameEventState.PlaybackRunAssociation run, NativeRuntime.NativePlaybackStockTargets stock,
-        PlaybackSourceGroupLease group)
+        PlaybackSourceGroupLease group, FreshSourceStartupTiming timing)
     {
         ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(stock); ArgumentNullException.ThrowIfNull(group);
         // CapturePlaybackRun rejects the observer's uncommitted Poll mutation;
         // this rechecks that same real host-issued association before rooting.
         run.VerifyHostCurrent(); group.RequireStockFreshSource(stock);
+        timing.Complete("admission");
         var capture = new NativePlaybackFreshSourceCapture(api, run, stock, group);
         try
         {
-            capture.RetainGraph(); capture.VerifyGraph();
+            capture.RetainGraph();
+            timing.Complete("retainRoots");
+            capture.VerifyGraph();
+            timing.Complete("beforeStage");
             capture._withdrawal = run.OnHostWithdrawn(capture.HostWithdrawn);
             capture._stageStarted = true;
             capture._ticket = group.StageStockFreshSource(capture, api, stock,
                 capture._roots[4], capture._roots[5], capture._roots[2], capture._roots[6]);
+            timing.Complete("stageWatches");
             capture.VerifyGraph();
+            timing.Complete("afterStage");
             return capture; // No binding or guessed SourceGeneration exists yet.
         }
         catch (Exception error)
@@ -57,14 +63,17 @@ internal sealed partial class NativePlaybackFreshSourceCapture : IDisposable
         }
     }
 
-    internal bool TryIssue()
+    internal bool TryIssue(FreshSourceStartupTiming timing)
     {
         Open(); using var read = EnterRead();
-        if (_claimed) { VerifyCurrent(); return true; }
+        if (_claimed) { VerifyCurrent(); timing.Complete("claimedRead"); return true; }
         try
         {
             VerifyGraph();
-            if (!_ticket!.TryIssue()) return false; // Same roots, watch and native phase0 candidate.
+            timing.Complete("beforeIssue");
+            var issued = _ticket!.TryIssue();
+            timing.Complete("nativeIssue");
+            if (!issued) return false; // Same roots, watch and native phase0 candidate.
             NativePlaybackSingleReturnBridge.FreshSourceInformation native;
             using (var verification = _group.BeginSourceVerification())
             {
@@ -73,12 +82,15 @@ internal sealed partial class NativePlaybackFreshSourceCapture : IDisposable
                 VerifyGraph(verification);
             }
             _run.VerifyHostCurrent(); Open();
-            if (!_ticket.TryClaim()) return false;
+            timing.Complete("beforeClaim");
+            var claimed = _ticket.TryClaim();
+            timing.Complete("nativeClaim");
+            if (!claimed) return false;
             _claimed = true;
             _binding = new(_run.RunId, _run.SceneGeneration, _run.Epoch, checked((long)native.SourceEpoch),
                 _run.Controller, _run.Information, Target(2), Target(4), Target(5), Target(6), _stock.GetTime.MethodInfo.ToInt64());
             _origin = new(_run.RunId, _run.Epoch, _run.Controller, _run.Information, Target(2), Target(3));
-            VerifyCurrent(); return true;
+            VerifyCurrent(); timing.Complete("claimedRead"); return true;
         }
         catch (Exception error) { Invalidate("Fresh source issuance failed: " + error.Message); throw; }
     }
