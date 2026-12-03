@@ -58,6 +58,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
     private NativePlaybackStockClockRouter.TransitionIdleHint? _transitionIdleHint;
     private OperationError? _transitionIdleError;
     private ulong _finalInitializerReturns, _transitionIdleFinalInitializerReturns;
+    private (long RunEpoch, ulong FinalInitializerReturns, string Dispatch, string Reason)? _lastTransitionDiagnostic;
     private JudgementModule? _judgements;
     internal NativePlaybackStockHostStage Stage { get; private set; } = NativePlaybackStockHostStage.WaitingForInstallation;
     internal string Detail { get; private set; } = "Playback support is waiting for its runtime components.";
@@ -251,6 +252,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
                 SetStage(NativePlaybackStockHostStage.WaitingForSuccessorRun, _transitionError.Message);
                 return;
             }
+            var dispatch = "before-route";
             try
             {
                 // Only the Router can consume a typed predecessor and capture
@@ -267,7 +269,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
                 // A first readback may already exist in the adoption tick. Audit
                 // the consumer bodies before allowing that same-tick admission.
                 if (preparingFreshSource) _clockProfile!.VerifyCurrent();
-                _session = _route.GetOrPrepareObservedSession(observed, _callProfile);
+                _session = _route.GetOrPrepareObservedSession(observed, _callProfile, out dispatch);
                 _run = observed;
                 if (_session is null)
                 {
@@ -291,6 +293,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
                     ?? throw new GameplayStateException(ErrorCode.NotReady, "The prepared session has no current observed source identity.");
                 _session.VerifyFormalRateAuthority();
                 _transitionError = null;
+                _lastTransitionDiagnostic = null;
                 SetStage(NativePlaybackStockHostStage.ReadyExperimental,
                     "The playback clock and experimental paused playback-rate control are ready.");
             }
@@ -304,13 +307,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
                 // A branch without an actual initializer/transfer is unavailable
                 // for this transition. Keep the physical owner and its drain
                 // responsibilities for later real observations; never reinstall.
-                _session = null;
-                _transitionIdleHint = _route.CaptureUnavailableTransitionIdleHint(observed);
-                _transitionIdleRun = _transitionIdleHint is null ? null : observed;
-                _transitionIdleFinalInitializerReturns = _finalInitializerReturns;
-                _transitionError = new(ErrorCode.OperationUnsupported, error.Message);
-                _transitionIdleError = _transitionIdleHint is null ? null : _transitionError;
-                SetStage(NativePlaybackStockHostStage.TransitionUnavailable, error.Message);
+                SetUnavailableTransition(observed, dispatch, error.Message);
             }
         }
         catch (Exception error)
@@ -319,6 +316,23 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
             _log.Log(LogLevel.Warning, "Optional playback support stopped; ordinary gameplay observation remains available.", error);
         }
         finally { _pumping = false; }
+    }
+
+    private void SetUnavailableTransition(GameEventState.PlaybackRunAssociation observed, string dispatch, string reason)
+    {
+        _session = null;
+        _transitionIdleHint = _route!.CaptureUnavailableTransitionIdleHint(observed);
+        _transitionIdleRun = _transitionIdleHint is null ? null : observed;
+        _transitionIdleFinalInitializerReturns = _finalInitializerReturns;
+        _transitionError = new(ErrorCode.OperationUnsupported, reason);
+        _transitionIdleError = _transitionIdleHint is null ? null : _transitionError;
+        SetStage(NativePlaybackStockHostStage.TransitionUnavailable, reason);
+
+        var diagnostic = (observed.Epoch, _finalInitializerReturns, dispatch, reason);
+        if (_lastTransitionDiagnostic == diagnostic) return;
+        _lastTransitionDiagnostic = diagnostic;
+        try { _log.TryLog(LogLevel.Warning, _route.DescribeTransitionFailure(observed, dispatch, reason)); }
+        catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback transition diagnostics could not be read.", error); }
     }
 
     private void ReportSourceTiming(string phase, long start, long sourceChecked, long clockChecked, long drained, long sourceFinished)

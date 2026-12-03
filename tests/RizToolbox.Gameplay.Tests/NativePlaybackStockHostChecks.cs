@@ -175,15 +175,34 @@ internal static class NativePlaybackStockHostChecks
     private static void PublishedRefusals()
     {
         using var main = new MainThreadDispatcher();
-        using var host = new NativePlaybackStockRateHost(null!, main, new Logger(), new GameEventState(), null!, "unused");
+        var state = new GameEventState();
+        var log = new PreparationLogger();
+        using var host = new NativePlaybackStockRateHost(null!, main, log, state, null!, "unused");
         Expect(ErrorCode.NotReady, host.Detail);
 
-        const string transition = "The completed source has no retained native predecessor.";
-        typeof(NativePlaybackStockRateHost).GetField("_transitionError", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(host, new OperationError(ErrorCode.OperationUnsupported, transition));
-        typeof(NativePlaybackStockRateHost).GetMethod("SetStage", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(host, new object[] { NativePlaybackStockHostStage.TransitionUnavailable, transition });
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Scene("Level");
+        state.Controller(11, true, false, "first-chart", 13);
+        var first = state.CaptureCurrentPlaybackRun();
+        var binding = new NativePlaybackBinding(first.RunId, first.SceneGeneration, first.Epoch, 5, 13, 11, 17, 19, 23, 29, 31);
+        var origin = new NativePlaybackRateOrigin(first.RunId, first.Epoch, 13, 11, 17, 37);
+        using var router = new NativePlaybackStockClockRouter(null!, binding, origin, first);
+        typeof(NativePlaybackStockRateHost).GetField("_route", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, router);
+        state.Controller(41, true, false, "second-chart", 43);
+        var successor = state.CaptureCurrentPlaybackRun();
+
+        const string transition = "This transition has no unconsumed armed predecessor for an observed initializer.";
+        const string dispatch = "ordinary-admission-closed";
+        var refuseTransition = typeof(NativePlaybackStockRateHost).GetMethod("SetUnavailableTransition", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        refuseTransition.Invoke(host, new object[] { successor, dispatch, transition });
         Expect(ErrorCode.OperationUnsupported, transition);
+        refuseTransition.Invoke(host, new object[] { successor, dispatch, transition });
+        Expect(ErrorCode.OperationUnsupported, transition);
+        var warning = log.Warnings.Single();
+        Check(warning.Contains(successor.RunId) && warning.Contains($"dispatch={dispatch}")
+            && warning.Contains($"priorRun={first.RunId}, priorClock=absent")
+            && warning.Contains("destinationProgressRead=False") && warning.Contains("initializerRead=False"),
+            "A missing diagnostic read suppressed the original refusal or turned unavailable evidence into a native fact.");
 
         const string fault = "The retained source reported a native fault.";
         Field<ConcurrentQueue<object>>(host, "_faults").Enqueue(new NativePlaybackSingleReturnFault(fault));
@@ -347,6 +366,11 @@ internal static class NativePlaybackStockHostChecks
     private sealed class PreparationLogger : ILogger
     {
         internal Exception? Error;
-        public void Log(LogLevel level, string message, Exception? exception = null) { if (exception is not null) Error = exception; }
+        internal List<string> Warnings { get; } = new();
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (exception is not null) Error = exception;
+            if (level == LogLevel.Warning) Warnings.Add(message);
+        }
     }
 }
