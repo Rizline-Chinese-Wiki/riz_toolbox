@@ -335,19 +335,28 @@ internal sealed partial class NativePlaybackExecutableSeal
         {
             var value = new byte[length]; Marshal.Copy(address, value, 0, value.Length); return value;
         }
-        // Keep each comparison's actual bytes local to this one sealed range.
-        // A bounded stack snapshot avoids a full managed actual[] while
-        // preserving the first mismatching window even if later pages change.
-        // Callers retain their existing page/member checks before this read.
+        // Compare all current bytes in place. Only a detected mismatch needs a
+        // snapshot for the diagnostic. A second read cannot turn a refusal into a pass.
         internal static unsafe bool TryMatchSealedRange(IntPtr address, ReadOnlySpan<byte> expected,
             out int firstDifference, out string actualWindow)
         {
+            var actual = new ReadOnlySpan<byte>(address.ToPointer(), expected.Length);
+            if (actual.SequenceEqual(expected))
+            {
+                firstDifference = -1;
+                actualWindow = string.Empty;
+                return true;
+            }
+            firstDifference = LocateObservedMismatch(actual, expected, out actualWindow);
+            return false;
+        }
+
+        internal static int LocateObservedMismatch(ReadOnlySpan<byte> actual, ReadOnlySpan<byte> expected,
+            out string actualWindow)
+        {
             const int chunkLength = 4096;
             const int diagnosticLength = 16;
-            firstDifference = -1;
-            actualWindow = string.Empty;
-            var actual = new ReadOnlySpan<byte>(address.ToPointer(), expected.Length);
-            Span<byte> snapshot = stackalloc byte[chunkLength + diagnosticLength - 1];
+            Span<byte> snapshot = stackalloc byte[Math.Min(expected.Length, chunkLength + diagnosticLength - 1)];
             for (var offset = 0; offset < expected.Length;)
             {
                 var compareLength = Math.Min(chunkLength, expected.Length - offset);
@@ -358,10 +367,10 @@ internal sealed partial class NativePlaybackExecutableSeal
                     for (var index = 0; index < compareLength; ++index)
                     {
                         if (snapshot[index] == expected[offset + index]) continue;
-                        firstDifference = offset + index;
+                        var firstDifference = offset + index;
                         actualWindow = Convert.ToHexString(snapshot.Slice(index,
                             Math.Min(diagnosticLength, expected.Length - firstDifference)));
-                        return false;
+                        return firstDifference;
                     }
                     // A concurrent change during comparison must fail closed.
                     // The current chunk may have changed after the bounded copy.
@@ -369,7 +378,7 @@ internal sealed partial class NativePlaybackExecutableSeal
                 }
                 offset += compareLength;
             }
-            return true;
+            throw new UnsupportedSignatureException("A playback range changed again after a mismatch was observed.");
         }
     }
     private sealed record MemoryFact(IntPtr Address, IntPtr End, IntPtr AllocationBase, uint AllocationProtect,
