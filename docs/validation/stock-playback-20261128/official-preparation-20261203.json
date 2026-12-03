@@ -1,0 +1,196 @@
+{
+  "process": 27732,
+  "sourceCommit": "d3229791",
+  "mergedMain": "09e59ea4fc9942ea18a9a37a83af6e104d33dc6a",
+  "files": {
+    "RizToolbox.Adapter.dll": "11a1659890a4a8c39f3f197b6f3f8c717d6ad0077d1ae3f542645a4cbffe115f",
+    "RizToolbox.Runtime.dll": "58900f6eb3eabaf65f04be60e1aed12e51d1f10c38b05f8c6c5911eab97a3336",
+    "RizToolbox.PlaybackSourcePrototype.dll": "b72f8c0c1422f9b7a740d347460fd3b241363f7d33c01931760516a892144792",
+    "installation.json": "c8c00e56de0e6a656fd324f72942152df97ea2fce3cea3d69b08c024cf6a78ab"
+  },
+  "starts": [
+    "2026-12-03T03:41:06.4876787+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = f7bcbefcdfc64e04bccb8833ea94ff1e, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, SessionId = 3ee6184c108944fcbce284163db19474, Revision = 11, SceneGeneration = 4 }",
+    "2026-12-03T03:45:45.9165244+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = f9863aa856b0466d8596554b6bac30ec, ChartId = chart.Gleam.Uske.0.EZ, SessionId = 3ee6184c108944fcbce284163db19474, Revision = 26, SceneGeneration = 9 }"
+  ],
+  "results": [
+    "2026-12-03T03:44:10.9124622+00:00 [Info] Observed game event game.run.finished: RunFinished { RunId = f7bcbefcdfc64e04bccb8833ea94ff1e, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, Score = 0, RawCompletion = 0, Perfect = 0, MaxPerfect = 0, Bad = 0, Miss = 100, Crashed = True, Skipped = False, SessionId = 3ee6184c108944fcbce284163db19474, Revision = 19, SceneGeneration = 5, AssociatedWithObservedStart = True, EndReason = Failed }",
+    "2026-12-03T03:48:02.4658361+00:00 [Info] Observed game event game.run.finished: RunFinished { RunId = f9863aa856b0466d8596554b6bac30ec, ChartId = chart.Gleam.Uske.0.EZ, Score = 0, RawCompletion = 0, Perfect = 0, MaxPerfect = 0, Bad = 0, Miss = 178, Crashed = True, Skipped = False, SessionId = 3ee6184c108944fcbce284163db19474, Revision = 32, SceneGeneration = 10, AssociatedWithObservedStart = True, EndReason = Failed }"
+  ],
+  "firstSongPreparation": [
+    "2026-12-03T03:41:14.4724092+00:00 [Warning] Playback startup capture: sourceProfileMs=1751.1 clockProfileMs=3.3 drainAndRunMs=0.3 captureOrIssueMs=6228.4 adoptMs=0.4.",
+    "2026-12-03T03:41:26.5859329+00:00 [Warning] Playback startup adopt: sourceProfileMs=1744.7 clockProfileMs=1.9 drainAndRunMs=0.0 captureOrIssueMs=3481.7 adoptMs=6750.6."
+  ],
+  "maintenance": [
+    "2026-12-03T03:37:51.1412057+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=2 elapsedMs=4346.2 allocatedBytes=130875488 outcome=completed.",
+    "2026-12-03T03:38:02.2558258+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=5 elapsedMs=2875.9 allocatedBytes=73996544 outcome=completed.",
+    "2026-12-03T03:38:12.8366220+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=8 elapsedMs=5772.5 allocatedBytes=19986728 outcome=completed.",
+    "2026-12-03T03:38:25.0825803+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=12 elapsedMs=2958.9 allocatedBytes=14470928 outcome=completed.",
+    "2026-12-03T03:38:37.3820655+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=16 elapsedMs=3031.2 allocatedBytes=14473736 outcome=completed.",
+    "2026-12-03T03:38:49.7280598+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=20 elapsedMs=3013.4 allocatedBytes=14482440 outcome=completed.",
+    "2026-12-03T03:39:02.1385058+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=24 elapsedMs=3004.4 allocatedBytes=14489256 outcome=completed.",
+    "2026-12-03T03:39:12.2479892+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=28 elapsedMs=803.4 allocatedBytes=4231976 outcome=completed.",
+    "2026-12-03T03:39:23.7493411+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=35 elapsedMs=1562.0 allocatedBytes=8321712 outcome=completed.",
+    "2026-12-03T03:39:35.0735543+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=42 elapsedMs=1598.1 allocatedBytes=8323408 outcome=completed.",
+    "2026-12-03T03:39:48.9154880+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=47 elapsedMs=7398.0 allocatedBytes=34536240 outcome=completed.",
+    "2026-12-03T03:40:02.4438804+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=48 elapsedMs=13396.9 allocatedBytes=45690208 outcome=completed.",
+    "2026-12-03T03:41:14.4724325+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=3802 elapsedMs=7984.0 allocatedBytes=19793304 outcome=completed.",
+    "2026-12-03T03:41:26.5953414+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=3803 elapsedMs=11988.4 allocatedBytes=33423600 outcome=completed.",
+    "2026-12-03T03:42:01.3854501+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=4034 elapsedMs=30317.2 allocatedBytes=119313512 outcome=completed.",
+    "2026-12-03T03:44:09.0117789+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=4760 elapsedMs=4434.5 allocatedBytes=10896536 outcome=completed.",
+    "2026-12-03T03:45:57.6302971+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=10404 elapsedMs=11713.2 allocatedBytes=28816000 outcome=completed."
+  ],
+  "destinationClip": [
+    "2026-12-03T03:45:44.2576600+00:00 [Info] Playback destination initializer cannot prove its early expected audio clip. RizToolbox.Runtime.TargetExpiredException: TargetExpired: Object reference is null.\\r\\n   at RizToolbox.Runtime.NativeRuntime.RequireObject(IntPtr obj)\\r\\n   at RizToolbox.Runtime.NativeRuntime.Root(IntPtr obj)\\r\\n   at RizToolbox.Adapter.Gameplay.NativePlaybackDestinationClip.<>c__DisplayClass17_0.<ReadRoot>b__0(IntPtr token)\\r\\n   at RizToolbox.Runtime.NativeRuntime.PublishExactReferenceFieldCore(RootHandle owner, NativeExactReadField field, Boolean isStatic, Action`1 publish)\\r\\n   at RizToolbox.Runtime.NativeRuntime.PublishExactReferenceField(RootHandle owner, NativeExactReadField field, Action`1 publish)\\r\\n   at RizToolbox.Adapter.Gameplay.NativePlaybackDestinationClip.ReadRoot(NativeRuntime api, RootHandle owner, NativeExactReadField field)\\r\\n   at RizToolbox.Adapter.Gameplay.NativePlaybackDestinationClip.Capture(NativeRuntime api, RootHandle progress)\\r\\n   at RizToolbox.Adapter.Gameplay.NativePlaybackStockRateHost.LevelStartEvidence.TryRegisterDestination(NativePlaybackStockClockRouter route, String& reason)\\r\\n   at RizToolbox.Adapter.Gameplay.NativePlaybackStockRateHost.CaptureLevelStart(IntPtr self, IntPtr level, IntPtr information, IntPtr progress)"
+  ],
+  "carrier": [
+    "2026-12-03T03:45:50.3569758+00:00 [Info] Playback LevelControl.Start carrier matched run f9863aa856b0466d8596554b6bac30ec. priorRun=f7bcbefcdfc64e04bccb8833ea94ff1e, beforeTicks=1023243978103, returnedTicks=1023244950728, observedTicks=1023305736948, thread=1, counterHz=10000000."
+  ],
+  "actualTiming": [
+    "2026-12-03T03:45:50.3602361+00:00 [Info] Playback Progress.Start timing for run f9863aa856b0466d8596554b6bac30ec. status=Complete, reason=None, count=2, armedTicks=1023244024805, first=(state=0, outcome=Returned, rawAl=1, beforeTicks=1023244951865, exitTicks=1023244951972), second=(state=1, outcome=Returned, rawAl=0, beforeTicks=1023246634315, exitTicks=1023246634391)"
+  ],
+  "handoff": [
+    "2026-12-03T03:45:57.6302498+00:00 [Warning] Playback transition unavailable for run f9863aa856b0466d8596554b6bac30ec. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=f7bcbefcdfc64e04bccb8833ea94ff1e, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False."
+  ],
+  "commands": [
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "pause",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:41:30.9939579+00:00"
+    },
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "set-speed",
+      "requestedValue": 0.75,
+      "confirmedUtc": "2026-12-03T03:42:11.1757995+00:00"
+    },
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "resume",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:42:12.357705+00:00"
+    },
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "pause",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:42:38.539425+00:00"
+    },
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "set-speed",
+      "requestedValue": 1,
+      "confirmedUtc": "2026-12-03T03:42:44.6302661+00:00"
+    },
+    {
+      "runId": "f7bcbefcdfc64e04bccb8833ea94ff1e",
+      "action": "resume",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:42:45.7988557+00:00"
+    },
+    {
+      "runId": "f9863aa856b0466d8596554b6bac30ec",
+      "action": "pause",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:46:03.7424227+00:00"
+    },
+    {
+      "runId": "f9863aa856b0466d8596554b6bac30ec",
+      "action": "resume",
+      "requestedValue": null,
+      "confirmedUtc": "2026-12-03T03:46:10.8243614+00:00"
+    }
+  ],
+  "firstSpeed": {
+    "dspSeconds": 17.365333333333353,
+    "measuredRate": 0.7500001195021861,
+    "samples": 7
+  },
+  "secondReadiness": [
+    {
+      "stage": "paused-first",
+      "ready": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        }
+      ]
+    },
+    {
+      "stage": "paused-steady",
+      "ready": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        }
+      ]
+    },
+    {
+      "stage": "playing-after-resume",
+      "ready": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        }
+      ]
+    },
+    {
+      "stage": "playing-before-pause",
+      "ready": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        }
+      ]
+    },
+    {
+      "stage": "playing-first",
+      "ready": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null,
+          "errorCode": null
+        }
+      ]
+    }
+  ]
+}
