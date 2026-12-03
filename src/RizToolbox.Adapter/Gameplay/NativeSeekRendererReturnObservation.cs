@@ -4,11 +4,11 @@ using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.Gameplay;
 
-internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal);
+internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal, long? CompletionReturnBorrowOrdinal);
 
 // A selected child and pool stay rooted for the run. Only a subsequent
 // exact GetItem result creates a borrow ordinal that a return can close.
-internal sealed class NativeSeekRendererReturnObservation : IDisposable
+internal sealed partial class NativeSeekRendererReturnObservation : IDisposable
 {
     private readonly IMainThreadDispatcher _main;
     private readonly VerifiedHookTarget _target;
@@ -94,6 +94,7 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
             // borrow, and a duplicate drops the preceding paired evidence.
             _returnedBorrow = _openBorrow;
             _openBorrow = 0;
+            _completion?.RecordReturnExit(_returnedBorrow);
         }
     }
 
@@ -133,7 +134,12 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
 
     private ReturnContext Capture(IntPtr _)
     {
-        try { Run.VerifyHostCurrent(); VerifyParentPool(); }
+        try
+        {
+            Run.VerifyHostCurrent();
+            VerifyParentPool();
+            _completion?.CaptureReturnEntry(_openBorrow);
+        }
         catch { Interlocked.Exchange(ref _unknown, 1); throw; }
         return _context;
     }
@@ -165,7 +171,8 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
         if (!CanReadDrained()) return null;
         Run.VerifyHostCurrent();
         VerifyParentPool();
-        return CanReadDrained() ? new(_completed, _returnedBorrow == 0 ? null : _returnedBorrow) : null;
+        var completionOrdinal = _completion?.Read(_returnedBorrow);
+        return CanReadDrained() ? new(_completed, _returnedBorrow == 0 ? null : _returnedBorrow, completionOrdinal) : null;
     }
 
     private bool CanReadDrained() => !Closed && Volatile.Read(ref _unknown) == 0
@@ -175,14 +182,18 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
     {
         _main.VerifyAccess();
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
-        try { _borrowBinding?.Dispose(); }
+        try { _completion?.Dispose(); }
         finally
         {
-            try { _probe?.Dispose(); }
+            try { _borrowBinding?.Dispose(); }
             finally
             {
-                try { _binding?.Dispose(); }
-                finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                try { _probe?.Dispose(); }
+                finally
+                {
+                    try { _binding?.Dispose(); }
+                    finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                }
             }
         }
     }

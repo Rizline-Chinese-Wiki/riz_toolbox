@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using RizToolbox.Adapter;
 using RizToolbox.Adapter.Gameplay;
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
@@ -12,11 +13,12 @@ internal static partial class StartChecks
         var mode = args[0];
         try
         {
-            Check(args.Length == 3 || (!mapped && args.Length == 4),
-                "Expected mode, exact owned or copied pinned image, inspected Dobby, and optional compiled RendererBorrowFixture.c.");
+            Check(args.Length == 3 || (!mapped && args.Length is 4 or 5),
+                "Expected mode, exact owned or copied pinned image, inspected Dobby, optional compiled RendererBorrowFixture.c, and optional native void context helper.");
             var path = Path.GetFullPath(args[1]);
             if (mapped) CheckMappedRendererReturn(path, args[2]);
-            else CheckOwnedRendererReturn(path, args[2], args.Length == 4 ? Path.GetFullPath(args[3]) : null);
+            else CheckOwnedRendererReturn(path, args[2], args.Length >= 4 ? Path.GetFullPath(args[3]) : null,
+                args.Length == 5 ? Path.GetFullPath(args[4]) : null);
             Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
             return 0;
         }
@@ -105,7 +107,7 @@ internal static partial class StartChecks
         public void Log(LogLevel level, string message, Exception? error = null) => Console.Error.WriteLine(message + (error is null ? "" : " " + error.Message));
     }
 
-    private static void CheckOwnedRendererReturn(string path, string dobby, string? borrowFixture)
+    private static void CheckOwnedRendererReturn(string path, string dobby, string? borrowFixture, string? voidHelper)
     {
         Check(Hash(path) == PlaybackSourceGroupTargets.UnityBackingFixtureSha256, "Expected the exact owned executable fixture.");
         var module = NativeLibrary.Load(path);
@@ -164,7 +166,7 @@ internal static partial class StartChecks
         if (borrowFixture is not null)
         {
             state.Scene("Select");
-            CheckOwnedRendererBorrow(borrowFixture, dobby, fake, main, broker, target, child, pool, invoke, method, state, BeginRun);
+            CheckOwnedRendererBorrow(borrowFixture, dobby, fake, main, broker, target, child, pool, invoke, method, state, BeginRun, voidHelper);
         }
         fake.ReleaseUnityBackingStorage();
     }
@@ -176,7 +178,7 @@ internal static partial class StartChecks
 
     private static void CheckOwnedRendererBorrow(string fixture, string dobby, FakeNative fake, Main main,
         ExactHookBroker broker, VerifiedHookTarget returns, IntPtr child, IntPtr pool, ExactHookBroker.InstanceVoid invokeReturn,
-        IntPtr returnMethod, GameEventState state, Func<GameEventState.PlaybackRunAssociation> beginRun)
+        IntPtr returnMethod, GameEventState state, Func<GameEventState.PlaybackRunAssociation> beginRun, string? voidHelper)
     {
         var module = NativeLibrary.Load(fixture);
         var borrowAddress = NativeLibrary.GetExport(module, "BorrowChild");
@@ -275,7 +277,137 @@ internal static partial class StartChecks
             invokeReturn(child, returnMethod);
             Check(watch.Read() is { CompletedCalls: 1, ReturnedBorrowOrdinal: 1 }, "A new run inherited the other run's ordinal or invalidation.");
         }
+        if (voidHelper is not null)
+        {
+            state.Scene("Select");
+            CheckOwnedRendererTweenCompletion(module, voidHelper, fake, broker, child, pool, returnMethod,
+                borrow, borrowMethod, invokeReturn, Watch, state);
+        }
         GC.KeepAlive(entry);
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ConfigureOwnedCompletionBody(ExactHookBroker.InstanceVoid? body);
+
+    private static void CheckOwnedRendererTweenCompletion(IntPtr module, string voidHelper, FakeNative fake, ExactHookBroker broker,
+        IntPtr child, IntPtr pool, IntPtr returnMethod,
+        ExactHookBroker.RendererPoolBorrowReference1 borrow, IntPtr borrowMethod, ExactHookBroker.InstanceVoid returnChild,
+        Func<NativeSeekRendererReturnObservation> watchForRun, GameEventState state)
+    {
+        var (metadata, tween, sibling, managedEvent) = fake.PrepareOwnedRendererTweenSample();
+        var invokeAddress = NativeLibrary.GetExport(module, "InvokeCompletion");
+        var invokeMethod = Marshal.AllocHGlobal(8);
+        var target = new VerifiedHookTarget("owned.renderer-tween-complete", invokeAddress, invokeMethod, metadata.OnComplete.FieldClass,
+            ExactHookAbi.NativeVoid0);
+        var play = Export<ExactHookBroker.InstanceVoid>(module, "PlayCompletion");
+        var execute = Export<ExactHookBroker.InstanceVoid>(module, "ExecuteCompletion");
+        var direct = Export<ExactHookBroker.InstanceVoid>(module, "InvokeCompletion");
+        var readCaller = Export<Create>(module, "LastCompletionCaller");
+        var configureBody = Export<ConfigureOwnedCompletionBody>(module, "ConfigureCompletionBody");
+        play(managedEvent, invokeMethod); var playCaller = readCaller();
+        execute(managedEvent, invokeMethod); var executeCaller = readCaller();
+        Check(playCaller != IntPtr.Zero && executeCaller != IntPtr.Zero && playCaller != executeCaller,
+            "The native fixture did not generate two distinct completion return PCs.");
+        var verifiedCallers = (playCaller, executeCaller);
+        NativeSeekRendererReturnObservation Watch()
+        {
+            var watch = watchForRun();
+            watch.AttachTweenCompletion(broker, metadata, tween, sibling, managedEvent, target, (playCaller, executeCaller),
+                () => verifiedCallers, bind: (capture, after, fault) =>
+                {
+                    var binding = broker.BindNativeVoidObservation(target, () => new NativeVoidContextBridge(voidHelper, new Logger()),
+                        capture, after, fault);
+                    return (binding, broker.BindBoundaryProbe(target, (_, _, _) => { }, (_, _, _, _) => { }));
+                });
+            return watch;
+        }
+        using (var watch = Watch())
+        {
+            bool inFlightClaim = false;
+            ExactHookBroker.InstanceVoid body = (_, _) =>
+            {
+                returnChild(child, returnMethod);
+                inFlightClaim |= watch.Read()?.CompletionReturnBorrowOrdinal is not null;
+            };
+            configureBody(body);
+            try
+            {
+                execute(managedEvent, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: null, CompletionReturnBorrowOrdinal: null },
+                    "An observed completion claimed an unobserved historical borrow.");
+                borrow(pool, child, borrowMethod);
+                direct(managedEvent, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null },
+                    "A call from a foreign source PC was attributed to native Tween completion.");
+                borrow(pool, child, borrowMethod);
+                execute(managedEvent, invokeMethod);
+                Check(!inFlightClaim && watch.Read() is { ReturnedBorrowOrdinal: 2, CompletionReturnBorrowOrdinal: 2 },
+                    "The actual Execute caller, child return and drained normal completion did not pair.");
+                borrow(pool, child, borrowMethod);
+                Check(watch.Read() is { CompletionReturnBorrowOrdinal: null }, "A real reborrow retained the prior callback receipt.");
+                play(managedEvent, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 3, CompletionReturnBorrowOrdinal: 3 },
+                    "The actual Play caller did not supply its independent completion evidence.");
+                borrow(pool, child, borrowMethod);
+                execute(fake.GameplaySource, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 4, CompletionReturnBorrowOrdinal: null },
+                    "A foreign UnityEvent supplied completion evidence.");
+            }
+            finally { configureBody(null); GC.KeepAlive(body); }
+        }
+        state.Scene("Select");
+        using (var watch = Watch())
+        {
+            ExactHookBroker.InstanceVoid nested = (self, _) =>
+            {
+                if (self == managedEvent) direct(fake.GameplaySource, invokeMethod);
+                else returnChild(child, returnMethod);
+            };
+            configureBody(nested);
+            try
+            {
+                borrow(pool, child, borrowMethod);
+                execute(managedEvent, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null },
+                    "A nested foreign Invoke borrowed its parent's completion context.");
+            }
+            finally { configureBody(null); GC.KeepAlive(nested); }
+        }
+        state.Scene("Select");
+        using (var watch = Watch())
+        {
+            var depth = 0;
+            ExactHookBroker.InstanceVoid nested = (self, method) =>
+            {
+                if (++depth == 1) execute(self, method);
+                else returnChild(child, returnMethod);
+                --depth;
+            };
+            configureBody(nested);
+            try
+            {
+                borrow(pool, child, borrowMethod);
+                execute(managedEvent, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null },
+                    "Reentered exact completion was allowed to claim the same borrowed child.");
+            }
+            finally { configureBody(null); GC.KeepAlive(nested); }
+        }
+        state.Scene("Select");
+        using (var watch = Watch())
+        {
+            ExactHookBroker.InstanceVoid body = (_, _) => returnChild(child, returnMethod);
+            configureBody(body);
+            try
+            {
+                borrow(pool, child, borrowMethod);
+                execute(managedEvent, invokeMethod);
+                verifiedCallers = (executeCaller, playCaller);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null },
+                    "A replaced caller receipt retained stock Tween completion evidence.");
+            }
+            finally { configureBody(null); GC.KeepAlive(body); }
+        }
     }
 
 }
@@ -298,4 +430,36 @@ sealed partial class FakeNative
         _fieldMetadata[field] = ("parentPool", poolType, 0x28);
         return (child, pool, ClassOf(childType), ClassOf(poolType));
     }
+
+    internal (NativeTweenSourceMetadata Metadata, IntPtr Tween, IntPtr Sibling, IntPtr Event) PrepareOwnedRendererTweenSample()
+    {
+        var tweenType = AddType("TweenInfo", 18, false, 0xa0);
+        var eventType = AddType("UnityEngine.Events.UnityEvent", 18, false, 0x40);
+        var tween = GameplayAllocate(0xa0);
+        var sibling = GameplayAllocate(0xa0);
+        var callbackEvent = GameplayAllocate(0x40);
+        foreach (var row in new[] { (tween, tweenType), (sibling, tweenType), (callbackEvent, eventType) })
+        {
+            _boxedTypes[row.Item1] = row.Item2;
+            Marshal.WriteIntPtr(row.Item1, ClassOf(row.Item2));
+        }
+        GameplayField("owned.completion.enabled", tweenType, "useOnComplete", Boolean, tween, true);
+        SetGameplayFieldForOwner("owned.completion.enabled", sibling, false);
+        GameplayField("owned.completion.event", tweenType, "onComplete", eventType, tween, callbackEvent);
+        SetGameplayFieldForOwner("owned.completion.event", sibling, IntPtr.Zero);
+        _fieldMetadata[_gameplayFields["owned.completion.enabled"].Field] = ("useOnComplete", Boolean, 0x46);
+        _fieldMetadata[_gameplayFields["owned.completion.event"].Field] = ("onComplete", eventType, 0x90);
+        var complete = GameplayApi.InspectExactDeclaredReadField(ClassOf(tweenType), "onComplete", "UnityEngine.Events.UnityEvent", false, 0x90);
+        var metadata = new NativeTweenSourceMetadata(ClassOf(tweenType), IntPtr.Zero, null!, null!, null!, null!, complete, null!);
+        return (metadata, tween, sibling, callbackEvent);
+    }
+
+    private void SetGameplayFieldForOwner(string key, IntPtr owner, object value)
+    {
+        var saved = _gameplayFields[key];
+        _gameplayFields[key] = (owner, saved.Field);
+        try { SetGameplayField(key, value); }
+        finally { _gameplayFields[key] = saved; }
+    }
+
 }

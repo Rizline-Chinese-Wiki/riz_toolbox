@@ -23,6 +23,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
 {
     internal SeekRendererReturnOccurrence? SubsequentChildReturn { get; init; }
     internal string? ChildReturnObservationFailure { get; init; }
+    internal string? TweenCompletionObservationFailure { get; init; }
 }
 
 internal static class SeekRendererTweenQueues
@@ -70,9 +71,13 @@ internal static class SeekRendererTweenQueues
                 detail += $", subsequentChildReturnCalls={observedReturn.CompletedCalls}";
                 if (observedReturn.ReturnedBorrowOrdinal is { } ordinal)
                     detail += $", returnedBorrowOrdinal={ordinal}";
+                if (observedReturn.CompletionReturnBorrowOrdinal is { } completedOrdinal)
+                    detail += $", tweenCompletionReturnBorrowOrdinal={completedOrdinal}";
             }
             if (evidence.ChildReturnObservationFailure is { } returnFailure)
                 detail += ", childReturnObservationUnavailable=" + returnFailure;
+            if (evidence.TweenCompletionObservationFailure is { } completionFailure)
+                detail += ", tweenCompletionObservationUnavailable=" + completionFailure;
         }
         catch (Exception error) { observationFailure = error; detail = $"tweenQueueObservationUnavailable={error.Message}"; }
 
