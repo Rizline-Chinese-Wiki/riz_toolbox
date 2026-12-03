@@ -302,7 +302,7 @@ sealed partial class FakeNative
         Marshal.WriteIntPtr(exception, IntPtr.Zero); AllGameplayReceiversRooted &= instance == IntPtr.Zero || HasRootFor(instance);
         switch (row.Name)
         {
-            case "get_DspTime":
+            case "get_dspTime":
                 ++RootedDspReads; var dsp = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(GameplayPlayer, 48));
                 DuringRootedDspRead?.Invoke(); return Box(_gameplayDouble, BitConverter.GetBytes(dsp));
             case "get_pitch":

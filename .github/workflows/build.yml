@@ -42,6 +42,16 @@ jobs:
         shell: pwsh
         run: ./scripts/Build.ps1 -SkipTests -PackageKind Runtime,Basic,Author
 
+      - name: Check gameplay controls with the native playback fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $fixture = Join-Path $env:RUNNER_TEMP 'playback-owned-fixture'
+          ./scripts/Build-PlaybackOwnedFixture.ps1 -OutputDirectory $fixture
+          $env:RIZ_PLAYBACK_OWNED_FIXTURE = Join-Path $fixture 'RizToolbox.PlaybackOwnedFixture.dll'
+          dotnet run --project tests/RizToolbox.Gameplay.Tests -c Release
+
       - name: Check the LOCAL browser and selection lifetime
         shell: pwsh
         run: |

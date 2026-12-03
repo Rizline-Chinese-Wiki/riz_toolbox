@@ -159,12 +159,12 @@ internal static class StockClockChecks
                 {
                     if (mode == "resume-after-countdown")
                     {
-                        var request = new GameplayControlRequest(GameplayControlAction.SetSpeed, 1, binding.RunId, 2,
+                        var request = new GameplayControlRequest(GameplayControlAction.SetSpeed, 1, binding.RunId, .75,
                             GameplayControlValueUnit.PlaybackRateMultiplier);
                         using var prepared = NativePlaybackRateParticipants.Prepare(request, clock,
                             () => session.CaptureRateSource(origin), () => run.VerifyCurrent(binding));
                         prepared.Commit();
-                        Check(prepared.Confirm().Observed == true && clock.Capture().Rate == 2,
+                        Check(prepared.Confirm().Observed == true && clock.Capture().Rate == .75,
                             "The fixture did not establish the selected paused rate.");
                     }
 
@@ -238,16 +238,18 @@ internal static class StockClockChecks
                         }
                         else
                         {
+                            api.OccurrenceSmoothedDsp = 100.09;
                             Call(NativePlaybackSourceRole.Resume, .25f);
                             var scheduled = clock.Capture();
-                            Check(scheduled is { Phase: NativePlaybackPhase.Scheduled, MediaAnchorSeconds: 3, Rate: 2 }
+                            Check(scheduled is { Phase: NativePlaybackPhase.Scheduled, MediaAnchorSeconds: 3, Rate: .75 }
                                     && scheduled.Revision == before.Revision + 1 && Math.Abs(scheduled.DspAnchorSeconds - 100.27) < .00001,
                                 "The completed Resume did not publish its own schedule and restore the selected rate: " + router.LastFailure);
                             api.SetRootedGraphValue("progress.preparing", false);
                             api.SetRootedGraphValue("progress.playing", true);
+                            api.OccurrenceSmoothedDsp = 100.04;
                             api.SetRootedDsp(100.77);
                             var activeMedia = getTime(api.GameplayPlayer, targets.GetTime.MethodInfo);
-                            Check(Math.Abs(activeMedia - 4f) < .00001f
+                            Check(Math.Abs(activeMedia - 3.375f) < .00001f
                                     && group.GetTimeLease.ReadHealth() is { Known: true, AuthorityActive: true },
                                 "The resumed time did not advance from the paused anchor at the selected rate.");
                             Console.WriteLine(FormattableString.Invariant(

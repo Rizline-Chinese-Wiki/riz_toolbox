@@ -20,21 +20,21 @@ internal sealed class NativePlaybackActualSource : IDisposable
     private readonly List<NativeRuntime.RootHandle> _roots = new();
     private readonly PlaybackFreshReadScopes _calls = new();
     private readonly IntPtr _controllerClass, _informationClass, _progressClass, _pauseClass,
-        _playerClass, _sourceClass, _clipClass, _unityObjectClass, _dspClass;
-    private readonly IntPtr _pitchMethod, _clipMethod;
+        _playerClass, _sourceClass, _clipClass, _unityObjectClass;
+    private readonly IntPtr _pitchMethod, _clipMethod, _dspMethod;
     private bool _disposed;
     private ExceptionDispatchInfo? _rootReleaseFailure;
 
-    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackBinding binding, long pause)
-        : this(api, binding, pause, null, null) { }
-    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source)
-        : this(api, adoption.ReadConstructionIdentity(source, api), adoption, source) { }
+    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackBinding binding, long pause, IntPtr stockModule = default)
+        : this(api, binding, pause, null, null, stockModule) { }
+    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source, IntPtr stockModule)
+        : this(api, adoption.ReadConstructionIdentity(source, api), adoption, source, stockModule) { }
     private NativePlaybackActualSource(NativeRuntime api,
         (NativePlaybackBinding Binding, NativePlaybackRateOrigin Origin) identity,
-        NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source)
-        : this(api, identity.Binding, identity.Origin.Pause, adoption, source) { }
+        NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source, IntPtr stockModule)
+        : this(api, identity.Binding, identity.Origin.Pause, adoption, source, stockModule) { }
     private NativePlaybackActualSource(NativeRuntime api, NativePlaybackBinding binding, long pause,
-        NativePlaybackFreshSourceCapture.Adoption? adoption, NativePlaybackStockRootedSource? source)
+        NativePlaybackFreshSourceCapture.Adoption? adoption, NativePlaybackStockRootedSource? source, IntPtr stockModule)
     {
         ArgumentNullException.ThrowIfNull(api);
         if (!binding.Valid || pause == 0) throw new GameplayStateException(ErrorCode.InvalidArgument,
@@ -49,7 +49,6 @@ internal sealed class NativePlaybackActualSource : IDisposable
         _sourceClass = api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioSource");
         _clipClass = api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioClip");
         _unityObjectClass = api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
-        _dspClass = api.Class("Assembly-CSharp.dll", "Pigeon.MUGToolkit.Core.Services", "DspTimeService");
         try
         {
             if (adoption is not null) _roots.AddRange(adoption.BorrowRoots(source!, this));
@@ -82,7 +81,17 @@ internal sealed class NativePlaybackActualSource : IDisposable
             RequireMethod(_sourceClass, "get_isActiveAndEnabled", "System.Boolean");
             RequireMethod(_controllerClass, "get_isActiveAndEnabled", "System.Boolean");
             RequireMethod(_clipClass, "get_length", "System.Single");
-            RequireMethod(_dspClass, "get_DspTime", "System.Double", true);
+            // The exact positive PlayScheduled argument is already in Unity's
+            // audio DSP domain. The game's DspTimeService may correct its estimate.
+            var audioSettings = api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioSettings");
+            if (stockModule == IntPtr.Zero) _dspMethod = RequireMethod(audioSettings, "get_dspTime", "System.Double", true);
+            else
+            {
+                var getter = api.InspectDeclaredStaticMethod(audioSettings, "get_dspTime", Array.Empty<string>(), "System.Double", stockModule);
+                if (getter.Entry?.Rva != NativePlaybackStockCodeProfile.AudioDspGetterRva)
+                    throw new UnsupportedSignatureException("The stock Unity audio DSP getter differs from its pinned entry.");
+                _dspMethod = getter.MethodInfo;
+            }
             if (RequireMethod(_playerClass, "GetTime", "System.Single").ToInt64() != binding.GetTimeMethod)
                 throw new GameplayStateException(ErrorCode.TargetExpired, "The exact player GetTime MethodInfo changed.");
             VerifyGraph();
@@ -257,7 +266,7 @@ internal sealed class NativePlaybackActualSource : IDisposable
     internal bool ReadPlaying()
     { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); var result = CheckedValue<bool>(_api.Call(Source, "get_isPlaying")); _freshRoots?.VerifyAccessorOpen(this); Open(); return result; }
     internal double ReadDsp()
-    { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); var result = CheckedValue<double>(_api.CallStatic(_dspClass, "get_DspTime")); _freshRoots?.VerifyAccessorOpen(this); Open(); return result; }
+    { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); var result = CheckedValue<double>(_api.Invoke(_dspMethod, IntPtr.Zero)); _freshRoots?.VerifyAccessorOpen(this); Open(); return result; }
     internal float ReadMedia()
     { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); var result = CheckedValue<float>(_api.Call(Source, "get_time")); _freshRoots?.VerifyAccessorOpen(this); Open(); return result; }
     internal void InvokeAudioPause()

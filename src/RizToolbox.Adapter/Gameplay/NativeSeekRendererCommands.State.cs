@@ -3,8 +3,10 @@ using RizToolbox.Adapter.UiInput;
 namespace RizToolbox.Adapter.Gameplay;
 
 internal sealed record SeekRendererActiveMembership(long Pool, string ListKind, long List, long Backing, int Slot, int Size, int Version);
+internal sealed record SeekRendererPooledChildEvidence(long PoolTransform, SeekRendererChildState Prefab,
+    SeekRendererTransformState? ChildTransform, bool MatchesPooledTransform);
 internal sealed record SeekRendererOwnershipConflict(SeekRendererPlanState Plan, SeekRendererChildState? Child,
-    SeekRendererPlanState? OtherActivePlan, SeekRendererActiveMembership? Membership);
+    SeekRendererPlanState? OtherActivePlan, SeekRendererActiveMembership? Membership, SeekRendererPooledChildEvidence? PooledChild);
 
 internal static partial class SeekRendererState
 {
@@ -15,6 +17,8 @@ internal static partial class SeekRendererState
     internal static bool Same(SeekRendererTransformState a, SeekRendererTransformState b)
         => a.Reference == b.Reference && a.Parent == b.Parent && Same(a.LocalPosition, b.LocalPosition)
             && Same(a.LocalRotation, b.LocalRotation) && Same(a.LocalScale, b.LocalScale);
+    private static SeekRendererTransformState CanonicalChildTransform(long transform, long parent, bool visible)
+        => new(transform, parent, new(0, 0, 0), new(0, 0, 0, 1), visible ? new(1, 1, 1) : new(0, 0, 0));
     internal static bool Same(SeekRendererPoolListState a, SeekRendererPoolListState b)
         => a.Reference == b.Reference && a.Class == b.Class && a.Backing == b.Backing && a.ArrayClass == b.ArrayClass
             && a.Size == b.Size && a.Version == b.Version && a.CapacitySlots.SequenceEqual(b.CapacitySlots);
@@ -145,13 +149,17 @@ internal static partial class SeekRendererState
                 var child = children.GetValueOrDefault(plan.Child);
                 var other = plans.GetValueOrDefault(activeOwners.GetValueOrDefault(plan.Child));
                 SeekRendererActiveMembership? membership = null;
+                SeekRendererPooledChildEvidence? pooledChild = null;
                 if (members.TryGetValue(plan.Child, out var memberPool))
                 {
                     var pool = pools[memberPool];
                     membership = FindActiveMembership(pool.Reference, "available", pool.Available, plan.Child)
                         ?? FindActiveMembership(pool.Reference, "dirty", pool.Dirty, plan.Child);
+                    var transform = transforms.GetValueOrDefault(children[plan.Child].Transform);
+                    pooledChild = new(pool.Transform, children[pool.Prefab], transform,
+                        transform is not null && Same(transform, CanonicalChildTransform(transform.Reference, pool.Transform, visible: false)));
                 }
-                throw OwnershipError(new(plan, child, other, membership));
+                throw OwnershipError(new(plan, child, other, membership, pooledChild));
             }
         }
         foreach (var child in children.Values)
@@ -179,9 +187,10 @@ internal static partial class SeekRendererState
     private static InvalidDataException OwnershipError(SeekRendererOwnershipConflict conflict)
     {
         var plan = conflict.Plan;
-        var detail = $"plan=0x{plan.Reference:x}, planPool=0x{plan.Pool:x}, poolIndex={plan.PoolIndex}, child=0x{plan.Child:x}";
+        var detail = $"plan=0x{plan.Reference:x}, planPool=0x{plan.Pool:x}, poolIndex={plan.PoolIndex}, child=0x{plan.Child:x}"
+            + $", planTargetParent=0x{plan.TargetParent:x}";
         if (conflict.Child is { } child)
-            detail += $", parentPool=0x{child.ParentPool:x}, childDirty={child.Dirty}";
+            detail += $", parentPool=0x{child.ParentPool:x}, childDirty={child.Dirty}, childComponent=0x{child.TargetComponent:x}, childComponentClass=0x{child.TargetComponentClass:x}";
         else
             detail += ", missingChild";
         if (conflict.OtherActivePlan is { } other)
@@ -189,8 +198,25 @@ internal static partial class SeekRendererState
         if (conflict.Membership is { } member)
             detail += $", memberPool=0x{member.Pool:x}, memberListKind={member.ListKind}, memberList=0x{member.List:x}, "
                 + $"memberBacking=0x{member.Backing:x}, memberSlot={member.Slot}, memberSize={member.Size}, memberVersion={member.Version}";
+        if (conflict.PooledChild is { } pooled)
+        {
+            detail += $", memberPoolTransform=0x{pooled.PoolTransform:x}, memberPoolPrefab=0x{pooled.Prefab.Reference:x}"
+                + $", prefabComponentClass=0x{pooled.Prefab.TargetComponentClass:x}, matchesPooledTransform={pooled.MatchesPooledTransform}";
+            if (pooled.ChildTransform is { } transform)
+            {
+                var rotation = transform.LocalRotation;
+                detail += $", childTransform=0x{transform.Reference:x}, childTransformParent=0x{transform.Parent:x}"
+                    + $", childLocalPositionBits={VectorBits(transform.LocalPosition)}, childLocalScaleBits={VectorBits(transform.LocalScale)}"
+                    + $", childLocalRotationBits=({FloatBits(rotation.X)},{FloatBits(rotation.Y)},{FloatBits(rotation.Z)},{FloatBits(rotation.W)})";
+            }
+            else
+                detail += ", missingChildTransform";
+        }
         var error = new InvalidDataException($"An active child has contradictory renderer ownership or available/dirty membership. {detail}");
         error.Data[nameof(SeekRendererOwnershipConflict)] = conflict;
         return error;
     }
+
+    private static string VectorBits(NativeVector3 vector) => $"({FloatBits(vector.X)},{FloatBits(vector.Y)},{FloatBits(vector.Z)})";
+    private static string FloatBits(float value) => $"{BitConverter.SingleToInt32Bits(value):x8}";
 }

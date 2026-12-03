@@ -3,8 +3,8 @@ namespace RizToolbox.Sdk;
 public enum GameplayPlaybackPhase { Paused, Playing, Scheduled }
 
 /// <summary>A current sample of the authority-bound playback policy. MediaSeconds is the
-/// MUGMusicPlayer media domain. DspSeconds is the separate DspTimeService domain sampled by
-/// that source, not an alias for AudioSettings.dspTime or host monotonic seconds.
+/// MUGMusicPlayer media domain. DspSeconds uses the Unity audio DSP timeline
+/// shared by AudioSettings.dspTime and AudioSource.PlayScheduled.
 /// ClockRevision is scoped by the enclosing snapshot's run and controller generation.
 /// Scheduled media before the start follows the stock unscaled delay.</summary>
 public sealed record GameplayPlaybackClockSample(long ClockRevision, GameplayPlaybackPhase Phase,

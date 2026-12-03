@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$SourceHelperPath,
     [Parameter(Mandatory)][string]$DobbyPath,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string[]]$Modes=@('handoff','handoff-graph','handoff-crossrun','raw','seh','hold','late','interference','tracker','tracker-run-loss','tracker-stop-inflight','router-stop-inflight','router-run-loss','router-normal','router-busy')
+    [string[]]$Modes=@('handoff','handoff-graph','handoff-crossrun','raw','seh','hold','late','interference','tracker','tracker-run-loss','tracker-stop-inflight','router-stop-inflight','router-run-loss','router-normal','router-busy','router-missing-successor-start')
 )
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 
@@ -23,7 +23,7 @@ foreach($path in @($ManagedAssemblyPath,$FixturePath,$SingleReturnHelperPath,$So
     if(-not [IO.Path]::IsPathFullyQualified($path)){throw 'Absolute input and fresh output paths are required.'}
 }
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Preserve prior executions; select a fresh output directory.'}
-$known=@('handoff','handoff-graph','handoff-crossrun','raw','seh','hold','late','interference','tracker','tracker-run-loss','tracker-stop-inflight','router-stop-inflight','router-run-loss','router-normal','router-busy','router-one-cycle',
+$known=@('handoff','handoff-graph','handoff-crossrun','raw','seh','hold','late','interference','tracker','tracker-run-loss','tracker-stop-inflight','router-stop-inflight','router-run-loss','router-normal','router-busy','router-one-cycle','router-missing-successor-start',
     'first-normal','first-prepopulated','first-busy','first-hold','first-stop-inflight','first-run-loss','first-throw','first-clip-mismatch',
     'ctor-first-normal','ctor-first-prepopulated','ctor-first-busy','ctor-first-hold','ctor-first-stop-inflight','ctor-first-run-loss','ctor-first-throw','ctor-first-clip-mismatch',
     'ctor-root-drain','ctor-root-free-fault','ctor-sdk-worker','ctor-sdk-crossrun','ctor-sdk-normal','ctor-sdk-same','ctor-sdk-null','ctor-sdk-distinct','ctor-sdk-aba','ctor-sdk-null-mi','ctor-sdk-wrong-mi','ctor-sdk-throw-before','ctor-sdk-throw-after','ctor-sdk-runtime','ctor-sdk-foreign',

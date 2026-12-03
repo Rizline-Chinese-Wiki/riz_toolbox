@@ -11,6 +11,7 @@ namespace RizToolbox.Adapter.Gameplay;
 internal sealed class NativePlaybackStockCodeProfile
 {
     internal const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+    internal const int AudioDspGetterRva = 0x15115d0;
     internal sealed record Body(string Name, int Rva, int Length, string Sha256);
 
     // One row per physical entry. Both pitch declarations use the SetPitch row.
@@ -41,6 +42,7 @@ internal sealed class NativePlaybackStockCodeProfile
     {
         new Body("ProgressControl.Update", 0x400fe0, 1728, "850dc15418ec4e14c8981d2b56569c6399915fdf0d74a3f557e16f7bd33866c9"),
         new Body("DspTimeService.get_DspTime", 0x3f7840, 832, "3f27ef0fe981fdef4f2d86c862f09587e441a5792ecb618288f672693f027bba"),
+        new Body("AudioSettings.get_dspTime", AudioDspGetterRva, 48, "8566a8569dcc440d91e2064ac7cd98e1219988c926d2f5f7f4a90d7d43ae0861"),
         new Body("AudioSource.GetPitch/get_pitch", 0x1511600, 64, "0c82b98521d9fad4823565b75f0100d41d9ffde7eca873ce12fad20e2f73a53e"),
         new Body("AudioSource.get_time", 0x15119a0, 64, "a4ba853a9fe464869e67896cfd49b8ccbf23a262a3fdec6c7810a516b822093a"),
         new Body("AudioSource.get_clip", 0x15118a0, 64, "5b215a8b1e39d153ee72cbe0e9972398f7f44972c7d0b141e231387f0cedff04")

@@ -84,7 +84,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                 try
                 {
                     if (_adoption is { } fresh) _freshRead = fresh.RetainRateSource(session);
-                    else _actual = new(session._owner._api, _binding, _origin.Pause);
+                    else _actual = new(session._owner._api, _binding, _origin.Pause, _group.OwnedFixture ? IntPtr.Zero : _group.Module);
                     VerifyAuthority();
                 }
                 catch { try { _actual?.Dispose(); } finally { _freshRead?.Dispose(); } throw; }

@@ -97,7 +97,7 @@ internal sealed partial class NativePlaybackClock
 
     /// <summary>Replay/Resume force pitch=1 in the pinned image. The owner must reapply and read back
     /// this clock's rate before admitting the completed schedule. Resume uses saved source time;
-    /// Replay uses its actual reset source time. startDsp is the DspTimeService schedule.</summary>
+    /// Replay uses its actual reset source time. startDsp is the actual audio scheduling timestamp.</summary>
     internal void ObserveScheduled(NativePlaybackBinding binding, double dspSeconds, double startDspSeconds,
         double actualAudioSeconds, double actualPitch)
     {
@@ -160,7 +160,7 @@ internal sealed partial class NativePlaybackClock
     {
         if (!ValidDsp(dspSeconds) || dspSeconds < _lastDspSeconds)
         {
-            WithdrawCore("The DspTimeService clock became nonfinite, negative, or regressed.");
+            WithdrawCore("The audio DSP clock became nonfinite, negative, or regressed.");
             return false;
         }
         _lastDspSeconds = dspSeconds;

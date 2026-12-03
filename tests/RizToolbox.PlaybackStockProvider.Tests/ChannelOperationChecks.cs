@@ -838,7 +838,7 @@ internal static partial class StockProviderChecks
                     {
                         if (callbacksAfterStore == 0) return false;
                         var dspFailure = mode == "operation-readback-dsp-once";
-                        if (name != (dspFailure ? "get_DspTime" : "get_pitch")) return false;
+                        if (name != (dspFailure ? "get_dspTime" : "get_pitch")) return false;
                         ++postWriteReads;
                         if (confirmedDrift || mode is "operation-readback-confirm-once" or "operation-readback-confirm-always")
                         {

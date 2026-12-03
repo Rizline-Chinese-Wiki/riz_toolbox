@@ -1,0 +1,155 @@
+{
+  "processId": 16168,
+  "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+  "installed": [
+    {
+      "name": "RizToolbox.Adapter.dll",
+      "sha256": "2A2BAA1A6BC620B9696BB538D1169BF8EF7306CCE3B3D5A0E211B014A0759EF8"
+    },
+    {
+      "name": "RizToolbox.Runtime.dll",
+      "sha256": "7598B0BB826D3BE831B057D9B9FC73EDB4EF870331FFA97137C6BC656A736988"
+    }
+  ],
+  "pausedProgressSeconds": 40.837166015058756,
+  "seekRequest": {
+    "schemaVersion": 1,
+    "sessionId": "60b23ce58d214c48984c9b4f733d8eac",
+    "nonce": "2413449205a24568bed7858e0488b222",
+    "expectedRunId": "b09c5a36a45d4387a91196036a89e12c",
+    "expectedGeneration": 2,
+    "action": "seek",
+    "expiresUtc": "2026-12-03T09:05:18.3959153+08:00",
+    "value": 75.0,
+    "unit": "game-seconds"
+  },
+  "seekResult": {
+    "schemaVersion": 1,
+    "sessionId": "60b23ce58d214c48984c9b4f733d8eac",
+    "nonce": "2413449205a24568bed7858e0488b222",
+    "completedUtc": "2026-12-03T09:04:27.9090188+08:00",
+    "action": "seek",
+    "stage": "execute",
+    "result": {
+      "success": false,
+      "error": {
+        "code": 28,
+        "message": "An active child has contradictory renderer ownership or available/dirty membership. plan=0x23dd1a97280, planPool=0x23deb878e60, poolIndex=1, child=0x23d655daaa0, parentPool=0x23deb878e60, childDirty=False, memberPool=0x23deb878e60, memberListKind=available, memberList=0x23deb879ed0, memberBacking=0x23d65aa4d80, memberSlot=35, memberSize=38, memberVersion=48",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 28
+      },
+      "value": null
+    }
+  },
+  "setSpeed": {
+    "schemaVersion": 1,
+    "sessionId": "60b23ce58d214c48984c9b4f733d8eac",
+    "nonce": "681e9d42061b46b28ba6a1b62e9d6d25",
+    "completedUtc": "2026-12-03T09:05:06.3434383+08:00",
+    "action": "set-speed",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 4,
+          "controllerGeneration": 2,
+          "observedRunId": "b09c5a36a45d4387a91196036a89e12c",
+          "monotonicSeconds": 783.2007878,
+          "dispatched": true,
+          "outcome": "Prepared value transaction committed and its actual value/unit were confirmed; result/submission behavior remains unverified. Request value=0.75 unit=PlaybackRateMultiplier.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 4,
+            "controllerGeneration": 2,
+            "observedRunId": "b09c5a36a45d4387a91196036a89e12c",
+            "value": 0.75,
+            "unit": 1
+          },
+          "transactionState": 1,
+          "confirmedValue": 0.75,
+          "confirmedUnit": 1
+        },
+        "immediatePostconditionObserved": true,
+        "evidence": "native-playback/audio-pitch: The exact paused AudioSource pitch was read back; progress, offset, origin and scheduling authority retain the prepared baseline.; native-playback/media-clock: The independently anchored media clock owns the exact paused run/source graph at the read-back audio rate.",
+        "experimental": true
+      }
+    }
+  },
+  "resume": {
+    "schemaVersion": 1,
+    "sessionId": "60b23ce58d214c48984c9b4f733d8eac",
+    "nonce": "6ad386de2e2b43948655ed19861937bf",
+    "completedUtc": "2026-12-03T09:05:07.5316583+08:00",
+    "action": "resume",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 1,
+          "controllerGeneration": 2,
+          "observedRunId": "b09c5a36a45d4387a91196036a89e12c",
+          "monotonicSeconds": 789.2849223,
+          "dispatched": true,
+          "outcome": "Verified runtime_invoke returned; full gameplay/result/submission behavior is unverified. Request value=none unit=None.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 1,
+            "controllerGeneration": 2,
+            "observedRunId": "b09c5a36a45d4387a91196036a89e12c",
+            "value": null,
+            "unit": 0
+          },
+          "transactionState": 0,
+          "confirmedValue": null,
+          "confirmedUnit": 0
+        },
+        "immediatePostconditionObserved": false,
+        "evidence": "Exact instance void() command returned; immediate state is distinct from full gameplay/result behavior.",
+        "experimental": true
+      }
+    }
+  },
+  "samples": [
+    {
+      "hostTick": 30296,
+      "paused": true,
+      "playing": false,
+      "progressSeconds": 40.837166015058756,
+      "mediaSeconds": 40.9033317565918,
+      "unityDspSeconds": 794.8373333333333,
+      "sourceDspSeconds": 794.9013333333334,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 30335,
+      "paused": false,
+      "playing": false,
+      "progressSeconds": 40.837166015058756,
+      "mediaSeconds": 39.30415725708008,
+      "unityDspSeconds": 797.312,
+      "sourceDspSeconds": 797.4186666666667,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 30367,
+      "paused": false,
+      "playing": false,
+      "progressSeconds": 40.837166015058756,
+      "mediaSeconds": 40.30682373046875,
+      "unityDspSeconds": 798.336,
+      "sourceDspSeconds": 798.4213333333333,
+      "playbackRate": 0.75
+    }
+  ],
+  "withdrawal": "2026-12-03T01:05:23.4141999+00:00 [Warning] Playback transition unavailable for run b09c5a36a45d4387a91196036a89e12c. dispatch=current-run, reason=The ended source needs a different host-issued run or a completed actual Start before it can be replaced., priorRun=b09c5a36a45d4387a91196036a89e12c, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The independently read native DSP clock regressed or became nonfinite., freshAdoptionRegistered=True, freshHostEnded=False, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=True, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False."
+}

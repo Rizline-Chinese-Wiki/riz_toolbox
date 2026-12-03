@@ -47,6 +47,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         private NativePlaybackStockRootedSource? _source;
         private NativePlaybackBinding? _binding;
         private bool _sourceBuilt, _closed, _opened, _releaseFailed;
+        private bool _missingMatchingStart;
         private int _active;
 
         internal ObservedInitialization(NativePlaybackStockClockRouter owner, GameEventState.PlaybackRunAssociation run,
@@ -56,6 +57,25 @@ internal sealed partial class NativePlaybackStockClockRouter
         internal bool RootsRetained => _host?.RootsRetained ?? false;
         internal bool HasNoNativeReceipt => _completion is null && _native is null;
         internal bool MatchesRun(GameEventState.PlaybackRunAssociation run) => ReferenceEquals(_run, run);
+        internal bool CanIdleWithoutMatchingStart => _missingMatchingStart && !_closed && HasNoNativeReceipt;
+
+        internal bool StillMissingMatchingStart()
+        {
+            if (!CanIdleWithoutMatchingStart) return false;
+            try
+            {
+                VerifyHost();
+                // Read the native record even if no managed final-return
+                // callback arrived. A late matching Before wakes admission.
+                return _owner._group!.IsObservedInitializerUnmatched(_host!.Progress);
+            }
+            catch (Exception)
+            {
+                // The existing full path owns refusal, fault handling and
+                // root cleanup when an identity or diagnostic read fails.
+                return false;
+            }
+        }
         private void Registered()
         {
             _owner.VerifyRegisteredOwner();
@@ -82,6 +102,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                 throw new GameplayStateException(ErrorCode.OperationUnsupported,
                     "A different host observation cannot replace this retained initializer candidate.");
             ++_active;
+            _missingMatchingStart = false;
             try
             {
                 _host ??= NativePlaybackInitializationHost.Capture(_owner._api, _run);
@@ -89,9 +110,12 @@ internal sealed partial class NativePlaybackStockClockRouter
                 if (_completion is null)
                 {
                     var diagnostic = _owner._group!.ReadInitialization();
-                    if (diagnostic.Progress != unchecked((ulong)_host.Progress) || diagnostic.Blocked != 1)
+                    if (!diagnostic.MatchesPendingProgress(_host.Progress))
+                    {
+                        _missingMatchingStart = true;
                         throw new GameplayStateException(ErrorCode.OperationUnsupported,
                             "No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.");
+                    }
                     _completion = _host.TryCaptureCompletedInitializer(_owner._group);
                     if (_completion is null) return false;
                     _completed = _completion.Read();

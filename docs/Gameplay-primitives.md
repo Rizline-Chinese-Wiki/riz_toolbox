@@ -12,7 +12,7 @@ SDK 能表达有限速度值、定位值、单位及目标 `RunId` 和 `Controll
 
 2026-11-01，GetTime 与 stock 来源已共用私有安装组，正式 Module/Service/同一 SDK 视图的受控跨局接续已实现。MusicPlayer writer 的失效处理已经完成[本批整合验证](validation/playback-progress-player-writer-20261101/README.md)；后续 Source V3 又加入 `AudioSource.set_time`，正常 Resume 必须实际经过 `SetTime→SetPitch→PlayScheduled`。外部位置写入会结束旧时钟和事务凭据，不能用这个失效通知代替 Seek 状态重建。V3 的正常Resume、外写失效、异常责任与旧协议拒绝已完成[当前限定整合](validation/playback-set-time-writer-20261101/README.md)；初始化跨协程的来源重捕获仍继续实现。
 
-已有Clock的同局Start路径已覆盖实际内联字段写入、独立保留与资源重捕获。完整生产provider仍缺没有前任Clock的首次捕获、生产首次执行准入及未知底层writer的来源覆盖。stock 调度采样使用游戏 `DspTimeService.get_DspTime`，一般时钟快照的原始 `AudioSettings.dspTime` 单列；二者不能互换，也不能从 nullable origin 反推已执行 schedule。默认真实 SetSpeed/Seek 继续关闭，[下一实现合同](../.docs/foundation-expansion/N2-STOCK-SOURCE-NEXT.md)列明具体接线与验收。
+已有Clock的同局Start路径已覆盖实际内联字段写入、独立保留与资源重捕获。完整生产provider仍缺没有前任Clock的首次捕获、生产首次执行准入及未知底层writer的来源覆盖。stock 播放时钟使用 Unity 的 `AudioSettings.dspTime`，与实际传给 `AudioSource.PlayScheduled` 的绝对时间处于同一时间轴。游戏计算调度参数时仍使用 `DspTimeService.get_DspTime`；该估计值会随帧推进、校正与重置，不能作为播放时钟的单调时间基准。调度起点来自实际调用的参数，nullable origin 仅参与交叉校验。默认真实 SetSpeed/Seek 继续关闭，[下一实现合同](../.docs/foundation-expansion/N2-STOCK-SOURCE-NEXT.md)列明具体接线与验收。
 
 ## 时间源与单位边界
 
