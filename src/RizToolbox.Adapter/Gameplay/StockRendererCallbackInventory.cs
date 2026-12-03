@@ -25,16 +25,21 @@ internal enum StockRendererCallbackInventoryReason
 internal sealed class StockRendererCallbackInventoryMismatch : Exception
 {
     internal StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason reason,
-        StockRendererEventCacheMismatch? eventCache = null)
+        StockRendererEventCacheMismatch? eventCache = null, StockRendererListenerFailure? listener = null, Exception? inner = null)
+        : base(null, inner)
     {
         Reason = reason;
         EventCache = eventCache;
+        Listener = listener;
     }
     internal StockRendererCallbackInventoryReason Reason { get; }
     internal StockRendererEventCacheMismatch? EventCache { get; }
+    internal StockRendererListenerFailure? Listener { get; }
 }
 
 internal enum StockRendererEventScope { Prefab, Instance }
+internal enum StockRendererListenerStage { InvokableClass, DeclaredMethod, DelegateField, DelegateProjection, DelegateReadback }
+internal sealed record StockRendererListenerFailure(StockRendererEventScope Scope, string Field, int Slot, StockRendererListenerStage Stage);
 
 internal enum StockRendererEventCacheCondition
 {

@@ -53,6 +53,7 @@ R01→R02 表示实现顺序，**两项作为同一切片联合签收**。R02只
 ## Phase 3: 单一播放事务
 
 - [ ] **R06 先迁移暂停倍率操作，再迁移独立 Clock 读取** → [SPEC.md#playback-operation](SPEC.md#playback-operation)
+  - 12 月 3 日，《Pastel Lines》EASY 的暂停、恢复、实际媒体位置与原版结算已用命令行读回。在 `8d979f1e` 上，两次检查确认了原版渲染预制体及实例各 14 个事件。Seek 仍因归池后是否存在延迟回调尚未确定而拒绝。[同局回执](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
   - 11-23，自制谱先用 Play、官方谱随后安装的方向已合入主树。隔离宿主中，Play 原调用仍在执行时，两次检查均保持等待；原调用返回后官方模块补齐 23 个入口，继续复用同一处 Play。主树重建后，混合方向、撤回和写入故障的 18 个进程、300 项 Play 断言、四项本地谱生命周期检查均通过。新原生组件通过两项核心验证、1,747 项展开检查和六个初始化用例。Steam 内连续切谱仍待验证。[主树组合验收](D:/riz-m2/b11-local-first-main-integration-20261123/main-verification.json)
   - 11-23 主树受控验证贯通了官方先安装、LOCAL 借用 Play 并撤回、官方继续调用的顺序。主树构建通过 14 个子进程和 19 项自有映像 Update 断言。反向顺序和游戏内两种谱面连续游玩仍开放。[同进程验证](D:/riz-m2/b11-official-first-main-integration-20261123/final-verification.json)
   - 11-23 r13 的时钟读取、分帧安装和独立插件已完成封包验收。后续主树增加逐动作就绪查询，正常撤回及在飞原调用退出后能读到真实活动。实机还需在《Pastel Lines》同局核对率值、位置、恢复和后续采样。[r13 交付](../../work/b15-live-local-crossscene-20261123-r13/delivery/r13-delivery-validation.json) · [后续主树构建与验证](../../work/b11-control-readiness-20261123/main-merge/validation.json)
@@ -85,6 +86,7 @@ R01→R02 表示实现顺序，**两项作为同一切片联合签收**。R02只
 ## Phase 4: 可交付预览
 
 - [ ] **R07 诊断副本外置和成本验收** → [SPEC.md#diagnostics-and-budget](SPEC.md#diagnostics-and-budget)
+  - 12 月 3 日，Steam 命令行用候选 `05683606` 开局《Pastel Lines》EASY。在四个诊断开关下，取得和接管播放源的各步骤累计 16.751 秒，其中 60 次原生文件校验共 9.186 秒，开局仍有明显停顿。相同源码的普通游玩成本需单独采样。[阶段计时和配置](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
   - 当前：有界单消费者日志、固定 cutoff/逐次 Flush 结果、有限 Dispose/实际 Completion、最多两份宿主状态、后台分位数/JSON、Standard 输入门禁及实际控制阶段观测已实现。当前十套688、原生25模式1608、导出26通过；诊断22、性能16、Loader23。同机60秒成本及全部实机检查待验，不能整体勾完。见[报告](../../docs/2026-11-18_playback-channel-diagnostics-report.md)。
   - 依赖：R02；最终验收包含 R03–R06 的当前候选。
   - 位置：`WriteStatus`、`CallbackPerformanceMonitor`、命令/mailbox、包更新监测、日志层。

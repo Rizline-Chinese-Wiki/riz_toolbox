@@ -1,3 +1,4 @@
+using System.Reflection;
 using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Runtime;
 
@@ -191,14 +192,21 @@ internal static partial class NativeSeekRendererCommandsChecks
         });
         CheckReceipt(StockRendererCallbackInventoryReason.ChangedDuringRead, "Mismatch");
         CheckReceipt(StockRendererCallbackInventoryReason.Verified, "VerifiedPaired", inventory);
+        CheckReceipt(StockRendererCallbackInventoryReason.InstanceReadNotAllowed, "ReadUnavailable", listener: new(
+            StockRendererEventScope.Instance, "InLevel.EasyPoolChild.Trigger", 1, StockRendererListenerStage.DelegateProjection));
+        WarmListenerDelegate();
 
         void CheckReceipt(StockRendererCallbackInventoryReason reason, string status,
-            StockRendererCallbackInventory? sample = null, StockRendererEventCacheMismatch? cache = null)
+            StockRendererCallbackInventory? sample = null, StockRendererEventCacheMismatch? cache = null,
+            StockRendererListenerFailure? listener = null)
         {
             var result = SeekRendererTweenQueues.AddEvidence(original, conflict,
                 new TweenQueueObserver(_ => new SeekRendererTweenQueueEvidence(4, 5, new long[] { 10 }, new long[] { 7 },
                     Array.Empty<SeekRendererTweenQueueOccurrence>())
-                { CallbackInventoryReason = reason, CurrentCallbackInventory = sample, CallbackInventoryCacheMismatch = cache }));
+                {
+                    CallbackInventoryReason = reason, CurrentCallbackInventory = sample,
+                    CallbackInventoryCacheMismatch = cache, CallbackInventoryListenerFailure = listener
+                }));
             Check(result.Message.Contains($"callbackInventory={status}, callbackInventoryReason={reason}")
                 && result.Message.Contains("callbackQuiescence=Unknown")
                 && !result.Message.Contains("1234abcd", StringComparison.OrdinalIgnoreCase)
@@ -211,7 +219,44 @@ internal static partial class NativeSeekRendererCommandsChecks
                     + "callbackCachePersistent=1, callbackCacheRuntime=0, callbackCacheExecuting=1, callbackCacheCallsDirty=False, callbackCacheNeedsUpdate=True")
                     && result.Message.Split("callbackCacheScope=", StringSplitOptions.None).Length == 2,
                     "The receipt did not identify one precise cache condition with the full raw count shape.");
+            if (listener is not null)
+                Check(result.Message.Contains("callbackListenerScope=Instance, callbackListenerField=InLevel.EasyPoolChild.Trigger, "
+                    + "callbackListenerSlot=1, callbackListenerStage=DelegateProjection"),
+                    "The refusal lost the first failing warm listener's field, slot or safe stage.");
         }
+    }
+
+    private static void WarmListenerDelegate()
+    {
+        using var f = new Fixture();
+        var access = Field(f.Prepare(), "_access");
+        var (invokable, invokableClass, action, actionClass, replacement, wrong) = f.Native.RendererWarmListener();
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var adopt = access.GetType().GetMethod("Adopt", privateInstance)!;
+        var read = access.GetType().GetMethod("ReadStockRendererListenerDelegate", privateInstance)!;
+        var receiver = (NativeRuntime.RootHandle)adopt.Invoke(access, new object[] { invokable })!;
+        var published = false;
+        f.Native.AfterRendererRoot = (_, target) => published |= target == action;
+        var first = Read(root => published && root.Target == action);
+        Check(first?.Target == action && published, "The first warm listener read inspected a delegate before independently rooting it.");
+
+        f.Native.RendererSet(invokable, "Delegate", IntPtr.Zero);
+        Check(Read(_ => throw new InvalidOperationException("Null delegate reached leaf verification.")) is null,
+            "A missing warm listener delegate was accepted.");
+        f.Native.RendererSet(invokable, "Delegate", wrong);
+        var error = Expect<TargetInvocationException>(() => Read(_ => throw new InvalidOperationException("Wrong class reached leaf verification.")));
+        Check(error.InnerException is UnsupportedSignatureException, "A foreign object reached the warm listener verifier.");
+
+        f.Native.RendererSet(invokable, "Delegate", action);
+        Check(Read(root =>
+        {
+            Check(root.Target == action, "The retained listener changed before the leaf projection.");
+            f.Native.RendererSet(invokable, "Delegate", replacement);
+            return true;
+        }) is null, "A same-class replacement was accepted after original leaf verification.");
+
+        NativeRuntime.RootHandle? Read(Func<NativeRuntime.RootHandle, bool> verify)
+            => (NativeRuntime.RootHandle?)read.Invoke(access, new object[] { receiver, invokableClass, actionClass, verify });
     }
 
     private static void FullArrays()

@@ -129,7 +129,8 @@ internal sealed partial class NativeJudgementBackend
                                     evidence = evidence with
                                     {
                                         CallbackInventoryReason = error.Reason,
-                                        CallbackInventoryCacheMismatch = error.EventCache
+                                        CallbackInventoryCacheMismatch = error.EventCache,
+                                        CallbackInventoryListenerFailure = error.Listener
                                     };
                                 }
                                 catch (Exception)
@@ -160,7 +161,7 @@ internal sealed partial class NativeJudgementBackend
                             StockRendererCallbackInventory CaptureInventory(ref StockRendererCallbackInventoryReason readStage)
                             {
                                 readStage = StockRendererCallbackInventoryReason.ManagerReadNotAllowed;
-                                if (!IsDirectStockRendererDelegate(second.AddTween, addTween.FieldClass, execution.Manager, addMethod, stock.Module))
+                                if (!IsDirectStockRendererDelegate(Root(second.AddTween), addTween.FieldClass, execution.Manager, addMethod, stock.Module))
                                     throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ManagerDelegateMismatch);
                                 readStage = StockRendererCallbackInventoryReason.PrefabReadNotAllowed;
                                 if (ReadRendererPool(member.Pool).Prefab != pool.Prefab
