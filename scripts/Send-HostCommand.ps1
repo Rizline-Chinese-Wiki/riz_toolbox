@@ -49,6 +49,11 @@ function Read-MailboxJson([string]$Path) {
 
 function Get-ActiveMailboxSession {
     $status = Read-MailboxJson $statusPath
+    if ($null -eq $status) {
+        # On Windows an in-progress replacement can briefly hide the pathname.
+        Start-Sleep -Milliseconds 10
+        $status = Read-MailboxJson $statusPath
+    }
     if ($status -isnot [Collections.IDictionary] -or $status['stopped'] -isnot [bool] -or $status['stopped'] -or
         $status['commandReceiptVersion'] -isnot [long] -or $status['commandReceiptVersion'] -ne 1 -or
         $status['diagnostics'] -isnot [Collections.IDictionary] -or $status['diagnostics']['SessionId'] -isnot [string] -or

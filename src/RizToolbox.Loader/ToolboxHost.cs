@@ -306,7 +306,7 @@ internal sealed class ToolboxHost
             // Shutdown cancels intake but must leave the running command's
             // outcome publishable after the final host status has been written.
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(document));
-            File.Move(temporary, target, true);
+            HostMailboxSnapshot.Publish(temporary, target);
         }
         catch (Exception error) { _log.TryLog(LogLevel.Warning, "Cannot publish host command receipt.", error); }
         finally { try { File.Delete(temporary); } catch { } }
