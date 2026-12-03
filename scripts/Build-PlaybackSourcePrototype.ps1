@@ -19,12 +19,18 @@ $output=Absolute $OutputDirectory
 $vcvarsPath=Absolute $VcVars
 if(Test-Path -LiteralPath $output){throw 'Use a new output directory; failed builds are retained.'}
 $relative=@('native/PlaybackInitialization.h','native/PlaybackLogicalHandoff.h',
+    'native/PlaybackFreshSource.h','native/PlaybackFreshClock.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackWriterCall.asm',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.cpp',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackPlayerWatch.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackProgressWatch.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackUnityBackingWatch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackLowerPitch.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackEnginePitch.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackScheduledEnginePitch.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackLowerTime.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackFreshSource.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackFreshClock.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceFixture.cpp',
     'native/RizToolbox.PlaybackStockFixture/PlaybackStockFixture.h',
     'native/RizToolbox.PlaybackStockFixture/PlaybackStockFixture.cpp',
