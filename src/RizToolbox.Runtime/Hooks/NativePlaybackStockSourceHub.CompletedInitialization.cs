@@ -12,19 +12,33 @@ internal sealed partial class NativePlaybackStockSourceHub
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerWithResumeNative(
         IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence,
         ref DestinationCallEvidence calls, ref DestinationResumeEvidence resume);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerWithResumeLeavesNative(
+        IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence,
+        ref DestinationCallEvidence calls, ref DestinationResumeEvidence resume, ref DestinationResumeLeaves leaves);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConfigureDestinationResumeNative(IntPtr owner, IntPtr caller);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConfigureDestinationResumeLeavesNative(
+        IntPtr owner, IntPtr stop, IntPtr time, IntPtr pitch, IntPtr scheduled);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint VerifyCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt, uint phase, ref InitializationInformation information);
     private readonly Dictionary<IntPtr, CompletedInitializationReceipt> _completedInitializers = new();
     private bool _destinationResumeConfigured;
+    private bool _destinationResumeLeavesConfigured;
 
     internal void ConfigureDestinationResumeObservation(IntPtr caller)
     {
         VerifyThread();
         if (NativeLibrary.TryGetExport(_library, "RtPlaybackSourceConfigureDestinationResumeObservationV1", out var configure))
             _destinationResumeConfigured = Marshal.GetDelegateForFunctionPointer<ConfigureDestinationResumeNative>(configure)(_owner, caller) == 1;
+    }
+
+    internal void ConfigureDestinationResumeLeaves(IntPtr stop, IntPtr time, IntPtr pitch, IntPtr scheduled)
+    {
+        VerifyThread();
+        if (_destinationResumeConfigured && NativeLibrary.TryGetExport(_library, "RtPlaybackSourceConfigureDestinationResumeLeavesV1", out var configure))
+            _destinationResumeLeavesConfigured = Marshal.GetDelegateForFunctionPointer<ConfigureDestinationResumeLeavesNative>(configure)(
+                _owner, stop, time, pitch, scheduled) == 1;
     }
 
     internal CompletedInitializationReceipt CaptureCompletedInitializer(NativeRuntime.RootHandle progress)
@@ -40,10 +54,16 @@ internal sealed partial class NativePlaybackStockSourceHub
         var evidence = DestinationWriterEvidence.Create();
         var calls = DestinationCallEvidence.Create();
         var resume = DestinationResumeEvidence.Create();
+        var leaves = DestinationResumeLeaves.Create();
         IntPtr pointer, reason;
         uint result;
-        var hasResume = NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV5", out var withResume);
-        if (hasResume)
+        var hasLeaves = NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV6", out var withLeaves);
+        var withResume = IntPtr.Zero;
+        var hasResume = hasLeaves || NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV5", out withResume);
+        if (hasLeaves)
+            result = Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithResumeLeavesNative>(withLeaves)(
+                _owner, target, out pointer, out reason, ref evidence, ref calls, ref resume, ref leaves);
+        else if (hasResume)
             result = Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithResumeNative>(withResume)(
                 _owner, target, out pointer, out reason, ref evidence, ref calls, ref resume);
         else if (NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV4", out var withCalls))
@@ -63,6 +83,12 @@ internal sealed partial class NativePlaybackStockSourceHub
                 var observation = resume.Describe(evidence.InitializerOrdinal);
                 history += observation.Length > 0 ? observation : _destinationResumeConfigured
                     ? " No matching destination Resume original." : " Destination Resume observation unavailable.";
+                if (hasLeaves)
+                {
+                    var childObservation = leaves.Describe(evidence.InitializerOrdinal);
+                    history += childObservation.Length > 0 ? childObservation : _destinationResumeLeavesConfigured
+                        ? " No destination Resume leaf evidence." : " Destination Resume leaf observation unavailable.";
+                }
             }
             throw new UnsupportedSignatureException($"The actual completed initializer did not bind this rooted Progress: {result}{detail}.{history}");
         }

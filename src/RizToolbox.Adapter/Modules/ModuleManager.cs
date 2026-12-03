@@ -261,6 +261,9 @@ internal sealed class ModuleManager : IAdapterModuleStatusProvider, IDisposable
     internal bool HasPlannedCapability(string capability)
         => _capabilityDemand is null || _plannedCapabilities.Contains(capability);
 
+    internal bool HasExplicitPlannedCapability(string capability)
+        => _capabilityDemand is not null && _plannedCapabilities.Contains(capability);
+
     // An empty declaration leaves scene eligibility to the module's own probe.
     private static bool SupportsScene(Entry entry, string? scene) => !entry.OnDemand
         || entry.Manifest.SupportedScenes.Count == 0

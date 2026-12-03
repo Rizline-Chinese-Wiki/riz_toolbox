@@ -98,6 +98,12 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         _judgements = module;
     }
 
+    internal void MaintainRendererBorrowWindow(bool requested)
+    {
+        VerifyOwner();
+        _judgements?.MaintainRendererBorrowWindow(requested && !_disposed && !_stopped && _profilesAttached ? _clockProfile : null);
+    }
+
     private void VerifyOwner()
     {
         _main.VerifyAccess();

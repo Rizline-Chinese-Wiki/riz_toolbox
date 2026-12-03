@@ -1,6 +1,6 @@
 # 官方谱开曲音频调用点的离线复核
 
-固定原版映像中，`ProgressControl.Update` 的准备播放分支会用当前 Progress 的 `MusicPlayer` 调用 `MUGMusicPlayer.ResumeScheduled`。该方法依次调用 `Stop`、`set_time`、`SetPitch` 和 `PlayScheduled`。12 月 3 日《Gleam》EASY 的实机记录与这条路径相容，但第一次 `SetPitch` 缺少调用者地址，实际来自哪条路径仍待确认。
+固定原版映像中，`ProgressControl.Update` 的准备播放分支会用当前 Progress 的 `MusicPlayer` 调用 `MUGMusicPlayer.ResumeScheduled`。该方法依次调用 `Stop`、`set_time`、`SetPitch` 和 `PlayScheduled`。12 月 3 日的《Gleam》EASY 实测先记录到三个音频调用点，再记录到同一次原始 `ResumeScheduled` 从 `GameAssembly.dll+0x4012f3` 进入并正常退出。[音频调用](stock-early-seek-and-resume-callers-20261203.json) · [原始 Resume 回执](stock-successor-original-resume-20261203.json)
 
 ## 固定映像与调用点
 

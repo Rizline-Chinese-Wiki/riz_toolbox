@@ -132,7 +132,7 @@ internal sealed partial class ExactHookBroker
 
     internal sealed partial class Entry
     {
-        internal RendererPoolBorrowProbe? PoolBorrowProbe;
+        internal RendererPoolBorrowProbe? PoolBorrowProbe, SelectedPoolBorrowProbe;
         internal long PoolBorrowInFlight;
     }
 
@@ -149,11 +149,20 @@ internal sealed partial class ExactHookBroker
         {
             _main.VerifyAccess();
             lock (Gate)
+            {
                 if (ReferenceEquals(_entry.PoolBorrowProbe, _probe)) Volatile.Write(ref _entry.PoolBorrowProbe, null);
+                if (ReferenceEquals(_entry.SelectedPoolBorrowProbe, _probe)) Volatile.Write(ref _entry.SelectedPoolBorrowProbe, null);
+            }
         }
     }
 
     internal RendererPoolBorrowBinding BindRendererPoolBorrow(VerifiedHookTarget target, RendererPoolBorrowProbe probe)
+        => BindRendererPoolBorrow(target, probe, selectedChild: false);
+
+    internal RendererPoolBorrowBinding BindSelectedRendererPoolBorrow(VerifiedHookTarget target, RendererPoolBorrowProbe probe)
+        => BindRendererPoolBorrow(target, probe, selectedChild: true);
+
+    private RendererPoolBorrowBinding BindRendererPoolBorrow(VerifiedHookTarget target, RendererPoolBorrowProbe probe, bool selectedChild)
     {
         _main.VerifyAccess();
         lock (Gate)
@@ -161,10 +170,11 @@ internal sealed partial class ExactHookBroker
             if (!Entries.TryGetValue(target.Address, out var entry) || entry.Target != target
                 || target.Abi != ExactHookAbi.RendererPoolBorrowReference1
                 || entry.RendererObservationCommitNotStarted || entry.NativeInstallFailure is not null
-                || entry.PoolBorrowProbe is not null)
+                || (selectedChild ? entry.PoolBorrowProbe is null || entry.SelectedPoolBorrowProbe is not null : entry.PoolBorrowProbe is not null))
                 throw new UnsupportedSignatureException("A renderer borrow probe requires the idle exact broker entry.");
             var binding = new RendererPoolBorrowBinding(entry, probe, _main);
-            Volatile.Write(ref entry.PoolBorrowProbe, probe);
+            if (selectedChild) Volatile.Write(ref entry.SelectedPoolBorrowProbe, probe);
+            else Volatile.Write(ref entry.PoolBorrowProbe, probe);
             return binding;
         }
     }
@@ -174,11 +184,14 @@ internal sealed partial class ExactHookBroker
         if (Original(entry) is not RendererPoolBorrowReference1 original) return IntPtr.Zero;
         Interlocked.Increment(ref entry.PoolBorrowInFlight);
         var probe = Volatile.Read(ref entry.PoolBorrowProbe);
+        var selected = Volatile.Read(ref entry.SelectedPoolBorrowProbe);
         var returned = false;
         var child = IntPtr.Zero;
         try
         {
             try { probe?.Enter(pool, method); }
+            catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
+            try { selected?.Enter(pool, method); }
             catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
             child = original(pool, parent, method);
             returned = true;
@@ -186,8 +199,13 @@ internal sealed partial class ExactHookBroker
         }
         finally
         {
-            try { probe?.Exit(pool, child, returned); }
-            catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
+            try
+            {
+                try { selected?.Exit(pool, child, returned); }
+                catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
+                try { probe?.Exit(pool, child, returned); }
+                catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
+            }
             finally { Interlocked.Decrement(ref entry.PoolBorrowInFlight); }
         }
     }

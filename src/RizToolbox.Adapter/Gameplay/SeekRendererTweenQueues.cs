@@ -69,6 +69,8 @@ internal static class SeekRendererTweenQueues
             if (evidence.SubsequentChildReturn is { } observedReturn)
             {
                 detail += $", subsequentChildReturnCalls={observedReturn.CompletedCalls}";
+                if (observedReturn.ObservedBeforeSeek)
+                    detail += ", rendererBorrowObservation=planned-run";
                 if (observedReturn.ReturnedBorrowOrdinal is { } ordinal)
                     detail += $", returnedBorrowOrdinal={ordinal}";
                 if (observedReturn.CompletionReturnBorrowOrdinal is { } completedOrdinal)

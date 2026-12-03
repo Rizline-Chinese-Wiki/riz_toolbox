@@ -89,7 +89,12 @@ internal static partial class StartChecks
             Check(ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls),
                 "GetItem did not verify the complete original body after its real detour.");
             Reject(() => broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })),
-                "A second simultaneous borrow observer replaced the original.");
+                "A second simultaneous primary borrow observer replaced the original.");
+            using var selected = broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { }));
+            Check(selected.Drained && broker.ReadActualPlaybackDobbyCallCounts() == (2, 2),
+                "A later selected child could not share the already observed borrow transport.");
+            Reject(() => broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })),
+                "A second selected child exceeded the bounded sharing contract.");
             Reject(() => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, poolClass),
                 "A foreign returned class borrowed GetItem evidence.");
         }
@@ -276,6 +281,49 @@ internal static partial class StartChecks
             borrow(pool, child, borrowMethod);
             invokeReturn(child, returnMethod);
             Check(watch.Read() is { CompletedCalls: 1, ReturnedBorrowOrdinal: 1 }, "A new run inherited the other run's ordinal or invalidation.");
+        }
+        state.Scene("Select");
+        var baselineRoots = fake.ActiveRoots;
+        using (var early = new NativeSeekRendererBorrowWindow(fake.GameplayApi, main, broker, beginRun(), target, returns,
+            new[] { pool }, probe =>
+            {
+                entry.PoolBorrowProbe = probe;
+                return new ExactHookBroker.RendererPoolBorrowBinding(entry, probe, main);
+            }))
+        {
+            invokeReturn(child, returnMethod);
+            Check(early.Read(child, pool) is null, "An original return before the first witnessed borrow was retroactively attributed.");
+            Check(borrow(fake.GameplaySource, child, borrowMethod) == child, "Early observation changed a foreign pool's native return.");
+            invokeReturn(child, returnMethod);
+            Check(early.Read(child, pool) is null, "The early observer attributed a foreign pool allocation.");
+            Check(borrow(pool, child, borrowMethod) == child && early.Read(child, pool) is null,
+                "The first exact original borrow changed or was recorded as already returned.");
+            invokeReturn(child, returnMethod);
+            Check(early.Read(child, pool) is { CompletedCalls: 1, ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null, ObservedBeforeSeek: true }
+                && early.Read(child, fake.GameplaySource) is null && fake.ActiveRoots == baselineRoots + 2,
+                "The first diagnostic read missed the earlier actual borrow and return or lost its exact roots.");
+            using (var selected = new NativeSeekRendererReturnObservation(broker, main, fake.GameplayApi, returns, child, pool,
+                poolClass, early.Run, target, probe =>
+                {
+                    entry.SelectedPoolBorrowProbe = probe;
+                    return new ExactHookBroker.RendererPoolBorrowBinding(entry, probe, main);
+                }))
+            {
+                borrow(pool, child, borrowMethod);
+                Check(early.Read(child, pool) is null, "The early observer reused a receipt after the same child was reborrowed.");
+                invokeReturn(child, returnMethod);
+                Check(early.Read(child, pool) is { ReturnedBorrowOrdinal: 2 } && selected.Read() is { ReturnedBorrowOrdinal: 1 },
+                    "The early run and selected child did not both observe the real physical borrow without confusing ordinals.");
+            }
+            invokeReturn(child, returnMethod);
+            Check(early.Read(child, pool) is null, "The early observer reused an ordinal after a duplicate return.");
+            borrow(pool, child, borrowMethod);
+            borrow(pool, child, borrowMethod);
+            invokeReturn(child, returnMethod);
+            Check(early.Read(child, pool) is null, "Overlapping borrows claimed an ambiguous physical return.");
+            state.Scene("Select");
+            Check(early.Closed && early.Released && early.Read(child, pool) is null && fake.ActiveRoots == baselineRoots,
+                "Withdrawal failed to retire the early borrow window and its exact roots.");
         }
         if (voidHelper is not null)
         {

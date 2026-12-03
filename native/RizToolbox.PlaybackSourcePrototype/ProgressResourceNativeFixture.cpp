@@ -17,14 +17,27 @@ void __cdecl ResourceEnginePitchTarget(void*, float);
 void __cdecl ResourceScheduledOriginal(void*, double, void*);
 void __cdecl ResourceResumeSite(void*, float, void*);
 void __cdecl ResourceResumeTarget(void*, float, void*);
+void __cdecl ResourceResumeLeavesOriginal(void*, float, void*);
+void __cdecl ResourceStopTarget(void*, void*);
+void __cdecl ResourceTimeTarget(void*, float, void*);
+void __cdecl ResourcePitchTarget(void*, float, void*);
+void __cdecl ResourceScheduleTarget(void*, double, void*);
+void __cdecl ResourceTimeOriginal(void*, float, void*);
+void __cdecl ResourcePitchOriginal(void*, float, void*);
+void __cdecl ResourceLowerPitchThunk(void*, float);
 std::uint8_t __cdecl ResourceStartOriginal(void*, void*);
 extern const unsigned char ResourceClipReturned;
 extern const unsigned char ResourceEnginePitchReturned;
 extern const unsigned char ResourceScheduledEngineReturned;
 extern const unsigned char ResourceResumeReturned;
+extern const unsigned char ResourceStopReturned, ResourceTimeReturned, ResourcePitchReturned, ResourceScheduleReturned;
 void* ResourceSetClipEntry{};
 void* ResourceEnginePitchEntry{};
 void* ResourceResumeEntry{};
+void* ResourceResumeProgress{};
+void* ResourceStopEntry{}; void* ResourceTimeEntry{}; void* ResourcePitchEntry{};
+void* ResourceLowerTimeEntry{}; void* ResourceLowerPitchEntry{}; void* ResourceScheduleEntry{};
+std::uint32_t ResourceResumeLeafMode{}, ResourceResumePitchBits{0x3f800000u};
 std::uint32_t ResourceClipMode{};
 }
 namespace {
@@ -103,6 +116,9 @@ bool writerThrows{}, writerObserverReentry{};
 unsigned writerCalls{};
 bool destinationWriterMode{};
 bool destinationResumeMode{}, resumeWrites{}, resumeThrows{}, resumeChangesGraph{}, resumeReenters{};
+bool destinationResumeLeafMode{}, stopThrows{}, timeObserverWrites{};
+unsigned stopCalls{}, timeCalls{};
+float actualTime{};
 unsigned resumeCalls{};
 RtPlaybackSourceFrame unjournaledWriter{};
 decltype(&RtPlaybackSourceConfigure) configure;
@@ -208,6 +224,16 @@ void __cdecl OriginalResume(void*, float, void*) {
     if (resumeThrows) RaiseException(0xe0423023u, 0, 0, nullptr);
 }
 void __cdecl OriginalLowerPitch(void* self, float value) { static_cast<Audio*>(self)->Pitch = value; }
+void __cdecl OriginalStop(void* self, void*) {
+    CHECK(self == &destinationAudio);
+    ++stopCalls;
+    if (stopThrows) RaiseException(0xe0423023u, 0, 0, nullptr);
+}
+void __cdecl OriginalLowerTime(void* self, float value) {
+    CHECK(self == &destinationAudio);
+    ++timeCalls;
+    actualTime = value;
+}
 void __cdecl OriginalEnginePitch(void*, float) {
     ++writerCalls;
     if (writerThrows) RaiseException(0xe0423022u, 0, 0, nullptr);
@@ -224,6 +250,10 @@ void __cdecl OriginalPlay(void*, unsigned char, void*) {
 void Observe(void*, const RtPlaybackSourceFrame* frame) {
     CHECK(frame && frame->Version == 4 && frame->Size == 168);
     if (!frame) return;
+    if (timeObserverWrites && frame->Role == RtSourceSetTime && frame->Stage == RtSourceBefore) {
+        timeObserverWrites = false;
+        pitchEntry(&destinationAudio, 1.0f, nullptr);
+    }
     if (writerObserverReentry && frame->Role == RtSourceEngineSetPitch && frame->Stage == RtSourceBefore) {
         writerObserverReentry = false;
         RtPlaybackDestinationWriterEvidenceV1 during{1, sizeof(during)};
@@ -387,21 +417,44 @@ void Setup(bool host) {
     void* originals[] = {reinterpret_cast<void*>(&OriginalConstructor), reinterpret_cast<void*>(&OriginalPlay), reinterpret_cast<void*>(&OriginalMusicPlayer),
         reinterpret_cast<void*>(&ResourceStartOriginal), reinterpret_cast<void*>(&ResourceClipLeaf), reinterpret_cast<void*>(&OriginalSetClip), reinterpret_cast<void*>(&OriginalPitch)};
     const auto entry = Symbol<decltype(&RtPlaybackSourceGetEntry)>("RtPlaybackSourceGetEntry");
-    for (unsigned i = 0; i < 7; ++i) CHECK(configure(owner, kinds[i], i, roles[i],
-        i == 5 ? reinterpret_cast<void*>(&ResourceSetClipTarget) : &targets[i], originals[i]) == 1);
+    for (unsigned i = 0; i < 7; ++i) {
+        auto* target = i == 5 ? reinterpret_cast<void*>(&ResourceSetClipTarget) : &targets[i];
+        if (i == 6 && destinationResumeLeafMode) {
+            target = reinterpret_cast<void*>(&ResourcePitchTarget);
+            originals[i] = reinterpret_cast<void*>(&ResourcePitchOriginal);
+        }
+        CHECK(configure(owner, kinds[i], i, roles[i], target, originals[i]) == 1);
+    }
     clipEntry = reinterpret_cast<RefEntry>(entry(RtSourceRef1, 4));
     playEntry = reinterpret_cast<BoolEntry>(entry(RtSourceBool1, 1));
     startEntry = reinterpret_cast<StartEntry>(entry(RtSourceBooleanReturn0, 3));
     pitchEntry = reinterpret_cast<PitchEntry>(entry(RtSourceSingle1, 6));
     ResourceSetClipEntry = entry(RtSourceRef1, 5);
-    if (destinationResumeMode) {
+    if (destinationResumeMode || destinationResumeLeafMode) {
+        const auto original = destinationResumeLeafMode ? &ResourceResumeLeavesOriginal : &OriginalResume;
         CHECK(configure(owner, RtSourceSingle1, 10, RtSourceResume, reinterpret_cast<void*>(&ResourceResumeTarget),
-            reinterpret_cast<void*>(&OriginalResume)) == 1);
+            reinterpret_cast<void*>(original)) == 1);
         ResourceResumeEntry = entry(RtSourceSingle1, 10);
     }
+    if (destinationResumeLeafMode) {
+        CHECK(configure(owner, RtSourceVoid0, 11, RtSourceAudioStop, reinterpret_cast<void*>(&ResourceStopTarget),
+            reinterpret_cast<void*>(&OriginalStop)) == 1);
+        CHECK(configure(owner, RtSourceSingle1, 12, RtSourceSetTime, reinterpret_cast<void*>(&ResourceTimeTarget),
+            reinterpret_cast<void*>(&ResourceTimeOriginal)) == 1);
+        CHECK(configure(owner, RtSourceIcallSingle1, 13, RtSourceLowerSetTime, &lateWrapperClass,
+            reinterpret_cast<void*>(&OriginalLowerTime)) == 1);
+        CHECK(Symbol<decltype(&RtPlaybackSourceConfigureLowerTime)>("RtPlaybackSourceConfigureLowerTime")(owner, 12, 13) == 1);
+        ResourceStopEntry = entry(RtSourceVoid0, 11);
+        ResourceTimeEntry = entry(RtSourceSingle1, 12);
+        ResourceLowerTimeEntry = entry(RtSourceIcallSingle1, 13);
+        ResourcePitchEntry = entry(RtSourceSingle1, 6);
+    }
     if (destinationEnginePitch) {
+        const auto lowerTarget = destinationResumeLeafMode ? &ResourceLowerPitchThunk : &ResourceLowerPitchTarget;
+        const auto lowerOriginal = destinationResumeLeafMode ? &ResourceLowerPitchTarget : &OriginalLowerPitch;
         CHECK(configure(owner, RtSourceIcallSingle1, 7, RtSourceLowerSetPitch,
-            reinterpret_cast<void*>(&ResourceLowerPitchTarget), reinterpret_cast<void*>(&OriginalLowerPitch)) == 1);
+            reinterpret_cast<void*>(lowerTarget), reinterpret_cast<void*>(lowerOriginal)) == 1);
+        ResourceLowerPitchEntry = entry(RtSourceIcallSingle1, 7);
         CHECK(configure(owner, RtSourceIcallSingle1, 8, RtSourceEngineSetPitch,
             reinterpret_cast<void*>(&ResourceEnginePitchTarget), reinterpret_cast<void*>(&OriginalEnginePitch)) == 1);
         CHECK(Symbol<decltype(&RtPlaybackSourceConfigureLowerPitch)>("RtPlaybackSourceConfigureLowerPitch")(owner, 6, 7) == 1);
@@ -409,7 +462,8 @@ void Setup(bool host) {
             owner, 7, 8, const_cast<unsigned char*>(&ResourceEnginePitchReturned)) == 1);
         enginePitchEntry = reinterpret_cast<EnginePitchEntry>(entry(RtSourceIcallSingle1, 8));
         ResourceEnginePitchEntry = reinterpret_cast<void*>(enginePitchEntry);
-        CHECK(configure(owner, RtSourceDouble1, 9, RtSourcePlayScheduled, &targets[9],
+        auto* scheduleTarget = destinationResumeLeafMode ? reinterpret_cast<void*>(&ResourceScheduleTarget) : &targets[9];
+        CHECK(configure(owner, RtSourceDouble1, 9, RtSourcePlayScheduled, scheduleTarget,
             reinterpret_cast<void*>(&ResourceScheduledOriginal)) == 1);
         static auto playCache = &ResourceScheduledOriginal;
         const auto callReturn = const_cast<unsigned char*>(&ResourceScheduledEngineReturned);
@@ -419,15 +473,27 @@ void Setup(bool host) {
             owner, 9, 8, callReturn, reapply, static_cast<std::uint32_t>(reapplyLength),
             &playCache, reinterpret_cast<void*>(&ResourceScheduledOriginal)) == 1);
         scheduledEntry = reinterpret_cast<ScheduledEntry>(entry(RtSourceDouble1, 9));
+        ResourceScheduleEntry = entry(RtSourceDouble1, 9);
     }
     CHECK(setArmed(owner, Health().OwnerEpoch, 1) == 1);
-    if (destinationResumeMode) {
+    if (destinationResumeMode || destinationResumeLeafMode) {
         const auto registerResume = Symbol<decltype(&RtPlaybackSourceConfigureDestinationResumeObservationV1)>(
             "RtPlaybackSourceConfigureDestinationResumeObservationV1");
         auto* caller = const_cast<unsigned char*>(&ResourceResumeReturned);
         CHECK(registerResume(owner, caller + 1) == 0);
         CHECK(registerResume(owner, caller) == 1);
         CHECK(registerResume(owner, caller) == 0);
+    }
+    if (destinationResumeLeafMode) {
+        const auto registerLeaves = Symbol<decltype(&RtPlaybackSourceConfigureDestinationResumeLeavesV1)>(
+            "RtPlaybackSourceConfigureDestinationResumeLeavesV1");
+        auto* stop = const_cast<unsigned char*>(&ResourceStopReturned);
+        auto* time = const_cast<unsigned char*>(&ResourceTimeReturned);
+        auto* pitch = const_cast<unsigned char*>(&ResourcePitchReturned);
+        auto* schedule = const_cast<unsigned char*>(&ResourceScheduleReturned);
+        CHECK(registerLeaves(owner, stop + 1, time, pitch, schedule) == 0);
+        CHECK(registerLeaves(owner, stop, time, pitch, schedule) == 1);
+        CHECK(registerLeaves(owner, stop, time, pitch, schedule) == 0);
     }
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigurePlayerWatch)>("RtPlaybackSourceConfigurePlayerWatch")(owner, &playerClass, &audioClass) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigureProgressWatch)>("RtPlaybackSourceConfigureProgressWatch")(owner, &progressClass, &startClass) == 1);
@@ -631,6 +697,72 @@ void DestinationResumeChecks(const char* mode, const RizPlaybackInitializationIn
         && resume.ExitSequence == resume.EntrySequence + 1);
     CHECK(capture(owner, &foreign, &selected, &reason, &writers, &calls, &resume) != 0 && !selected && !resume.InitializerOrdinal);
 }
+void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializationInfoV2& info) {
+    const auto capture = Symbol<decltype(&RtPlaybackSourceCaptureCompletedInitializerV6)>(
+        "RtPlaybackSourceCaptureCompletedInitializerV6");
+    RtPlaybackDestinationWriterEvidenceV1 writers{1, sizeof(writers)};
+    RtPlaybackDestinationCallEvidenceV1 calls{1, sizeof(calls)};
+    RtPlaybackDestinationResumeEvidenceV1 resume{1, sizeof(resume)};
+    RtPlaybackDestinationResumeLeavesV1 leaves{1, sizeof(leaves)};
+    const char* reason = nullptr;
+    void* selected = nullptr;
+    const auto read = [&] { return capture(owner, &destination, &selected, &reason, &writers, &calls, &resume, &leaves); };
+    CHECK(read() == 0 && selected && !reason && !leaves.InitializerOrdinal);
+    // This other Progress shares both the actual Player and AudioSource.
+    // The callsite and every leaf can still match while Update belongs to it.
+    Progress alias = destination;
+    const bool wrongProgress = std::strstr(mode, "wrong-progress") != nullptr;
+    if (wrongProgress) ResourceResumeProgress = &alias;
+    const bool wrongSite = std::strstr(mode, "wrong-site") != nullptr;
+    const bool wrongPitch = std::strstr(mode, "wrong-pitch") != nullptr;
+    const bool callback = std::strstr(mode, "callback") != nullptr;
+    const bool afterReturn = std::strstr(mode, "after-return") != nullptr;
+    stopThrows = std::strstr(mode, "stop-throws") != nullptr;
+    ResourceResumeLeafMode = wrongSite ? 1u : 0u;
+    ResourceResumePitchBits = wrongPitch ? 0x3f000000u : 0x3f800000u;
+    timeObserverWrites = callback;
+    CHECK(CallResumeCatch() == stopThrows);
+    ResourceResumeProgress = &destination;
+    if (afterReturn) pitchEntry(&destinationAudio, 1.0f, nullptr);
+    const auto result = read();
+    CHECK(result == (stopThrows ? 0u : 6u) && ((selected != nullptr) == stopThrows));
+    CHECK(leaves.InitializerOrdinal == info.ordinal && stopCalls == 1 && !Health().InFlight
+        && Health().Entered == Health().Exited && resume.Outcome == (stopThrows ? RtDestinationWriterAbnormal
+            : wrongProgress ? RtDestinationWriterUnknown : RtDestinationWriterReturned));
+    if (wrongProgress) {
+        CHECK(leaves.Count == 8 && (leaves.Flags & RtDestinationWriterIncomplete) && timeCalls == 1 && writerCalls == 2);
+        return;
+    }
+    if (wrongSite || stopThrows) {
+        CHECK(leaves.Count == (stopThrows ? 1u : 0u) && (leaves.Flags & RtDestinationWriterIncomplete));
+        CHECK(timeCalls == (stopThrows ? 0u : 1u));
+        if (stopThrows) CHECK(leaves.Rows[0].Outcome == RtDestinationWriterAbnormal && leaves.Rows[0].PhysicalExit);
+        return;
+    }
+    CHECK(timeCalls == 1 && actualTime == 3.25f && writerCalls == (callback || afterReturn ? 3u : 2u));
+    std::printf("Destination Resume leaves=%u flags=%u writer=%llu->%llu scheduling=%llu->%llu\n",
+        leaves.Count, leaves.Flags, resume.EntryWriter, resume.ExitWriter, resume.EntryScheduling, resume.ExitScheduling);
+    CHECK(leaves.Count == RtDestinationResumeLeafCapacity
+        && leaves.Flags == (wrongPitch || callback || afterReturn ? RtDestinationWriterIncomplete : 0));
+    if (afterReturn) CHECK(resume.ExitWriter + 1 == writers.CurrentWriter);
+    const std::uint32_t roles[] = {RtSourceAudioStop, RtSourceSetTime, RtSourceLowerSetTime, RtSourceSetPitch,
+        RtSourceLowerSetPitch, RtSourceEngineSetPitch, RtSourcePlayScheduled, RtSourceEngineSetPitch};
+    const std::uint64_t bits[] = {0, 0x40500000u, 0x40500000u, ResourceResumePitchBits, ResourceResumePitchBits,
+        ResourceResumePitchBits, 0x4058200000000000ull, 0x3f800000u};
+    for (unsigned i = 0; i < RtDestinationResumeLeafCapacity; ++i) {
+        const auto& row = leaves.Rows[i];
+        CHECK(row.Role == roles[i] && row.ArgBits == bits[i] && row.PhysicalExit && row.Outcome == RtDestinationWriterReturned);
+    }
+    CHECK(leaves.Rows[0].Caller == reinterpret_cast<std::uint64_t>(&ResourceStopReturned)
+        && leaves.Rows[0].Sequence == 0
+        && leaves.Rows[1].Caller == reinterpret_cast<std::uint64_t>(&ResourceTimeReturned)
+        && leaves.Rows[3].Caller == reinterpret_cast<std::uint64_t>(&ResourcePitchReturned)
+        && leaves.Rows[5].Caller == reinterpret_cast<std::uint64_t>(&ResourceEnginePitchReturned)
+        && leaves.Rows[6].Caller == reinterpret_cast<std::uint64_t>(&ResourceScheduleReturned)
+        && leaves.Rows[7].Caller == reinterpret_cast<std::uint64_t>(&ResourceScheduledEngineReturned));
+    CHECK(capture(owner, &foreign, &selected, &reason, &writers, &calls, &resume, &leaves) != 0
+        && !selected && !leaves.InitializerOrdinal);
+}
 void LateDestinationChecks(const char* mode) {
     const auto arm = Symbol<decltype(&RtPlaybackSourceBindLateDestinationInitializerV1)>("RtPlaybackSourceBindLateDestinationInitializerV1");
     bindLateClip = Symbol<decltype(bindLateClip)>("RtPlaybackSourceBindLateDestinationClipV1");
@@ -748,7 +880,9 @@ void LateDestinationChecks(const char* mode) {
         CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
             && info.yieldSequence < info.finalSequence && info.finalSequence < info.childSequence);
         if (destinationWriterMode) DestinationWriterChecks(mode, completed, info);
+        ResourceResumeProgress = &destination;
         if (destinationResumeMode) DestinationResumeChecks(mode, info);
+        if (destinationResumeLeafMode) DestinationResumeLeafChecks(mode, info);
     }
     CHECK(bindLateClip(owner, destinationReceipt, 1, 1, &destinationClip) == 0);
     DrainJournal();
@@ -1366,7 +1500,8 @@ int main(int argc, char** argv) {
     lateMode = std::strncmp(argv[2], "destination-late-", 17) == 0;
     destinationWriterMode = lateMode && std::strstr(argv[2], "evidence") != nullptr;
     destinationResumeMode = lateMode && std::strstr(argv[2], "resume-observation") != nullptr;
-    destinationEnginePitch = lateMode && std::strstr(argv[2], "engine-") != nullptr;
+    destinationResumeLeafMode = lateMode && std::strstr(argv[2], "resume-leaves") != nullptr;
+    destinationEnginePitch = destinationResumeLeafMode || lateMode && std::strstr(argv[2], "engine-") != nullptr;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
     if (lateMode) LateDestinationChecks(argv[2]);

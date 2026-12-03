@@ -13,7 +13,7 @@ internal sealed class GameplayModule : IAdapterModule
     private readonly Func<long, long, string, long, bool> _matchesCurrentGameplayRun;
     private readonly INativePlaybackRateProvider? _rateProvider;
     private readonly bool _pumpAfterObservation;
-    private readonly Func<bool>? _playbackRequested;
+    private readonly Func<bool>? _playbackRequested, _rendererObservationRequested;
     private readonly Func<GameplayObservationBoundary>? _controlBoundary;
     private readonly Func<NativeRuntime.RootHandle?>? _observedController;
     private readonly CallbackPerformanceMonitor? _performance;
@@ -29,13 +29,14 @@ internal sealed class GameplayModule : IAdapterModule
         Action<RunModificationInput>? recordModification, Func<long, long, string, long, bool> matchesCurrentGameplayRun,
         INativePlaybackRateProvider? rateProvider = null, bool pumpAfterObservation = false,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<NativeRuntime.RootHandle?>? observedController = null,
-        CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null)
+        CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null, Func<bool>? rendererObservationRequested = null)
     {
         _api = api; _main = main; _lifecycle = lifecycle; _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun ?? throw new ArgumentNullException(nameof(matchesCurrentGameplayRun));
         _rateProvider = rateProvider;
         _pumpAfterObservation = pumpAfterObservation;
         _playbackRequested = playbackRequested;
+        _rendererObservationRequested = rendererObservationRequested;
         _controlBoundary = controlBoundary;
         _observedController = observedController;
         _performance = performance;
@@ -64,11 +65,15 @@ internal sealed class GameplayModule : IAdapterModule
     internal void MaintainPlayback()
     {
         _main.VerifyAccess();
-        if (_rateProvider is NativePlaybackStockRateHost stock
-            && (_pumpAfterObservation && _service is null || _playbackRequested?.Invoke() == false))
+        if (_rateProvider is NativePlaybackStockRateHost stock)
         {
-            stock.PumpInstallationAndRetirement();
-            return;
+            var enabled = (!_pumpAfterObservation || _service is not null) && _playbackRequested?.Invoke() != false;
+            stock.MaintainRendererBorrowWindow(enabled && _rendererObservationRequested?.Invoke() == true);
+            if (!enabled)
+            {
+                stock.PumpInstallationAndRetirement();
+                return;
+            }
         }
         (_rateProvider as INativePlaybackRateProviderLifetime)?.PumpCompleted();
     }

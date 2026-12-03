@@ -78,7 +78,13 @@ jobs:
           $fixture = Join-Path $env:GITHUB_WORKSPACE 'artifacts/qa/stock-successor'
           ./native/RizToolbox.PlaybackSourcePrototype/Build-ProgressResourceNative.ps1 -OutputDirectory $fixture -VcVars (Get-RizVcVarsPath)
           $helper = (Resolve-Path 'artifacts/package/BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll').Path
-          foreach ($mode in 'destination-late-resume-observation', 'destination-late-resume-observation-throws', 'destination-late-resume-observation-reenters', 'destination-late-resume-observation-graph') {
+          $modes = @(
+            'destination-late-resume-observation', 'destination-late-resume-observation-throws',
+            'destination-late-resume-observation-reenters', 'destination-late-resume-observation-graph',
+            'destination-late-resume-leaves', 'destination-late-resume-leaves-wrong-progress',
+            'destination-late-resume-leaves-wrong-site', 'destination-late-resume-leaves-after-return'
+          )
+          foreach ($mode in $modes) {
             & (Join-Path $fixture 'ProgressResourceNativeFixture.exe') $helper $mode
           }
 

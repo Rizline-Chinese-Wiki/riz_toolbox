@@ -119,8 +119,12 @@ internal sealed partial class NativeJudgementBackend : IJudgementBackend, IDispo
     {
         _holdMain?.VerifyAccess();
         _seekDisposed = true;
-        try { _rendererReturn?.Dispose(); }
-        finally { try { _holdLifecycle?.Dispose(); } finally { _holdContext.Dispose(); } }
+        try { CloseRendererBorrowWindow(); }
+        finally
+        {
+            try { _rendererReturn?.Dispose(); }
+            finally { try { _holdLifecycle?.Dispose(); } finally { _holdContext.Dispose(); } }
+        }
     }
     public JudgementRunCapture? CaptureRun()
     {
