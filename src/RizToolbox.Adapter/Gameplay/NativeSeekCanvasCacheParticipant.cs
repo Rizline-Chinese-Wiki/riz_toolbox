@@ -16,6 +16,8 @@ internal interface INativeSeekCanvasCacheAccess : IDisposable
     void VerifyOwnerThread();
     void VerifyLocal();
     void VerifySource();
+    // The native access brackets its reads with source checks and returns only managed collections.
+    bool ProvidesGuardedManagedSnapshot => false;
     void BindLifetimeGuard(Action guard);
     NativeSeekCanvasTargetCapture SourceCapture { get; }
     IDisposable EnterOperation();

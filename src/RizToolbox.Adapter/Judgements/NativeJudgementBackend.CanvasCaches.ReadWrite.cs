@@ -45,6 +45,7 @@ internal sealed partial class NativeJudgementBackend
                         observations[i] = new(_slots[i].Owner, _slots[i].Index, _slots[i].Kind.ToString(), bits[i]);
                     return observations;
                 }
+                public bool ProvidesGuardedManagedSnapshot => true;
                 public IReadOnlyList<int> ReadSnapshot()
                 {
                     VerifySource(); var first = Snapshot(); int[] second;

@@ -19,9 +19,10 @@ internal sealed partial class NativeSeekCanvasPositionCommands
     private static bool Same(SeekCanvasPositionTarget a, SeekCanvasPositionTarget b)
         => a.Ordinal == b.Ordinal && a.Transform == b.Transform && Same(a.LocalPosition, b.LocalPosition);
 
-    private SeekCanvasPositionTarget[] CopyTargets()
+    private SeekCanvasPositionTarget[] CopyTargets(bool verifySource = true)
     {
-        VerifySource(); var raw = _access.Targets; Local();
+        if (verifySource) VerifySource();
+        var raw = _access.Targets; Local();
         if (raw is null) throw new InvalidDataException("The complete actual Canvas target array is required.");
         var count = raw.Count; Local();
         if (count < 0 || count > MaximumTargets)
@@ -64,9 +65,9 @@ internal sealed partial class NativeSeekCanvasPositionCommands
         _enteredOrdinals.Capacity = _uniqueTargets.Length;
     }
 
-    private void VerifyTargets()
+    private void VerifyTargets(bool verifySource = true)
     {
-        var actual = CopyTargets();
+        var actual = CopyTargets(verifySource);
         if (actual.Length != _targets.Length)
             throw new InvalidOperationException("The complete actual Canvas target coverage changed.");
         for (var i = 0; i < actual.Length; ++i)
@@ -90,7 +91,10 @@ internal sealed partial class NativeSeekCanvasPositionCommands
 
     private NativeVector3[] Read()
     {
-        VerifyTargets(); VerifySource(); var raw = _access.ReadSnapshot(); Local();
+        var verifySource = !_access.ProvidesGuardedManagedSnapshot;
+        VerifyTargets(verifySource);
+        if (verifySource) VerifySource();
+        var raw = _access.ReadSnapshot(); Local();
         if (raw is null) throw new InvalidDataException("A complete actual Canvas localPosition snapshot is required.");
         var count = raw.Count; Local();
         if (count < 0 || count > MaximumTargets || count != _targets.Length)
@@ -99,14 +103,14 @@ internal sealed partial class NativeSeekCanvasPositionCommands
         for (var i = 0; i < count; ++i) { Local(); values[i] = raw[i]; Local(); }
         var finalCount = raw.Count; Local();
         if (finalCount != count) throw new InvalidOperationException("The complete actual Canvas snapshot changed during copying.");
-        VerifySource();
+        if (verifySource) VerifySource();
         for (var i = 0; i < values.Length; ++i)
             if (!Same(values[i], values[_firstOrdinals[i]]))
             {
                 if (_prepared) MarkUnrecognized();
                 throw new InvalidOperationException("Aliases of the same actual Canvas Transform have different observed raw bits.");
             }
-        VerifyTargets();
+        VerifyTargets(verifySource);
         return values;
     }
 

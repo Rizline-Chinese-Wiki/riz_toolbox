@@ -80,12 +80,12 @@ internal sealed partial class NativeJudgementBackend
                     var start = c.TargetReference(line, _profile.LineClass, "startLinePoint", "InLevel.LinePoint", 0x30);
                     var end = c.TargetReference(line, _profile.LineClass, "endLinePoint", "InLevel.LinePoint", 0x38);
                     var group = c.TargetReference(line, _profile.LineClass, "linesGroup", "InLevel.LinesGroupInformation", 0x60);
-                    var endLine = c.TargetReference(line, _profile.LineClass, "endLineInformation", "InLevel.LineInformation", 0x58);
+                    var endLine = c.TargetNullableReference(line, _profile.LineClass, "endLineInformation", "InLevel.LineInformation", 0x58);
                     if (Address(data) != actual.NoteData || Address(line) != actual.Line.Reference || Address(start) != actual.Line.StartPoint
                         || Address(end) != actual.Line.EndPoint || Address(group) != actual.Line.LinesGroup)
                         throw Changed("The actual Hold data/segment identity changed.");
                     var extra = c.TargetReference(data, c._owner._noteData, "otherInformations", "System.Collections.Generic.List<System.Single>", 0x20);
-                    var identity = (Address(extra), Address(endLine));
+                    var identity = (Address(extra), endLine);
                     if (_noteSources.TryGetValue(ordinal, out var old) && old != identity) throw Changed("The Hold extra/end-line source identity changed.");
                     _noteSources[ordinal] = identity;
                     if (c.TargetCount(extra, 3) != 3) throw new InvalidDataException("Actual Hold geometry requires all three other-information values.");

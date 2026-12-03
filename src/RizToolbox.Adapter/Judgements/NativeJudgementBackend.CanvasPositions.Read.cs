@@ -22,6 +22,7 @@ internal sealed partial class NativeJudgementBackend
                         _source._core._owner._api.InvokeValueWithPublicationGuarded<NativeVector3>(method.MethodInfo, receiver, VerifyLocal)));
                     VerifyLocal(); return value;
                 }
+                public bool ProvidesGuardedManagedSnapshot => true;
                 public IReadOnlyList<NativeVector3> ReadSnapshot()
                 {
                     VerifySource();
