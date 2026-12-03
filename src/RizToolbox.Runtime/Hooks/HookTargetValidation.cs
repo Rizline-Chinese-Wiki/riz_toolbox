@@ -7,7 +7,7 @@ internal enum ExactHookAbi { InstanceVoid, InstanceEnum32SingleVoid, InstanceRef
     LocalInitializationReference1, LocalProgressPlayBooleanVoid, StaticTimelineTooltipVoid, InstanceBooleanVoid, CoroutineStartReference1, CoroutineFactoryReference0, NativeVoid0,
     OperationVoid0, OperationReference1Void, OperationReference2Void, OperationSingle1Void, InstanceSingleReturn0,
     PlaybackVoid0, PlaybackSingle1Void, PlaybackBoolean1Void, PlaybackDouble1Void, PlaybackPitchSingle1Void, PlaybackReference1Void, PlaybackBooleanReturn0, PlaybackUInt64_1Void,
-    PlaybackIcallSingle1Void }
+    PlaybackIcallSingle1Void, RendererPoolBorrowReference1 }
 internal sealed record VerifiedHookTarget(string Id, IntPtr Address, IntPtr MethodInfo, IntPtr DeclaringClass, ExactHookAbi Abi, IntPtr ReturnClass = default);
 
 /// <summary>Unity 2022 MethodInfo layout is explicit and independently cross-checked against exported metadata APIs.</summary>

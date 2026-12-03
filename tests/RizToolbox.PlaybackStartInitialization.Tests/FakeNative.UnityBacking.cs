@@ -276,7 +276,7 @@ sealed partial class FakeNative
             "UnityEngine.Object" => 0x18,
             "UnityEngine.AudioSource" => checked((uint)UnityFixtureRead(4)),
             "UnityEngine.AudioClip" => checked((uint)UnityFixtureRead(5)),
-            "AssetRefReference<UnityEngine.AudioClip>" => 0x20,
+            "AssetRefReference<UnityEngine.AudioClip>" => _lateWrapperSize,
             "AssetStore.AssetRef<UnityEngine.AudioClip>" => 0x50,
             _ => ProgressResourceClassInstanceSize(cls)
         };

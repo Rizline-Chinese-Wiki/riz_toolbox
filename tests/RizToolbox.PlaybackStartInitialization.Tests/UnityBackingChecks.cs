@@ -72,11 +72,18 @@ internal static partial class StartChecks
                     or "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable"
                     or "unity-backing-destination-initializer-unavailable" or "unity-backing-destination-initializer-dirty"
                     or "unity-backing-destination-initializer-complete" or "unity-backing-late-destination-initializer-unavailable"
-                    or "unity-backing-late-destination-initializer-complete",
+                    or "unity-backing-late-destination-initializer-complete"
+                    or "unity-backing-exhausted-destination" or "unity-backing-exhausted-destination-next-run",
                 "Unity backing validation requires its separately frozen twenty-member owned image and exact mode.");
             using var native = new ConstructorContext(arguments);
             Check(native.Targets.HasUnityBacking && native.Targets.HasProgressResource && native.PhysicalMemberCount == 20,
                 "The Unity-backed profile did not require the source/clip watch and complete physical source group.");
+            if (mode is "unity-backing-exhausted-destination" or "unity-backing-exhausted-destination-next-run")
+            {
+                CheckExhaustedDestinationDoesNotRecapture(native, mode.EndsWith("next-run", StringComparison.Ordinal));
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
+                return 0;
+            }
             if (mode == "unity-backing-late-destination-initializer-complete")
             {
                 CheckLateDestinationInitializerComplete(native);

@@ -47,8 +47,17 @@ internal sealed partial class NativeJudgementBackend
                 || !first.Managers.SequenceEqual(second.Managers) || first.Queues.Length != second.Queues.Length
                 || !first.Queues.Zip(second.Queues).All(pair => pair.First.Same(pair.Second)))
                 throw new InvalidOperationException("The actual sibling or registered TweenManager graph changed across paired reads.");
-            return SeekRendererTweenQueues.Match(child, second.GameObject, Array.AsReadOnly(second.Siblings),
+            var evidence = SeekRendererTweenQueues.Match(child, second.GameObject, Array.AsReadOnly(second.Siblings),
                 Array.AsReadOnly(second.Managers), second.Queues);
+            try
+            {
+                if (conflict.Plan.PoolIndex == 1 && conflict.Plan.Pool == member.Pool && second.Siblings.Length == 2
+                    && conflict.Child is { Dirty: false, TargetComponent: 0 } pooled && pooled.ParentPool == member.Pool
+                    && conflict.PooledChild is { MatchesPooledTransform: true, Prefab.TargetComponent: 0 })
+                    evidence = evidence with { SubsequentChildReturn = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool) };
+            }
+            catch (Exception error) { evidence = evidence with { ChildReturnObservationFailure = error.Message }; }
+            return evidence;
 
             void VerifyConflict()
             {

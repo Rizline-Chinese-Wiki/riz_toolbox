@@ -346,7 +346,8 @@ internal sealed partial class ExactHookBroker
             var timeline = TimelineDeclaration(entry.Target.Abi);
             if (!ReferenceEquals(entry.Engine, engine) || timeline.Rva == 0 && entry.Target.Abi is not (ExactHookAbi.InstanceVoid
                 or ExactHookAbi.InstanceEnum32Void or ExactHookAbi.InstanceEnum32SingleVoid or ExactHookAbi.InstanceInt32SingleVoid
-                or ExactHookAbi.InstanceReferenceReturn0 or ExactHookAbi.InstanceBooleanReturn0 or ExactHookAbi.InstanceBooleanVoid))
+                or ExactHookAbi.InstanceReferenceReturn0 or ExactHookAbi.InstanceBooleanReturn0 or ExactHookAbi.InstanceBooleanVoid
+                or ExactHookAbi.RendererPoolBorrowReference1))
                 throw new UnsupportedSignatureException("Ordinary image evidence requires its actual broker ABI and Dobby owner.");
             var module = IntPtr.Zero;
             byte[]? captured = null;
@@ -361,6 +362,15 @@ internal sealed partial class ExactHookBroker
                 var before = NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address, PrefixLength, module, true, true);
                 captured = before.Bytes;
                 var moved = MatchMovedPrefix(before.Bytes);
+                if (moved is null && entry.Target.Abi == ExactHookAbi.InstanceVoid
+                    && entry.Target.Address == IntPtr.Add(module, StockRendererChildReturnRva)
+                    && RendererBodyHashMatches(before.Bytes.AsSpan(0, StockRendererChildReturnLength), StockRendererChildReturnSha256))
+                    moved = RendererChildReturnMovedPrefix;
+                if (entry.Target.Abi == ExactHookAbi.RendererPoolBorrowReference1
+                    && entry.Target.Address == IntPtr.Add(module, StockRendererPoolBorrowRva)
+                    && RendererBodyHashMatches(NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address,
+                        StockRendererPoolBorrowLength, module, true, true).Bytes, StockRendererPoolBorrowSha256))
+                    moved = RendererPoolBorrowMovedPrefix;
                 if (moved is null)
                 {
                     LogUnavailable(log, entry.Target, module, captured, "Unknown complete relocation prefix"); return null;
@@ -405,6 +415,14 @@ internal sealed partial class ExactHookBroker
             (_installed, _relay) = ProveInstalledBranch(Address, Module, _destination, _before, _movedPrefix.Length);
             VerifyEvidence();
             PublishInstallation(); _committed = true;
+        }
+
+        internal void VerifyPreparedRendererObservation(IntPtr original)
+        {
+            VerifyRegistration(); VerifyMetadata(); _before.Verify(); _detour.Verify();
+            if (!_entry.RendererObservationCommitNotStarted)
+                throw new UnsupportedSignatureException("The optional renderer observation no longer owns its prepared entry.");
+            _ = ProveOriginal(Address, original, _destination, _movedPrefix);
         }
 
         // Shared byte proofs grant no membership. The concrete owner must still
@@ -572,7 +590,7 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("A canonical section splits an ordinary branch write.");
             _installed!.Bytes.AsSpan().CopyTo(expected.Slice(checked((int)relative), PatchLength));
         }
-        internal void VerifyOriginalBody(int length, string sha256)
+        internal void VerifyOriginalBody(int length, string sha256, string source = "InLevel.ProgressControl.Update")
         {
             try
             {
@@ -584,7 +602,7 @@ internal sealed partial class ExactHookBroker
                 _before.Bytes.AsSpan(0, PatchLength).CopyTo(original);
                 var digest = Convert.ToHexString(SHA256.HashData(original));
                 if (!digest.Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new UnsupportedSignatureException("The complete original InLevel.ProgressControl.Update body differs from its fixed profile.");
+                    throw new UnsupportedSignatureException("The complete original " + source + " body differs from its fixed profile.");
                 actual.Verify();
                 Verify();
             }

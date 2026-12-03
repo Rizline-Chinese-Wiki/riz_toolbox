@@ -76,6 +76,7 @@ struct Owner {
     std::uint64_t WatchOrdinal, DirectAudioAttempt;
     bool FreshBlocked;
     std::uint64_t InitializationOrdinal;
+    RtPlaybackDestinationWriterEvidenceV1 DestinationWriters;
     std::uint64_t StartClipCaller;
     std::uint64_t StockStopCallers[2], StockStopMethods[2];
     JournalRow Journal[JournalCount];
@@ -145,6 +146,7 @@ struct Scope {
     bool CallbackActive;
     bool SuppressObserver;
     bool StockStopSeen;
+    std::uint64_t DestinationWriterOrdinal;
     Initialization* InitializerValue;
     ProgressWatch* DestinationWatch;
     std::uint64_t LateDestinationExpectedClip;
@@ -244,12 +246,15 @@ bool BeginLowerPitchWrapperOriginal(Scope* scope);
 void EndLowerPitchWrapperOriginal(Scope* scope, bool abnormal);
 void LowerPitchPhysicalExitLocked(Scope* scope);
 bool CaptureEnginePitchInitializationLocked(Owner* owner, Initialization* value);
+bool EnginePitchInitializerGraphLocked(Owner* owner, const Initialization* value);
 bool EnginePitchRelevantLocked(Owner* owner, void* self, Scope* scope);
 bool EnginePitchChildLocked(Owner* owner, Slot* slot, void* self, void* caller, std::uint64_t arg, Scope* child);
 bool BeginEnginePitchLowerOriginal(Scope* scope);
 void EndEnginePitchLowerOriginal(Scope* scope, bool abnormal);
 void EnginePitchPhysicalExitLocked(Scope* scope);
 bool BeginScheduledOriginal(Scope* scope);
+bool ScheduledEnginePitchBindingMatchesLocked(const Owner* owner);
+bool ScheduledEnginePlayCacheMatchesLocked(const Owner* owner, bool resolved);
 void EndScheduledOriginal(Scope* scope, bool abnormal);
 bool ScheduledEnginePitchChildLocked(Owner* owner, Slot* slot, void* self, void* caller,
     std::uint64_t arg, const Scope* child);
@@ -306,6 +311,84 @@ bool ReadFinalGraph(Initialization* value) {
         if (!info.player) value->Info.player = player;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* value) {
+    auto& evidence = owner->DestinationWriters;
+    evidence = {1, sizeof(evidence), RtDestinationWriterTracked};
+    evidence.OwnerEpoch = owner->Epoch;
+    evidence.InitializerOrdinal = value->Info.ordinal;
+    evidence.FinalSequence = value->Info.finalSequence;
+    evidence.BaselineWriter = value->Info.writer;
+    evidence.BaselineSource = value->Info.sourceFence;
+    evidence.BaselineScheduling = value->Info.scheduling;
+    evidence.OwnerThread = owner->Thread;
+}
+std::uint32_t DestinationWriterReceiverLocked(Owner* owner, const Initialization* value, const Scope* scope) {
+    const auto& frame = scope->Frame;
+    if (frame.ThreadId != owner->Thread || owner->Flags != RtSourceArmed || owner->Faults) return RtDestinationWriterUnattributed;
+    if (frame.Role == RtSourceEngineSetPitch) {
+        const auto& association = scope->EnginePitchAssociation;
+        if (association.State != 1 || association.OwnerEpoch != owner->Epoch) return RtDestinationWriterUnattributed;
+        if (association.Kind == 3 && association.Receipt == reinterpret_cast<std::uint64_t>(value)
+            && association.Ordinal == value->Info.ordinal && association.Wrapper == value->Info.source
+            && association.NativeSelf == value->EnginePitchSourceNative) return RtDestinationWriterBacking;
+        if ((association.Kind == 1 || association.Kind == 2) && association.Wrapper != value->Info.source)
+            return RtDestinationWriterOtherBacking;
+        return RtDestinationWriterUnattributed;
+    }
+    if (!value->EnginePitchIdentity || frame.Self != value->Info.source || !EnginePitchInitializerGraphLocked(owner, value))
+        return RtDestinationWriterUnattributed;
+    DestinationUnityIdentity backing{};
+    return ReadDestinationUnityIdentityLocked(owner, frame.Self, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass), &backing)
+        && backing.Native == value->EnginePitchSourceNative && backing.InstanceId == value->EnginePitchSourceId
+        ? RtDestinationWriterWrapper : RtDestinationWriterUnattributed;
+}
+void RecordDestinationWriterEntryLocked(Owner* owner, Scope* scope) {
+    const auto* value = owner->Initializer;
+    auto& evidence = owner->DestinationWriters;
+    if (!owner->FreshBlocked || !value || value->Info.phase != 4 || !evidence.InitializerOrdinal
+        || value->Info.ordinal != evidence.InitializerOrdinal) return;
+    if (evidence.Count == RtDestinationWriterCapacity) { evidence.Flags |= RtDestinationWriterOverflow; return; }
+
+    scope->DestinationWriterOrdinal = evidence.InitializerOrdinal;
+    const auto& frame = scope->Frame;
+    auto& row = evidence.Rows[evidence.Count++];
+    row.Sequence = frame.Sequence;
+    row.Writer = owner->Writer;
+    row.Source = owner->Source;
+    row.Scheduling = owner->Scheduling;
+    row.Role = frame.Role;
+    row.Slot = frame.Slot;
+    row.Thread = frame.ThreadId;
+    row.Receiver = DestinationWriterReceiverLocked(owner, value, scope);
+    if (frame.ThreadId != owner->Thread) row.Flags |= RtDestinationWriterWrongThread;
+    if (frame.Role == RtSourceEngineSetPitch && owner->ScheduledEnginePitchEnabled
+        && frame.Caller == reinterpret_cast<std::uint64_t>(owner->ScheduledEnginePitchCaller)
+        && ScheduledEnginePitchBindingMatchesLocked(owner) && ScheduledEnginePlayCacheMatchesLocked(owner, true))
+        row.Flags |= RtDestinationWriterScheduledCallsite;
+    const auto* parent = scope->Parent;
+    if (!parent || parent->OwnerValue != owner) return;
+    row.ParentSequence = parent->Frame.Sequence;
+    row.ParentWriter = parent->Frame.WriterSequence;
+    row.ParentRole = parent->Frame.Role;
+    row.ParentSlot = parent->Frame.Slot;
+    if (parent->CallbackActive) row.Flags |= RtDestinationWriterParentInObserver;
+    if (owner->ScheduledEnginePitchEnabled && parent->Frame.Role == RtSourcePlayScheduled
+        && parent->SlotValue == &slots[owner->ScheduledEnginePitchSlot]) row.Flags |= RtDestinationWriterScheduledParent;
+}
+void RecordDestinationWriterExitLocked(Owner* owner, const Scope* scope) {
+    auto& evidence = owner->DestinationWriters;
+    if (!scope->DestinationWriterOrdinal || scope->DestinationWriterOrdinal != evidence.InitializerOrdinal) return;
+    const auto& frame = scope->Frame;
+    for (std::uint32_t i = 0; i < evidence.Count; ++i) {
+        auto& row = evidence.Rows[i];
+        if (row.Sequence != frame.Sequence) continue;
+        if (frame.Flags & RtSourceAbnormalFlag) row.Outcome = RtDestinationWriterAbnormal;
+        else if ((frame.Flags | owner->Flags) & (RtSourceUnknown | RtSourceWithdrawn)) row.Outcome = RtDestinationWriterUnknown;
+        else if (frame.Flags & RtSourceReturnedFlag) row.Outcome = RtDestinationWriterReturned;
+        else row.Outcome = RtDestinationWriterUnknown;
+        return;
+    }
 }
 void InitializationEnter(Owner* owner, Scope* scope) {
     auto& frame = scope->Frame;
@@ -422,6 +505,7 @@ void InitializationExit(Owner* owner, const Scope* scope) {
             value->Info.phase = 5;
         }
         value->Info.writer = owner->Writer; value->Info.sourceFence = owner->Source; value->Info.scheduling = owner->Scheduling;
+        if (value->Info.phase == 4 && value->DestinationWatch) BeginDestinationWriterEvidenceLocked(owner, value);
     }
 }
 
@@ -514,7 +598,11 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
     else if (!scope->LowerPitchChild && !scope->EnginePitchChild && !scope->LowerTimeChild) {
         auto* fence = slot->Role == RtSourceSetPitch || slot->Role == RtSourceLowerSetPitch || enginePitch ? &owner->Writer
             : (slot->Role == RtSourceSetClip || slot->Role == RtSourceProgressMusicPlayer || slot->Role == RtSourceProgressStartMoveNext || slot->Role == RtSourcePlayerConstructor) ? &owner->Source : &owner->Scheduling;
-        if (*fence == UINT64_MAX) FaultLocked(owner); else ++*fence;
+        if (*fence == UINT64_MAX) FaultLocked(owner);
+        else {
+            ++*fence;
+            if (fence == &owner->Writer) RecordDestinationWriterEntryLocked(owner, scope);
+        }
     }
     if ((slot->Role == RtSourceLowerSetPitch && !scope->LowerPitchChild) || (enginePitch && !scope->EnginePitchChild)) InvalidateLowerPitchLocked(owner, scope);
     InvalidateAudioInterruptionLocked(owner, scope, beforeWriter, beforeSource, beforeScheduling);
@@ -630,6 +718,7 @@ void Exit(Scope* scope, bool abnormal) {
     EnginePitchPhysicalExitLocked(scope);
     LowerTimePhysicalExitLocked(scope);
     if (scope->Frame.Role != RtSourceLowerSetPitch && scope->Frame.Role != RtSourceEngineSetPitch && scope->Frame.Role != RtSourceLowerSetTime) InitializationExit(owner, scope);
+    RecordDestinationWriterExitLocked(owner, scope);
     if (scope->JournalIndex != UINT32_MAX) {
         auto& row = owner->Journal[scope->JournalIndex]; row.Frame = scope->Frame; row.State = 2;
     }

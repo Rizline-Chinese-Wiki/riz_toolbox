@@ -69,6 +69,43 @@ struct RtPlaybackSourceInfo {
 static_assert(sizeof(RtPlaybackSourceFrame) == 168, "Source frame wire size");
 static_assert(sizeof(RtPlaybackSourceInfo) == 136, "Source info wire size");
 
+enum RtPlaybackDestinationWriterEvidenceFlags : std::uint32_t {
+    RtDestinationWriterTracked = 1, RtDestinationWriterOverflow = 2, RtDestinationWriterIncomplete = 4
+};
+enum RtPlaybackDestinationWriterReceiver : std::uint32_t {
+    RtDestinationWriterUnattributed = 0, RtDestinationWriterWrapper = 1,
+    RtDestinationWriterBacking = 2, RtDestinationWriterOtherBacking = 3
+};
+enum RtPlaybackDestinationWriterOutcome : std::uint32_t {
+    RtDestinationWriterInFlight = 0, RtDestinationWriterReturned = 1,
+    RtDestinationWriterAbnormal = 2, RtDestinationWriterUnknown = 3
+};
+enum RtPlaybackDestinationWriterRowFlags : std::uint32_t {
+    RtDestinationWriterParentInObserver = 1, RtDestinationWriterScheduledCallsite = 2,
+    RtDestinationWriterScheduledParent = 4, RtDestinationWriterWrongThread = 8
+};
+constexpr std::uint32_t RtDestinationWriterCapacity = 8;
+#pragma pack(push, 8)
+struct RtPlaybackDestinationWriterRowV1 {
+    std::uint64_t Sequence, ParentSequence, Writer, Source, Scheduling, ParentWriter;
+    std::uint32_t Role, Slot, Receiver, ParentRole, Thread, ParentSlot, Outcome, Flags;
+};
+struct RtPlaybackDestinationWriterEvidenceV1 {
+    std::uint32_t Version, Size, Flags, Count;
+    std::uint64_t OwnerEpoch, InitializerOrdinal, FinalSequence;
+    std::uint64_t BaselineWriter, CurrentWriter, BaselineSource, CurrentSource, BaselineScheduling, CurrentScheduling;
+    std::uint32_t OwnerThread, Reserved;
+    RtPlaybackDestinationWriterRowV1 Rows[RtDestinationWriterCapacity];
+};
+#pragma pack(pop)
+static_assert(sizeof(RtPlaybackDestinationWriterRowV1) == 80, "Destination writer row V1 wire size");
+static_assert(offsetof(RtPlaybackDestinationWriterEvidenceV1, Rows) == 96
+    && sizeof(RtPlaybackDestinationWriterEvidenceV1) == 736, "Destination writer evidence V1 wire size");
+// Exact capture result plus a private diagnostic snapshot from the same lock.
+// Receiver classifies live rooted identity; the snapshot carries no object addresses or authority.
+RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV3(void* owner, void* rootedProgress,
+    void** receipt, const char** reason, RtPlaybackDestinationWriterEvidenceV1* evidence);
+
 using RtPlaybackSourceObserver = void(__cdecl*)(void*, const RtPlaybackSourceFrame*);
 using RtPlaybackProgressPlayEnter = std::uintptr_t(__cdecl*)(void*, void*, std::uint32_t, void*, void*, std::uint64_t);
 using RtPlaybackProgressPlayExit = void(__cdecl*)(void*, void*, std::uint32_t, void*, void*, std::uint64_t, std::uintptr_t, std::uint32_t);

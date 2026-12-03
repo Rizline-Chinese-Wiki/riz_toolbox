@@ -24,6 +24,13 @@ internal sealed partial class NativeRuntime
             if(parameters.Length!=0||returns.Kind!=NativeValueKind.Reference||returns.ByRef||returns.Class==IntPtr.Zero)
                 throw new UnsupportedSignatureException("Reference-return hook requires exactly one verified object return and no arguments.");
         }
+        else if (abi == ExactHookAbi.RendererPoolBorrowReference1)
+        {
+            if (parameters.Length != 1 || returns is not { Name: "InLevel.EasyPoolChild", Kind: NativeValueKind.Reference, ByRef: false }
+                || returns.Class == IntPtr.Zero || Describe(_parameterType(method, 0)) is not
+                    { Name: "UnityEngine.Transform", Kind: NativeValueKind.Reference, ByRef: false })
+                throw new UnsupportedSignatureException("Renderer borrowing requires the exact child return and Transform argument.");
+        }
         else if (abi is ExactHookAbi.InstanceBooleanReturn0 or ExactHookAbi.PlaybackBooleanReturn0)
         {
             if (parameters.Length != 0 || returns.Kind != NativeValueKind.Boolean || returns.ByRef || returns.Size != 1)
@@ -57,7 +64,7 @@ internal sealed partial class NativeRuntime
         var layout = Marshal.PtrToStructure<HookTargetValidation.MethodInfo2022>(method);
         HookTargetValidation.ValidateMetadata(layout, _methodName(method), _methodClass(method), _returnType(method), _methodFlags(method, out _), _parameterCount(method), expected);
         HookTargetValidation.VerifyExecutable(expected, module);
-        return new(id, expected, method, declaringClass, abi,abi==ExactHookAbi.InstanceReferenceReturn0?returns.Class:IntPtr.Zero);
+        return new(id, expected, method, declaringClass, abi,abi is ExactHookAbi.InstanceReferenceReturn0 or ExactHookAbi.RendererPoolBorrowReference1 ? returns.Class : IntPtr.Zero);
     }
 
     /// <summary>The reference-return broker uses this for both original and replacement results before any managed transform runs.</summary>

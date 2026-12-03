@@ -51,6 +51,8 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     public IntPtr AppearMethod { get; }
     public IntPtr DisappearMethod { get; }
     internal IntPtr SendRendererEventMethod { get; }
+    internal IntPtr ChildReturnMethod { get; }
+    internal IntPtr PoolBorrowMethod { get; }
     internal IntPtr Module => _module;
 
     internal NativeSeekRendererProfile(NativeRuntime api, ISeekChartNativeProfile chartProfile,
@@ -114,13 +116,13 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
         AppearMethod = Bind(NoteClass, "Appear", "System.Void", 0x3fcdc0);
         DisappearMethod = Bind(NoteClass, "Disappear", "System.Void", 0x3fceb0);
         SendRendererEventMethod = Bind(NoteClass, "SendRendererEvent", "System.Void", 0x3fcf70, "System.Int32");
-        Bind(PoolClass, "GetItem", "InLevel.EasyPoolChild", 0x3e57a0, "UnityEngine.Transform");
+        PoolBorrowMethod = Bind(PoolClass, "GetItem", "InLevel.EasyPoolChild", ExactHookBroker.StockRendererPoolBorrowRva, "UnityEngine.Transform");
         Bind(PoolClass, "ReturnToPool", "System.Void", 0x3e5d20, "InLevel.EasyPoolChild");
         Bind(PoolClass, "Start", "System.Void", 0x3e5f10);
         Bind(PoolClass, "LateUpdate", "System.Void", 0x3e5aa0);
         Bind(ChildClass, "Reset", "System.Void", 0x3f7c00);
         Bind(ChildClass, "StartTrigger", "System.Void", 0x3f7d20, "System.Int32");
-        Bind(ChildClass, "ReturnToPool", "System.Void", 0x3f7ce0);
+        ChildReturnMethod = Bind(ChildClass, "ReturnToPool", "System.Void", ExactHookBroker.StockRendererChildReturnRva);
         Bind(ChildClass, "SetDirty", "System.Void", 0x3f7d10);
         Bind(ChildClass, "OffsetTrigger", "System.Collections.IEnumerator", 0x3f7b80, "System.Int32");
         Bind(offset, "MoveNext", "System.Boolean", 0x403d40);
@@ -194,6 +196,12 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
             foreach (var body in Bodies)
             {
                 var address = IntPtr.Add(_module, body.Rva);
+                if (body.Rva == ExactHookBroker.StockRendererPoolBorrowRva
+                    && ExactHookBroker.TryVerifyRendererPoolBorrowBody(_module, PoolBorrowMethod, PoolClass, ChildClass))
+                    continue;
+                if (body.Rva == ExactHookBroker.StockRendererChildReturnRva
+                    && ExactHookBroker.TryVerifyRendererChildReturnBody(_module, ChildReturnMethod, ChildClass))
+                    continue;
                 if (body.Rva == 0x153d380 && _coroutineStart is not null)
                 {
                     // The actual installed Start observer proves its exact live
@@ -234,13 +242,15 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
         new("NoteInformation.Appear", 0x3fcdc0, 240, "2d81789ec15171d3fe889383dc985f9c9ab23cf828da1e8692394ac2ddfa6334"),
         new("NoteInformation.Disappear", 0x3fceb0, 192, "ba8e0a2ed2e06049734477c36523af49be3c77a3d6e9ee0d80a566b70b7e40d1"),
         new("NoteInformation.SendRendererEvent", 0x3fcf70, 160, "a801199c38e7975bc74ab9c30815a74b4d7b1d7febf5ce697c17e9d79be71929"),
-        new("EasyPool.GetItem", 0x3e57a0, 768, "d792371fe7cd6ce7995ac1498abc079a8dbd47f29b9ac9451c84d41eeb056958"),
+        new("EasyPool.GetItem", ExactHookBroker.StockRendererPoolBorrowRva,
+            ExactHookBroker.StockRendererPoolBorrowLength, ExactHookBroker.StockRendererPoolBorrowSha256),
         new("EasyPool.ReturnToPool", 0x3e5d20, 496, "1426b37df64c476786e627d837d01ef937a4963dfe02859fb05926bd973f39f5"),
         new("EasyPool.Start", 0x3e5f10, 320, "ae556d146e76dff53ac549b1a3697f371dd8231f99e1020d5b45116119fa1850"),
         new("EasyPool.LateUpdate", 0x3e5aa0, 640, "31f075f4ebe00544f2c220108e42ffc3acd95714ddaeba550780f91fcfcc4aff"),
         new("EasyPoolChild.Reset", 0x3f7c00, 224, "78021c382e7119117b8d95e2cea8ab22f5cf24303280e0c3acfee3863afd0125"),
         new("EasyPoolChild.StartTrigger", 0x3f7d20, 288, "20d367bdcc748b34ece1636bfc4b910743cef2b99495c4742c4d441e2ef69847"),
-        new("EasyPoolChild.ReturnToPool", 0x3f7ce0, 48, "b4a6d042e9b8f9437dd33c5c8a96abfb8c34cec230e8646e23e17433648bc43d"),
+        new("EasyPoolChild.ReturnToPool", ExactHookBroker.StockRendererChildReturnRva,
+            ExactHookBroker.StockRendererChildReturnLength, ExactHookBroker.StockRendererChildReturnSha256),
         new("EasyPoolChild.SetDirty", 0x3f7d10, 16, "106b55a152383dc6fe499560c29d8dcd11c085e831951cce148f4629e8428c4c"),
         new("EasyPoolChild.OffsetTrigger", 0x3f7b80, 128, "d71ba48bc603a83b8575a4a9662aff6ae92503aca32a4ef44d5fbb3c8ff07457"),
         new("OffsetTrigger.MoveNext", 0x403d40, 288, "575a9b4a85ca6e289f37606fe431e382e013c6ff1d841c6e34617d6ff7efb2d4"),

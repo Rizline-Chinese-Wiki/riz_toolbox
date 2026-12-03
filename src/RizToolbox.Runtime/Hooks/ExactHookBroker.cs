@@ -191,6 +191,8 @@ internal sealed partial class ExactHookBroker
             or ExactHookAbi.PlaybackDouble1Void or ExactHookAbi.PlaybackPitchSingle1Void or ExactHookAbi.PlaybackReference1Void or ExactHookAbi.PlaybackUInt64_1Void
             or ExactHookAbi.PlaybackIcallSingle1Void)
             throw new UnsupportedSignatureException("Static Timeline hooks require the sealed internal progress isolation binding.");
+        if (target.Abi == ExactHookAbi.RendererPoolBorrowReference1)
+            throw new UnsupportedSignatureException("Renderer borrowing requires the internal read-only physical observation binding.");
         if(target.Abi==ExactHookAbi.InstanceReferenceReturn0)throw new UnsupportedSignatureException("Reference-return hooks require the internal rooted result binding.");
         if(target.Abi==ExactHookAbi.InstanceBooleanReturn0)throw new UnsupportedSignatureException("Boolean-return hooks require the internal retained observation binding.");
         if(target.Abi==ExactHookAbi.InstanceBooleanVoid)throw new UnsupportedSignatureException("Boolean-argument hooks require the internal retained observation binding.");

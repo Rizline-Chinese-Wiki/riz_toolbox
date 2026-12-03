@@ -215,6 +215,15 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     SetStage(NativePlaybackStockHostStage.WaitingForSuccessorRun, _transitionError.Message);
                     return;
                 }
+                if (idleRoute.ExhaustedDestinationStartReason(idleObserved) is { } exhaustedReason)
+                {
+                    if (Stage != NativePlaybackStockHostStage.TransitionUnavailable || _transitionError?.Message != exhaustedReason)
+                    {
+                        _transitionError = new(ErrorCode.OperationUnsupported, exhaustedReason);
+                        SetStage(NativePlaybackStockHostStage.TransitionUnavailable, exhaustedReason);
+                    }
+                    return;
+                }
                 if (ReferenceEquals(idleObserved, _transitionIdleRun) && _transitionIdleHint is { } idleHint
                     && idleHint.StillCurrent(idleRoute)
                     && _finalInitializerReturns == _transitionIdleFinalInitializerReturns)

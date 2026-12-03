@@ -19,7 +19,11 @@ internal sealed record SeekRendererTweenQueueOccurrence(long Manager, SeekRender
     long Tween, int Slot, bool WithinLogicalCount);
 
 internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObject, IReadOnlyList<long> Siblings,
-    IReadOnlyList<long> RegisteredManagers, IReadOnlyList<SeekRendererTweenQueueOccurrence> Occurrences);
+    IReadOnlyList<long> RegisteredManagers, IReadOnlyList<SeekRendererTweenQueueOccurrence> Occurrences)
+{
+    internal SeekRendererReturnOccurrence? SubsequentChildReturn { get; init; }
+    internal string? ChildReturnObservationFailure { get; init; }
+}
 
 internal static class SeekRendererTweenQueues
 {
@@ -61,6 +65,14 @@ internal static class SeekRendererTweenQueues
             if (evidence.Occurrences.FirstOrDefault() is { } first)
                 detail += $", firstTween=0x{first.Tween:x}, firstTweenManager=0x{first.Manager:x}, firstTweenQueue={first.Kind}, firstTweenSlot={first.Slot}"
                     + $", firstTweenWithinLogicalCount={first.WithinLogicalCount}";
+            if (evidence.SubsequentChildReturn is { } observedReturn)
+            {
+                detail += $", subsequentChildReturnCalls={observedReturn.CompletedCalls}";
+                if (observedReturn.ReturnedBorrowOrdinal is { } ordinal)
+                    detail += $", returnedBorrowOrdinal={ordinal}";
+            }
+            if (evidence.ChildReturnObservationFailure is { } returnFailure)
+                detail += ", childReturnObservationUnavailable=" + returnFailure;
         }
         catch (Exception error) { observationFailure = error; detail = $"tweenQueueObservationUnavailable={error.Message}"; }
 
