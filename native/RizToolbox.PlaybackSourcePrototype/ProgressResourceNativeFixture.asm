@@ -2,9 +2,11 @@ option casemap:none
 EXTERN ResourceBarrierOriginal:PROC
 EXTERN ResourceResolveReference:PROC
 EXTERN ResourceSetClipEntry:QWORD
+EXTERN ResourceEnginePitchEntry:QWORD
 EXTERN ResourceClipMode:DWORD
 PUBLIC ResourceClipLeaf, ResourceSetClipTarget, ResourceStartOriginal, ResourceClipReturned
 PUBLIC ResourceLowerPitchTarget, ResourceEnginePitchTarget, ResourceEnginePitchReturned
+PUBLIC ResourceScheduledOriginal, ResourceScheduledEngineReturned
 .code
 ALIGN 16
 ; Exact owned 13-byte +30 store, +8 E9 GC-barrier-shaped continuation.
@@ -29,8 +31,21 @@ ResourceEnginePitchReturned LABEL BYTE
 ResourceLowerPitchTarget ENDP
 ALIGN 16
 ResourceEnginePitchTarget PROC
-    ret
+    jmp qword ptr [ResourceEnginePitchEntry]
 ResourceEnginePitchTarget ENDP
+ALIGN 16
+ResourceScheduledOriginal PROC FRAME
+    sub rsp,28h
+    .allocstack 28h
+    .endprolog
+    mov rcx,qword ptr [rcx+10h]
+    mov eax,3f800000h
+    movd xmm1,eax
+    call ResourceEnginePitchTarget
+ResourceScheduledEngineReturned LABEL BYTE
+    add rsp,28h
+    ret
+ResourceScheduledOriginal ENDP
 ALIGN 16
 ResourceStartOriginal PROC FRAME
     push rbx

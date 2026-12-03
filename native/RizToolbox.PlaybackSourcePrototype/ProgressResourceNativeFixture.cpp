@@ -14,10 +14,13 @@ void __cdecl ResourceClipLeaf(void*, void*, void*);
 void __cdecl ResourceSetClipTarget(void*, void*, void*);
 void __cdecl ResourceLowerPitchTarget(void*, float);
 void __cdecl ResourceEnginePitchTarget(void*, float);
+void __cdecl ResourceScheduledOriginal(void*, double, void*);
 std::uint8_t __cdecl ResourceStartOriginal(void*, void*);
 extern const unsigned char ResourceClipReturned;
 extern const unsigned char ResourceEnginePitchReturned;
+extern const unsigned char ResourceScheduledEngineReturned;
 void* ResourceSetClipEntry{};
+void* ResourceEnginePitchEntry{};
 std::uint32_t ResourceClipMode{};
 }
 namespace {
@@ -78,6 +81,8 @@ using RefEntry = void(__cdecl*)(void*, void*, void*);
 using BoolEntry = void(__cdecl*)(void*, unsigned char, void*);
 using StartEntry = std::uint8_t(__cdecl*)(void*, void*);
 using PitchEntry = void(__cdecl*)(void*, float, void*);
+using EnginePitchEntry = void(__cdecl*)(void*, float);
+using ScheduledEntry = void(__cdecl*)(void*, double, void*);
 using BindGate = void*(__cdecl*)(void*, RizLogicalCommit, void*);
 using LogicalAction = std::uint32_t(__cdecl*)(void*, std::uint32_t, void*);
 using ConfigureInitialization = int(__cdecl*)(void*, void*);
@@ -87,6 +92,13 @@ HMODULE library{};
 void* owner{}; void* gate{}; void* progressReceipt{}; void* hostReceipt{}; void* playerReceipt{};
 void* futureTicket{}; void* initializationTicket{};
 RefEntry clipEntry{}; BoolEntry playEntry{}; StartEntry startEntry{}; PitchEntry pitchEntry{};
+EnginePitchEntry enginePitchEntry{};
+ScheduledEntry scheduledEntry{};
+decltype(&RtPlaybackSourceCaptureCompletedInitializerV3) captureWriterEvidence{};
+bool writerThrows{}, writerObserverReentry{};
+unsigned writerCalls{};
+bool destinationWriterMode{};
+RtPlaybackSourceFrame unjournaledWriter{};
 decltype(&RtPlaybackSourceConfigure) configure;
 decltype(&RtPlaybackSourceSetArmed) setArmed;
 decltype(&RtPlaybackSourceReadOwner) readOwner;
@@ -128,7 +140,7 @@ unsigned responsibilityTlsChecks{}, responsibilityWorkerReceipts{}, responsibili
 std::uint64_t lastObservedToken{};
 std::uint64_t playSequence{};
 RtPlaybackSourceFrame frames[272]{}; unsigned frameCount{};
-unsigned char targets[7]{};
+unsigned char targets[10]{};
 RtPlaybackSourceInfo Health() { RtPlaybackSourceInfo info{}; CHECK(readOwner(owner, &info) == 1); return info; }
 RtPlaybackProgressResourceInfoV1 Resource(void* receipt = nullptr) {
     RtPlaybackProgressResourceInfoV1 info{1, sizeof(info)};
@@ -179,7 +191,10 @@ void __cdecl OriginalSetClip(void* self, void* value, void* method) {
 }
 void __cdecl OriginalPitch(void* self, float value, void*) { ++pitches; static_cast<Audio*>(self)->Pitch = value; }
 void __cdecl OriginalLowerPitch(void* self, float value) { static_cast<Audio*>(self)->Pitch = value; }
-void __cdecl OriginalEnginePitch(void* self, float value) { *static_cast<float*>(self) = value; }
+void __cdecl OriginalEnginePitch(void*, float) {
+    ++writerCalls;
+    if (writerThrows) RaiseException(0xe0423022u, 0, 0, nullptr);
+}
 void __cdecl OriginalPlay(void*, unsigned char, void*) {
     if (!nestedPlay) return;
     const auto previous = Health();
@@ -192,6 +207,16 @@ void __cdecl OriginalPlay(void*, unsigned char, void*) {
 void Observe(void*, const RtPlaybackSourceFrame* frame) {
     CHECK(frame && frame->Version == 4 && frame->Size == 168);
     if (!frame) return;
+    if (writerObserverReentry && frame->Role == RtSourceEngineSetPitch && frame->Stage == RtSourceBefore) {
+        writerObserverReentry = false;
+        RtPlaybackDestinationWriterEvidenceV1 during{1, sizeof(during)};
+        void* captured = nullptr;
+        const char* reason = nullptr;
+        CHECK(captureWriterEvidence(owner, &destination, &captured, &reason, &during) == 8 && !captured && !reason
+            && during.Count == 1 && during.Flags == (RtDestinationWriterTracked | RtDestinationWriterIncomplete)
+            && during.Rows[0].Sequence == frame->Sequence && during.Rows[0].Outcome == RtDestinationWriterInFlight);
+        enginePitchEntry(&destinationSourceId, 1.0f);
+    }
     if (responsibilityChecks) {
         RtPlaybackSourceFrame current{};
         CHECK(readCurrent(frame->Kind, frame->Slot, &current) == 1);
@@ -212,7 +237,10 @@ void Observe(void*, const RtPlaybackSourceFrame* frame) {
     }
     if (frame->Stage == RtSourceBefore) {
         lastObservedToken = frame->Token;
-        ++observed; CHECK(frameCount < 272); if (frameCount < 272) frames[frameCount++] = *frame;
+        ++observed;
+        if (!destinationWriterMode || (frame->Flags & (RtSourceArmed | RtSourceInitializationResponsibilityFlag))) {
+            CHECK(frameCount < 272); if (frameCount < 272) frames[frameCount++] = *frame;
+        } else if (frame->Role == RtSourceSetPitch || frame->Role == RtSourceLowerSetPitch) unjournaledWriter = *frame;
         if (frame->Role == RtSourceProgressClip) {
             ++resourceCallbacks;
             const auto* actualProgress = destinationMode ? &destination : &progress;
@@ -357,6 +385,18 @@ void Setup(bool host) {
         CHECK(Symbol<decltype(&RtPlaybackSourceConfigureLowerPitch)>("RtPlaybackSourceConfigureLowerPitch")(owner, 6, 7) == 1);
         CHECK(Symbol<decltype(&RtPlaybackSourceConfigureEnginePitch)>("RtPlaybackSourceConfigureEnginePitch")(
             owner, 7, 8, const_cast<unsigned char*>(&ResourceEnginePitchReturned)) == 1);
+        enginePitchEntry = reinterpret_cast<EnginePitchEntry>(entry(RtSourceIcallSingle1, 8));
+        ResourceEnginePitchEntry = reinterpret_cast<void*>(enginePitchEntry);
+        CHECK(configure(owner, RtSourceDouble1, 9, RtSourcePlayScheduled, &targets[9],
+            reinterpret_cast<void*>(&ResourceScheduledOriginal)) == 1);
+        static auto playCache = &ResourceScheduledOriginal;
+        const auto callReturn = const_cast<unsigned char*>(&ResourceScheduledEngineReturned);
+        const auto reapply = reinterpret_cast<void*>(&ResourceScheduledOriginal);
+        const auto reapplyLength = reinterpret_cast<std::uintptr_t>(callReturn) - reinterpret_cast<std::uintptr_t>(reapply);
+        CHECK(Symbol<decltype(&RtPlaybackSourceConfigureScheduledEnginePitch)>("RtPlaybackSourceConfigureScheduledEnginePitch")(
+            owner, 9, 8, callReturn, reapply, static_cast<std::uint32_t>(reapplyLength),
+            &playCache, reinterpret_cast<void*>(&ResourceScheduledOriginal)) == 1);
+        scheduledEntry = reinterpret_cast<ScheduledEntry>(entry(RtSourceDouble1, 9));
     }
     CHECK(setArmed(owner, Health().OwnerEpoch, 1) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigurePlayerWatch)>("RtPlaybackSourceConfigurePlayerWatch")(owner, &playerClass, &audioClass) == 1);
@@ -399,6 +439,89 @@ bool CallDestinationStateOneCatch() {
     __try { CHECK(startEntry(&destinationStart, &startClass) == 0); return false; }
     __except (GetExceptionCode() == 0xe0423021u ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return true; }
 }
+bool CallWriterCatch() {
+    __try { enginePitchEntry(&destinationSourceId, 1.0f); return false; }
+    __except (GetExceptionCode() == 0xe0423022u ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return true; }
+}
+DWORD WINAPI DestinationWriterWorker(void*) {
+    enginePitchEntry(&destinationSourceId, 1.0f);
+    return 0;
+}
+void DestinationWriterChecks(const char* mode, void* completed, const RizPlaybackInitializationInfoV2& info) {
+    captureWriterEvidence = Symbol<decltype(captureWriterEvidence)>("RtPlaybackSourceCaptureCompletedInitializerV3");
+    RtPlaybackDestinationWriterEvidenceV1 evidence{2, sizeof(evidence)};
+    void* selected = nullptr;
+    const char* reason = nullptr;
+    CHECK(captureWriterEvidence(owner, &destination, &selected, &reason, &evidence) == 1 && !selected && !reason);
+    evidence.Version = 1;
+    CHECK(captureWriterEvidence(owner, &progress, &selected, &reason, &evidence) != 0 && !selected && !evidence.Flags);
+    CHECK(captureWriterEvidence(owner, &destination, &selected, &reason, &evidence) == 0 && selected == completed && !reason
+        && evidence.Flags == RtDestinationWriterTracked && evidence.Count == 0 && evidence.OwnerEpoch == info.ownerEpoch
+        && evidence.InitializerOrdinal == info.ordinal && evidence.FinalSequence == info.finalSequence
+        && evidence.BaselineWriter == info.writer && evidence.CurrentWriter == info.writer
+        && evidence.BaselineSource == info.sourceFence && evidence.CurrentSource == info.sourceFence
+        && evidence.BaselineScheduling == info.scheduling && evidence.CurrentScheduling == info.scheduling);
+    const bool overflow = std::strstr(mode, "overflow") != nullptr;
+    const bool reenter = std::strstr(mode, "nested") != nullptr;
+    const bool wrongThread = std::strstr(mode, "foreign-thread") != nullptr;
+    const bool throws = std::strstr(mode, "throws") != nullptr;
+    const bool scheduled = std::strstr(mode, "scheduled") != nullptr;
+    const bool lower = std::strstr(mode, "lower") != nullptr;
+    if (wrongThread) RunWorker(DestinationWriterWorker);
+    else if (!destinationEnginePitch) pitchEntry(&destinationAudio, 1.0f, nullptr);
+    else if (scheduled) scheduledEntry(&destinationAudio, 20.0, nullptr);
+    else if (lower) {
+        const auto entry = Symbol<decltype(&RtPlaybackSourceGetEntry)>("RtPlaybackSourceGetEntry");
+        reinterpret_cast<EnginePitchEntry>(entry(RtSourceIcallSingle1, 7))(&destinationAudio, 1.0f);
+    }
+    else {
+        // The same-value write to a foreign backing is forwarded transparently
+        // and must never count toward the scoped source's Writer fence.
+        int unrelatedBacking = 31;
+        enginePitchEntry(&unrelatedBacking, 1.0f);
+        CHECK(Health().WriterSequence == info.writer);
+        writerObserverReentry = reenter;
+        writerThrows = throws;
+        for (unsigned i = 0; i < (overflow ? 9u : 1u); ++i) CHECK(CallWriterCatch() == throws);
+    }
+    const auto expectedCount = overflow ? 8u : reenter ? 2u : 1u;
+    const auto expectedDelta = expectedCount + (overflow ? 1u : 0u);
+    CHECK(writerCalls == (!destinationEnginePitch || lower ? 0u : expectedDelta + (!scheduled && !wrongThread ? 1u : 0u)));
+    const auto beforeCapture = Health();
+    const auto status = captureWriterEvidence(owner, &destination, &selected, &reason, &evidence);
+    CHECK(!selected && (wrongThread || throws ? status == 3 && !reason
+        : status == 6 && reason && std::strcmp(reason, "writer-fence") == 0));
+    using CaptureWithReason = std::uint32_t(__cdecl*)(void*, void*, void**, const char**);
+    const auto captureWithReason = Symbol<CaptureWithReason>("RtPlaybackSourceCaptureCompletedInitializerV2");
+    CHECK(captureWithReason(owner, &destination, &selected, &reason) == status && !selected && Same(beforeCapture, Health()));
+    CHECK(evidence.Flags == (RtDestinationWriterTracked | (overflow ? RtDestinationWriterOverflow | RtDestinationWriterIncomplete : 0))
+        && evidence.Count == expectedCount && evidence.CurrentWriter == info.writer + expectedDelta
+        && evidence.CurrentSource == info.sourceFence && evidence.CurrentScheduling == info.scheduling + (scheduled ? 1u : 0u));
+    for (unsigned i = 0; i < expectedCount; ++i) {
+        const auto& row = evidence.Rows[i];
+        CHECK(row.Sequence > (i ? evidence.Rows[i - 1].Sequence : info.finalSequence)
+            && row.Writer == info.writer + i + 1 && row.Source == info.sourceFence && row.Scheduling == evidence.CurrentScheduling);
+        CHECK(row.Role == (lower ? RtSourceLowerSetPitch : destinationEnginePitch ? RtSourceEngineSetPitch : RtSourceSetPitch)
+            && row.Slot == (lower ? 7u : destinationEnginePitch ? 8u : 6u)
+            && row.Receiver == (lower ? RtDestinationWriterWrapper
+                : destinationEnginePitch && !wrongThread ? RtDestinationWriterBacking : RtDestinationWriterUnattributed));
+        CHECK(row.Outcome == (throws ? RtDestinationWriterAbnormal : wrongThread ? RtDestinationWriterUnknown : RtDestinationWriterReturned)
+            && (row.Thread != evidence.OwnerThread) == wrongThread);
+        const bool nested = reenter && i == 1;
+        CHECK(row.Flags == (scheduled ? RtDestinationWriterScheduledCallsite | RtDestinationWriterScheduledParent
+            : nested ? RtDestinationWriterParentInObserver : wrongThread ? RtDestinationWriterWrongThread : 0)
+            && row.ParentSequence == (scheduled ? row.Sequence - 1 : nested ? evidence.Rows[0].Sequence : 0)
+            && row.ParentRole == (scheduled ? RtSourcePlayScheduled : nested ? RtSourceEngineSetPitch : 0)
+            && row.ParentSlot == (scheduled ? 9u : nested ? 8u : 0)
+            && row.ParentWriter == (scheduled ? info.writer : nested ? evidence.Rows[0].Writer : 0));
+    }
+    if (lower || !destinationEnginePitch) {
+        RtPlaybackSourceFrame receipt{};
+        CHECK(unjournaledWriter.Sequence == evidence.Rows[0].Sequence && unjournaledWriter.Token
+            && (unjournaledWriter.Flags & RtSourceDormant)
+            && !readReceipt(owner, unjournaledWriter.Sequence, unjournaledWriter.Token, &receipt));
+    }
+}
 void LateDestinationChecks(const char* mode) {
     const auto arm = Symbol<decltype(&RtPlaybackSourceBindLateDestinationInitializerV1)>("RtPlaybackSourceBindLateDestinationInitializerV1");
     bindLateClip = Symbol<decltype(bindLateClip)>("RtPlaybackSourceBindLateDestinationClipV1");
@@ -410,6 +533,10 @@ void LateDestinationChecks(const char* mode) {
     const auto captureWithReason = Symbol<CaptureWithReason>("RtPlaybackSourceCaptureCompletedInitializerV2");
     const auto readCompleted = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
     const auto epoch = Health().OwnerEpoch;
+    if (destinationWriterMode) {
+        gate = Symbol<BindGate>("RtPlaybackSourceBindLogicalGate")(owner, Commit, &clipB);
+        CHECK(gate && logicalAction(gate, 0, &clipA) == 0);
+    }
     const auto initial = Health();
     destination.Clip = reinterpret_cast<Reference*>(&lateWrapper);
     const auto armWithAsset = [&](LateAsset* asset, void** receipt) {
@@ -511,6 +638,7 @@ void LateDestinationChecks(const char* mode) {
         RizPlaybackInitializationInfoV2 info{2, sizeof(info)};
         CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
             && info.yieldSequence < info.finalSequence && info.finalSequence < info.childSequence);
+        if (destinationWriterMode) DestinationWriterChecks(mode, completed, info);
     }
     CHECK(bindLateClip(owner, destinationReceipt, 1, 1, &destinationClip) == 0);
     DrainJournal();
@@ -518,8 +646,11 @@ void LateDestinationChecks(const char* mode) {
     if (wrongPlayer) {
         CHECK(lateBound && setClips == 1 && Health().Faults == 1 && (Health().Flags & RtSourceUnknown));
         CHECK(retireProgress(owner, destinationReceipt) == 0 && ProgressWatch(destinationReceipt).Phase == 2);
-    } else {
+    } else if (!Health().Faults) {
         CHECK(retireProgress(owner, destinationReceipt) == 1 && ProgressWatch(destinationReceipt).Phase == 3);
+    } else {
+        CHECK(std::strstr(mode, "foreign-thread") || std::strstr(mode, "throws"));
+        CHECK(retireProgress(owner, destinationReceipt) == 0 && ProgressWatch(destinationReceipt).Phase == 2);
     }
 }
 void DestinationClipObservationChecks(const char* mode) {
@@ -1123,6 +1254,7 @@ int main(int argc, char** argv) {
     library = LoadLibraryA(argv[1]); if (!library) return 3;
     destinationMode = std::strncmp(argv[2], "destination-", 12) == 0;
     lateMode = std::strncmp(argv[2], "destination-late-", 17) == 0;
+    destinationWriterMode = lateMode && std::strstr(argv[2], "evidence") != nullptr;
     destinationEnginePitch = lateMode && std::strstr(argv[2], "engine-") != nullptr;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
