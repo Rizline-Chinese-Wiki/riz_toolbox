@@ -88,7 +88,10 @@ internal static partial class StartChecks
    group=broker.BindPlaybackSourceGroup(targets,Path.GetFullPath(a[2]),Hash(a[2]),Path.GetFullPath(a[3]),Hash(a[3]),
     Sample,_=>{},_=>{},
     o=>{o.VerifyCurrent();observations.Add(o);
-     if(o.Role==NativePlaybackSourceRole.ProgressStartMoveNext){Reject(group!.RequireFreshAdmission,"Start Before left fresh admission open.");++freshBefore;}
+     if(o.Role==NativePlaybackSourceRole.ProgressStartMoveNext){
+      Check(!group!.IsObservedInitializerUnmatched(progress.ToInt64()),"The native Before did not wake its matching Progress.");
+      Reject(group.RequireFreshAdmission,"Start Before left fresh admission open.");++freshBefore;
+     }
     },c=>{
      c.VerifyCurrent();returned.Add(c);
      Check(!c.PhysicalExited,"Returned callback fabricated PhysicalExit.");
@@ -104,6 +107,16 @@ internal static partial class StartChecks
    var lease=group.SourceLease(NativePlaybackSourceRole.ProgressStartMoveNext);
    Check(lease.RelocatedByteCount==6&&lease.PatchedByteCount<=6&&lease.TrampolineUnwindAddress!=IntPtr.Zero,"Start lacks actual closed RBP/RSI Dobby/private unwind proof.");
    group.RequireFreshAdmission();
+   bool CheckUnmatchedStart(long progressIdentity)
+   {
+    var before=group.ReadOperationDiagnostics();
+    var unmatched=group.IsObservedInitializerUnmatched(progressIdentity);
+    var after=group.ReadOperationDiagnostics();
+    Check(after.FullAudits==before.FullAudits&&after.FullImageAudits==before.FullImageAudits,
+     "The dispatch-only initializer read ran a full group or image audit.");
+    return unmatched;
+   }
+   Check(CheckUnmatchedStart(progress.ToInt64()),"A source without any Start record must remain unmatched.");
    var publication=new NativePlaybackClockPublication(group.GetTimeLease,initial,IntPtr.Zero,()=>group.VerifyCurrent());
    var nativeTime=Marshal.GetDelegateForFunctionPointer<GetTime>(targets.GetTime.Address);
    Check(nativeTime(player,targets.GetTime.MethodInfo)==6,"Native GetTime positive was unavailable before initialization.");
@@ -118,6 +131,8 @@ internal static partial class StartChecks
     var yielded=group.ReadInitialization();
     Check(yielded.Phase==2&&yielded.Blocked==1&&yielded.YieldSequence==state0.Sequence&&yielded.Receipt==0,
      "Yield failed to retain its exact native initialization association/hold.");
+    Check(!CheckUnmatchedStart(progress.ToInt64())&&CheckUnmatchedStart(0x1234),
+     "An actual matching Start must wake the full path even before the final return.");
     Check(group.ReadSourceHealth() is{Known:true,Armed:true,InFlight:0},"Fresh hold changed observer Armed/physical health.");
     Reject(group.RequireFreshAdmission,"Zero in-flight yield reopened fresh capture.");
     Check(nativeTime(player,targets.GetTime.MethodInfo)==3,"Native GetTime still applied old policy during yield.");
@@ -160,6 +175,7 @@ internal static partial class StartChecks
     Check(nextPlayer!=player&&Marshal.ReadIntPtr(nextPlayer,0x10)==source&&Marshal.ReadIntPtr(source,40)==clip,"Two actual direct stores did not produce the expected graph.");
     var initialized=group.ReadInitialization();
     Check(initialized.Blocked==1&&group.ReadSourceHealth() is{Known:true,Armed:true,InFlight:0},"Final exit either cleared hold or stopped observing physical sources.");
+    Check(!CheckUnmatchedStart(progress.ToInt64()),"Final Start return hid its matching pending Progress.");
     if(mode is "late" or "interference")Check(initialized.Phase==5&&initialized.Receipt==0,"Incomplete/contended initialization signed a fresh candidate.");
     else Check(initialized.Phase==4&&initialized.Receipt!=0&&initialized.Player==unchecked((ulong)nextPlayer.ToInt64())
       &&initialized.Source==unchecked((ulong)source.ToInt64())&&initialized.Clip==unchecked((ulong)clip.ToInt64()),"Exact state0/state1/direct-child/graph did not yield a native candidate after physical exit.");

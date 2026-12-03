@@ -37,7 +37,8 @@ internal static partial class StartChecks
     {
         try
         {
-            Check(a.Length == 5 && mode is "router-normal" or "router-busy" or "router-stop-inflight" or "router-run-loss" or "router-one-cycle", "Unknown Router mode.");
+            Check(a.Length == 5 && mode is "router-normal" or "router-busy" or "router-stop-inflight" or "router-run-loss" or "router-one-cycle"
+                or "router-missing-successor-start", "Unknown Router mode.");
             Check(Hash(a[1]) == "9fe8cde32ae1ce1fe9426efafb46a758d4e37593007a64747a042fdcab51bd6e", "Only the fixed actual Start fixture may execute.");
             var native = NativeLibrary.Load(Path.GetFullPath(a[1]));
             using var api = new FakeNative(); var enumerator = api.ConfigureInitializer(native);
@@ -81,6 +82,32 @@ internal static partial class StartChecks
                 return raw;
             }
             Pause(); session = router.PreparePausedClock(); Check(session.TryArm(), "First final Clock did not arm."); finalClock = session.Clock;
+            if (mode == "router-missing-successor-start")
+            {
+                state.ControllerUnavailable();
+                state.Controller(binding.Information, true, false, "observed-successor", binding.Controller);
+                var successor = state.CaptureCurrentPlaybackRun();
+                // The legacy fixture allows an ordinary successor. Enter the
+                // actual fallback directly to exercise its missing-Start state.
+                var admit = typeof(NativePlaybackStockClockRouter).GetMethod("TryObservedInitialization",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .CreateDelegate<Func<GameEventState.PlaybackRunAssociation, bool>>(router);
+                Refuse(() => admit(successor), "A host association fabricated a missing Start receipt.");
+                var idle = router.CaptureUnavailableTransitionIdleHint(successor);
+                Check(idle is not null && router.CaptureUnavailableTransitionIdleHint(run) is null,
+                    "A missing receipt did not create an idle hint scoped to the exact observed run.");
+                var before = group.ReadOperationDiagnostics();
+                Check(idle!.StillCurrent(router) && idle.StillCurrent(router), "An unchanged missing Start woke full admission.");
+                var after = group.ReadOperationDiagnostics();
+                Check(before.FullAudits == after.FullAudits && before.FullImageAudits == after.FullImageAudits,
+                    "Repeated no-receipt dispatch ran a full group or image audit.");
+                Check(Start() == 1 && !idle.StillCurrent(router),
+                    "A late matching native Start did not wake the route before the final return.");
+                Check(Start() == 0 && group.ReadInitialization() is { Phase: 4, Receipt: not 0 }
+                    && !idle.StillCurrent(router), "A real completed Start became invisible to the old idle hint.");
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks }));
+                return 0;
+            }
             using var provider = router.AdoptControlledRateHost();
             Check(provider.Probe().Supported && api.ActiveRoots == 7, "The actual route did not expose its first seven-root source.");
             using var journal = new RunModificationJournal(main, log, state);

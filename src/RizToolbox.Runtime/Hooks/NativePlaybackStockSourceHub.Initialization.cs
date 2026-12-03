@@ -13,6 +13,9 @@ internal sealed partial class NativePlaybackStockSourceHub
         internal ulong Owner, OwnerEpoch, Ordinal, Enumerator, Progress, Source, Clip, Player;
         internal ulong YieldSequence, YieldToken, FinalSequence, FinalToken, ChildSequence, ChildToken;
         internal ulong Writer, SourceFence, Scheduling, Receipt;
+
+        internal bool MatchesPendingProgress(long progress)
+            => Progress == unchecked((ulong)progress) && Blocked == 1;
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConfigureInitializationNative(IntPtr owner, IntPtr caller);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadInitializationNative(IntPtr owner, ref InitializationInformation info);
@@ -30,6 +33,20 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal InitializationInformation ReadInitialization()
     {
         VerifyThread(); _image.Verify();
+        return ReadInitializationCore();
+    }
+
+    internal bool IsObservedInitializerUnmatched(long progress)
+    {
+        VerifyThread();
+        _image.VerifyOperationModule();
+        var value = ReadInitializationCore();
+        _image.VerifyOperationModule();
+        return !value.MatchesPendingProgress(progress);
+    }
+
+    private InitializationInformation ReadInitializationCore()
+    {
         var value = new InitializationInformation { Version = 2, Size = 160 };
         if (Export<ReadInitializationNative>("RtPlaybackSourceReadInitialization")(_owner, ref value) != 1
             || value.Version != 2 || value.Size != 160 || value.Owner != unchecked((ulong)_owner.ToInt64())
@@ -108,11 +125,31 @@ internal sealed partial class ExactHookBroker
         internal void RequireFreshAdmission() { VerifyCurrent(); _hub!.RequireFreshAdmission(); }
         internal NativePlaybackStockSourceHub.InitializationInformation ReadInitialization()
         { VerifyCurrent(); return _hub!.ReadInitialization(); }
+        internal bool IsObservedInitializerUnmatched(long progress)
+        {
+            VerifyOperationThread();
+            lock (_verifyGate)
+            lock (Gate)
+            {
+                VerifyOperationGroupOwnership();
+                var unmatched = _hub!.IsObservedInitializerUnmatched(progress);
+                VerifyOperationGroupOwnership();
+                return unmatched;
+            }
+        }
     }
 }
 
 internal sealed partial class PlaybackSourceGroupLease
 {
+    // A dispatch hint to defer an impossible attempt. A matching live read
+    // only wakes the full receipt, source and Clock verification path.
+    internal bool IsObservedInitializerUnmatched(long progress)
+    {
+        VerifyOperationLease();
+        return _owner.IsObservedInitializerUnmatched(progress);
+    }
+
     internal NativeRuntime.RootHandle RetainOperationInitializationEnumerator(NativeRuntime api, NativePlaybackSourceObservation observation)
     {
         VerifyOperationLease();

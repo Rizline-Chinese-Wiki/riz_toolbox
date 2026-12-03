@@ -18,7 +18,8 @@ internal sealed partial class NativePlaybackStockClockRouter
     internal sealed class TransitionIdleHint
     {
         private readonly NativePlaybackStockClockRouter _owner;
-        private readonly object? _run, _session, _initialization, _freshInitializer, _observedInitialization;
+        private readonly object? _run, _session, _initialization, _freshInitializer;
+        private readonly ObservedInitialization? _observedInitialization;
         private readonly object? _handoff, _initializationHandoff, _firstCaptureAdmission;
         private readonly object? _resourceRetryFirst, _resourceRetryTransfer, _resourceRetryCandidate;
         private readonly object? _freshAdoption, _source, _sourceRoute, _admitted, _formalSuccessor, _initialHost;
@@ -70,7 +71,8 @@ internal sealed partial class NativePlaybackStockClockRouter
                 && _freshHostEnded == owner._freshHostEnded && _disposed == owner._disposed
                 && _retryKind == owner._initializationRetryKind
                 && _physicalFailure == owner._physicalFailure && _transferFailure == owner._transferFailure
-                && _runWithdrawalReason == owner._run.WithdrawalReason;
+                && _runWithdrawalReason == owner._run.WithdrawalReason
+                && (_observedInitialization is null || _observedInitialization.StillMissingMatchingStart());
         }
     }
 
@@ -88,10 +90,12 @@ internal sealed partial class NativePlaybackStockClockRouter
         // snapshot before skipping another admission attempt.
         var endedSameRun = ReferenceEquals(_run, run) && _session is { IsWithdrawn: true };
         var missingPredecessor = ReferenceEquals(_noPredecessorObservedRun, run) && _session is null;
-        if ((!endedSameRun && !missingPredecessor) || _disposed || _group is not { IsActive: true }
+        var missingMatchingStart = _observedInitialization is { CanIdleWithoutMatchingStart: true } observed
+            && observed.MatchesRun(run);
+        if ((!endedSameRun && !missingPredecessor && !missingMatchingStart) || _disposed || _group is not { IsActive: true }
             || _physicalFailure is not null
             || _transferFailure is not null
-            || _handoff is not null || _observedInitialization is not null
+            || _handoff is not null || (_observedInitialization is not null && !missingMatchingStart)
             || _initializationHandoff is not null || _firstCaptureAdmission is not null
             || _resourceRetryFirst is not null || _resourceRetryTransfer is not null
             || _resourceRetryCandidate is not null || _freshInitializer is not null
