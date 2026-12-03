@@ -15,7 +15,8 @@ internal static class OfficialChartSelectionRegression
         ("Official chart read requires the exact enabled persistent PlayLevel listener", StockListener),
         ("Official chart read rejects scene, owner or chart drift even without optional button evidence", StableIdentity),
         ("Official Play submit requires the one active interactable stock button already selected", SubmitTarget),
-        ("Named chart commands can submit in the background when stock navigation is ready", BackgroundNamedSubmit),
+        ("Ordinary keyboard Submit retains active EventSystem, focus and navigation requirements", SubmitEventSystem),
+        ("Named chart Press needs one ready stock button and never checks keyboard selection", NamedStockPress),
         ("Official Play submit calls once only after the route and chart are revalidated", SubmitRevalidation),
         ("Official Play probe uses the stock 0.1 second preview threshold", PreviewThreshold),
         ("Official Play compares expected chart and card identity and independently requires live focus", SubmitExpectedChart),
@@ -29,13 +30,35 @@ internal static class OfficialChartSelectionRegression
     private static readonly NativeUiInputBackend.OfficialPlayButtonObservation Button = new(new(3), -43, true, true, new(30));
     private static readonly OfficialChartSelectionSnapshot Chart = new("chart.PastelLines.RekuMochizuki.0.EZ", 8, -41, -42, PlayButton: null);
 
-    private static void BackgroundNamedSubmit()
+    private static void SubmitEventSystem()
     {
-        NativeUiInputBackend.RequireSubmitEventSystem(true, true, false, true, false);
-        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(false, true, false, true, false));
-        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, false, false, true, false));
-        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, true, false, false, false));
-        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, true, false, true, true));
+        NativeUiInputBackend.RequireSubmitEventSystem(true, true, true, false);
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, false, true, false));
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(false, true, true, false));
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, true, false, false));
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireSubmitEventSystem(true, true, true, true));
+    }
+
+    private static void NamedStockPress()
+    {
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlaySubmitButton(Focus, Button, null));
+        var target = NativeUiInputBackend.RequireOfficialPlayPressButton(Button, null);
+        Require(target == Button && NativeUiInputBackend.RequireOfficialPlayPressButton(null, Button) == Button);
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlayPressButton(null, null));
+        Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlayPressButton(Button, Button with { Button = new(20) }));
+        foreach (var refused in new[] { Button with { Active = false }, Button with { Interactable = false }, Button with { Button = IntPtr.Zero } })
+            Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlayPressButton(refused, null));
+
+        var route = new NativeUiInputBackend.OfficialPlayPressRoute(target, new(21));
+        var presses = 0;
+        void Press() => ++presses;
+        Reject(ErrorCode.TargetExpired, () => NativeUiInputBackend.CompleteOfficialPlaySubmit(route,
+            () => route with { ClickEvent = new(22) }, () => { }, Press));
+        Reject(ErrorCode.TargetExpired, () => NativeUiInputBackend.CompleteOfficialPlaySubmit(route, () => route,
+            () => NativeUiInputBackend.RequireOfficialSelectionIdentity(Identity, Identity with { ChartIndex = 1 }), Press));
+        Require(presses == 0);
+        NativeUiInputBackend.CompleteOfficialPlaySubmit(route, () => route, () => { }, Press);
+        Require(presses == 1);
     }
 
     private static void ScopedRead()
