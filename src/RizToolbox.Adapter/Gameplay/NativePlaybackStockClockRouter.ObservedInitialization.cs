@@ -118,13 +118,13 @@ internal sealed partial class NativePlaybackStockClockRouter
                 VerifyHost();
                 if (_completion is null)
                 {
-                    var diagnostic = _owner._group!.ReadInitialization();
-                    if (!diagnostic.MatchesPendingProgress(_host.Progress))
+                    var (matches, receipt) = _host.TryCaptureObservedInitializer(_owner._group!);
+                    if (!matches)
                     {
                         _missingMatchingStart = true;
                         throw new GameplayStateException(ErrorCode.OperationUnsupported, MissingObservedStartReason);
                     }
-                    _completion = _host.TryCaptureCompletedInitializer(_owner._group);
+                    _completion = receipt;
                     if (_completion is null) return false;
                     _completed = _completion.Read();
                     _destination?.VerifyCompletion(_completed);
