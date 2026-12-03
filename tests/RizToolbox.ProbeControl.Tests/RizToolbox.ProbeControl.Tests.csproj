@@ -7,5 +7,6 @@
     <ProjectReference Include="../../src/RizToolbox.Sdk/RizToolbox.Sdk.csproj" />
     <!-- Compile the same internal example source in this SDK-only test assembly. -->
     <Compile Include="../../examples/RizToolbox.Examples/ModuleControlMailbox.cs" Link="ModuleControlMailbox.cs" />
+    <Compile Include="../../scripts/diagnostics/official-control-probe/FirstReadyPause.cs" Link="FirstReadyPause.cs" />
   </ItemGroup>
 </Project>

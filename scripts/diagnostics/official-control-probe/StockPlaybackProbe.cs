@@ -7,7 +7,7 @@ namespace LiveN2;
 
 public sealed class StockPlaybackProbe : IRizPlugin
 {
-    public PluginManifest Manifest => new("probe.r14.official-control", new(1, 1, 1), new(1, 5, 0),
+    public PluginManifest Manifest => new("probe.r14.official-control", new(1, 1, 2), new(1, 5, 0),
         new(2, 0, 0), RequiredCapabilities: new[]
             { GameplayCapabilityIds.Clock, GameplayCapabilityIds.Controls, StorageCapabilityIds.Storage });
 
@@ -21,6 +21,7 @@ public sealed class StockPlaybackProbe : IRizPlugin
         var storage = storageLookup.Service ?? throw new InvalidOperationException(storageLookup.Error?.Message ?? "Plugin storage is unavailable.");
         var lifetime = ((IScopedPluginContext)context).Lifetime;
         var mailbox = context.Own(new ModuleControlMailbox(storage, () => controls, lifetime, Log));
+        var firstPause = FirstReadyPause.FromArguments(Environment.GetCommandLineArgs(), Log);
 
         RunStarted? run = null;
         long? lastRevision = null;
@@ -35,14 +36,16 @@ public sealed class StockPlaybackProbe : IRizPlugin
             run = started;
             lastRevision = null;
             nextPoll = 0;
+            firstPause?.OnStart(started, DateTimeOffset.UtcNow);
         });
         context.Events.Subscribe<RunFinished>(finished =>
         {
-            if (finished.RunId == run?.RunId) run = null;
+            if (finished.RunId == run?.RunId) { run = null; firstPause?.Stop("Run finished."); }
         });
         context.Events.Subscribe<GameSceneChanged>(changed =>
         {
-            if (changed.SceneGeneration != run?.SceneGeneration) run = null;
+            if (run is not null && changed.SceneGeneration != run.SceneGeneration)
+            { run = null; firstPause?.Stop("Scene changed."); }
         });
         context.Events.Subscribe<FrameUpdate>(frame =>
         {
@@ -73,6 +76,7 @@ public sealed class StockPlaybackProbe : IRizPlugin
 
         void ObserveOperations(GameplayControlObservationSnapshot observation)
         {
+            firstPause?.Observe(observation, controls, lifetime, static () => DateTimeOffset.UtcNow);
             if (observation.ProbeError is { } failure)
                 Log("PROBE ERROR", new { observation.Revision, errorCode = failure.Code.ToString(), error = Bounded(failure.Message) });
             foreach (var operation in observation.Operations)
@@ -82,6 +86,7 @@ public sealed class StockPlaybackProbe : IRizPlugin
                 {
                     runId = observation.State?.ObservedRunId, generation = observation.State?.ControllerGeneration,
                     observation.Revision, action = operation.Action.ToString(), operation.Supported,
+                    ready = operation.StateReadiness?.Success, readinessError = Bounded(operation.StateReadiness?.Error?.Message),
                     units = operation.ValueUnits.Select(unit => unit.ToString()),
                     errorCode = operation.Error?.Code.ToString(), error = Bounded(operation.Error?.Message),
                     evidence = Bounded(operation.Evidence)
