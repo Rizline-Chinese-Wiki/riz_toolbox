@@ -39,7 +39,13 @@ internal sealed partial class NativeSeekRendererCommands
                 value.VerifySource(); value.CopyCommands(commands);
                 value._baseline = value.Read(); value._current = value._baseline;
                 value.Remember(value._baseline);
-                SeekRendererState.Validate(value._baseline, value._references);
+                try { SeekRendererState.Validate(value._baseline, value._references); }
+                catch (InvalidDataException error) when (error.Data[nameof(SeekRendererOwnershipConflict)] is
+                    SeekRendererOwnershipConflict { Child: { }, Membership: { ListKind: "available" } } conflict
+                    && access is INativeSeekRendererTweenObservation observer)
+                {
+                    throw SeekRendererTweenQueues.AddEvidence(error, conflict, observer);
+                }
                 var budget = SeekRendererState.Estimate(value._baseline, value._commands);
                 if ((long)value._baseline.Children.Count + budget.NewChildren > MaximumTotalCapacity
                     || (long)value._baseline.Transforms.Count + budget.NewChildren > MaximumTotalCapacity)
