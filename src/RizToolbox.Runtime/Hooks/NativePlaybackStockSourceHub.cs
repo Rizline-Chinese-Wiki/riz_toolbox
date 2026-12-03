@@ -166,6 +166,8 @@ internal sealed partial class NativePlaybackStockSourceHub
             if (_withdrawn) return;
             _withdrawn = true;
             RequestDestinationStartDisarm();
+            RequestDestinationInitializerRetirement();
+            PumpDestinationInitializerRetirement();
             if (_armed(_owner, Epoch, 0) != 1) MarkBrokerFault("Native source withdrawal was rejected.");
         }
     }
@@ -239,6 +241,7 @@ internal sealed partial class NativePlaybackStockSourceHub
         var fault = new NativePlaybackSourceFault(reason, error);
         var first = Interlocked.CompareExchange(ref _fault, fault, null) is null;
         if (first) Volatile.Read(ref _destinationStartWatch)?.RequestDisarm();
+        if (first) RequestDestinationInitializerRetirement();
         if (first && _owner != IntPtr.Zero) _markFault(_owner, Epoch);
         // Broker policy withdrawal must finish before a native failure returns.
         if (first) { try { _synchronousFault?.Invoke(_fault!); } catch { } }

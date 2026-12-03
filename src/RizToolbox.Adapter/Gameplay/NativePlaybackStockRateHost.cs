@@ -115,6 +115,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             // the slower source-preparation/observation progress interval.
             PumpFaults();
             if (_stopped) { Drain(); return; }
+            RetireCancelledLevelStartEvidence();
             if (_group is null)
             {
                 if (!prepareSource) { CancelFilePreparation(); return; }

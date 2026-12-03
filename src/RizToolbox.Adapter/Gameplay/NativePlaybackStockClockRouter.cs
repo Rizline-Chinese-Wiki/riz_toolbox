@@ -30,6 +30,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         && !(_initialization?.RootsRetained ?? false) && _retainedInitializers.All(value => !value.RootsRetained)
         && !(_initialHost?.RootsRetained ?? false) && (_freshCapture?.RootsReleased ?? true) && _unreleasedObservedGraphs.Count == 0
         && !(_observedInitialization?.RootsRetained ?? false) && _retainedObservedInitializers.All(value => !value.RootsRetained)
+        && _destinationInitialization is null && _group?.HasRetainedDestinationInitializer != true
         && (_group?.UnresolvedPlayerRootOwnerCount ?? 0) == 0;
     internal NativePlaybackStockClockRouter(NativeRuntime api, NativePlaybackBinding binding,
         NativePlaybackRateOrigin origin, GameEventState.PlaybackRunAssociation run)
@@ -97,6 +98,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         VerifyRegisteredOwner();
         if (_thread != Environment.CurrentManagedThreadId)
             throw new GameplayStateException(ErrorCode.WrongThread, "Source responsibility must be routed on its actual owner thread.");
+        if (RouteDestinationInitializationBefore(observation)) return;
         if (FreshBeforeClosed(observation)) return;
         if (observation.Role == NativePlaybackSourceRole.ProgressClip)
         {
@@ -318,6 +320,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         VerifyRegisteredOwner();
         PumpPhysicalFaults();
         _group?.PumpCompleted(); // Construction may have thrown before assigning _source.
+        PumpDestinationInitialization();
         PumpDirectPitchCompleted();
         if (_disposed && _source is { RootsReleased: false } source)
         {
@@ -349,6 +352,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         if (_disposed) { PumpCompleted(); return; }
         _session?.Withdraw("The logical stock Clock route was disposed.");
         _freshAdoption?.Close(this, "The fresh route was disposed.");
+        _destinationInitialization?.RequestRetirement();
         if (_observedInitialization is { } observed)
         {
             _observedInitialization = null;

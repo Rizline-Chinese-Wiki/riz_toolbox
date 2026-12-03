@@ -172,6 +172,9 @@ sealed partial class FakeNative
         ProgressResourceB = CreateProgressResourceReference(ProgressResourceClipB); UnityTrack(ProgressResourceB, 7);
         Marshal.WriteIntPtr(GameplayProgress, 0x30, ProgressResourceA);
         GameplayField("progress.resource", progressType, "<Clip>k__BackingField", _progressResourceType, GameplayProgress, ProgressResourceA);
+        var audioSourceField = _gameplayFields["progress.source"].Field;
+        var sourceMetadata = _fieldMetadata[audioSourceField];
+        _fieldMetadata[audioSourceField] = (sourceMetadata.Name, sourceMetadata.Type, 0x28);
         _progressResourceField = _gameplayFields["progress.resource"].Field;
         _fieldMetadata[_progressResourceField] = ("<Clip>k__BackingField", _progressResourceType, 0x30);
     }
@@ -192,8 +195,21 @@ sealed partial class FakeNative
         var field = cached ? _unityCachedField : _unityOffsetField; var row = _fieldMetadata[field];
         _fieldMetadata[field] = (name ?? row.Name, type ?? row.Type, offset ?? row.Offset);
     }
-    internal void RegisterUnityEnumerator(IntPtr value)
-    { RegisterProgressResourceEnumerator(value); UnityTrack(value, 6); }
+    internal IntPtr CreateUnityDestinationProgress()
+    {
+        var source = UnityExport<RootedMethod>("StockFixtureCreateSource")();
+        UnityTrack(source, 1, registered: true);
+        _boxedTypes[source] = UnityType("UnityEngine.AudioSource");
+        Marshal.WriteIntPtr(source, ClassOf(_boxedTypes[source]));
+        var progress = CreateProgressResourceReceiver(0, ProgressResourceB);
+        UnityTrack(progress, 5);
+        Marshal.WriteIntPtr(progress, 0x28, source);
+        return progress;
+    }
+    internal void RegisterUnityEnumerator(IntPtr value, IntPtr progress = default)
+    { RegisterProgressResourceEnumerator(value, progress); UnityTrack(value, 6); }
+    internal void TrackUnityDestinationPlayer(IntPtr progress)
+        => UnityTrack(Marshal.ReadIntPtr(progress, 0x38), 4);
     internal void AdoptUnityInitializedPlayer()
     { AdoptActuallyInitializedPlayer(); UnityTrack(GameplayPlayer, 4); }
     internal void AdoptUnityClip(IntPtr clip)
@@ -284,6 +300,11 @@ sealed partial class FakeNative
             BeforeUnityCachedRead?.Invoke(owner, UnityCachedReads);
             Marshal.WriteIntPtr(output, Marshal.ReadIntPtr(owner, 16));
             AfterUnityCachedRead?.Invoke(owner, UnityCachedReads); return;
+        }
+        if (field == _gameplayFields["progress.source"].Field && owner != GameplayProgress)
+        {
+            ++FieldReads; AllGameplayReceiversRooted &= HasRootFor(owner);
+            Marshal.WriteIntPtr(output, Marshal.ReadIntPtr(owner, 0x28)); return;
         }
         ProgressResourceReadField(owner, field, output);
     }

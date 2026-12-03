@@ -41,6 +41,7 @@ internal static partial class StartChecks
         internal readonly List<NativePlaybackSourceObservation> Observations = new();
         internal NativePlaybackStockClockRouter.Session Session = null!;
         internal NativePlaybackClock Clock = null!;
+        internal Func<NativePlaybackSourceObservation, bool>? TryHandleBefore;
         internal Action<NativePlaybackSourceObservation>? AfterConstructorBefore;
         internal Action<NativePlaybackSourceObservation>? AfterDirectAudioBefore;
         internal Action<NativePlaybackSourceObservation>? AfterLegacyAudioBefore;
@@ -106,6 +107,7 @@ internal static partial class StartChecks
                 observation =>
                 {
                     Observations.Add(observation);
+                    if (TryHandleBefore?.Invoke(observation) == true) return;
                     // Logical withdrawal must occur before our assertions. An
                     // assertion exception must never become a transport fault.
                     Router.ObserveBefore(observation);

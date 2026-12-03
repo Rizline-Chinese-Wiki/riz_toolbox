@@ -5,6 +5,12 @@ struct ProgressWatch {
     std::uint64_t Ordinal, Progress, Class;
     std::uint32_t Phase; // 1 staged, 2 active, 3 retired; records never reused.
     ProgressResourceState* Resource;
+    void* DestinationMethod;
+    std::uint64_t DestinationSource, DestinationReference, DestinationClip, DestinationRevision;
+    std::uint32_t DestinationSlot;
+    RtPlaybackDestinationInitializerReason DestinationReason;
+    Initialization* DestinationRecorded;
+    Initialization* DestinationPredecessor;
 };
 ProgressWatch* FindProgressWatchLocked(Owner* owner, void* receipt) {
     for (auto* value = owner->ProgressWatchRecords; value; value = value->Next)
@@ -48,6 +54,64 @@ bool StartProgressRelevantLocked(Owner* owner, void* self) {
     // cannot turn that physical attempt into a transparent foreign operation.
     if (!PlayerClassMatches(reinterpret_cast<std::uint64_t>(self), reinterpret_cast<std::uint64_t>(owner->WatchStartClass))
         || !PlayerClassMatches(watch->Progress, watch->Class)) FaultLocked(owner);
+    return true;
+}
+ProgressWatch* ResourceProgressWatchLocked(Owner* owner, std::uint64_t progress) {
+    if (auto* watch = RelevantProgressWatchLocked(owner, progress)) return watch;
+    auto* watch = owner->DestinationInitializerWatch;
+    return watch && watch->Phase == 2 && watch->Progress == progress ? watch : nullptr;
+}
+void InvalidateDestinationInitializerLocked(Owner* owner, ProgressWatch* watch, RtPlaybackDestinationInitializerReason reason) {
+    if (!watch || watch != owner->DestinationInitializerWatch) return;
+    if (watch->DestinationReason == RtDestinationInitializerNoReason) watch->DestinationReason = reason;
+    auto* actual = watch->DestinationRecorded;
+    if (actual && actual == owner->Initializer && actual->Info.phase < 7) actual->Info.phase = 5;
+}
+void RecordDestinationInitializerLocked(Initialization* value) {
+    if (value->DestinationWatch) value->DestinationWatch->DestinationRecorded = value;
+}
+bool PreviousInitializationAvailableLocked(Owner* owner, const Initialization* previous) {
+    return !previous || (!previous->PhysicalInFlight && (previous->Info.phase == 7
+        || (previous->Info.phase == 5 && (!owner->Logical || owner->Logical->Initializer != previous))));
+}
+bool DestinationCanCreateInitializerLocked(Owner* owner, const ProgressWatch* watch) {
+    return watch == owner->DestinationInitializerWatch && !watch->DestinationRecorded
+        && owner->Initializer == watch->DestinationPredecessor && PreviousInitializationAvailableLocked(owner, owner->Initializer);
+}
+bool DestinationResourceRelevantLocked(Owner* owner, void* self) {
+    auto* watch = owner->DestinationInitializerWatch;
+    if (!watch || watch->Phase != 2 || watch->Progress != reinterpret_cast<std::uint64_t>(self)) return false;
+    if (!PlayerClassMatches(watch->Progress, watch->Class)) FaultLocked(owner);
+    return true;
+}
+bool StartInitializerRelevantLocked(Owner* owner, Slot* slot, void* self, void* method, ProgressWatch** destination) {
+    auto* watch = owner->DestinationInitializerWatch;
+    if (!watch) return StartProgressRelevantLocked(owner, self);
+    std::uint64_t progress{};
+    if (!ReadStartProgress(self, &progress) || progress != watch->Progress
+        || watch->DestinationReason != RtDestinationInitializerNoReason) return false;
+    if (GetCurrentThreadId() != owner->Thread) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerThread); return false;
+    }
+    if (slot->Number != watch->DestinationSlot || (method && method != watch->DestinationMethod)
+        || !PlayerClassMatches(reinterpret_cast<std::uint64_t>(self), reinterpret_cast<std::uint64_t>(owner->WatchStartClass))) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerIdentity); return false;
+    }
+    int state{}; std::uint64_t source{};
+    const auto* actual = watch->DestinationRecorded;
+    if (!DestinationInitializerGraphMatchesLocked(owner, watch) || !ReadStart(self, &state, &progress, &source)
+        || progress != watch->Progress || source != watch->DestinationSource) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerResource); return false;
+    }
+    if (currentScope || owner->InFlight || owner->Flags != RtSourceArmed || owner->Faults
+        || (!actual ? (state != 0 || !DestinationCanCreateInitializerLocked(owner, watch))
+            : (actual != owner->Initializer || actual->Info.phase != 2
+            || owner->Source != actual->Info.sourceFence || owner->Writer != actual->Info.writer
+            || owner->Scheduling != actual->Info.scheduling
+            || state != 1 || actual->Info.enumerator != reinterpret_cast<std::uint64_t>(self)))) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerState); return false;
+    }
+    *destination = watch;
     return true;
 }
 bool ProgressWatchReadyLocked(Owner* owner, const PlayerWatch* player) {
@@ -155,9 +219,13 @@ int __cdecl RtPlaybackSourceRetireProgressWatch(void* raw, void* receipt) {
     bool valid = watch && owner->Thread == GetCurrentThreadId();
     if (valid && watch->Phase != 3) {
         valid = !owner->InFlight && !(owner->Flags & RtSourceUnknown) && !owner->Faults;
+        if (valid && owner->DestinationInitializerWatch == watch && watch->DestinationRecorded
+            && owner->Logical && owner->Logical->Initializer == watch->DestinationRecorded
+            && watch->DestinationRecorded->Info.phase == 6) valid = false;
         if (valid) {
             watch->Phase = 3;
             if (owner->PendingProgressWatch == watch) owner->PendingProgressWatch = nullptr;
+            if (owner->DestinationInitializerWatch == watch) owner->DestinationInitializerWatch = nullptr;
             RetireProgressResourceWatchLocked(owner, watch);
             // The active pointer remains an immutable predecessor. A late
             // retirement never clears a newer owner's progress record.
@@ -191,9 +259,24 @@ bool ReadProgressReference(const ProgressWatch* watch, std::uint64_t* reference)
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool DestinationInitializerGraphMatchesLocked(Owner* owner, const ProgressWatch* watch) {
+    if (!watch || owner->DestinationInitializerWatch != watch || watch->Phase != 2
+        || watch->DestinationReason != RtDestinationInitializerNoReason || !watch->Resource
+        || watch->Resource->Revision != watch->DestinationRevision
+        || !PlayerClassMatches(watch->DestinationSource, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass))
+        || !PlayerClassMatches(watch->DestinationClip, owner->UnityClipClass)) return false;
+    __try {
+        std::uint64_t resource{};
+        return ReadProgressReference(watch, &resource) && resource == watch->DestinationReference
+            && *reinterpret_cast<const std::uint64_t*>(watch->Progress + 0x28) == watch->DestinationSource;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool DestinationInitializerClipMatchesLocked(Owner* owner, const ProgressWatch* watch, std::uint64_t clip) {
+    return DestinationInitializerGraphMatchesLocked(owner, watch) && clip == watch->DestinationClip;
+}
 bool AttachProgressResourceLocked(Owner* owner, ProgressWatch* watch) {
     if (!owner->ResourceEnabled) return true; // explicit historical owned profile.
-    const auto* retained = RelevantProgressWatchLocked(owner, watch->Progress);
+    const auto* retained = ResourceProgressWatchLocked(owner, watch->Progress);
     if (retained && retained->Resource && retained->Class == watch->Class) {
         // A host->source or active->pending handoff of the SAME retained root
         // shares the state, even though the private watch receipt changes.
@@ -216,7 +299,7 @@ ProgressResourceTicket* FindProgressResourceTicketLocked(Owner* owner, void* rec
 bool ResourceStateMatchesLocked(Owner* owner, const ProgressResourceState* state,
     std::uint64_t revision, std::uint64_t reference) {
     if (!state || state->Value != owner || state->Revision != revision) return false;
-    const auto* watch = RelevantProgressWatchLocked(owner, state->Progress);
+    const auto* watch = ResourceProgressWatchLocked(owner, state->Progress);
     std::uint64_t actual{};
     return watch && watch->Value == owner && watch->Resource == state && watch->Class == state->Class
         && ReadProgressReference(watch, &actual) && actual == reference;
@@ -227,7 +310,7 @@ bool InitializationResourceMatchesLocked(Owner* owner, const Initialization* val
 }
 bool SnapshotInitializationResourceLocked(Owner* owner, Initialization* value) {
     if (!owner->ResourceEnabled) return true;
-    const auto* watch = RelevantProgressWatchLocked(owner, value->Info.progress);
+    const auto* watch = ResourceProgressWatchLocked(owner, value->Info.progress);
     std::uint64_t reference{};
     if (!watch || !watch->Resource || !ReadProgressReference(watch, &reference)) return false;
     value->Resource = watch->Resource; value->ResourceRevision = watch->Resource->Revision;
@@ -297,17 +380,18 @@ void InvalidateProgressResourceLocked(Owner* owner, ProgressResourceState* state
     }
 }
 void AdvanceProgressResourceLocked(Owner* owner, void* self) {
-    auto* watch = RelevantProgressWatchLocked(owner, reinterpret_cast<std::uint64_t>(self));
+    auto* watch = ResourceProgressWatchLocked(owner, reinterpret_cast<std::uint64_t>(self));
     if (!watch || !watch->Resource) { FaultLocked(owner); return; }
     auto* state = watch->Resource;
     if (state->Revision == UINT64_MAX) FaultLocked(owner); else ++state->Revision;
     // Every relevant observed attempt invalidates BEFORE the original store,
     // including same/null/ABA values, worker calls, and stores that later throw.
     InvalidateProgressResourceLocked(owner, state);
+    InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerResource);
 }
 void RetireProgressResourceWatchLocked(Owner* owner, const ProgressWatch* watch) {
     if (!owner->ResourceEnabled || !watch->Resource) return;
-    const auto* current = RelevantProgressWatchLocked(owner, watch->Progress);
+    const auto* current = ResourceProgressWatchLocked(owner, watch->Progress);
     if (!current || current->Resource != watch->Resource)
         InvalidateProgressResourceLocked(owner, watch->Resource);
 }
@@ -338,6 +422,68 @@ void ProgressResourceInformationLocked(Owner* owner, const ProgressResourceTicke
 }
 }
 std::uint32_t __cdecl RtPlaybackProgressResourceVersion() { return 1; }
+int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* progress, void* source, void* reference, void* clip, void** receipt) {
+    auto* owner = FindOwner(raw);
+    if (!receipt) return 0;
+    __try { *receipt = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    if (!owner || startSlot >= SlotCount || !expectedStartMethod || !progress || !source || !reference || !clip) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    const auto& slot = slots[startSlot];
+    auto* previous = owner->Initializer;
+    const auto* priorProgress = owner->ProgressWatchValue;
+    const auto progressId = reinterpret_cast<std::uint64_t>(progress);
+    ProgressWatch candidate{}; candidate.Progress = progressId;
+    candidate.Class = reinterpret_cast<std::uint64_t>(owner->WatchProgressClass);
+    std::uint64_t actualReference{};
+    int result = 0;
+    if (owner->Epoch == epoch && owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed
+        && !owner->Faults && !owner->InFlight && !currentScope && owner->ResourceEnabled && owner->StartClipCaller
+        && slot.Configured == 1 && slot.OwnerValue == owner && slot.Kind == RtSourceBooleanReturn0
+        && slot.Role == RtSourceProgressStartMoveNext && owner->WatchStartClass
+        // Fresh root retirement keeps the old record as an identity only.
+        && priorProgress && priorProgress->Value == owner && (priorProgress->Phase == 2 || priorProgress->Phase == 3)
+        && priorProgress->Progress != progressId
+        && !owner->DestinationInitializerWatch && !owner->PendingProgressWatch && !owner->PendingWatch
+        && PreviousInitializationAvailableLocked(owner, previous)
+        && PlayerClassMatches(reinterpret_cast<std::uint64_t>(source), reinterpret_cast<std::uint64_t>(owner->WatchAudioClass))
+        && PlayerClassMatches(reinterpret_cast<std::uint64_t>(clip), owner->UnityClipClass)
+        && ReadProgressReference(&candidate, &actualReference) && actualReference == reinterpret_cast<std::uint64_t>(reference)) {
+        __try {
+            if (*reinterpret_cast<void* const*>(progressId + 0x28) == source) {
+                auto* watch = CreateProgressWatchLocked(owner, progressId, nullptr, 2);
+                if (watch) {
+                    watch->DestinationMethod = expectedStartMethod; watch->DestinationSlot = startSlot;
+                    watch->DestinationSource = reinterpret_cast<std::uint64_t>(source);
+                    watch->DestinationReference = actualReference; watch->DestinationClip = reinterpret_cast<std::uint64_t>(clip);
+                    watch->DestinationRevision = watch->Resource->Revision;
+                    watch->DestinationPredecessor = previous;
+                    *receipt = watch;
+                    owner->DestinationInitializerWatch = watch; result = 1;
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { result = 0; }
+    }
+    ReleaseSRWLockExclusive(&owner->Lock); return result;
+}
+int __cdecl RtPlaybackSourceReadDestinationInitializerV1(void* raw, void* receipt,
+    RtPlaybackDestinationInitializerInfoV1* output) {
+    auto* owner = FindOwner(raw); if (!owner || !receipt || !output) return 0;
+    __try { if (output->Version != 1 || output->Size != sizeof(*output)) return 0; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    AcquireSRWLockShared(&owner->Lock);
+    const auto* watch = FindProgressWatchLocked(owner, receipt);
+    int result = 0;
+    if (owner->Thread == GetCurrentThreadId() && watch && watch->DestinationMethod) {
+        const auto* value = watch->DestinationRecorded;
+        const RtPlaybackDestinationInitializerInfoV1 snapshot{1, sizeof(snapshot), value ? value->Info.phase : 0,
+            watch->DestinationReason, owner->Epoch, watch->Progress, value ? value->Info.enumerator : 0,
+            value ? value->Info.ordinal : 0, value ? value->Info.childSequence : 0, watch->DestinationSource, watch->DestinationClip};
+        __try { *output = snapshot; result = 1; }
+        __except (EXCEPTION_EXECUTE_HANDLER) { result = 0; }
+    }
+    ReleaseSRWLockShared(&owner->Lock); return result;
+}
 int __cdecl RtPlaybackSourceReadProgressResource(void* raw, void* receipt, RtPlaybackProgressResourceInfoV1* info) {
     auto* owner = FindOwner(raw);
     if (!owner || !info || info->Version != 1 || info->Size != sizeof(*info)) return 0;
@@ -345,7 +491,8 @@ int __cdecl RtPlaybackSourceReadProgressResource(void* raw, void* receipt, RtPla
     auto* watch = FindProgressWatchLocked(owner, receipt); std::uint64_t reference{};
     const bool live = owner->ResourceEnabled && owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed
         && !owner->Faults && watch && watch->Value == owner && watch->Resource
-        && ((owner->ProgressWatchValue == watch && watch->Phase == 2) || (owner->PendingProgressWatch == watch && watch->Phase == 1));
+        && ((owner->ProgressWatchValue == watch && watch->Phase == 2) || (owner->PendingProgressWatch == watch && watch->Phase == 1)
+            || DestinationInitializerGraphMatchesLocked(owner, watch));
     const bool valid = live && ReadProgressReference(watch, &reference);
     if (live && !valid) FaultLocked(owner);
     if (valid) *info = RtPlaybackProgressResourceInfoV1{1, sizeof(*info), 0, 1,
@@ -360,7 +507,8 @@ int __cdecl RtPlaybackSourceStageProgressResource(void* raw, void* receipt, std:
     auto* watch = FindProgressWatchLocked(owner, receipt);
     const bool live = owner->ResourceEnabled && owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed
         && !owner->Faults && watch && watch->Value == owner && watch->Resource
-        && ((owner->ProgressWatchValue == watch && watch->Phase == 2) || (owner->PendingProgressWatch == watch && watch->Phase == 1));
+        && ((owner->ProgressWatchValue == watch && watch->Phase == 2) || (owner->PendingProgressWatch == watch && watch->Phase == 1)
+            || DestinationInitializerGraphMatchesLocked(owner, watch));
     const bool valid = live && ResourceStateMatchesLocked(owner, watch->Resource, revision, reinterpret_cast<std::uint64_t>(rootedReference))
         && owner->ResourceTicketOrdinal != UINT64_MAX;
     if (valid) {

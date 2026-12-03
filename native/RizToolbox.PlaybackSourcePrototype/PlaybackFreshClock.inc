@@ -111,7 +111,7 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
     // Start. Only this selection entry reports that known absence as pending;
     // verification of an already-issued private record remains strict.
     if (!expected && phase == 4) {
-        if (!RelevantProgressWatchLocked(owner, reinterpret_cast<std::uint64_t>(progress))) return 9;
+        if (!ResourceProgressWatchLocked(owner, reinterpret_cast<std::uint64_t>(progress))) return 9;
         if (!value || value->Info.progress != reinterpret_cast<std::uint64_t>(progress)
             || value->Info.phase < 4 || value->Info.phase == 7 && !owner->FreshBlocked) return 8;
     }
@@ -126,6 +126,7 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
         || value->Info.yieldSequence >= value->Info.finalSequence || value->Info.finalSequence >= value->Info.childSequence
         || owner->Source != value->Info.sourceFence || !ReadFinalGraph(value)
         || (phase != 7 && (owner->Writer != value->Info.writer || owner->Scheduling != value->Info.scheduling
+            || (value->DestinationWatch && !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
             || !InitializationResourceReadyLocked(owner, value)))
         || (phase == 6 && (!owner->Logical || !owner->Logical->Closed || owner->Logical->Initializer != value))
         || (phase == 7 && (!owner->Logical || owner->Logical->Closed || !PlayerWatchOpenedLocked(owner)

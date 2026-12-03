@@ -69,11 +69,25 @@ internal static partial class StartChecks
                 && mode is "unity-backing-sdk-stable" or "unity-backing-source-recover" or "unity-backing-clip-recover"
                     or "unity-backing-source-id-recover" or "unity-backing-clip-id-recover"
                     or "unity-backing-successor-negative-dispatch"
-                    or "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable",
+                    or "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable"
+                    or "unity-backing-destination-initializer-unavailable" or "unity-backing-destination-initializer-dirty"
+                    or "unity-backing-destination-initializer-complete",
                 "Unity backing validation requires its separately frozen twenty-member owned image and exact mode.");
             using var native = new ConstructorContext(arguments);
             Check(native.Targets.HasUnityBacking && native.Targets.HasProgressResource && native.PhysicalMemberCount == 20,
                 "The Unity-backed profile did not require the source/clip watch and complete physical source group.");
+            if (mode == "unity-backing-destination-initializer-complete")
+            {
+                CheckDestinationInitializerComplete(native);
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
+                return 0;
+            }
+            if (mode is "unity-backing-destination-initializer-unavailable" or "unity-backing-destination-initializer-dirty")
+            {
+                CheckDestinationInitializerRefusal(native, unavailable: mode.EndsWith("unavailable", StringComparison.Ordinal));
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
+                return 0;
+            }
             if (mode == "unity-backing-successor-negative-dispatch")
             {
                 CheckUnmatchedSuccessorWithBlockedBacking(native);
@@ -341,5 +355,76 @@ internal static partial class StartChecks
         native.Group.PumpCompleted();
         Check(!native.Group.HasRetainedDestinationStartWatch && watch.TryDisarm()
             && native.Api.ActiveRoots == baseRoots, "The owner pump did not retry the disarm and release both watch roots.");
+    }
+
+    private static void CheckDestinationInitializerComplete(ConstructorContext native)
+    {
+        native.Arm();
+        var api = native.Api.GameplayApi;
+        var progressAddress = native.Api.CreateUnityDestinationProgress();
+        var roots = native.Api.ActiveRoots;
+        using var progress = api.Root(progressAddress);
+        using var resource = api.Root(native.Api.ProgressResourceB);
+        using var clip = api.Root(native.Api.ProgressResourceClipB);
+        Check(native.Group.TryBindDestinationInitializer(api, progress, resource, clip, out var registration, out var reason)
+            && registration is not null && reason is null && native.Group.HasRetainedDestinationInitializer
+            && native.Api.ActiveRoots == roots + 7, "The exact independent destination was refused: " + reason);
+        var destination = registration!;
+        var enumerator = Export<CreateStart>(native.Module, "StockFixtureCreateStart")(progressAddress, clip.Target);
+        native.Api.RegisterUnityEnumerator(enumerator, progressAddress);
+        progress.Dispose(); resource.Dispose(); clip.Dispose();
+        Check(destination.Read() is { Phase: 0, Reason: 0 } && native.Api.ActiveRoots == roots + 4,
+            "The native destination did not own four independent roots before Start.");
+        var starts = 0;
+        var clips = 0;
+        var bound = false;
+        native.TryHandleBefore = observation =>
+        {
+            try
+            {
+                if (!destination.OwnsInitializerBefore(observation)) return false;
+                if (observation.Role == NativePlaybackSourceRole.ProgressStartMoveNext && ++starts == 1)
+                    bound = destination.TryBindResourceBefore(observation);
+                if (observation.Role == NativePlaybackSourceRole.SetClip) ++clips;
+                observation.Dispose();
+                return true;
+            }
+            catch (Exception error) { native.CallbackFailure = error.ToString(); return false; }
+        };
+        var invoke = Export<InvokeStart>(native.Module, "StockFixtureInvokeStart");
+        var start = native.Targets.ProgressStartMoveNext;
+        Check(invoke(start.Address, enumerator, start.MethodInfo, out var raw, out var code) == 1 && code == 0 && raw == 1
+            && bound && starts == 1 && destination.Read() is { Phase: 2, Reason: 0 },
+            "The native destination did not bind and yield its exact state-0 original: " + native.CallbackFailure);
+        Check(invoke(start.Address, enumerator, start.MethodInfo, out raw, out code) == 1 && code == 0 && raw == 0
+            && starts == 2 && clips == 1 && destination.Read() is { Phase: 4, Reason: 0, ChildSequence: > 0 },
+            "The native destination did not complete the exact state-1 and SetClip originals: " + native.CallbackFailure);
+        native.Api.TrackUnityDestinationPlayer(progressAddress);
+        destination.VerifyCurrent();
+        Check(destination.TryRetire() && !native.Group.HasRetainedDestinationInitializer
+            && native.Api.ActiveRoots == roots, "The exact retired destination failed to release its independent roots.");
+    }
+
+    private static void CheckDestinationInitializerRefusal(ConstructorContext native, bool unavailable)
+    {
+        var api = native.Api.GameplayApi;
+        native.Arm();
+        using var progress = api.Root(native.Api.GameplayProgress);
+        using var resource = api.Root(native.Api.ProgressResourceA);
+        using var wrongResource = api.Root(native.Api.ProgressResourceB);
+        using var clip = api.Root(native.Api.GameplayClip);
+        var roots = native.Api.ActiveRoots;
+        Check(!native.Group.TryBindDestinationInitializer(api, progress, resource, clip, out var registration, out var reason)
+            && registration is null && reason is not null && !native.Group.HasRetainedDestinationInitializer
+            && native.Api.ActiveRoots == roots,
+            "A refused destination initializer retained roots or occupied its bounded slot.");
+        Check(reason!.Contains(unavailable ? "no usable" : "refused initializer registration", StringComparison.Ordinal),
+            "Destination initialization returned the wrong refusal for the installed helper.");
+        if (!unavailable)
+            Check(!native.Group.TryBindDestinationInitializer(api, progress, wrongResource, clip, out _, out _)
+                && !native.Group.HasRetainedDestinationInitializer && native.Api.ActiveRoots == roots,
+                "A mismatched resource or dirty owner retained destination roots.");
+        Check(native.Group.GetTimeLease.ReadCurrent().Active && native.Session.Clock.Capture().Phase == NativePlaybackPhase.Paused,
+            "A refused destination initializer changed the current Clock.");
     }
 }

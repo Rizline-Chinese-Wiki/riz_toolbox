@@ -60,6 +60,7 @@ struct Owner {
     std::int32_t UnityInstanceIdOffset;
     bool BackingBlocked;
     ProgressWatch* ProgressWatchValue; ProgressWatch* PendingProgressWatch; ProgressWatch* ProgressWatchRecords;
+    ProgressWatch* DestinationInitializerWatch;
     void* WatchProgressClass; void* WatchStartClass;
     std::uint64_t ProgressWatchOrdinal;
     RtPlaybackDestinationStartInfoV1 DestinationStart;
@@ -89,6 +90,7 @@ struct Initialization {
     bool ChildNormal;
     ProgressResourceState* Resource;
     ProgressResourceTicket* ResourceTicket;
+    ProgressWatch* DestinationWatch;
     std::uint64_t ResourceRevision, ResourceReference, PhysicalInFlight;
     bool ResourceInvalidated;
     // Orthogonal proof of an interrupted staged Unity backing capture. A
@@ -135,6 +137,7 @@ struct Scope {
     bool SuppressObserver;
     bool StockStopSeen;
     Initialization* InitializerValue;
+    ProgressWatch* DestinationWatch;
     // Private delegation is scoped to the actual original CALL, never callbacks.
     bool LowerPitchWindow, LowerPitchConsumed, LowerPitchChild, LowerPitchChildExited;
     bool LowerPitchChildReturned, LowerPitchChildAbnormal;
@@ -189,6 +192,14 @@ void CommitProgressWatchLocked(Owner* owner, PlayerWatch* player);
 bool SnapshotInitializationResourceLocked(Owner* owner, Initialization* value);
 bool InitializationResourceMatchesLocked(Owner* owner, const Initialization* value);
 bool InitializationResourceReadyLocked(Owner* owner, const Initialization* value);
+bool StartInitializerRelevantLocked(Owner*, Slot*, void*, void*, ProgressWatch**);
+bool DestinationResourceRelevantLocked(Owner*, void*);
+bool DestinationInitializerGraphMatchesLocked(Owner*, const ProgressWatch*);
+bool DestinationInitializerClipMatchesLocked(Owner*, const ProgressWatch*, std::uint64_t);
+bool DestinationCanCreateInitializerLocked(Owner*, const ProgressWatch*);
+void InvalidateDestinationInitializerLocked(Owner*, ProgressWatch*, RtPlaybackDestinationInitializerReason);
+void RecordDestinationInitializerLocked(Initialization*);
+ProgressWatch* ResourceProgressWatchLocked(Owner*, std::uint64_t);
 bool LowerTimeBindingMatchesLocked(const Owner* owner);
 void ConsumeInitializationResourceLocked(Owner* owner, Initialization* value);
 void AdvanceProgressResourceLocked(Owner* owner, void* self);
@@ -290,6 +301,7 @@ void InitializationEnter(Owner* owner, Scope* scope) {
         const bool readable = ReadStart(reinterpret_cast<void*>(frame.Self), &state, &progress, &source);
         auto* value = owner->Initializer;
         const bool continuation = readable && state == 1 && value && value->Info.phase == 2
+            && value->DestinationWatch == scope->DestinationWatch
             && value->Info.enumerator == frame.Self && value->Info.progress == progress && value->Info.source == source
             && frame.ParentSequence == 0 && frame.Depth == 1
             && owner->Writer == value->Info.writer && owner->Source == value->Info.sourceFence + 1
@@ -297,6 +309,10 @@ void InitializationEnter(Owner* owner, Scope* scope) {
         if (continuation) {
             value->Info.phase = 3; value->Info.finalSequence = frame.Sequence; value->Info.finalToken = frame.Token;
         } else {
+            if (scope->DestinationWatch && (!readable || state != 0 || !DestinationCanCreateInitializerLocked(owner, scope->DestinationWatch))) {
+                InvalidateDestinationInitializerLocked(owner, scope->DestinationWatch, RtDestinationInitializerState);
+                return;
+            }
             if (value && value->Info.phase < 5) value->Info.phase = 5;
             value = new(std::nothrow) Initialization{};
             if (!value || owner->InitializationOrdinal == UINT64_MAX) { FaultLocked(owner); return; }
@@ -308,7 +324,12 @@ void InitializationEnter(Owner* owner, Scope* scope) {
             info.progress = progress; info.source = source;
             info.phase = readable && state == 0 && frame.ParentSequence == 0 && frame.Depth == 1 ? 1u : 5u;
             info.yieldSequence = frame.Sequence; info.yieldToken = frame.Token;
-            if (info.phase == 1 && !SnapshotInitializationResourceLocked(owner, value)) info.phase = 5;
+            value->DestinationWatch = scope->DestinationWatch;
+            RecordDestinationInitializerLocked(value);
+            if (info.phase == 1 && !SnapshotInitializationResourceLocked(owner, value)) {
+                info.phase = 5;
+                InvalidateDestinationInitializerLocked(owner, value->DestinationWatch, RtDestinationInitializerResource);
+            }
         }
         scope->InitializerValue = value;
         if (value->PhysicalInFlight == UINT64_MAX) FaultLocked(owner); else ++value->PhysicalInFlight;
@@ -317,10 +338,16 @@ void InitializationEnter(Owner* owner, Scope* scope) {
         auto* value = owner->Initializer;
         const bool child = scope->Parent && scope->Parent->OwnerValue == owner
             && frame.ParentSequence == value->Info.finalSequence && scope->Parent->Frame.Role == RtSourceProgressStartMoveNext;
+        const bool originalWindow = child && !scope->Parent->CallbackActive && scope->Parent->Frame.Stage == RtSourceBefore
+            && frame.Depth == 2 && frame.ThreadId == owner->Thread;
         if (!child || frame.Role != RtSourceSetClip || ++value->Children != 1
             || frame.Self != value->Info.source || frame.IncomingMethod != 0
-            || !owner->StartClipCaller || frame.Caller != owner->StartClipCaller || frame.ArgBits == 0) {
-            value->Info.phase = 5; return;
+            || !owner->StartClipCaller || frame.Caller != owner->StartClipCaller || frame.ArgBits == 0
+            || (value->DestinationWatch && (!originalWindow
+                || !DestinationInitializerClipMatchesLocked(owner, value->DestinationWatch, frame.ArgBits)))) {
+            value->Info.phase = 5;
+            InvalidateDestinationInitializerLocked(owner, value->DestinationWatch, RtDestinationInitializerWrongClip);
+            return;
         }
         value->Info.childSequence = frame.Sequence; value->Info.childToken = frame.Token; value->Info.clip = frame.ArgBits;
     }
@@ -341,21 +368,42 @@ void InitializationExit(Owner* owner, const Scope* scope) {
         && !(frame.Flags & (RtSourceAbnormalFlag | RtSourceUnknown | RtSourceWithdrawn));
     if (frame.Sequence == value->Info.childSequence && frame.Token == value->Info.childToken) {
         value->ChildNormal = normal && frame.Role == RtSourceSetClip;
-        if (!value->ChildNormal) value->Info.phase = 5;
+        if (!value->ChildNormal) {
+            value->Info.phase = 5;
+            InvalidateDestinationInitializerLocked(owner, value->DestinationWatch, RtDestinationInitializerWrongClip);
+        }
     } else if (frame.Role == RtSourceProgressStartMoveNext && frame.Self == value->Info.enumerator) {
         const bool fences = owner->Writer == value->EntryWriter && owner->Scheduling == value->EntryScheduling
-            && InitializationResourceMatchesLocked(owner, value);
+            && InitializationResourceMatchesLocked(owner, value)
+            && (!value->DestinationWatch || DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch));
         if (value->Info.phase == 1 && frame.Sequence == value->Info.yieldSequence
             && normal && frame.ReturnPresent == 1 && frame.RawReturnByte == 1
             && owner->Source == value->EntrySource && fences) value->Info.phase = 2;
         else if (value->Info.phase == 3 && frame.Sequence == value->Info.finalSequence
             && normal && frame.ReturnPresent == 1 && frame.RawReturnByte == 0
             && value->Children == 1 && value->ChildNormal && owner->Source == value->EntrySource + 1
-            && fences && ReadFinalGraph(value)) {
+            && fences && ReadFinalGraph(value)
+            && (!value->DestinationWatch || InitializationResourceReadyLocked(owner, value))) {
             value->Info.phase = 4;
-            if (!CaptureEnginePitchInitializationLocked(owner, value)) value->Info.phase = 5;
+            if (!CaptureEnginePitchInitializationLocked(owner, value)) {
+                value->Info.phase = 5;
+                InvalidateDestinationInitializerLocked(owner, value->DestinationWatch, RtDestinationInitializerReturn);
+            }
         }
-        else value->Info.phase = 5;
+        else {
+            if (value->DestinationWatch) {
+                auto reason = RtDestinationInitializerReturn;
+                if (!InitializationResourceMatchesLocked(owner, value)
+                    || !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
+                    reason = RtDestinationInitializerResource;
+                else if (value->Info.phase == 3 && normal && frame.ReturnPresent == 1 && frame.RawReturnByte == 0) {
+                    if (value->Children == 0) reason = RtDestinationInitializerMissingClip;
+                    else if (!InitializationResourceReadyLocked(owner, value)) reason = RtDestinationInitializerResource;
+                }
+                InvalidateDestinationInitializerLocked(owner, value->DestinationWatch, reason);
+            }
+            value->Info.phase = 5;
+        }
         value->Info.writer = owner->Writer; value->Info.sourceFence = owner->Source; value->Info.scheduling = owner->Scheduling;
     }
 }
@@ -385,8 +433,9 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
         || (directAudio && !AudioWatchRelevantLocked(owner, self))
         || (legacyAudio && !LegacyAudioRelevantLocked(owner, self))
         || (playerControl && !PlayerWatchRelevantLocked(owner, self))
-        || (progressControl && !ProgressRelevantLocked(owner, self))
-        || (startControl && !StartProgressRelevantLocked(owner, self))
+        || (progressControl && !ProgressRelevantLocked(owner, self)
+            && (slot->Role != RtSourceProgressClip || !DestinationResourceRelevantLocked(owner, self)))
+        || (startControl && !StartInitializerRelevantLocked(owner, slot, self, method, &scope->DestinationWatch))
         || (enginePitch && !EnginePitchRelevantLocked(owner, self, scope))) {
         ReleaseSRWLockExclusive(&owner->Lock); return false;
     }
@@ -424,7 +473,7 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
     // A matching receiver whose class was tampered is faulted during
     // classification, but its originally armed physical attempt still owns a
     // completion row. Foreign receivers never reach this point.
-    const bool resourcePhysical = owner->ResourceEnabled && owner->FreshBlocked
+    const bool resourcePhysical = owner->ResourceEnabled && (owner->FreshBlocked || scope->DestinationWatch)
         && (slot->Role == RtSourceProgressStartMoveNext || slot->Role == RtSourceSetClip || slot->Role == RtSourceProgressClip);
     const bool audioPhysical = owner->LowerTimeEnabled && (slot->Role == RtSourceSetTime || slot->Role == RtSourceLowerSetTime);
     const bool requiresReceipt = filtered

@@ -1076,6 +1076,7 @@ internal sealed partial class ExactHookBroker
             _hub?.PumpDestinationStartDisarm();
             _hub?.PumpUnresolvedPlayerRootOwners();
             _hub?.PumpProgressResourceTickets();
+            _hub?.PumpDestinationInitializerRetirement();
         }
         internal void PollNativeFaults()
         {

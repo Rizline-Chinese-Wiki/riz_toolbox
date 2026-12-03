@@ -88,6 +88,7 @@ internal sealed partial class NativePlaybackStockSourceHub
         private readonly NativeRuntime.RootHandle _root;
         private readonly IntPtr _progress, _class, _playerWatch, _receipt;
         private readonly ProgressWatch _registered;
+        private readonly bool _destinationInitializer;
         private ulong _ordinal, _expected, _player, _source;
         private bool _bound;
         internal object RootOwner { get; }
@@ -96,9 +97,9 @@ internal sealed partial class NativePlaybackStockSourceHub
         internal IntPtr ClassIdentity => _class;
         internal IntPtr NativeReceipt => _receipt;
         internal ProgressWatch(NativePlaybackStockSourceHub owner, object rootOwner, NativeRuntime.RootHandle root,
-            IntPtr progress, IntPtr cls, IntPtr playerWatch, IntPtr receipt)
-            => (_owner, RootOwner, _root, _progress, _class, _playerWatch, _receipt, _registered)
-                = (owner, rootOwner, root, progress, cls, playerWatch, receipt, this);
+            IntPtr progress, IntPtr cls, IntPtr playerWatch, IntPtr receipt, bool destinationInitializer = false)
+            => (_owner, RootOwner, _root, _progress, _class, _playerWatch, _receipt, _registered, _destinationInitializer)
+                = (owner, rootOwner, root, progress, cls, playerWatch, receipt, this, destinationInitializer);
         private ProgressWatchInformation Read(object rootOwner)
             => ReadCore(rootOwner, auditImage: true);
         private ProgressWatchInformation ReadCore(object rootOwner, bool auditImage)
@@ -113,7 +114,8 @@ internal sealed partial class NativePlaybackStockSourceHub
                 || value.Receipt != unchecked((ulong)_receipt.ToInt64()) || value.Progress != unchecked((ulong)_progress.ToInt64())
                 || value.Class != unchecked((ulong)_class.ToInt64()) || value.PlayerWatch != unchecked((ulong)_playerWatch.ToInt64())
                 || value.Ordinal == 0 || _ordinal != 0 && value.Ordinal != _ordinal || value.Phase is < 1 or > 3
-                || value.Active > 1 || (value.Active == 1) != (value.Phase == 2)
+                || value.Active > 1 || (value.Active == 1) != (value.Phase == 2 && !_destinationInitializer)
+                || _destinationInitializer && value.Phase is not (2 or 3)
                 || _bound && (value.Expected != _expected || value.Player != _player || value.AudioSource != _source)
                 || _playerWatch == IntPtr.Zero && (value.Player != 0 || value.AudioSource != 0)
                 || _playerWatch != IntPtr.Zero && (value.Player == 0 || value.AudioSource == 0))
@@ -124,7 +126,7 @@ internal sealed partial class NativePlaybackStockSourceHub
         internal void Verify(object rootOwner, bool active)
         {
             var value = Read(rootOwner);
-            if (value.Phase == 3 || active && value.Phase != 2 || _root.Target != _progress)
+            if (value.Phase == 3 || active && (value.Phase != 2 || value.Active != 1) || _root.Target != _progress)
                 throw new UnsupportedSignatureException("The exact rooted Progress watch has not reached its required phase.");
         }
         internal void VerifyOperation(object rootOwner)

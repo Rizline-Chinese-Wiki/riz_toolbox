@@ -18,10 +18,13 @@ function Fact([string]$Path){
 $null=New-Item -ItemType Directory -Path $root
 $frozen=Join-Path $root 'frozen-source'
 $null=New-Item -ItemType Directory -Path $frozen
-$inputs=@('native/PlaybackLogicalHandoff.h','native/PlaybackInitialization.h',
+$inputs=@('native/PlaybackLogicalHandoff.h','native/PlaybackInitialization.h','native/PlaybackFreshSource.h','native/PlaybackFreshClock.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.cpp','native/RizToolbox.PlaybackSourcePrototype/PlaybackSourceContext.h',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackPlayerWatch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackProgressWatch.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackUnityBackingWatch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackLowerPitch.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackEnginePitch.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackScheduledEnginePitch.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackLowerTime.inc','native/RizToolbox.PlaybackSourcePrototype/PlaybackFreshSource.inc',
+    'native/RizToolbox.PlaybackSourcePrototype/PlaybackFreshClock.inc',
     'native/RizToolbox.PlaybackSourcePrototype/PlaybackWriterCall.asm','native/RizToolbox.PlaybackSourcePrototype/ProgressResourceNativeFixture.cpp',
     'native/RizToolbox.PlaybackSourcePrototype/ProgressResourceNativeFixture.asm','native/RizToolbox.PlaybackSourcePrototype/Build-ProgressResourceNative.ps1')
 $sources=@($inputs | ForEach-Object {

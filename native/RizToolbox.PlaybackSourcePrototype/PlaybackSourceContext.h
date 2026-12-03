@@ -271,6 +271,25 @@ RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationStartV1(void* owner, s
     std::uint64_t registration, RtPlaybackDestinationStartInfoV1* info);
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceDisarmDestinationStartV1(void* owner, std::uint64_t epoch, std::uint64_t registration);
 
+enum RtPlaybackDestinationInitializerReason : std::uint32_t {
+    RtDestinationInitializerNoReason = 0, RtDestinationInitializerIdentity = 1, RtDestinationInitializerState = 2,
+    RtDestinationInitializerThread = 3, RtDestinationInitializerResource = 4, RtDestinationInitializerMissingClip = 5,
+    RtDestinationInitializerWrongClip = 6, RtDestinationInitializerReturn = 7
+};
+struct RtPlaybackDestinationInitializerInfoV1 {
+    std::uint32_t Version, Size, Phase, Reason;
+    std::uint64_t OwnerEpoch, Progress, Enumerator, Ordinal, ChildSequence, Source, Clip;
+};
+static_assert(sizeof(RtPlaybackDestinationInitializerInfoV1) == 72
+    && offsetof(RtPlaybackDestinationInitializerInfoV1, Progress) == 24);
+// Requires independently retained live managed objects. The resulting receipt
+// owns a target Progress watch, never a writer or completed initializer.
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* owner, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* rootedProgress, void* rootedAudioSource, void* rootedResourceReference,
+    void* rootedExpectedAudioClip, void** progressWatchReceipt);
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationInitializerV1(void* owner, void* progressWatchReceipt,
+    RtPlaybackDestinationInitializerInfoV1* info);
+
 // Orthogonal private Progress resource continuity V1. Existing source/watch
 // layouts stay unchanged. Reference is diagnostic pointer bits, never a root or
 // authority: the private managed issuer independently roots it before Stage.

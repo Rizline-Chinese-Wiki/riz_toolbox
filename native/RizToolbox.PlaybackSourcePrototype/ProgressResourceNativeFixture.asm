@@ -2,6 +2,7 @@ option casemap:none
 EXTERN ResourceBarrierOriginal:PROC
 EXTERN ResourceResolveReference:PROC
 EXTERN ResourceSetClipEntry:QWORD
+EXTERN ResourceClipMode:DWORD
 PUBLIC ResourceClipLeaf, ResourceSetClipTarget, ResourceStartOriginal, ResourceClipReturned
 .code
 ALIGN 16
@@ -30,6 +31,8 @@ ResourceStartOriginal PROC FRAME
     jmp short resource_done
 resource_final:
     mov dword ptr [rbx+10h],-1
+    cmp dword ptr [ResourceClipMode],1
+    je short resource_final_return
     mov rcx,qword ptr [rbx+20h]
     mov rcx,qword ptr [rcx+30h]
     call ResourceResolveReference
@@ -37,8 +40,14 @@ resource_final:
     mov rcx,qword ptr [rbx+20h]
     mov rcx,qword ptr [rcx+28h]
     xor r8d,r8d
+    cmp dword ptr [ResourceClipMode],2
+    je short resource_wrong_caller
     call ResourceSetClipTarget
 ResourceClipReturned LABEL BYTE
+    jmp short resource_final_return
+resource_wrong_caller:
+    call ResourceSetClipTarget
+resource_final_return:
     xor eax,eax
 resource_done:
     add rsp,20h
