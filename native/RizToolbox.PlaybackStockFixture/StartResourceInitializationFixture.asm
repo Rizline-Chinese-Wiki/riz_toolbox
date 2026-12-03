@@ -5,6 +5,9 @@ EXTERN StockStartBoundaryBody:PROC
 EXTERN StockStartAllocatePlayer:PROC
 EXTERN StockStartMissingResource:PROC
 EXTERN StockPlayerConstructor:PROC
+IFDEF RIZ_STOCK_LATE_DESTINATION_FIXTURE
+EXTERN StockFixtureReadLateResource:PROC
+ENDIF
 PUBLIC StockStartMoveNext, StockStartMoveNextEnd, StockStartClipReturned
 PUBLIC StockStartResourceLoaded, StockStartResourceCall, StockStartResourceReturned
 .code
@@ -40,10 +43,17 @@ StockStartResourceLoaded LABEL BYTE
     jnz start_has_resource
     call StockStartMissingResource
 start_has_resource:
+IFDEF RIZ_STOCK_LATE_DESTINATION_FIXTURE
+    nop
+    xor edx,edx
+StockStartResourceCall LABEL BYTE
+    call StockFixtureReadLateResource
+ELSE
     mov rax,qword ptr [rcx+10h]
     xor edx,edx
 StockStartResourceCall LABEL BYTE
     call rax
+ENDIF
 StockStartResourceReturned LABEL BYTE
     mov rcx,qword ptr [rbp+28h]
     mov rdx,rax

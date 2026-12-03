@@ -276,6 +276,8 @@ sealed partial class FakeNative
             "UnityEngine.Object" => 0x18,
             "UnityEngine.AudioSource" => checked((uint)UnityFixtureRead(4)),
             "UnityEngine.AudioClip" => checked((uint)UnityFixtureRead(5)),
+            "AssetRefReference<UnityEngine.AudioClip>" => 0x20,
+            "AssetStore.AssetRef<UnityEngine.AudioClip>" => 0x50,
             _ => ProgressResourceClassInstanceSize(cls)
         };
     private bool UnityAssignable(IntPtr target, IntPtr source)
@@ -286,7 +288,8 @@ sealed partial class FakeNative
         return false;
     }
     private bool UnityIsGeneric(IntPtr _) => false;
-    private bool UnityIsInflated(IntPtr cls) => cls == ClassOf(_progressResourceType);
+    private bool UnityIsInflated(IntPtr cls) => cls == ClassOf(_progressResourceType)
+        || cls != IntPtr.Zero && (cls == _lateWrapperClass || cls == _lateAssetClass);
     private IntPtr UnityFieldParent(IntPtr field)
         => field == _unityCachedField && UnityCachedParentOverride != IntPtr.Zero ? UnityCachedParentOverride
             : field == _unityOffsetField && UnityOffsetParentOverride != IntPtr.Zero ? UnityOffsetParentOverride : GameplayFieldParent(field);
@@ -294,6 +297,7 @@ sealed partial class FakeNative
         => field == _unityCachedField ? UnityCachedFlags : field == _unityOffsetField ? UnityOffsetFlags : FieldFlags(field);
     private void UnityReadField(IntPtr owner, IntPtr field, IntPtr output)
     {
+        if (TryReadUnityLateResourceField(owner, field, output)) return;
         if (field == _unityCachedField)
         {
             ++FieldReads; AllGameplayReceiversRooted &= HasRootFor(owner); ++UnityCachedReads;

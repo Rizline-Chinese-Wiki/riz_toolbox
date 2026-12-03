@@ -17,6 +17,24 @@ struct PrimitiveType { void* Data; std::uint32_t Bits, Padding; } boolType{nullp
 MethodInfo2022 startMethod{reinterpret_cast<void*>(&StockStartMoveNext), reinterpret_cast<void*>(&StockStartMoveNext),
     nullptr, "MoveNext", &startClass, &boolType, nullptr, nullptr, nullptr, 0x0600100bu, 0x81, 0, 0xffff, 0, 0};
 StockStartBoundary boundary;
+#ifdef RIZ_STOCK_LATE_DESTINATION_FIXTURE
+struct LateAsset {
+    void* Class;
+    void* Monitor;
+    unsigned char BeforeReferences[8];
+    std::int32_t References;
+    unsigned char BeforeClip[0x1c];
+    void* Clip;
+    unsigned char BeforeStatus[8];
+    unsigned char Done;
+    unsigned char Failed;
+};
+struct LateReference { void* Class; void* Monitor; LateAsset* Asset; unsigned char Released; };
+static_assert(offsetof(LateReference, Asset) == 0x10 && offsetof(LateReference, Released) == 0x18);
+static_assert(offsetof(LateAsset, References) == 0x18 && offsetof(LateAsset, Clip) == 0x38
+    && offsetof(LateAsset, Done) == 0x48 && offsetof(LateAsset, Failed) == 0x49);
+LateReference* lateReference;
+#endif
 volatile LONG firstAllocations = 0, allAllocations = 0;
 StockStartEnumerator* CreateStart(StockProgress* progress, void* clip) {
     auto* value = new(std::nothrow) StockStartEnumerator{};
@@ -50,6 +68,20 @@ extern "C" __declspec(noreturn) void __cdecl StockStartMissingResource() {
     RaiseException(0xe2400052u, 0, 0, nullptr);
     __assume(0);
 }
+#ifdef RIZ_STOCK_LATE_DESTINATION_FIXTURE
+#pragma code_seg(push, ".text$zz")
+extern "C" __declspec(dllexport) void __cdecl StockFixtureUseLateResourceReference(LateReference* value) {
+    lateReference = value;
+}
+extern "C" void* __cdecl StockFixtureReadLateResource(StockResourceReference* value, void* method) {
+    if (value != reinterpret_cast<StockResourceReference*>(lateReference)) return value->GetResource(value, method);
+    const auto* asset = lateReference->Asset;
+    if (lateReference->Released || !asset || asset->References <= 0 || asset->Failed || !asset->Done || !asset->Clip)
+        StockStartMissingResource();
+    return asset->Clip;
+}
+#pragma code_seg(pop)
+#endif
 extern "C" StockPlayer* __cdecl StockStartAllocatePlayer(StockStartEnumerator* value) {
     auto* player = new(std::nothrow) StockPlayer{};
     if (!player) RaiseException(0xe2400038u, 0, 0, nullptr);

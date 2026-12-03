@@ -269,7 +269,10 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             permittedNullCaller = caller;
         }
         _callProfile = callProfile;
-        var receipt = Current(); var sample = receipt.Read().Sample;
+        // This preparation already audited the exact group. Read verifies its
+        // receipt and graph on both sides of the actual native sample.
+        var receipt = ObserveCurrent();
+        var sample = receipt.Read().Sample;
         if (!receipt.PhysicalExited || !IsPausedClockBaseline(receipt, sample))
             throw new GameplayStateException(ErrorCode.NotReady, "Clock admission requires an actual physically completed ready Pause and independent rooted readback.");
         var initial = new NativePlaybackClockState(_binding, _admitted?.AdmittedRevision ?? 1, NativePlaybackPhase.Paused,

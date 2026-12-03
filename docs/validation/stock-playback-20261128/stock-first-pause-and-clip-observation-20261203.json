@@ -1,0 +1,103 @@
+{
+  "source": "1f776277",
+  "pid": 57244,
+  "title": {
+    "secondsToData": 123.560875,
+    "secondsToWaitingForSong": 183.929183,
+    "reportedPlaybackPhaseCount": 12,
+    "reportedPlaybackTotalMs": 45804.7,
+    "reportedPlaybackMaxMs": 10982.2
+  },
+  "firstPause": [
+    "2026-12-03T05:27:55.9755159+00:00 [Warning] Playback first Pause prepare: elapsedMs=15861.3.",
+    "2026-12-03T05:28:04.3168877+00:00 [Warning] Playback first Pause arm: elapsedMs=8266.3.",
+    "2026-12-03T05:28:11.3409729+00:00 [Warning] Playback first Pause publish: elapsedMs=6859.6."
+  ],
+  "starts": [
+    "2026-12-03T05:27:25.0452006+00:00 [Warning] Playback startup capture: sourceProfileMs=1913.8 clockProfileMs=2.9 drainAndRunMs=0.3 captureOrIssueMs=6301.1 adoptMs=0.3.",
+    "2026-12-03T05:27:35.6415161+00:00 [Warning] Playback startup adopt: sourceProfileMs=1757.5 clockProfileMs=2.0 drainAndRunMs=0.0 captureOrIssueMs=3584.8 adoptMs=5131.6."
+  ],
+  "destination": [
+    "2026-12-03T05:31:16.3187973+00:00 [Info] Playback destination audio is not loaded on LevelControl.Start entry. Progress.<Clip> is null.",
+    "2026-12-03T05:31:16.3409662+00:00 [Info] Playback destination audio is still not loaded on LevelControl.Start return. Progress.<Clip>.assetRef.obj is null.",
+    "2026-12-03T05:31:22.6107354+00:00 [Info] Playback Progress.Start timing for run f178ea9c49e74518a3c7b8ccd5c582f1. status=Complete, reason=None, count=2, armedTicks=1086567128011, first=(state=0, outcome=Returned, rawAl=1, beforeTicks=1086567410667, exitTicks=1086567410787), second=(state=1, outcome=Returned, rawAl=0, beforeTicks=1086569031216, exitTicks=1086569031317), state1ProgressClip=Present, fixedSetClipCalls=1, setClipFlags=SourceMatches, MethodMatches, ClipClassMatches, setClipOutcome=Returned, setClipBeforeTicks=1086569031235, setClipExitTicks=1086569031282"
+  ],
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "7878af6f615f432fbd89a92582d84df9",
+      "secondsFromFirstPauseReceiptToSetSpeedSupport": 31.281328,
+      "speedMeasurement": {
+        "dspSeconds": 20.842666666666673,
+        "measuredRate": 0.7500000900475491,
+        "samples": 4
+      },
+      "ended": "2026-12-03T05:30:27.6348117+00:00",
+      "receipts": [
+        {
+          "action": "pause",
+          "utc": "2026-12-03T05:27:40.0327491+00:00",
+          "success": true
+        },
+        {
+          "action": "set-speed",
+          "utc": "2026-12-03T05:28:22.8682421+00:00",
+          "success": true
+        },
+        {
+          "action": "resume",
+          "utc": "2026-12-03T05:28:24.2426402+00:00",
+          "success": true
+        },
+        {
+          "action": "pause",
+          "utc": "2026-12-03T05:29:01.2355138+00:00",
+          "success": true
+        },
+        {
+          "action": "set-speed",
+          "utc": "2026-12-03T05:29:07.9820845+00:00",
+          "success": true
+        },
+        {
+          "action": "resume",
+          "utc": "2026-12-03T05:29:09.1917002+00:00",
+          "success": true
+        }
+      ]
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "f178ea9c49e74518a3c7b8ccd5c582f1",
+      "secondsFromFirstPauseReceiptToSetSpeedSupport": null,
+      "speedMeasurement": null,
+      "ended": "2026-12-03T05:33:29.4087678+00:00",
+      "receipts": [
+        {
+          "action": "pause",
+          "utc": "2026-12-03T05:31:34.0214649+00:00",
+          "success": true
+        },
+        {
+          "action": "resume",
+          "utc": "2026-12-03T05:31:36.0318461+00:00",
+          "success": true
+        }
+      ],
+      "availability": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "ready": null
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "ready": null
+        }
+      ]
+    }
+  ],
+  "restoredFiles": 8,
+  "testProbeActiveAfterExit": false
+}
