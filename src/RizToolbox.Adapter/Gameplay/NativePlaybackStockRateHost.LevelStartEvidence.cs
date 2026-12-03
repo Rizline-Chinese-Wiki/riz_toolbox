@@ -10,6 +10,7 @@ internal sealed partial class NativePlaybackStockRateHost
 {
     private ExactHookBroker.Binding? _levelStartObserver;
     private LevelStartEvidence? _levelStartEvidence;
+    private long _levelStartInvocationSequence;
 
     private void AttachLevelStartEvidence(ExactHookBroker broker, IntPtr module)
     {
@@ -34,13 +35,15 @@ internal sealed partial class NativePlaybackStockRateHost
         }
     }
 
-    private sealed record LevelStartInvocation(long BeforeTicks, LevelStartEvidence? Evidence) : IDisposable
+    private sealed record LevelStartInvocation(long Sequence, long BeforeTicks, LevelStartEvidence? Evidence,
+        NativePlaybackStockClockRouter? Route, PlaybackSourceGroupLease? Group) : IDisposable
     {
         public void Dispose() => Evidence?.Dispose();
     }
 
     private LevelStartInvocation CaptureLevelStart(IntPtr self, IntPtr level, IntPtr information, IntPtr progress)
     {
+        var sequence = ++_levelStartInvocationSequence;
         var before = Stopwatch.GetTimestamp();
         LevelStartEvidence? evidence = null;
         var prior = _run;
@@ -62,7 +65,9 @@ internal sealed partial class NativePlaybackStockRateHost
             }
             catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start destination graph unavailable on entry.", error); }
         }
-        if (evidence is not null && _group is { } group && _route is { } route)
+        var group = _group;
+        var route = _route;
+        if (evidence is not null && group is not null && route is not null)
         {
             try
             {
@@ -80,10 +85,15 @@ internal sealed partial class NativePlaybackStockRateHost
                         : $"Playback destination initializer unavailable. {reason}");
                 }
             }
+            catch (NativePlaybackDestinationClip.NotLoadedException error)
+            {
+                evidence.RememberUnloadedDestination(error.Reference);
+                _log.TryLog(LogLevel.Info, $"Playback destination audio is not loaded on LevelControl.Start entry. {error.Message}");
+            }
             catch (Exception error) { _log.TryLog(LogLevel.Info, "Playback destination initializer cannot prove its early expected audio clip.", error); }
         }
         _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start entered. beforeTicks={before}, priorRun={prior?.RunId}, retainedGraph={evidence is not null}.");
-        return new(before, evidence);
+        return new(sequence, before, evidence, route, group);
     }
 
     private void ObserveLevelStartReturned(LevelStartInvocation invocation)
@@ -95,6 +105,38 @@ internal sealed partial class NativePlaybackStockRateHost
         var previous = _levelStartEvidence;
         _levelStartEvidence = evidence;
         previous?.Release();
+        if (invocation.Route is not { } route || invocation.Group is null) return;
+        try
+        {
+            if (!evidence.TryTakeDestinationRetry(StillCurrent, evidence.ReadProgressStart, out var missing, out var reason))
+            {
+                if (missing is not null)
+                    _log.TryLog(LogLevel.Info, $"Playback destination initializer skipped its returned retry. entryMissing={missing}. {reason}");
+                return;
+            }
+            if (!route.CanRegisterDestinationInitialization(evidence.PriorRun))
+            {
+                _log.TryLog(LogLevel.Info, "Playback destination initializer skipped its returned retry because the exact route cannot register.");
+                return;
+            }
+            var registered = evidence.TryRegisterDestination(route, out reason, () =>
+                StillCurrent() && evidence.DestinationRetryWindowOpen(evidence.ReadProgressStart()));
+            _log.TryLog(LogLevel.Info, registered
+                ? $"Playback destination initializer registered on LevelControl.Start return. entryMissing={missing}."
+                : $"Playback destination initializer unavailable on LevelControl.Start return. entryMissing={missing}. {reason}");
+        }
+        catch (NativePlaybackDestinationClip.NotLoadedException error)
+        {
+            _log.TryLog(LogLevel.Info, $"Playback destination audio is still not loaded on LevelControl.Start return. {error.Message}");
+        }
+        catch (Exception error)
+        {
+            _log.TryLog(LogLevel.Info, "Playback destination initializer could not retry on LevelControl.Start return.", error);
+        }
+
+        bool StillCurrent() => !_stopped && invocation.Sequence == _levelStartInvocationSequence
+            && ReferenceEquals(_levelStartEvidence, evidence) && ReferenceEquals(_run, evidence.PriorRun)
+            && ReferenceEquals(_route, route) && ReferenceEquals(_group, invocation.Group);
     }
 
     private void ReportLevelStartEvidence(GameEventState.PlaybackRunAssociation observed)
@@ -149,6 +191,7 @@ internal sealed partial class NativePlaybackStockRateHost
         private readonly NativeRuntime.RootHandle _level, _information, _progress;
         private readonly int _thread = Environment.CurrentManagedThreadId;
         private bool _retainedForObservation, _disposed;
+        private NativePlaybackDestinationClip.MissingReference? _missingDestinationAtEntry;
         private NativePlaybackStockSourceHub.DestinationStartWatch? _progressStartWatch;
         private NativePlaybackStockClockRouter.DestinationInitialization? _destination;
 
@@ -156,7 +199,47 @@ internal sealed partial class NativePlaybackStockRateHost
             => group.TryArmDestinationStartWatch(_api, _progress, null, out _progressStartWatch, out unavailableReason);
 
         internal string? DescribeProgressStart() => _progressStartWatch?.Read().DescribeTiming();
-        internal bool TryRegisterDestination(NativePlaybackStockClockRouter route, out string? reason)
+        internal NativePlaybackStockSourceHub.DestinationStartInformation? ReadProgressStart()
+            => _progressStartWatch is { DisarmRequested: false } watch ? watch.Read() : null;
+
+        internal void RememberUnloadedDestination(NativePlaybackDestinationClip.MissingReference reason)
+        {
+            if (!_disposed && !_retainedForObservation && _thread == Environment.CurrentManagedThreadId)
+                _missingDestinationAtEntry = reason;
+        }
+
+        internal bool TryTakeDestinationRetry(Func<bool> isCurrent,
+            Func<NativePlaybackStockSourceHub.DestinationStartInformation?> readProgressStart,
+            out NativePlaybackDestinationClip.MissingReference? missing, out string? reason)
+        {
+            reason = null;
+            missing = null;
+            if (_disposed || !_retainedForObservation || _thread != Environment.CurrentManagedThreadId) return false;
+            // A consumed entry failure is never retried from another callback or a later pump.
+            missing = _missingDestinationAtEntry;
+            _missingDestinationAtEntry = null;
+            if (missing is null) return false;
+            if (!isCurrent() || _destination is not null || !DestinationGraphOpen())
+            {
+                reason = "The same returned destination graph is no longer open.";
+                return false;
+            }
+            var timing = readProgressStart();
+            if (DestinationRetryWindowOpen(timing)) return true;
+            reason = timing is { } value
+                ? $"The exact Progress.Start watch cannot prove zero entries. {value.DescribeTiming()}"
+                : "The exact Progress.Start watch is unavailable.";
+            return false;
+        }
+
+        internal bool DestinationRetryWindowOpen(NativePlaybackStockSourceHub.DestinationStartInformation? timing)
+            // Start can call into Progress before returning. The live passive watch must prove zero entries.
+            => !_disposed && _retainedForObservation && _thread == Environment.CurrentManagedThreadId
+                && timing is { Status: NativePlaybackStockSourceHub.DestinationStartStatus.Watching,
+                    Reason: NativePlaybackStockSourceHub.DestinationStartReason.None, Count: 0, Enumerator: 0 }
+                && DestinationGraphOpen();
+
+        internal bool TryRegisterDestination(NativePlaybackStockClockRouter route, out string? reason, Func<bool>? stillBeforeProgressStart = null)
         {
             var informationClass = _api.ObjectClass(_information.Target);
             _api.RequireInstanceFieldLayout(informationClass, "levelOver", "System.Boolean", 0xC0);
@@ -169,7 +252,8 @@ internal sealed partial class NativePlaybackStockRateHost
             var clip = NativePlaybackDestinationClip.Capture(_api, _progress);
             try
             {
-                _destination = route.RegisterDestinationInitialization(PriorRun, _progress, _information.Target.ToInt64(), clip, out reason);
+                _destination = route.RegisterDestinationInitialization(PriorRun, _progress, _information.Target.ToInt64(), clip, out reason,
+                    stillBeforeProgressStart);
                 return _destination is not null;
             }
             finally { if (_destination is null) clip.Dispose(); }

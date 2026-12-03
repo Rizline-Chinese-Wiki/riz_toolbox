@@ -17,7 +17,8 @@ internal sealed partial class NativePlaybackStockClockRouter
     }
 
     internal DestinationInitialization? RegisterDestinationInitialization(GameEventState.PlaybackRunAssociation prior,
-        NativeRuntime.RootHandle progress, long information, NativePlaybackDestinationClip expected, out string? reason)
+        NativeRuntime.RootHandle progress, long information, NativePlaybackDestinationClip expected, out string? reason,
+        Func<bool>? stillBeforeProgressStart)
     {
         reason = "The destination has no available armed predecessor or initialization slot.";
         if (!CanRegisterDestinationInitialization(prior)) return null;
@@ -25,6 +26,11 @@ internal sealed partial class NativePlaybackStockClockRouter
         if (identity == IntPtr.Zero || identity.ToInt64() == _binding.Progress || information == 0 || information == prior.Information)
             return null;
         expected.VerifyCurrent();
+        if (stillBeforeProgressStart is not null && !stillBeforeProgressStart())
+        {
+            reason = "The same open destination and zero Progress.Start entries could no longer be proved immediately before registration.";
+            return null;
+        }
         if (!_group!.TryBindDestinationInitializer(_api, progress, expected.Resource, expected.Clip, out var native, out reason))
             return null;
         return _destinationInitialization = new(this, prior, _session!, identity, information, expected, native!);
