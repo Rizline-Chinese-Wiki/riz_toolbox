@@ -24,7 +24,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         try
         {
             path = Path.GetFullPath(path);
-            var stockAttachment = mode is "foundation-stock-attachment" or "foundation-stock-attachment-tamper";
+            var stockAttachment = mode is "foundation-stock-attachment" or "foundation-stock-attachment-tamper" or "foundation-stock-maintenance-tamper";
             if (!path.StartsWith("D:\\riz-build-cache-next\\", StringComparison.OrdinalIgnoreCase)
                 || !stockAttachment && mode is not ("normal" or "pitch-tail" or "body" or "consumer" or "foundation-normal" or "foundation-outside"
                     or "foundation-unwind" or "foundation-clock-read" or "clock-preparation"))
@@ -70,6 +70,7 @@ internal static partial class NativePlaybackStockMetadataChecks
             RetainedGroupEvidence.Add(api); RetainedGroupEvidence.Add(targets);
             var stockAttached = new NativePlaybackStockCodeProfile(module);
             var clockAttached = new GameplayClockCodeProfile(module);
+            var unattachedClock = mode == "foundation-stock-attachment" ? new GameplayClockCodeProfile(module) : null;
             var jointStock = stockAttachment ? new NativePlaybackStockCodeProfile(module) : null;
             var rejectedStock = stockAttachment ? new NativePlaybackStockCodeProfile(module) : null;
             var retainedClock = mode == "foundation-clock-read"
@@ -107,6 +108,17 @@ internal static partial class NativePlaybackStockMetadataChecks
                     Refuse(jointStock!.VerifyCurrent);
                     Refuse(group.VerifyCurrent);
                 }
+                else if (mode == "foundation-stock-maintenance-tamper")
+                {
+                    jointStock!.AttachSourceGroup(group, targets, clockAttached, targets.GetTime.MethodInfo);
+                    var tail = IntPtr.Add(targets.ReplayScheduled.Address, 32);
+                    var saved = Marshal.ReadByte(tail);
+                    Write(tail, (byte)(saved ^ 1));
+                    try { Refuse(() => jointStock.VerifyAttachedGroup(group, clockAttached)); }
+                    finally { Write(tail, saved); }
+                    Refuse(() => jointStock.VerifyAttachedGroup(group, clockAttached));
+                    Refuse(group.VerifyCurrent);
+                }
                 else
                 {
                     var before = group.ReadOperationDiagnostics();
@@ -135,6 +147,21 @@ internal static partial class NativePlaybackStockMetadataChecks
                         "Joint attachment must use one complete entry audit and one complete exit audit.");
                     clockAttached.VerifyOperation(group.GetTimeLease);
                     jointStock.VerifyReadOnlyBodies(group, targets);
+
+                    var separateStart = group.ReadOperationDiagnostics();
+                    jointStock.VerifyAttachedGroup(group);
+                    clockAttached.VerifyCurrent();
+                    var separateEnd = group.ReadOperationDiagnostics();
+                    jointStock.VerifyAttachedGroup(group, clockAttached);
+                    var jointEnd = group.ReadOperationDiagnostics();
+                    var separateGroups = separateEnd.FullAudits - separateStart.FullAudits;
+                    var separateImages = separateEnd.FullImageAudits - separateStart.FullImageAudits;
+                    var jointGroups = jointEnd.FullAudits - separateEnd.FullAudits;
+                    var jointImages = jointEnd.FullImageAudits - separateEnd.FullImageAudits;
+                    Console.WriteLine($"Source/Clock maintenance: separate={separateGroups} group/{separateImages} image, joint={jointGroups} group/{jointImages} image.");
+                    Assert(jointGroups == 2 && jointImages > 0 && jointImages < separateImages && jointGroups < separateGroups,
+                        "The adjacent source and Clock checks must share a complete entry and exit audit.");
+                    Refuse(() => jointStock.VerifyAttachedGroup(group, unattachedClock!));
 
                     var pins = NativePlaybackStockCodeProfile.HookBodies.Select(body =>
                         (Address: IntPtr.Add(module, body.Rva), Hash: body.Sha256, body.Length)).ToArray();
@@ -176,6 +203,13 @@ internal static partial class NativePlaybackStockMetadataChecks
                     Refuse(stockAttached.VerifyCurrent);
                     group.VerifyCurrent();
                     Assert(group.IsActive, "A refused reader check discarded the still-intact group after the original bytes were restored.");
+
+                    // RealTimeToChartTime is a Clock consumer outside the stock source body's pin list.
+                    var consumer = IntPtr.Add(module, 0x400c80 + 20);
+                    var original = Marshal.ReadByte(consumer);
+                    Write(consumer, (byte)(original ^ 1));
+                    try { Refuse(() => jointStock.VerifyAttachedGroup(group, clockAttached)); }
+                    finally { Write(consumer, original); }
                 }
 
                 Assert(getTimeTransport.ReadTransportHealth().OriginalCalls == 0 && forbiddenCallbacks == 0

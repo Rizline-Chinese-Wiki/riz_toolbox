@@ -118,12 +118,24 @@ internal sealed class NativePlaybackStockCodeProfile
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
     }
 
-    internal void VerifyAttachedGroup(PlaybackSourceGroupLease expectedGroup)
+    internal void VerifyAttachedGroup(PlaybackSourceGroupLease expectedGroup, GameplayClockCodeProfile? clock = null)
     {
         if (_group is null || !ReferenceEquals(_group, expectedGroup))
             throw new UnsupportedSignatureException("The stock code profile is not attached to this playback group.");
-        // The attached-body scope runs the full group audit at entry and exit.
-        VerifyCurrent();
+        if (clock is null) { VerifyCurrent(); return; }
+
+        // Both profiles read fixed code only. Finish the joint exit audit before
+        // the router can drain completions, sample a clock or transfer ownership.
+        using var verification = expectedGroup.BeginSourceVerification();
+        if (Volatile.Read(ref _faulted) != 0)
+            throw new UnsupportedSignatureException("The stock playback code profile has been withdrawn.");
+        try
+        {
+            VerifyModule();
+            VerifyAttachedBodies(verification, _targets!, requireFreshSourceProtocol: false);
+        }
+        catch { Interlocked.Exchange(ref _faulted, 1); throw; }
+        clock.VerifyAttachedConsumers(verification);
     }
 
     internal void VerifyReadOnlyBodies(PlaybackSourceGroupLease group, NativeRuntime.NativePlaybackStockTargets targets)

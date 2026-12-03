@@ -265,11 +265,11 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     && readyRoute.MaintainsReadySession(readySession, readyObserved)) return;
             }
             var started = Stopwatch.GetTimestamp();
-            _sourceProfile!.VerifyAttachedGroup(_group);
-            var sourceChecked = Stopwatch.GetTimestamp();
             var preparingFreshSource = _route is null;
             if (preparingFreshSource)
             {
+                _sourceProfile!.VerifyAttachedGroup(_group);
+                var sourceChecked = Stopwatch.GetTimestamp();
                 // Fresh source capture checks its own code, roots and native ticket.
                 // It needs the live GetTime channel but consumes no Clock session yet.
                 _clockProfile!.VerifyOperation();
@@ -293,7 +293,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 ReportSourceTiming(issued ? "adopt" : "waiting", started, sourceChecked, clockChecked, drained, issueFinished);
                 if (!issued) return;
             }
-            else _clockProfile!.VerifyCurrent();
+            else _clockProfile!.VerifyWithSourceGroup(_group, _sourceProfile!);
             _route!.PumpCompleted();
             GameEventState.PlaybackRunAssociation observed;
             try { observed = _state.CaptureCurrentPlaybackRun(); }
