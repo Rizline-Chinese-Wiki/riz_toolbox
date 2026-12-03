@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using RizToolbox.Adapter;
+using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Adapter.Modules;
 using RizToolbox.Runtime;
 using RizToolbox.Core;
@@ -436,6 +437,45 @@ var checks = new (string Name, Action Run)[]
         state.ObservePause(false); state.ObservePause(true); state.ObservePause(true); state.ObservePause(false);
         Equal(1, changes.Count(x => x.Kind == GameLifecycleChangeKind.Paused)); Equal(1, changes.Count(x => x.Kind == GameLifecycleChangeKind.Resumed));
         Equal(start.RunId, state.RunId); Check(state.IsPlaying && state.LifecycleSnapshot().Paused == false, "Resume changed run or playback state.");
+    }),
+    ("Re-pause attributes only a fresh matching stock caller and the actual pause edge", () => {
+        foreach (var (rva, reason, label) in new[] {
+            (0x3c2422, StockRepauseTrigger.ApplicationUnfocused, "Application.isFocused=false"),
+            (0x3c4302, StockRepauseTrigger.PauseActionReleased, "released Pause action"),
+            (0x3c46cf, StockRepauseTrigger.TouchSlide, "touch slide") })
+        {
+            var call = new byte[5]; call[0] = 0xe8;
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(call.AsSpan(1), 0x400700 - rva);
+            Check(NativePlaybackStockRateHost.ClassifyStockRepauseCaller(rva) == reason
+                && NativePlaybackStockRateHost.IsStockRepauseCall(rva, 0x400700, call), "An exact stock call site was missed.");
+            call[1] ^= 1;
+            Check(!NativePlaybackStockRateHost.IsStockRepauseCall(rva, 0x400700, call), "A changed stock call site was admitted.");
+            var state = BeginStockResume(); var changes = Changes(state); var run = state.RunId;
+            state.RecordStockRepauseCall(25, reason);
+            Check(changes.Count == 0, "The native caller manufactured a pause event.");
+            state.ObservePause(true, 25);
+            Check(changes.Single().Observation.Evidence.Contains(label) && changes.Single().Snapshot.RunId == run,
+                "The actual pause edge lost its stock caller or run identity.");
+        }
+        Check(NativePlaybackStockRateHost.ClassifyStockRepauseCaller(0x3c3ced) is null, "Resume countdown was mistaken for a pause caller.");
+        foreach (var invalid in new[] { "receiver", "ambiguity", "sample already clear", "availability", "new run" })
+        {
+            var state = BeginStockResume(); var changes = Changes(state);
+            state.RecordStockRepauseCall(25, StockRepauseTrigger.ApplicationUnfocused);
+            if (invalid == "ambiguity") state.RecordStockRepauseCall(25, null);
+            if (invalid == "sample already clear") state.ObservePause(false, 25);
+            if (invalid == "availability") state.SetAvailability(runs: false);
+            if (invalid == "new run") state.Controller(11, true, false, "same-chart", 21);
+            state.ObservePause(true, invalid == "receiver" ? 26 : 25);
+            Check(changes.All(change => !change.Observation.Evidence.Contains("Application.isFocused")), "A stale or ambiguous caller was attributed.");
+        }
+
+        static GameEventState BeginStockResume()
+        {
+            var state = Ready(); state.Scene("Level"); state.Controller(10, true, false, "same-chart", 20);
+            state.ObservePause(false); state.ObservePause(true); state.ObservePause(false);
+            return state;
+        }
     }),
     ("Unavailable pause reports ObservationUnavailable without inventing a resume", () => {
         var state = Ready(); var changes = Changes(state); state.Controller(10, true, false, "chart"); state.ObservePause(false); state.ObservePause(true);

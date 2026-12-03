@@ -121,9 +121,10 @@ internal sealed partial class GameEventState : IGameLifecycleService
         return started;
     }
 
-    internal void ObservePause(bool? paused)
+    internal void ObservePause(bool? paused, long progress = 0)
     {
         Verify();
+        var stockTrigger = ReadStockRepauseTrigger(paused, progress);
         if (!_openRun || _over || Phase == RunLifecyclePhase.Finished) return;
         if (paused is null)
         {
@@ -135,8 +136,11 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (previousPause == paused) return;
         var previousPhase = Phase;
         Phase = paused.Value ? RunLifecyclePhase.Paused : RunLifecyclePhase.Playing;
+        if (previousPause == true && !paused.Value) _stockResumeRevision = Revision + 1;
+        var evidence = "PauseUIControl._pausing Boolean sampled from the active controller's own pauseUIControl.";
+        if (stockTrigger is { } trigger) evidence += " Matching stock ProgressControl.Play(false) returned from " + trigger + ".";
         Emit(previousPause is null ? GameLifecycleChangeKind.SnapshotChanged : paused.Value ? GameLifecycleChangeKind.Paused : GameLifecycleChangeKind.Resumed,
-            previousPhase, "PauseUIControl._pausing Boolean sampled from the active controller's own pauseUIControl.");
+            previousPhase, evidence);
     }
 
     internal void ControllerUnavailable()
