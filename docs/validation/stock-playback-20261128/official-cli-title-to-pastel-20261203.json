@@ -1,0 +1,130 @@
+{
+  "commit": "2ec7099e3da03452c9b0c526829d264b860730a4",
+  "manifestSha256": "f789ad972fe34126395c71aa6cd2393b9667ffb1238ac802d7de0e2526224424",
+  "pid": 4080,
+  "session": "58dab12723654b9fa6ebd4e28429a8e9",
+  "navigationUsedOnlyCli": true,
+  "title": {
+    "secondsToFreshProbeGameStart": 72.858,
+    "firstCliDispatchUtc": "2026-12-03T09:55:53.1338821+00:00",
+    "secondsFromFirstDispatchToPhysicalTitleReturn": 76.26,
+    "secondsFromPhysicalTitleReturnToActualMainMenu": 13.758,
+    "mainMenuObservedUtc": "2026-12-03T17:57:23.1527866+08:00",
+    "maintenanceThroughMainMenu": {
+      "count": 11,
+      "totalMs": 31257.6,
+      "maxMs": 5484.9
+    }
+  },
+  "transitions": [
+    {
+      "Scene": "GameStart",
+      "Stage": "waiting-title-button",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "67e939e89bbb4827bcb145fd5fd459e2",
+      "Error": "The official list or card is inactive or belongs to a different scene.",
+      "UpdatedAt": "2026-12-03T17:56:36.9100429+08:00"
+    },
+    {
+      "Scene": "GameStart",
+      "Stage": "opening-main-menu",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "67e939e89bbb4827bcb145fd5fd459e2",
+      "Error": null,
+      "UpdatedAt": "2026-12-03T17:57:09.3943313+08:00"
+    },
+    {
+      "Scene": "GameStart",
+      "Stage": "refused",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "67e939e89bbb4827bcb145fd5fd459e2",
+      "Error": "The request expired before the stock run started.",
+      "UpdatedAt": "2026-12-03T17:57:15.7455155+08:00"
+    },
+    {
+      "Scene": "MainMenu",
+      "Stage": "refused",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "67e939e89bbb4827bcb145fd5fd459e2",
+      "Error": "The request expired before the stock run started.",
+      "UpdatedAt": "2026-12-03T17:57:23.1527866+08:00"
+    },
+    {
+      "Scene": "MainMenu",
+      "Stage": "accepted",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": null,
+      "UpdatedAt": "2026-12-03T17:57:57.1966282+08:00"
+    },
+    {
+      "Scene": "MainMenu",
+      "Stage": "opening-level-list",
+      "CurrentChartId": null,
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": null,
+      "UpdatedAt": "2026-12-03T17:57:57.2226156+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-chart-selection",
+      "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": "Game or framework input is blocked, or the current card is busy.",
+      "UpdatedAt": "2026-12-03T17:57:57.6371608+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "selecting-chart",
+      "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": null,
+      "UpdatedAt": "2026-12-03T17:57:58.6861763+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "play-returned",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": null,
+      "UpdatedAt": "2026-12-03T17:57:58.9211247+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "refused",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "RunId": null,
+      "Nonce": "4135864c7ae448dcbb70a3b13a226b17",
+      "Error": "The request expired before the stock run started.",
+      "UpdatedAt": "2026-12-03T17:59:17.2270897+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-stock-play",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "RunId": null,
+      "Nonce": "a3feef3cf8d0467d82d371ef95eec88e",
+      "Error": "The current EventSystem cannot submit to its selection.",
+      "UpdatedAt": "2026-12-03T18:02:17.1231751+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "refused",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "RunId": null,
+      "Nonce": "a3feef3cf8d0467d82d371ef95eec88e",
+      "Error": "The request expired. Last stock wait reason was The current EventSystem cannot submit to its selection.",
+      "UpdatedAt": "2026-12-03T18:03:37.07862+08:00"
+    }
+  ],
+  "installRestoredUtc": "2026-12-03T10:04:08.5730982+00:00"
+}
