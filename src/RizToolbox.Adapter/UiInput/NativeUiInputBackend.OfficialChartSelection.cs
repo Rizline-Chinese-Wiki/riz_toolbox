@@ -94,7 +94,7 @@ internal sealed partial class NativeUiInputBackend
 
         UseOfficialPlaySubmit(loop, card, path => ReadOfficialPlayButton(path, scene, card, cardObject),
             () => RequireOfficialSelectionIdentity(identity, ReadCurrentChart()), use != OfficialChartUse.CheckSubmit,
-            focusUnselected: use == OfficialChartUse.SubmitProbe);
+            namedChartCommand: use == OfficialChartUse.SubmitProbe);
         return snapshot;
 
         OfficialSelectionIdentity ReadCurrentChart()

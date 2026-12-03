@@ -17,11 +17,11 @@ internal sealed partial class NativeUiInputBackend
         IntPtr InputModule, IntPtr ActionReference, IntPtr SubmitAction, IntPtr ClickEvent);
 
     private void UseOfficialPlaySubmit(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card,
-        Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart, bool submit, bool focusUnselected = false)
+        Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart, bool submit, bool namedChartCommand = false)
     {
         var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
-        var captured = ReadRoute(focusUnselected);
-        if (focusUnselected && captured.Focus.SelectedGameObject == IntPtr.Zero)
+        var captured = ReadRoute(namedChartCommand);
+        if (namedChartCommand && captured.Focus.SelectedGameObject == IntPtr.Zero)
         {
             using var eventsForFocus = HoldOfficialObject(captured.Focus.EventSystem, "current EventSystem", _eventSystem, unity: true);
             using var stockButton = HoldOfficialObject(captured.Button.GameObject, "stock Play object", metadata.GameObject, unity: true);
@@ -61,11 +61,11 @@ internal sealed partial class NativeUiInputBackend
 
             using var currentEvents = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem",
                 _eventSystem, unity: true);
-            if (!_api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isActiveAndEnabled"))
-                || !_api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isFocused"))
-                || !_api.Unbox<bool>(_api.Call(currentEvents.Target, "get_sendNavigationEvents"))
-                || _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_alreadySelecting")))
-                throw UnavailableOfficialChart("The current EventSystem cannot submit to its selection.");
+            RequireSubmitEventSystem(namedChartCommand,
+                _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isActiveAndEnabled")),
+                _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isFocused")),
+                _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_sendNavigationEvents")),
+                _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_alreadySelecting")));
 
             using var module = HoldOfficialObject(_api.Call(currentEvents.Target, "get_currentInputModule"), "current InputSystem UI module",
                 metadata.InputModule, unity: true);
@@ -112,6 +112,16 @@ internal sealed partial class NativeUiInputBackend
                 throw new UiBackendException(ErrorCode.TargetExpired, "The current stock Submit route changed during verification.");
             return new(focus, selected, module.Target, submitReference.Target, action.Target, click.Target);
         }
+    }
+
+    internal static void RequireSubmitEventSystem(bool namedChartCommand, bool active, bool focused, bool navigation, bool selecting)
+    {
+        if (!active) throw UnavailableOfficialChart("The stock EventSystem is inactive.");
+        // A session-bound named chart command dispatches to the verified button directly.
+        // Foreground focus belongs to keyboard navigation and is not acquired by this command.
+        if (!namedChartCommand && !focused) throw UnavailableOfficialChart("The game's EventSystem lacks foreground focus.");
+        if (!navigation) throw UnavailableOfficialChart("The stock EventSystem has disabled navigation events.");
+        if (selecting) throw UnavailableOfficialChart("The stock EventSystem is changing its selection.");
     }
 
     private void RequireOfficialInputAvailable(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card)
