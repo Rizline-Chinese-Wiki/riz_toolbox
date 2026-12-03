@@ -195,7 +195,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                 || _resourceRetryFirst is not null || _resourceRetryTransfer is not null)
                 throw new GameplayStateException(ErrorCode.OperationUnsupported,
                     "A new host run arrived while the previous actual initializer still owns this source gate.");
-            if (_initialization is not null || !HasOrdinarySuccessorBoundary())
+            if (_initialization is not null || !_group.HasOrdinarySuccessorBoundary())
             {
                 dispatch = _initialization is not null ? "retained-initializer" : "ordinary-admission-closed";
                 if (!TryObservedInitialization(run)) return null;
@@ -240,7 +240,7 @@ internal sealed partial class NativePlaybackStockClockRouter
             if (observedProgress != IntPtr.Zero) progress = observedProgress.ToInt64();
         }
         catch (Exception) { progress = null; }
-        try { initializer = _group?.ReadInitialization(); }
+        try { initializer = _group?.ReadInitializationForDispatch(); }
         catch (Exception) { /* The original refusal still applies; mark the native read unavailable. */ }
 
         var sameProgress = progress is { } current && _binding is { } prior ? current == prior.Progress : (bool?)null;
@@ -261,18 +261,6 @@ internal sealed partial class NativePlaybackStockClockRouter
             + $"latestInitializerMatchesDestination={initializerMatches}, latestInitializerOrdinal={initializer?.Ordinal}, "
             + $"latestInitializerPhase={initializer?.Phase}, initializationBlocked={initializer?.Blocked}, "
             + $"latestInitializerCompletedForDestination={initializerCompleted}, latestInitializerReceiptAvailable={initializerReceiptAvailable}.";
-    }
-
-    private bool HasOrdinarySuccessorBoundary()
-    {
-        _group!.VerifyCurrent();
-        try { _group.RequireFreshAdmission(); return true; }
-        catch (UnsupportedSignatureException) when (_group.ReadActivity().Known && _group.GetTimeLease.ReadActivity().Known)
-        {
-            // This is a rejection selector only. It does not grant admission:
-            // the native joint handoff still validates every actual transition.
-            return false;
-        }
     }
 
     private sealed class FormalSuccessor
