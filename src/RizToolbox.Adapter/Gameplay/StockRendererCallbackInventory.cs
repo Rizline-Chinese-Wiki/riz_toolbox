@@ -64,26 +64,23 @@ internal sealed record StockRendererEventInventory(long Owner, string Field, Nat
         var persistent = graph.PersistentCalls;
         var runtime = graph.RuntimeCalls;
         var executing = graph.ExecutingCalls;
-        if (serialized.Items.Count != serialized.Count || persistent.Items.Count != persistent.Count
-            || runtime.Items.Count != runtime.Count || executing.Items.Count != executing.Count)
+        // Items is the entire rooted backing array. Unity dispatches only the first Count entries.
+        static bool ExceedsStorage(NativeSingleExecutingList list) => list.Count < 0 || list.Count > list.Items.Count;
+        if (ExceedsStorage(serialized) || ExceedsStorage(persistent) || ExceedsStorage(runtime) || ExceedsStorage(executing))
             return StockRendererEventCacheCondition.LogicalCountMismatch;
         if (serialized.Count != expected) return StockRendererEventCacheCondition.SerializedCountMismatch;
         if (runtime.Count != 0) return StockRendererEventCacheCondition.RuntimeListenersPresent;
         if (graph.CallsDirty ? persistent.Count != 0 : persistent.Count != expected)
             return graph.CallsDirty ? StockRendererEventCacheCondition.DirtyPersistentCacheNotEmpty
                 : StockRendererEventCacheCondition.MaterializedPersistentCountMismatch;
-        if (!graph.NeedsUpdate)
-        {
-            if (executing.Count != persistent.Count) return StockRendererEventCacheCondition.CleanExecutingCountMismatch;
-            return executing.Items.SequenceEqual(persistent.Items) ? null : StockRendererEventCacheCondition.CleanExecutingOrderMismatch;
-        }
-
-        // Unity may leave the previous executing list in place after appending
-        // persistent invokables. Only an exact stock prefix may carry over;
-        // every persistent leaf still undergoes its own receiver/method check.
+        if (!graph.NeedsUpdate && executing.Count != persistent.Count)
+            return StockRendererEventCacheCondition.CleanExecutingCountMismatch;
         if (executing.Count > persistent.Count) return StockRendererEventCacheCondition.PendingExecutingCountExceedsPersistent;
-        return executing.Items.SequenceEqual(persistent.Items.Take(executing.Count))
-            ? null : StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix;
+        for (var i = 0; i < executing.Count; ++i)
+            if (executing.Items[i] != persistent.Items[i])
+                return graph.NeedsUpdate ? StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix
+                    : StockRendererEventCacheCondition.CleanExecutingOrderMismatch;
+        return null;
     }
 
     internal bool Same(StockRendererEventInventory other)

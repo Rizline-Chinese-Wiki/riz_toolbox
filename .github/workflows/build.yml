@@ -70,6 +70,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Check the runtime with the packaged native context
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $fixture = Join-Path $env:RUNNER_TEMP 'runtime-abi-fixture'
+          ./scripts/Build-InitializationAbiFixture.ps1 -OutputDirectory $fixture
+          $env:RIZ_INITIALIZATION_ABI_FIXTURE = Join-Path $fixture 'RizToolbox.InitializationAbiFixture.dll'
+          $env:RIZ_INITIALIZATION_CONTEXT_HELPER = (Resolve-Path 'artifacts/package/BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll').Path
+          $env:RIZ_INITIALIZATION_ABI_DOBBY = (Resolve-Path '.tools/bepinex-789/BepInEx/core/dobby.dll').Path
+          dotnet run --project tests/RizToolbox.Runtime.Tests -c Release --no-build
+
       - name: Check gameplay controls with the native playback fixture
         shell: pwsh
         run: |

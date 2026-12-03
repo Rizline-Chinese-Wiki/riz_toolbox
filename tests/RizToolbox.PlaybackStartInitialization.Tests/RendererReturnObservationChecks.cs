@@ -876,9 +876,27 @@ internal static partial class StartChecks
             "A missing clean cache or cache in the middle of a dirty persistent rebuild was accepted.");
         Check(StockRendererEventInventory.CacheMismatch(cached with { PersistentGroupCalls = Calls(4, 21) }, 2)
             == StockRendererEventCacheCondition.SerializedCountMismatch
-            && StockRendererEventInventory.CacheMismatch(cached with { RuntimeCalls = Calls(6, 30) with { Count = 0 } }, 2)
+            && StockRendererEventInventory.CacheMismatch(cached with { RuntimeCalls = Calls(6) with { Count = 1 } }, 2)
                 == StockRendererEventCacheCondition.LogicalCountMismatch,
             "Changed serialized count or contradictory logical count was accepted.");
+        var padded = cached with
+        {
+            PersistentGroupCalls = Calls(4, 21, 22, 0, 0) with { Count = 2 },
+            PersistentCalls = Calls(5, 31, 32, 0, 0) with { Count = 2 },
+            RuntimeCalls = Calls(6, 45, 0) with { Count = 0 },
+            ExecutingCalls = Calls(7, 31, 32, 46) with { Count = 2 }
+        };
+        Check(StockRendererEventInventory.CacheMismatch(padded, 2) is null,
+            "The live two-listener shape was rejected because Unity retained spare capacity.");
+        Check(StockRendererEventInventory.CacheMismatch(padded with
+            { NeedsUpdate = true, ExecutingCalls = Calls(7, 31, 46, 47) with { Count = 1 } }, 2) is null,
+            "Spare slots in a pending executing prefix were treated as listeners.");
+        Check(StockRendererEventInventory.CacheMismatch(padded with
+            { ExecutingCalls = Calls(7, 32, 31, 0, 0) with { Count = 2 } }, 2)
+            == StockRendererEventCacheCondition.CleanExecutingOrderMismatch
+            && StockRendererEventInventory.CacheMismatch(padded with
+                { RuntimeCalls = padded.RuntimeCalls with { Count = -1 } }, 2) == StockRendererEventCacheCondition.LogicalCountMismatch,
+            "Spare capacity concealed a reordered active listener or an invalid size.");
         var roles = new[] { new StockRendererCachedListener(31, 41, 51, 61), new StockRendererCachedListener(32, 42, 52, 62) };
         var snapshot = new StockRendererEventInventory(80, "test", cached, roles);
         Check(snapshot.Same(snapshot with { Graph = cached with { ExecutingCalls = Calls(7, 31, 32) } }),
