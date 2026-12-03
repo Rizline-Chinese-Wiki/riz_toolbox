@@ -18,22 +18,25 @@ internal sealed partial class NativePlaybackStockClockRouter
 
     internal DestinationInitialization? RegisterDestinationInitialization(GameEventState.PlaybackRunAssociation prior,
         NativeRuntime.RootHandle progress, long information, NativePlaybackDestinationClip expected, out string? reason,
-        Func<bool>? stillBeforeProgressStart)
+        Func<bool>? stillBeforeProgressStart, Action<string> reportOutcome)
     {
         reason = "The destination has no available armed predecessor or initialization slot.";
         if (!CanRegisterDestinationInitialization(prior)) return null;
         var identity = progress.Target;
         if (identity == IntPtr.Zero || identity.ToInt64() == _binding.Progress || information == 0 || information == prior.Information)
             return null;
-        expected.VerifyCurrent();
+        var late = expected.IsAwaitingClip;
+        if (late) expected.VerifyResourceCurrent();
+        else expected.VerifyCurrent();
         if (stillBeforeProgressStart is not null && !stillBeforeProgressStart())
         {
             reason = "The same open destination and zero Progress.Start entries could no longer be proved immediately before registration.";
             return null;
         }
-        if (!_group!.TryBindDestinationInitializer(_api, progress, expected.Resource, expected.Clip, out var native, out reason))
+        if (!_group!.TryBindDestinationInitializer(_api, progress, expected.Resource, late ? null : expected.Clip,
+            out var native, out reason, rootedExpectedAsset: late ? expected.Asset : null))
             return null;
-        return _destinationInitialization = new(this, prior, _session!, identity, information, expected, native!);
+        return _destinationInitialization = new(this, prior, _session!, identity, information, expected, native!, reportOutcome);
     }
 
     private bool RouteDestinationInitializationBefore(NativePlaybackSourceObservation observation)
@@ -54,15 +57,17 @@ internal sealed partial class NativePlaybackStockClockRouter
         private readonly long _information;
         private readonly NativePlaybackDestinationClip _expected;
         private readonly NativePlaybackStockSourceHub.DestinationInitializerRegistration _native;
+        private readonly Action<string> _reportOutcome;
         private GameEventState.PlaybackRunAssociation? _matched;
         private IDisposable? _runWithdrawal;
-        private bool _resourceBound, _retirementRequested, _released, _releaseUnknown;
+        private string? _failure;
+        private bool _resourceBound, _lateClipBound, _retirementRequested, _reported, _released, _releaseUnknown;
 
         internal DestinationInitialization(NativePlaybackStockClockRouter owner, GameEventState.PlaybackRunAssociation prior,
             Session predecessor, IntPtr progress, long information, NativePlaybackDestinationClip expected,
-            NativePlaybackStockSourceHub.DestinationInitializerRegistration native)
-            => (_owner, _prior, _predecessor, _progress, _information, _expected, _native)
-                = (owner, prior, predecessor, progress, information, expected, native);
+            NativePlaybackStockSourceHub.DestinationInitializerRegistration native, Action<string> reportOutcome)
+            => (_owner, _prior, _predecessor, _progress, _information, _expected, _native, _reportOutcome)
+                = (owner, prior, predecessor, progress, information, expected, native, reportOutcome);
 
         internal bool TryAssociate(GameEventState.PlaybackRunAssociation run)
         {
@@ -70,7 +75,8 @@ internal sealed partial class NativePlaybackStockClockRouter
                 || !ReferenceEquals(_owner._run, _prior) || !ReferenceEquals(_owner._session, _predecessor)
                 || run.RunId == _prior.RunId || run.SessionId != _prior.SessionId || run.Information != _information) return false;
             run.VerifyHostCurrent();
-            _expected.VerifyCurrent(); _native.VerifyCurrent();
+            try { VerifyDestination(); }
+            catch (Exception error) { _failure ??= error.Message; throw; }
             run.VerifyHostCurrent();
             _runWithdrawal = run.OnHostWithdrawn(_ => RequestRetirement());
             _matched = run;
@@ -84,13 +90,43 @@ internal sealed partial class NativePlaybackStockClockRouter
         {
             if (!MatchesRun(run) || progress != _progress.ToInt64())
                 throw new GameplayStateException(ErrorCode.TargetExpired, "The completed native initializer does not belong to the exact matched destination.");
-            _expected.VerifyCurrent(); _native.VerifyCurrent();
+            VerifyDestination();
+        }
+
+        private void VerifyDestination()
+        {
+            if (_native.IsLate && !_lateClipBound) _expected.VerifyResourceCurrent();
+            else _expected.VerifyCurrent();
+            _native.VerifyCurrent();
         }
 
         internal void VerifyCompletion(NativePlaybackStockSourceHub.InitializationInformation completed)
         {
-            if (!MatchesCompletion(_resourceBound, _progress, _expected.Clip.Target, _native.Read(), completed))
-                throw new GameplayStateException(ErrorCode.TargetExpired, "The destination did not complete with its independently rooted expected clip and a real state-zero resource receipt.");
+            try
+            {
+                if (_native.IsLate && !_lateClipBound
+                    || !MatchesCompletion(_resourceBound, _progress, _expected.Clip.Target, _native.Read(), completed))
+                    throw new GameplayStateException(ErrorCode.TargetExpired, "The destination did not complete with both its independently rooted expected clip and its original state-zero resource receipt.");
+            }
+            catch (Exception error)
+            {
+                _failure ??= error.Message;
+                throw;
+            }
+            ReportOutcome(completed: true);
+        }
+
+        internal string Describe()
+            => $"mode={(_native.IsLate ? "late" : "early")}, state0ResourceBound={_resourceBound}, "
+                + $"state1ClipBound={(_native.IsLate ? _lateClipBound.ToString() : "not-required")}, "
+                + $"{_native.DescribeLastStatus()}, failure={_failure ?? _native.BindingFailure ?? "none"}";
+
+        private void ReportOutcome(bool completed)
+        {
+            if (_reported) return;
+            _reported = true;
+            try { _reportOutcome($"initializerCompleted={completed}, run={_matched?.RunId}. {Describe()}"); }
+            catch (Exception) { /* Diagnostics do not own initialization or its retirement. */ }
         }
 
         internal static bool MatchesCompletion(bool resourceBound, IntPtr progress, IntPtr expectedClip,
@@ -110,16 +146,35 @@ internal sealed partial class NativePlaybackStockClockRouter
             if (!_native.OwnsInitializerBefore(observation)) return false;
             try
             {
-                if (!_retirementRequested && !_resourceBound && observation.Role == NativePlaybackSourceRole.ProgressStartMoveNext)
+                if (_retirementRequested || observation.Role != NativePlaybackSourceRole.ProgressStartMoveNext) return true;
+                if (!_resourceBound)
                 {
-                    _expected.VerifyCurrent();
+                    if (_native.IsLate) _expected.VerifyResourceCurrent();
+                    else _expected.VerifyCurrent();
                     _resourceBound = _native.TryBindResourceBefore(observation);
-                    if (!_resourceBound) RequestRetirement();
+                    if (!_resourceBound) FailBinding(_native.BindingFailure ?? "The real state-zero resource bind was refused.");
+                }
+                else if (_native.NeedsLateClipBefore(observation))
+                {
+                    _lateClipBound = _native.TryBindLateClipBefore(observation, () =>
+                    {
+                        _expected.CapturePublishedClip();
+                        if (_retirementRequested)
+                            throw new GameplayStateException(ErrorCode.TargetExpired, "The destination withdrew while its clip was being captured.");
+                        return _expected.Clip;
+                    });
+                    if (!_lateClipBound) FailBinding(_native.BindingFailure ?? "The real state-one clip bind was refused.");
                 }
             }
-            catch { RequestRetirement(); }
+            catch (Exception error) { FailBinding(error.Message); }
             finally { observation.DisposeOperation(); }
             return true;
+        }
+
+        private void FailBinding(string cause)
+        {
+            _failure ??= cause;
+            RequestRetirement();
         }
 
         internal void CancelUnmatched() { if (_matched is null) RequestRetirement(); }
@@ -128,7 +183,9 @@ internal sealed partial class NativePlaybackStockClockRouter
         internal bool TryRelease()
         {
             if (_released) return true;
-            if (!_retirementRequested || _releaseUnknown || !_native.TryRetire()) return false;
+            if (!_retirementRequested || _releaseUnknown) return false;
+            ReportOutcome(completed: false);
+            if (!_native.TryRetire()) return false;
             try
             {
                 try { _runWithdrawal?.Dispose(); }
