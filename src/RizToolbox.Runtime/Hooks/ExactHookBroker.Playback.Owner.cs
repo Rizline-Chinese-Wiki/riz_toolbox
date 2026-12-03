@@ -104,8 +104,18 @@ internal sealed partial class ExactHookBroker
         internal void ComposeIntoPinnedFile(uint sectionRva, byte[] expected,
             PlaybackSourceInstallGroup.VerificationTraversal? traversal = null)
         {
-            VerifyMemberEvidence(traversal);
             var relative = TargetAddress.ToInt64() - _module.ToInt64() - sectionRva;
+            if (traversal is { IsInstallation: false })
+            {
+                var group = _group ?? throw new UnsupportedSignatureException("An ungrouped GetTime cannot compose the active group image.");
+                traversal.VerifyActiveCompositionIssuer(group);
+                if (relative < 0 || relative >= expected.Length) return;
+                if (!OwnsPlaybackInstallation(this))
+                    throw new UnsupportedSignatureException("GetTime owner is absent from the actual broker address registry.");
+                traversal.VerifySharedDobbySeal(group, _engine, _dobby);
+                _source!.Verify();
+            }
+            else VerifyMemberEvidence(traversal);
             if (relative < 0 || relative >= expected.Length) return;
             if (_originalBody.Length > expected.Length - relative
                 || !expected.AsSpan(checked((int)relative), _originalBody.Length).SequenceEqual(_originalBody))

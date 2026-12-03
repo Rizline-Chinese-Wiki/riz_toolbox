@@ -32,6 +32,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
     internal StockRendererCallbackInventory? CurrentCallbackInventory { get; init; }
     internal StockRendererCallbackInventoryReason? CallbackInventoryReason { get; init; }
+    internal StockRendererEventCacheMismatch? CallbackInventoryCacheMismatch { get; init; }
 }
 
 internal static class SeekRendererTweenQueues
@@ -116,6 +117,12 @@ internal static class SeekRendererTweenQueues
                     _ => "Mismatch"
                 };
                 detail += $", callbackInventory={status}, callbackInventoryReason={inventoryReason}";
+                if (evidence.CallbackInventoryCacheMismatch is { } cache)
+                    detail += $", callbackCacheScope={cache.Scope}, callbackCacheField={cache.Field}, callbackCacheCondition={cache.Condition}, "
+                        + $"callbackCacheExpected={cache.Expected}, callbackCacheSerialized={cache.SerializedCount}, "
+                        + $"callbackCachePersistent={cache.PersistentCount}, callbackCacheRuntime={cache.RuntimeCount}, "
+                        + $"callbackCacheExecuting={cache.ExecutingCount}, callbackCacheCallsDirty={cache.CallsDirty}, "
+                        + $"callbackCacheNeedsUpdate={cache.NeedsUpdate}";
                 if (evidence.CurrentCallbackInventory is { } inventory)
                     detail += $", callbackInventoryPrefabEvents={inventory.Prefab.Count}, callbackInventoryInstanceEvents={inventory.Instance.Count}";
             }

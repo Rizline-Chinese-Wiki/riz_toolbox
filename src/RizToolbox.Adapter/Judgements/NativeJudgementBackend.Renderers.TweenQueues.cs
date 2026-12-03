@@ -125,7 +125,11 @@ internal sealed partial class NativeJudgementBackend
                                 }
                                 catch (StockRendererCallbackInventoryMismatch error)
                                 {
-                                    evidence = evidence with { CallbackInventoryReason = error.Reason };
+                                    evidence = evidence with
+                                    {
+                                        CallbackInventoryReason = error.Reason,
+                                        CallbackInventoryCacheMismatch = error.EventCache
+                                    };
                                 }
                                 catch (Exception)
                                 {
@@ -163,9 +167,11 @@ internal sealed partial class NativeJudgementBackend
                                     throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ChangedDuringRead);
                                 var prefabEvents = new List<StockRendererEventInventory>();
                                 var childEvents = new List<StockRendererEventInventory>();
-                                var currentPrefab = ReadReturnGraph(pool.Prefab, prefabGameObject, ReadSiblings(prefabGameObject), prefabEvents);
+                                var currentPrefab = ReadReturnGraph(pool.Prefab, prefabGameObject, ReadSiblings(prefabGameObject),
+                                    prefabEvents, StockRendererEventScope.Prefab);
                                 readStage = StockRendererCallbackInventoryReason.InstanceReadNotAllowed;
-                                var currentChild = ReadReturnGraph(child, second.GameObject, second.Siblings, childEvents);
+                                var currentChild = ReadReturnGraph(child, second.GameObject, second.Siblings,
+                                    childEvents, StockRendererEventScope.Instance);
                                 StockRendererTweenMember verified;
                                 try { verified = StockRendererReturnVariant.Verify(conflict.Plan.PoolIndex, currentPrefab, currentChild); }
                                 catch (UnsupportedSignatureException)
@@ -303,7 +309,7 @@ internal sealed partial class NativeJudgementBackend
                 }
             }
             StockRendererReturnGraph ReadReturnGraph(long renderer, long gameObject, IReadOnlyList<long> siblings,
-                List<StockRendererEventInventory>? inventory = null)
+                List<StockRendererEventInventory>? inventory = null, StockRendererEventScope scope = default)
             {
                 var triggerClass = Native(() => api.Class("Assembly-CSharp.dll", "", "EventTrigger"));
                 var (childOffset, childCalls) = ReadTrigger(renderer, stock.ChildClass, "InLevel.EasyPoolChild.Trigger", 0x30);
@@ -334,12 +340,16 @@ internal sealed partial class NativeJudgementBackend
                 foreach (var sibling in siblings)
                 {
                     var root = Root(sibling);
+                    var playSlot = inventory is null ? -1 : Array.FindIndex(playCalls, call => call.Target == sibling);
+                    if (inventory is not null && playSlot < 0)
+                        throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.StockGraphMismatch);
+                    string TweenEvent(string name) => $"TweenInfo[{playSlot}].{name}";
                     var end = ReadReference(root, metadata.OnComplete);
                     if (ReadReference(root, metadata.OnStart) is { } start
-                        && CaptureCalls(sibling, metadata.OnStart.Name, start, metadata.OnStart.FieldClass).Length != 0)
+                        && CaptureCalls(sibling, TweenEvent(metadata.OnStart.Name), start, metadata.OnStart.FieldClass).Length != 0)
                         throw new UnsupportedSignatureException("Renderer Tween has a foreign start listener.");
                     if (inventory is not null && ReadReference(root, metadata.OnTween) is { } onTween
-                        && CaptureCalls(sibling, metadata.OnTween.Name, onTween, metadata.OnTween.FieldClass).Length != 0)
+                        && CaptureCalls(sibling, TweenEvent(metadata.OnTween.Name), onTween, metadata.OnTween.FieldClass).Length != 0)
                         throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.StockGraphMismatch);
                     if (sendMessage is not null && ReadReference(root, sendMessage) is { } message
                         && Native(() => api.TextWithPublication(Target(message))).Length != 0)
@@ -349,7 +359,7 @@ internal sealed partial class NativeJudgementBackend
                         Native(() => api.ReadExactField<float>(root, delay)), Native(() => api.ReadExactField<bool>(root, autoPlay)),
                         Native(() => api.ReadExactField<bool>(root, useStart)), Native(() => api.ReadExactField<bool>(root, useComplete)),
                         end is null ? Array.Empty<StockRendererPersistentCall>()
-                            : CaptureCalls(sibling, metadata.OnComplete.Name, end, metadata.OnComplete.FieldClass)));
+                            : CaptureCalls(sibling, TweenEvent(metadata.OnComplete.Name), end, metadata.OnComplete.FieldClass)));
                 }
                 return new(renderer, trigger, childOffset, triggerOffset, childCalls, playCalls, tweens);
 
@@ -369,7 +379,7 @@ internal sealed partial class NativeJudgementBackend
                 StockRendererPersistentCall[] CaptureCalls(long owner, string name, NativeRuntime.RootHandle evt, IntPtr exactClass)
                 {
                     var calls = ReadPersistentCalls(evt, exactClass);
-                    inventory?.Add(ReadStockRendererEventInventory(owner, name, evt, calls, metadata, stock.Module));
+                    inventory?.Add(ReadStockRendererEventInventory(owner, name, evt, calls, metadata, stock.Module, scope));
                     return calls;
                 }
             }

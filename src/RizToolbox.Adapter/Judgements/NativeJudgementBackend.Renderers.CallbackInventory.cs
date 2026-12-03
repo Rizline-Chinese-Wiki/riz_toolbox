@@ -9,14 +9,16 @@ internal sealed partial class NativeJudgementBackend
     {
         private StockRendererEventInventory ReadStockRendererEventInventory(long owner, string field,
             NativeRuntime.RootHandle eventRoot, IReadOnlyList<StockRendererPersistentCall> expected,
-            NativeTweenSourceMetadata metadata, IntPtr module)
+            NativeTweenSourceMetadata metadata, IntPtr module, StockRendererEventScope scope)
         {
             var eventClass = ClassOf(eventRoot);
             if (eventClass != metadata.OnComplete.FieldClass && (eventClass != metadata.OnTween.FieldClass || expected.Count != 0))
                 throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.StockGraphMismatch);
             var graph = Native(() => _owner._api.ReadRootedUnityEventGraph(eventRoot, eventClass, Adopt));
-            if (!StockRendererEventInventory.HasStockCacheShape(graph, expected.Count))
-                throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.EventCacheMismatch);
+            if (StockRendererEventInventory.CacheMismatch(graph, expected.Count) is { } condition)
+                throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.EventCacheMismatch,
+                    new(scope, field, condition, expected.Count, graph.PersistentGroupCalls.Count, graph.PersistentCalls.Count,
+                        graph.RuntimeCalls.Count, graph.ExecutingCalls.Count, graph.CallsDirty, graph.NeedsUpdate));
             var cached = new StockRendererCachedListener[graph.PersistentCalls.Count];
             if (cached.Length > 0)
             {

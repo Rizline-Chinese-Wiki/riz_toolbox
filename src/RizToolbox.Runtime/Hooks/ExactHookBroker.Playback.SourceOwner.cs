@@ -431,6 +431,16 @@ internal sealed partial class ExactHookBroker
             PlaybackSourceInstallGroup.VerificationTraversal? traversal, bool retired = false)
         {
             if (retired) VerifyRetiredMemberEvidence(group);
+            else if (traversal is { IsInstallation: false })
+            {
+                // The image only needs the registered source's current bytes
+                // and its canonical preimage. VerifyMembers independently
+                // reads every native channel and pumps completed work after
+                // both composed images have been compared.
+                traversal.VerifyActiveCompositionIssuer(group);
+                VerifyGroupMemberIssuer(group, traversal);
+                VerifyLocalMemberBeforeReservation(traversal);
+            }
             else VerifyMemberEvidenceForGroup(group, traversal);
             if (_nativePairMember is not null)
             { _nativePairMember.Compose(this, sectionRva, expected, traversal); return; }

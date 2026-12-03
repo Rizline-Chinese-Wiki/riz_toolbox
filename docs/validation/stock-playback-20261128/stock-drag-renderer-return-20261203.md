@@ -96,6 +96,10 @@ steam.exe -applaunch 2272590 --riztoolbox-probe-renderer-appear --riztoolbox-pro
 
 `AddTweenToWaitingList` 的 `0x396c21` 读取真实 `isOver`，为 false 时可以正常返回且无新入队。真正接收并具有零 delay 的调用通过 `0x396cbe–0x396cdb` 向 ready 栈发布。序列化 Play 的顺序、相同 duration 和第四个 Tween 的完成回执都无法确定其它三个是否实际入队。两种 prefab 的 EventTrigger 五个序列化自动触发和拒绝条件均为 false，全部 sibling 的 `caMessage` 为空。随附脚本一并输出这些原版资产字段。
 
-双探针已证实原始 Execute 退出后，可以在同一冲突上配对读取当前回调条件。检查实际管理器仍为唯一直接绑定的登记叶、每个 sibling 的 `isOver` 和三种队列、实际 prefab 和实例的两个 Trigger 与所有 Tween 事件。每个 UnityEvent 的 runtime 列表须为空，executing 顺序须与 persistent 缓存相同。已生成的缓存须逐项指向确切 stock 对象和方法；尚未生成的 prefab 缓存须带 dirty 位。直接调用还核对 MethodInfo、目标地址、`method_ptr`、`invoke_impl` 和 `method_code`。当前快照能挡住新增 listener、陈旧的 executing 缓存及其它当前登记。它无法证明早先的 runtime listener 是否已移除，或先前非零 offset 的协程是否仍待执行。
+双探针已证实原始 Execute 退出后，可以在同一冲突上配对读取当前回调条件。检查实际管理器仍为唯一直接绑定的登记叶、每个 sibling 的 `isOver` 和三种队列、实际 prefab 和实例的两个 Trigger 与所有 Tween 事件。每个 UnityEvent 的 runtime 列表须为空，已生成的 persistent 缓存须逐项指向确切 stock 对象和方法。直接调用还核对 MethodInfo、目标地址、`method_ptr`、`invoke_impl` 和 `method_code`。
+
+Unity 2022.3 的 `DirtyPersistentCalls` 清除 persistent 缓存，将 executing 换成当时 runtime 的副本，然后设置 `m_CallsDirty`。因此空冷缓存可伴随 `m_NeedsUpdate=false`。追加 persistent 条目只把 `m_NeedsUpdate` 置真；`PrepareInvoke` 才清空并按 persistent、runtime 的顺序重新填充 executing。当前 runtime 为空时，待更新的 executing 只接受空或当前已核对 persistent 叶的有序前缀。无需更新的 executing 须完全匹配。回执对首个失配输出 prefab 或实例、固定事件字段、实际四个 count、两脏位和失配条件。当前快照仍无法证明早先的 runtime listener 是否已移除，或先前非零 offset 的协程是否仍待执行。[Unity 2022.3 参考源码](https://github.com/Unity-Technologies/UnityCsReference/blob/2022.3/Runtime/Export/UnityEvent/UnityEvent.cs) · [固定映像对应 RVA](../foundation-listener-mutation-20261024/research.md)
+
+Unity 也可在生成时跳过无法解析或不满足 RuntimeOnly 的 listener。这时 `m_CallsDirty=false` 但生成数少于序列化数，回执为 `MaterializedPersistentCountMismatch`。该条件只说明确切 stock 叶尚未证实，不能据此认定存在第三方 listener。
 
 为了封闭具体借用的历史责任，需要在同一借用内证明 `EasyPoolChild.StartTrigger` 的 `0x3f7e27` 与 `EventTrigger.StartEvents` 的 `0x38a68e` 均走实际零延迟分支，并在真实 Invoke 中核对生效列表。随后记录每个精确 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。现场有当前形状时，只能确定当前候选；正式 Seek 还需要这些历史证据。
