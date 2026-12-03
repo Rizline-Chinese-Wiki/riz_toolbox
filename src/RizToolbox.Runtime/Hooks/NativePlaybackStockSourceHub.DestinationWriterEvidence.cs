@@ -109,6 +109,36 @@ internal sealed partial class NativePlaybackStockSourceHub
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DestinationResumeLeaves
+    {
+        public uint Version, Size, Flags, Count;
+        public ulong InitializerOrdinal;
+        public DestinationResumeLeaf First, Second, Third, Fourth, Fifth, Sixth, Seventh, Eighth;
+
+        internal static DestinationResumeLeaves Create() => new() { Version = 1, Size = 344 };
+
+        internal string Describe(ulong ordinal)
+        {
+            if (Version != 1 || Size != 344 || Count > 8 || ordinal == 0 || InitializerOrdinal != ordinal) return string.Empty;
+            var text = new StringBuilder($" Destination Resume leaves: count={Count}, incomplete={(Flags & 4) != 0}.");
+            foreach (ref readonly var row in MemoryMarshal.CreateReadOnlySpan(ref First, (int)Count))
+                text.Append($" [role={row.Role}, slot={row.Slot}, seq={row.Sequence}, caller={DescribeCaller(row.Caller)}, "
+                    + $"argBits=0x{row.ArgBits:x}, outcome={row.Outcome}, physicalExit={row.PhysicalExit != 0}]");
+            return text.ToString();
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DestinationResumeLeaf
+    {
+        public ulong Caller, ArgBits, Sequence;
+        public NativePlaybackSourceRole Role;
+        public uint Slot;
+        public DestinationWriterOutcome Outcome;
+        public uint PhysicalExit;
+    }
+
     private static string DescribeCaller(ulong caller)
     {
         if (caller == 0) return "none";

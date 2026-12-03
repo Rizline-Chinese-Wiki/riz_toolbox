@@ -3,6 +3,8 @@ using Calls = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationC
 using CallRow = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationCallRow;
 using Evidence = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterEvidence;
 using Resume = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationResumeEvidence;
+using ResumeLeaf = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationResumeLeaf;
+using ResumeLeaves = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationResumeLeaves;
 using Row = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterRow;
 
 internal static class DestinationWriterEvidenceChecks
@@ -58,6 +60,23 @@ internal static class DestinationWriterEvidenceChecks
             var text = evidence.Describe(2);
             if (!text.Contains("seq=(36,43]") || !text.Contains("writer=6->8") || evidence.Describe(1) != string.Empty)
                 throw new Exception("The Resume original window lost its initializer identity or bounds.");
+        }),
+        ("destination Resume leaf projection retains raw arguments and physical exit for its own initializer", () =>
+        {
+            var leaves = ResumeLeaves.Create();
+            if (leaves.Size != Marshal.SizeOf<ResumeLeaves>() || leaves.Size != 344 || Marshal.SizeOf<ResumeLeaf>() != 40
+                || Marshal.OffsetOf<ResumeLeaves>(nameof(ResumeLeaves.First)).ToInt32() != 24)
+                throw new Exception("Destination Resume leaf wire layout drifted.");
+            leaves.InitializerOrdinal = 3;
+            leaves.Count = 1;
+            leaves.Flags = 4;
+            leaves.First.ArgBits = 0x4058200000000000;
+            leaves.First.PhysicalExit = 1;
+            leaves.Second.ArgBits = 0x3f800000;
+            var text = leaves.Describe(3);
+            if (!text.Contains("argBits=0x4058200000000000") || !text.Contains("physicalExit=True")
+                || !text.Contains("incomplete=True") || text.Contains("0x3f800000") || leaves.Describe(2) != string.Empty)
+                throw new Exception("Resume leaf formatting lost its actual argument, physical exit or ordinal.");
         })
     };
 }

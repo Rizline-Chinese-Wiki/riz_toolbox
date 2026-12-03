@@ -111,6 +111,16 @@ struct RtPlaybackDestinationResumeEvidenceV1 {
     std::uint64_t InitializerOrdinal, Caller, EntrySequence, ExitSequence;
     std::uint64_t EntryWriter, ExitWriter, EntrySource, ExitSource, EntryScheduling, ExitScheduling;
 };
+constexpr std::uint32_t RtDestinationResumeLeafCapacity = 8;
+struct RtPlaybackDestinationResumeLeafRowV1 {
+    std::uint64_t Caller, ArgBits, Sequence;
+    std::uint32_t Role, Slot, Outcome, PhysicalExit;
+};
+struct RtPlaybackDestinationResumeLeavesV1 {
+    std::uint32_t Version, Size, Flags, Count;
+    std::uint64_t InitializerOrdinal;
+    RtPlaybackDestinationResumeLeafRowV1 Rows[RtDestinationResumeLeafCapacity];
+};
 #pragma pack(pop)
 static_assert(sizeof(RtPlaybackDestinationWriterRowV1) == 80, "Destination writer row V1 wire size");
 static_assert(offsetof(RtPlaybackDestinationWriterEvidenceV1, Rows) == 96
@@ -119,6 +129,8 @@ static_assert(sizeof(RtPlaybackDestinationCallRowV1) == 40
     && offsetof(RtPlaybackDestinationCallEvidenceV1, Rows) == 24
     && sizeof(RtPlaybackDestinationCallEvidenceV1) == 344, "Destination call evidence V1 wire size");
 static_assert(sizeof(RtPlaybackDestinationResumeEvidenceV1) == 96, "Destination Resume evidence V1 wire size");
+static_assert(sizeof(RtPlaybackDestinationResumeLeafRowV1) == 40
+    && sizeof(RtPlaybackDestinationResumeLeavesV1) == 344, "Destination Resume leaf V1 wire size");
 // Exact capture result plus a private diagnostic snapshot from the same lock.
 // Receiver classifies live rooted identity; the snapshot carries no object addresses or authority.
 RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV3(void* owner, void* rootedProgress,
@@ -130,6 +142,12 @@ RIZ_SOURCE_API int __cdecl RtPlaybackSourceConfigureDestinationResumeObservation
 RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV5(void* owner, void* rootedProgress,
     void** receipt, const char** reason, RtPlaybackDestinationWriterEvidenceV1* evidence,
     RtPlaybackDestinationCallEvidenceV1* calls, RtPlaybackDestinationResumeEvidenceV1* resume);
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceConfigureDestinationResumeLeavesV1(void* owner,
+    void* stopCaller, void* timeCaller, void* pitchCaller, void* scheduledCaller);
+RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV6(void* owner, void* rootedProgress,
+    void** receipt, const char** reason, RtPlaybackDestinationWriterEvidenceV1* evidence,
+    RtPlaybackDestinationCallEvidenceV1* calls, RtPlaybackDestinationResumeEvidenceV1* resume,
+    RtPlaybackDestinationResumeLeavesV1* leaves);
 
 using RtPlaybackSourceObserver = void(__cdecl*)(void*, const RtPlaybackSourceFrame*);
 using RtPlaybackProgressPlayEnter = std::uintptr_t(__cdecl*)(void*, void*, std::uint32_t, void*, void*, std::uint64_t);

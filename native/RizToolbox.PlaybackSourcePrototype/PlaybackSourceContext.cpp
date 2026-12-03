@@ -29,6 +29,18 @@ struct ProgressWatch;
 struct ProgressResourceState;
 struct ProgressResourceTicket;
 struct Slot;
+struct Scope;
+struct Owner;
+struct DestinationResumeLeafCall {
+    DestinationResumeLeafCall* Parent;
+    Scope* Value;
+    std::uint32_t Index;
+};
+struct DestinationResumeCall {
+    Owner* Value;
+    Initialization* Initializer;
+    DestinationResumeLeafCall* Leaf;
+};
 struct Owner {
     LONG Allocated;
     SRWLOCK Lock;
@@ -82,6 +94,9 @@ struct Owner {
     RtPlaybackDestinationResumeEvidenceV1 DestinationResume;
     void* volatile DestinationResumeCaller;
     Slot* DestinationResumeSlot;
+    RtPlaybackDestinationResumeLeavesV1 DestinationResumeLeaves;
+    void* DestinationResumeDirectCallers[4];
+    Slot* DestinationResumeDirectSlots[4];
     std::uint64_t StartClipCaller;
     std::uint64_t StockStopCallers[2], StockStopMethods[2];
     JournalRow Journal[JournalCount];
@@ -153,6 +168,7 @@ struct Scope {
     bool StockStopSeen;
     std::uint64_t DestinationWriterOrdinal;
     std::uint64_t DestinationCallOrdinal;
+    DestinationResumeLeafCall ResumeLeaf;
     Initialization* InitializerValue;
     ProgressWatch* DestinationWatch;
     std::uint64_t LateDestinationExpectedClip;
@@ -188,6 +204,7 @@ SRWLOCK configureLock = SRWLOCK_INIT;
 volatile LONG64 nextEpoch{}, nextToken{}, nextPlayObservation{};
 __declspec(thread) Scope* currentScope;
 __declspec(thread) Owner* currentDestinationStartOriginal;
+__declspec(thread) DestinationResumeCall* currentDestinationResume;
 __declspec(thread) WriterReservation* currentWriter;
 volatile LONG64 writerNonce{};
 
@@ -348,7 +365,8 @@ Initialization* BeginDestinationResumeOriginal(Slot* slot, void* self, void* met
     Initialization* observed = nullptr;
     if (sameDestination && evidence.InitializerOrdinal == value->Info.ordinal) {
         evidence.Repeated = 1;
-    } else if (sameDestination && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, value)
+    } else if (sameDestination && !currentScope && !currentWriter && !currentDestinationResume
+        && DestinationResumeGraphLocked(owner, value)
         && DirectRelativeCallMatches(caller, slot->Target)) {
         evidence = {1, sizeof(evidence), RtDestinationWriterInFlight, 0, value->Info.ordinal,
             reinterpret_cast<std::uint64_t>(caller), owner->Entered, 0,
@@ -373,6 +391,96 @@ void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, bool abn
     }
     ReleaseSRWLockExclusive(&owner->Lock);
 }
+
+// Only the original's TLS window lends a parent. An ordinary journal Scope
+// exists before the original and outlives it, including observer callbacks.
+constexpr std::uint32_t ResumeLeafRoles[] = {RtSourceAudioStop, RtSourceSetTime, RtSourceLowerSetTime,
+    RtSourceSetPitch, RtSourceLowerSetPitch, RtSourceEngineSetPitch, RtSourcePlayScheduled, RtSourceEngineSetPitch};
+static_assert(sizeof(ResumeLeafRoles) / sizeof(*ResumeLeafRoles) == RtDestinationResumeLeafCapacity);
+bool DestinationResumeDirectLeaf(const Owner* owner, unsigned index, Slot* slot, void* caller) {
+    return slot == owner->DestinationResumeDirectSlots[index] && caller == owner->DestinationResumeDirectCallers[index]
+        && DirectRelativeCallMatches(caller, slot->Target);
+}
+bool DestinationResumeLeafMatchesLocked(DestinationResumeCall* activation, unsigned index, Slot* slot,
+    Scope* scope, void* self, void* method, void* caller, std::uint64_t arg) {
+    auto* owner = activation->Value;
+    const auto* value = activation->Initializer;
+    const auto* parent = activation->Leaf;
+    if (slot->Role != ResumeLeafRoles[index] || method || owner->Initializer != value || value->Info.phase != 4
+        || owner->Thread != GetCurrentThreadId() || owner->Flags != RtSourceArmed || owner->Faults
+        || !owner->FreshBlocked || owner->Source != value->Info.sourceFence) return false;
+    if (index == 0) return !parent && !scope && !currentScope && self == reinterpret_cast<void*>(value->Info.source)
+        && DestinationResumeDirectLeaf(owner, 0, slot, caller);
+    if (!scope || currentScope != scope || scope->CallbackActive || scope->SuppressObserver
+        || scope->Frame.Stage != RtSourceBefore || scope->Parent != (parent ? parent->Value : nullptr)) return false;
+    const bool wrapper = scope->Frame.Self == value->Info.source;
+    const auto& backing = scope->EnginePitchAssociation;
+    const bool native = value->EnginePitchIdentity && backing.State == 1 && backing.Kind == 3
+        && backing.Receipt == reinterpret_cast<std::uint64_t>(value) && backing.Ordinal == value->Info.ordinal
+        && backing.Wrapper == value->Info.source && backing.NativeSelf == value->EnginePitchSourceNative
+        && scope->Frame.Self == backing.NativeSelf;
+    switch (index) {
+        case 1: return !parent && wrapper && DestinationResumeDirectLeaf(owner, 1, slot, caller);
+        case 2: return parent && parent->Index == 2 && wrapper && scope->LowerTimeChild
+            && scope->LowerTimeParent == parent->Value && parent->Value->Frame.ArgBits == arg;
+        case 3: return !parent && wrapper && DestinationResumeDirectLeaf(owner, 2, slot, caller);
+        case 4: return parent && parent->Index == 4 && wrapper && scope->LowerPitchChild
+            && scope->LowerPitchParent == parent->Value && parent->Value->Frame.ArgBits == arg;
+        case 5: return parent && parent->Index == 5 && native && scope->EnginePitchChild
+            && scope->EnginePitchParent == parent->Value && parent->Value->Frame.ArgBits == arg;
+        case 6: return !parent && wrapper && DestinationResumeDirectLeaf(owner, 3, slot, caller);
+        case 7: return parent && parent->Index == 7 && native
+            && slot == &slots[owner->EnginePitchEngineSlot] && parent->Value->SlotValue == &slots[owner->ScheduledEnginePitchSlot]
+            && caller == owner->ScheduledEnginePitchCaller
+            && ScheduledEnginePitchBindingMatchesLocked(owner) && ScheduledEnginePlayCacheMatchesLocked(owner, true);
+        default: return false;
+    }
+}
+void BeginDestinationResumeLeaf(DestinationResumeLeafCall* leaf, Slot* slot, Scope* scope,
+    void* self, void* method, void* caller, std::uint64_t arg) {
+    auto* activation = currentDestinationResume;
+    if (!activation || activation->Value != slot->OwnerValue) return;
+    auto* owner = activation->Value;
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto& evidence = owner->DestinationResumeLeaves;
+    if (evidence.InitializerOrdinal == activation->Initializer->Info.ordinal) {
+        const auto index = evidence.Count;
+        if (index < RtDestinationResumeLeafCapacity
+            && DestinationResumeLeafMatchesLocked(activation, index, slot, scope, self, method, caller, arg)) {
+            const auto seq = scope ? scope->Frame.Sequence : 0;
+            evidence.Rows[index] = {reinterpret_cast<std::uint64_t>(caller), arg, seq, slot->Role, slot->Number, 0, 0};
+            ++evidence.Count;
+            *leaf = {activation->Leaf, scope, index + 1};
+            activation->Leaf = leaf;
+        } else evidence.Flags |= RtDestinationWriterIncomplete;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+}
+void EndDestinationResumeLeaf(DestinationResumeLeafCall* leaf, bool abnormal) {
+    auto* activation = currentDestinationResume;
+    if (!activation || activation->Leaf != leaf) return;
+    activation->Leaf = leaf->Parent;
+    auto* owner = activation->Value;
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto& evidence = owner->DestinationResumeLeaves;
+    if (evidence.InitializerOrdinal == activation->Initializer->Info.ordinal) {
+        auto& row = evidence.Rows[leaf->Index - 1];
+        row.Outcome = abnormal ? RtDestinationWriterAbnormal : RtDestinationWriterReturned;
+        if (!leaf->Value) row.PhysicalExit = 1;
+        if (abnormal) evidence.Flags |= RtDestinationWriterIncomplete;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+}
+void RecordDestinationResumeLeafExitLocked(Scope* scope, bool abnormal) {
+    auto* activation = currentDestinationResume;
+    if (!activation || activation->Value != scope->OwnerValue || !scope->ResumeLeaf.Index) return;
+    auto& evidence = activation->Value->DestinationResumeLeaves;
+    if (evidence.InitializerOrdinal != activation->Initializer->Info.ordinal) return;
+    auto& row = evidence.Rows[scope->ResumeLeaf.Index - 1];
+    row.PhysicalExit = 1;
+    if (abnormal || row.Outcome != RtDestinationWriterReturned || activation->Value->Flags != RtSourceArmed)
+        evidence.Flags |= RtDestinationWriterIncomplete;
+}
 void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* value) {
     auto& evidence = owner->DestinationWriters;
     evidence = {1, sizeof(evidence), RtDestinationWriterTracked};
@@ -386,6 +494,7 @@ void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* va
     owner->DestinationCalls = {1, sizeof(owner->DestinationCalls), RtDestinationWriterTracked};
     owner->DestinationCalls.InitializerOrdinal = value->Info.ordinal;
     owner->DestinationResume = {1, sizeof(owner->DestinationResume)};
+    owner->DestinationResumeLeaves = {1, sizeof(owner->DestinationResumeLeaves)};
 }
 std::uint32_t DestinationWriterReceiverLocked(Owner* owner, const Initialization* value, const Scope* scope) {
     const auto& frame = scope->Frame;
@@ -818,6 +927,7 @@ void Exit(Scope* scope, bool abnormal) {
     if (scope->Frame.Role != RtSourceLowerSetPitch && scope->Frame.Role != RtSourceEngineSetPitch && scope->Frame.Role != RtSourceLowerSetTime) InitializationExit(owner, scope);
     RecordDestinationWriterExitLocked(owner, scope);
     RecordDestinationCallExitLocked(owner, scope);
+    if (scope->ResumeLeaf.Index) RecordDestinationResumeLeafExitLocked(scope, abnormal);
     if (scope->JournalIndex != UINT32_MAX) {
         auto& row = owner->Journal[scope->JournalIndex]; row.Frame = scope->Frame; row.State = 2;
     }
@@ -833,10 +943,19 @@ template<class Original, class... Args>
 __declspec(noinline) auto ForwardIgnored(Original original, Args... args) -> decltype(original(args...)) {
     auto* previous = currentScope;
     auto* previousWriter = currentWriter;
+    auto* previousResume = currentDestinationResume;
+    if (previousResume) {
+        auto* owner = previousResume->Value;
+        AcquireSRWLockExclusive(&owner->Lock);
+        if (owner->DestinationResumeLeaves.InitializerOrdinal == previousResume->Initializer->Info.ordinal)
+            owner->DestinationResumeLeaves.Flags |= RtDestinationWriterIncomplete;
+        ReleaseSRWLockExclusive(&owner->Lock);
+    }
     currentScope = nullptr;
     currentWriter = nullptr;
+    currentDestinationResume = nullptr;
     __try { return original(args...); }
-    __finally { currentScope = previous; currentWriter = previousWriter; }
+    __finally { currentScope = previous; currentWriter = previousWriter; currentDestinationResume = previousResume; }
 }
 
 std::uint64_t DestinationStartTick() {
@@ -1021,15 +1140,26 @@ bool InvokeObservedProgressPlay(Slot* slot, void* self, unsigned char value, voi
 template<unsigned N> __declspec(noinline) void __cdecl EntryVoid0(void* self, void* method) {
     Scope scope{}; auto* slot = &slots[N]; auto* caller = _ReturnAddress();
     if (!Enter(slot, &scope, self, method, caller, 0)) {
-        if ((AudioSourceRole(slot->Role) || PlayerControlRole(slot->Role)) && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1)
-            ForwardIgnored(reinterpret_cast<void(__cdecl*)(void*, void*)>(slot->Original), self, method);
+        if ((AudioSourceRole(slot->Role) || PlayerControlRole(slot->Role)) && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1) {
+            const auto original = reinterpret_cast<void(__cdecl*)(void*, void*)>(slot->Original);
+            BeginDestinationResumeLeaf(&scope.ResumeLeaf, slot, nullptr, self, method, caller, 0);
+            if (scope.ResumeLeaf.Index) {
+                __try { original(self, method); }
+                __finally { EndDestinationResumeLeaf(&scope.ResumeLeaf, AbnormalTermination() != FALSE); }
+            } else ForwardIgnored(original, self, method);
+        }
         return;
     }
     __try {
         Notify(&scope, RtSourceBefore);
+        BeginDestinationResumeLeaf(&scope.ResumeLeaf, slot, &scope, self, method, caller, 0);
         reinterpret_cast<void(__cdecl*)(void*, void*)>(slot->Original)(self, method);
+        EndDestinationResumeLeaf(&scope.ResumeLeaf, false);
         Notify(&scope, RtSourceOriginalReturned);
-    } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
+    } __finally {
+        if (AbnormalTermination()) EndDestinationResumeLeaf(&scope.ResumeLeaf, true);
+        Exit(&scope, AbnormalTermination() != FALSE);
+    }
 }
 template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, float value, void* method) {
     Scope scope{}; std::uint32_t bits; std::memcpy(&bits, &value, sizeof(bits));
@@ -1042,14 +1172,27 @@ template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, 
             else {
                 // The filtered original still executes once. Observation creates no
                 // normal Scope, callback, ticket, fence or cleanup responsibility.
-                __try { ForwardIgnored(original, self, value, method); }
-                __finally { EndDestinationResumeOriginal(slot, observed, AbnormalTermination() != FALSE); }
+                auto* previousResume = currentDestinationResume;
+                DestinationResumeCall activation{slot->OwnerValue, observed};
+                auto* owner = activation.Value;
+                if (owner->DestinationResumeDirectSlots[0]) {
+                    AcquireSRWLockExclusive(&owner->Lock);
+                    owner->DestinationResumeLeaves.InitializerOrdinal = observed->Info.ordinal;
+                    ReleaseSRWLockExclusive(&owner->Lock);
+                    currentDestinationResume = &activation;
+                }
+                __try { original(self, value, method); }
+                __finally {
+                    currentDestinationResume = previousResume;
+                    EndDestinationResumeOriginal(slot, observed, AbnormalTermination() != FALSE);
+                }
             }
         }
         return;
     }
     __try {
         Notify(&scope, RtSourceBefore);
+        BeginDestinationResumeLeaf(&scope.ResumeLeaf, slot, &scope, self, method, caller, bits);
         if (BeginLowerPitchWrapperOriginal(&scope)) {
             __try { RtPlaybackLowerPitchWrapperCall(slot->Original, self, bits, method); }
             __finally { EndLowerPitchWrapperOriginal(&scope, AbnormalTermination() != FALSE); }
@@ -1057,8 +1200,12 @@ template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, 
             __try { RtPlaybackLowerTimeWrapperCall(slot->Original, self, bits, method); }
             __finally { EndLowerTimeWrapperOriginal(&scope, AbnormalTermination() != FALSE); }
         } else reinterpret_cast<void(__cdecl*)(void*, float, void*)>(slot->Original)(self, value, method);
+        EndDestinationResumeLeaf(&scope.ResumeLeaf, false);
         Notify(&scope, RtSourceOriginalReturned);
-    } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
+    } __finally {
+        if (AbnormalTermination()) EndDestinationResumeLeaf(&scope.ResumeLeaf, true);
+        Exit(&scope, AbnormalTermination() != FALSE);
+    }
 }
 template<unsigned N> __declspec(noinline) void __cdecl EntryIcallSingle1(void* self, float value) {
     Scope scope{}; std::uint32_t bits; std::memcpy(&bits, &value, sizeof(bits));
@@ -1070,12 +1217,17 @@ template<unsigned N> __declspec(noinline) void __cdecl EntryIcallSingle1(void* s
     }
     __try {
         Notify(&scope, RtSourceBefore);
+        BeginDestinationResumeLeaf(&scope.ResumeLeaf, slot, &scope, self, nullptr, caller, bits);
         if (BeginEnginePitchLowerOriginal(&scope)) {
             __try { reinterpret_cast<void(__cdecl*)(void*, float)>(slot->Original)(self, value); }
             __finally { EndEnginePitchLowerOriginal(&scope, AbnormalTermination() != FALSE); }
         } else reinterpret_cast<void(__cdecl*)(void*, float)>(slot->Original)(self, value);
+        EndDestinationResumeLeaf(&scope.ResumeLeaf, false);
         Notify(&scope, RtSourceOriginalReturned);
-    } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
+    } __finally {
+        if (AbnormalTermination()) EndDestinationResumeLeaf(&scope.ResumeLeaf, true);
+        Exit(&scope, AbnormalTermination() != FALSE);
+    }
 }
 template<unsigned N> __declspec(noinline) void __cdecl EntryDouble1(void* self, double value, void* method) {
     Scope scope{}; std::uint64_t bits; std::memcpy(&bits, &value, sizeof(bits));
@@ -1087,12 +1239,17 @@ template<unsigned N> __declspec(noinline) void __cdecl EntryDouble1(void* self, 
     }
     __try {
         Notify(&scope, RtSourceBefore);
+        BeginDestinationResumeLeaf(&scope.ResumeLeaf, slot, &scope, self, method, caller, bits);
         if (BeginScheduledOriginal(&scope)) {
             __try { reinterpret_cast<void(__cdecl*)(void*, double, void*)>(slot->Original)(self, value, method); }
             __finally { EndScheduledOriginal(&scope, AbnormalTermination() != FALSE); }
         } else reinterpret_cast<void(__cdecl*)(void*, double, void*)>(slot->Original)(self, value, method);
+        EndDestinationResumeLeaf(&scope.ResumeLeaf, false);
         Notify(&scope, RtSourceOriginalReturned);
-    } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
+    } __finally {
+        if (AbnormalTermination()) EndDestinationResumeLeaf(&scope.ResumeLeaf, true);
+        Exit(&scope, AbnormalTermination() != FALSE);
+    }
 }
 void CallObservedRefOriginal(Slot* slot, void* self, void* value, void* method, void* caller, bool ignored) {
     const auto original = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(slot->Original);

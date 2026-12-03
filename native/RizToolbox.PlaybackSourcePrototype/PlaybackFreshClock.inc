@@ -194,9 +194,41 @@ RtPlaybackDestinationCallEvidenceV1 ReadDestinationCallEvidenceLocked(const Owne
     }
     return calls;
 }
+RtPlaybackDestinationResumeLeavesV1 ReadDestinationResumeLeavesLocked(const Owner* owner,
+    const RtPlaybackDestinationWriterEvidenceV1& snapshot) {
+    const auto& resume = owner->DestinationResume;
+    const auto& retained = owner->DestinationResumeLeaves;
+    if (!snapshot.InitializerOrdinal || retained.InitializerOrdinal != snapshot.InitializerOrdinal)
+        return {1, sizeof(retained)};
+    auto leaves = retained;
+    if (leaves.Count != RtDestinationResumeLeafCapacity || resume.InitializerOrdinal != snapshot.InitializerOrdinal
+        || resume.Outcome != RtDestinationWriterReturned || resume.Repeated
+        || resume.EntryWriter != snapshot.BaselineWriter || resume.EntrySource != snapshot.BaselineSource
+        || resume.EntryScheduling != snapshot.BaselineScheduling || resume.ExitWriter != owner->Writer
+        || resume.ExitSource != owner->Source || resume.ExitScheduling != owner->Scheduling
+        || resume.ExitWriter - resume.EntryWriter != 2 || resume.ExitSource != resume.EntrySource
+        || resume.ExitScheduling - resume.EntryScheduling != 2 || resume.ExitSequence - resume.EntrySequence != 7)
+        leaves.Flags |= RtDestinationWriterIncomplete;
+    if (leaves.Count == RtDestinationResumeLeafCapacity) {
+        float time;
+        double scheduled;
+        const auto timeBits = static_cast<std::uint32_t>(leaves.Rows[1].ArgBits);
+        std::memcpy(&time, &timeBits, sizeof(time));
+        std::memcpy(&scheduled, &leaves.Rows[6].ArgBits, sizeof(scheduled));
+        if (!std::isfinite(time) || time < 0 || !std::isfinite(scheduled) || scheduled < 0
+            || leaves.Rows[3].ArgBits != 0x3f800000u || leaves.Rows[7].ArgBits != 0x3f800000u)
+            leaves.Flags |= RtDestinationWriterIncomplete;
+        for (unsigned i = 0; i < leaves.Count; ++i) {
+            const auto& row = leaves.Rows[i];
+            if (row.Outcome != RtDestinationWriterReturned || !row.PhysicalExit
+                || (i && row.Sequence != resume.EntrySequence + i)) leaves.Flags |= RtDestinationWriterIncomplete;
+        }
+    }
+    return leaves;
+}
 std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** output, const char** detail,
     RtPlaybackDestinationWriterEvidenceV1* evidence = nullptr, RtPlaybackDestinationCallEvidenceV1* calls = nullptr,
-    RtPlaybackDestinationResumeEvidenceV1* resume = nullptr) {
+    RtPlaybackDestinationResumeEvidenceV1* resume = nullptr, RtPlaybackDestinationResumeLeavesV1* leaves = nullptr) {
     auto* owner = FindOwner(raw); if (!owner || !progress || !output) return 1;
     __try { *output = nullptr; if (detail) *detail = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
     AcquireSRWLockExclusive(&owner->Lock);
@@ -209,6 +241,7 @@ std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** outp
             const auto snapshot = ReadDestinationWriterEvidenceLocked(owner, progress);
             *evidence = snapshot;
             if (calls) *calls = ReadDestinationCallEvidenceLocked(owner, snapshot);
+            if (leaves) *leaves = ReadDestinationResumeLeavesLocked(owner, snapshot);
             if (resume) {
                 const auto& observed = owner->DestinationResume;
                 *resume = snapshot.InitializerOrdinal && observed.InitializerOrdinal == snapshot.InitializerOrdinal
@@ -267,6 +300,41 @@ int __cdecl RtPlaybackSourceConfigureDestinationResumeObservationV1(void* raw, v
     ReleaseSRWLockExclusive(&owner->Lock);
     return valid ? 1 : 0;
 }
+int __cdecl RtPlaybackSourceConfigureDestinationResumeLeavesV1(void* raw,
+    void* stopCaller, void* timeCaller, void* pitchCaller, void* scheduledCaller) {
+    auto* owner = FindOwner(raw);
+    if (!owner) return 0;
+    const std::uint32_t roles[] = {RtSourceAudioStop, RtSourceSetTime, RtSourceSetPitch, RtSourcePlayScheduled};
+    const std::uint32_t kinds[] = {RtSourceVoid0, RtSourceSingle1, RtSourceSingle1, RtSourceDouble1};
+    void* callers[] = {stopCaller, timeCaller, pitchCaller, scheduledCaller};
+    Slot* direct[4]{};
+    AcquireSRWLockExclusive(&owner->Lock);
+    bool valid = owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed && !owner->Faults
+        && !owner->InFlight && !owner->Watch && !owner->PendingWatch && !owner->Initializer
+        && owner->DestinationResumeSlot && !owner->DestinationResumeDirectSlots[0]
+        && LowerTimeBindingMatchesLocked(owner) && ScheduledEnginePitchBindingMatchesLocked(owner);
+    if (valid) {
+        const auto start = reinterpret_cast<std::uintptr_t>(owner->DestinationResumeSlot->Target);
+        auto previous = start;
+        for (unsigned i = 0; valid && i < 4; ++i) {
+            const auto at = reinterpret_cast<std::uintptr_t>(callers[i]);
+            valid = at > previous && at - start <= 720;
+            previous = at;
+            for (auto& slot : slots) if (slot.Configured == 1 && slot.OwnerValue == owner && slot.Role == roles[i]) {
+                valid = valid && !direct[i] && slot.Kind == kinds[i] && slot.Original
+                    && DirectRelativeCallMatches(callers[i], slot.Target);
+                direct[i] = &slot;
+            }
+            valid = valid && direct[i];
+        }
+        if (valid) {
+            std::memcpy(owner->DestinationResumeDirectSlots, direct, sizeof(direct));
+            std::memcpy(owner->DestinationResumeDirectCallers, callers, sizeof(callers));
+        }
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return valid ? 1 : 0;
+}
 std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV5(
     void* raw, void* progress, void** output, const char** detail, RtPlaybackDestinationWriterEvidenceV1* evidence,
     RtPlaybackDestinationCallEvidenceV1* calls, RtPlaybackDestinationResumeEvidenceV1* resume) {
@@ -277,6 +345,18 @@ std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV5(
             || resume->Version != 1 || resume->Size != sizeof(*resume)) return 1;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
     return CaptureCompletedInitializer(raw, progress, output, detail, evidence, calls, resume);
+}
+std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV6(
+    void* raw, void* progress, void** output, const char** detail, RtPlaybackDestinationWriterEvidenceV1* evidence,
+    RtPlaybackDestinationCallEvidenceV1* calls, RtPlaybackDestinationResumeEvidenceV1* resume, RtPlaybackDestinationResumeLeavesV1* leaves) {
+    if (!detail || !evidence || !calls || !resume || !leaves) return 1;
+    __try {
+        if (evidence->Version != 1 || evidence->Size != sizeof(*evidence)
+            || calls->Version != 1 || calls->Size != sizeof(*calls)
+            || resume->Version != 1 || resume->Size != sizeof(*resume)
+            || leaves->Version != 1 || leaves->Size != sizeof(*leaves)) return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
+    return CaptureCompletedInitializer(raw, progress, output, detail, evidence, calls, resume, leaves);
 }
 extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceReadCompletedInitializer(
     void* raw, void* progress, void* receipt, std::uint32_t phase, RizPlaybackInitializationInfoV2* output) {

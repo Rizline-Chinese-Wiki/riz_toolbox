@@ -211,12 +211,12 @@ internal sealed partial class ExactHookBroker
                     var replayStop = StockLeafCallerCore(NativePlaybackSourceRole.Replay, NativePlaybackSourceRole.AudioStop);
                     var resumeStop = StockLeafCallerCore(NativePlaybackSourceRole.Resume, NativePlaybackSourceRole.AudioStop);
                     _hub.ConfigureStockStop(replayStop, resumeStop, _targets.ReplayScheduled.MethodInfo, _targets.ResumeScheduled.MethodInfo);
-                    ConfigureDestinationResumeObservation();
+                    ConfigureDestinationResumeObservation(resumeStop);
                 }
             }
         }
 
-        private void ConfigureDestinationResumeObservation()
+        private void ConfigureDestinationResumeObservation(IntPtr resumeStop)
         {
             if (OwnedFixture || ImageSha256 != PlaybackSourceGroupTargets.StockImageSha256) return;
             const int updateRva = 0x400fe0, updateLength = 1728, returnRva = 0x4012f3;
@@ -227,6 +227,10 @@ internal sealed partial class ExactHookBroker
                 var body = NativePlaybackExecutableSeal.RangeSeal.Capture(update, updateLength, Module, image: true, executable: true);
                 if (!Convert.ToHexString(SHA256.HashData(body.Bytes)).Equals(updateHash, StringComparison.OrdinalIgnoreCase)) return;
                 _hub!.ConfigureDestinationResumeObservation(IntPtr.Add(Module, returnRva));
+                if (!_targets.HasLowerTime || _targets.EnginePitch?.ScheduledPitch is null) return;
+                const NativePlaybackSourceRole resume = NativePlaybackSourceRole.Resume;
+                _hub.ConfigureDestinationResumeLeaves(resumeStop, StockLeafCallerCore(resume, NativePlaybackSourceRole.SetTime),
+                    StockLeafCallerCore(resume, NativePlaybackSourceRole.SetPitch), StockLeafCallerCore(resume, NativePlaybackSourceRole.PlayScheduled));
             }
             catch (UnsupportedSignatureException) { /* Optional evidence carries no authority. */ }
         }
