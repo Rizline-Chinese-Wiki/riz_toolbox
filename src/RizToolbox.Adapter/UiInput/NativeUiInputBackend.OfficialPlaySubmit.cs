@@ -12,31 +12,24 @@ internal sealed partial class NativeUiInputBackend
     private const string ActionReferenceType = "UnityEngine.InputSystem.InputActionReference";
     private const string ActionType = "UnityEngine.InputSystem.InputAction";
     private const float StockMinimumPreviewSeconds = 0.1f;
+    private OfficialPlayInputMetadata? _officialPlayInputMetadata;
     private OfficialPlaySubmitMetadata? _officialSubmitMetadata;
 
     internal readonly record struct OfficialPlaySubmitRoute(OfficialButtonFocus Focus, OfficialPlayButtonObservation Button,
         IntPtr InputModule, IntPtr ActionReference, IntPtr SubmitAction, IntPtr ClickEvent);
+    internal readonly record struct OfficialPlayPressRoute(OfficialPlayButtonObservation Button, IntPtr ClickEvent);
 
     private void UseOfficialPlaySubmit(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card,
         Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart, bool submit, bool namedChartCommand = false)
     {
-        var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
-        var captured = ReadRoute(namedChartCommand);
-        if (namedChartCommand && captured.Focus.SelectedGameObject == IntPtr.Zero)
+        if (namedChartCommand)
         {
-            using var eventsForFocus = HoldOfficialObject(captured.Focus.EventSystem, "current EventSystem", _eventSystem, unity: true);
-            using var stockButton = HoldOfficialObject(captured.Button.GameObject, "stock Play object", metadata.GameObject, unity: true);
-            using var focusData = _api.NewExact(metadata.EventData, new[] { EventSystemType }, A.Ref(eventsForFocus.Target));
-            var setter = _api.Method(_eventSystem, "SetSelectedGameObject", 2, false, new[] { "UnityEngine.GameObject", EventDataType });
-            if (_api.DescribeReturnType(setter) != "System.Void" || ReadRoute(allowUnselected: true) != captured)
-                throw new UiBackendException(ErrorCode.TargetExpired, "The exact stock focus route changed before dispatch.");
-            verifyChart();
-            _api.Invoke(setter, eventsForFocus.Target, A.Ref(stockButton.Target), A.Ref(focusData.Target));
-            var focused = ReadRoute();
-            if (focused != captured with { Focus = captured.Focus with { SelectedGameObject = captured.Button.GameObject } })
-                throw new UiBackendException(ErrorCode.TargetExpired, "The stock Play route changed while acquiring empty EventSystem focus.");
-            captured = focused;
+            UseOfficialPlayPress(loop, card, readButton, verifyChart);
+            return;
         }
+        var input = _officialPlayInputMetadata ??= new OfficialPlayInputMetadata(this);
+        var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
+        var captured = ReadRoute();
         if (!submit)
         {
             verifyChart();
@@ -44,9 +37,9 @@ internal sealed partial class NativeUiInputBackend
         }
 
         using var events = HoldOfficialObject(captured.Focus.EventSystem, "current EventSystem", _eventSystem, unity: true);
-        using var button = HoldOfficialObject(captured.Button.Button, "selected stock Button", metadata.Button, unity: true);
+        using var button = HoldOfficialObject(captured.Button.Button, "selected stock Button", input.Button, unity: true);
         using var data = _api.NewExact(metadata.EventData, new[] { EventSystemType }, A.Ref(events.Target));
-        CompleteOfficialPlaySubmit(captured, () => ReadRoute(), verifyChart, () =>
+        CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
         {
             try { _api.Invoke(metadata.OnSubmit, button.Target, A.Ref(data.Target)); }
             catch (Exception error)
@@ -54,19 +47,15 @@ internal sealed partial class NativeUiInputBackend
                 throw new UiBackendException(ErrorCode.InternalError,
                     "The original Play submit did not return normally. Verify the game state before trying again. " + error.Message);
             }
-            if (namedChartCommand && !_api.Read<bool>(card.Target, "onPlay"))
-                throw new UiBackendException(ErrorCode.InvalidGameState,
-                    "The original Play submit returned without starting the current card's launch. The command issued Play once.");
         });
 
-        OfficialPlaySubmitRoute ReadRoute(bool allowUnselected = false)
+        OfficialPlaySubmitRoute ReadRoute()
         {
             RequireOfficialInputAvailable(loop, card);
-            if (namedChartCommand) VerifyOfficialPlayPreview(card);
 
             using var currentEvents = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem",
                 _eventSystem, unity: true);
-            RequireSubmitEventSystem(namedChartCommand,
+            RequireSubmitEventSystem(
                 _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isActiveAndEnabled")),
                 _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_isFocused")),
                 _api.Unbox<bool>(_api.Call(currentEvents.Target, "get_sendNavigationEvents")),
@@ -87,10 +76,8 @@ internal sealed partial class NativeUiInputBackend
             var focus = new OfficialButtonFocus(currentEvents.Target, _api.Call(currentEvents.Target, "get_currentSelectedGameObject"));
             var normal = readButton(NormalPlayPath);
             var discO = readButton(DiscOPlayPath);
-            var submitFocus = allowUnselected && focus.SelectedGameObject == IntPtr.Zero
-                ? focus with { SelectedGameObject = (normal ?? discO)?.GameObject ?? IntPtr.Zero } : focus;
-            var selected = RequireOfficialPlaySubmitButton(submitFocus, normal, discO);
-            using var selectedButton = HoldOfficialObject(selected.Button, "selected stock Button", metadata.Button, unity: true);
+            var selected = RequireOfficialPlaySubmitButton(focus, normal, discO);
+            using var selectedButton = HoldOfficialObject(selected.Button, "selected stock Button", input.Button, unity: true);
             using var buttonObject = HoldOfficialObject(selected.GameObject, "selected stock Play object", metadata.GameObject, unity: true);
             // The public GetComponents(Type) overload is stripped from this player.
             // Reject other EventSystem handlers, including handlers that can consume update-selected before Submit.
@@ -101,13 +88,7 @@ internal sealed partial class NativeUiInputBackend
             if (recipients.Length != 1 || recipients[0] != selectedButton.Target)
                 throw UnavailableOfficialChart("The selected Play object must have only the stock Button EventSystem handler.");
 
-            using var click = HoldOfficialObject(_api.Read<IntPtr>(selectedButton.Target, "m_OnClick"), "stock Play event",
-                _officialPlayMetadata!.ClickEvent);
-            using var calls = HoldOfficialObject(_api.Read<IntPtr>(click.Target, "m_Calls"), "stock Play invokable calls", metadata.InvokableCalls);
-            using var runtimeCalls = HoldOfficialObject(_api.Read<IntPtr>(calls.Target, "m_RuntimeCalls"), "stock Play runtime listeners",
-                metadata.RuntimeCalls);
-            if (_api.Read<int>(runtimeCalls.Target, "_size") != 0)
-                throw UnavailableOfficialChart("The stock Play event has additional runtime listeners.");
+            using var click = HoldOfficialPlayClick(selectedButton, input);
 
             if (_api.CallStatic(_eventSystem, "get_current") != currentEvents.Target
                 || _api.Call(currentEvents.Target, "get_currentInputModule") != module.Target
@@ -119,12 +100,59 @@ internal sealed partial class NativeUiInputBackend
         }
     }
 
-    internal static void RequireSubmitEventSystem(bool namedChartCommand, bool active, bool focused, bool navigation, bool selecting)
+    private void UseOfficialPlayPress(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card,
+        Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart)
+    {
+        var metadata = _officialPlayInputMetadata ??= new OfficialPlayInputMetadata(this);
+        var captured = ReadRoute();
+        using var button = HoldOfficialObject(captured.Button.Button, "stock Play Button", metadata.Button, unity: true);
+        using var click = HoldOfficialPlayClick(button, metadata);
+        if (click.Target != captured.ClickEvent) throw new TargetExpiredException("The stock Play click event changed before dispatch.");
+        // The stock left OnPointerClick tail-calls Press. The same Press owns
+        // active/interactable checks and the original UnityEvent dispatch.
+        var press = StockProbeMethod(metadata.Button, "Press", "System.Void", Array.Empty<string>(), 0x15d6e50, 0x90,
+            "48f96cd06f59a2ab490aa41253963e96b4503b0c9b8d2a2378cd1fc0193c0f54");
+        CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
+        {
+            try { _api.Invoke(press, button.Target); }
+            catch (Exception error)
+            {
+                throw new UiBackendException(ErrorCode.InternalError, "The original stock Button.Press did not return normally. " + error.Message);
+            }
+            if (!_api.Read<bool>(card.Target, "onPlay"))
+                throw new UiBackendException(ErrorCode.InvalidGameState,
+                    "The original stock Button.Press returned without starting the current card's launch. The command issued Play once.");
+        });
+
+        OfficialPlayPressRoute ReadRoute()
+        {
+            RequireOfficialInputAvailable(loop, card);
+            VerifyOfficialPlayPreview(card);
+            var selected = RequireOfficialPlayPressButton(readButton(NormalPlayPath), readButton(DiscOPlayPath));
+            using var target = HoldOfficialObject(selected.Button, "stock Play Button", metadata.Button, unity: true);
+            using var clickEvent = HoldOfficialPlayClick(target, metadata);
+            return new(selected, clickEvent.Target);
+        }
+    }
+
+    private NativeRuntime.RootHandle HoldOfficialPlayClick(NativeRuntime.RootHandle button, OfficialPlayInputMetadata metadata)
+    {
+        var click = HoldOfficialObject(_api.Read<IntPtr>(button.Target, "m_OnClick"), "stock Play event", _officialPlayMetadata!.ClickEvent);
+        try
+        {
+            using var calls = HoldOfficialObject(_api.Read<IntPtr>(click.Target, "m_Calls"), "stock Play invokable calls", metadata.InvokableCalls);
+            using var runtimeCalls = HoldOfficialObject(_api.Read<IntPtr>(calls.Target, "m_RuntimeCalls"), "stock Play runtime listeners", metadata.RuntimeCalls);
+            if (_api.Read<int>(runtimeCalls.Target, "_size") != 0)
+                throw UnavailableOfficialChart("The stock Play event has additional runtime listeners.");
+            return click;
+        }
+        catch { click.Dispose(); throw; }
+    }
+
+    internal static void RequireSubmitEventSystem(bool active, bool focused, bool navigation, bool selecting)
     {
         if (!active) throw UnavailableOfficialChart("The stock EventSystem is inactive.");
-        // A session-bound named chart command dispatches to the verified button directly.
-        // Foreground focus belongs to keyboard navigation and is not acquired by this command.
-        if (!namedChartCommand && !focused) throw UnavailableOfficialChart("The game's EventSystem lacks foreground focus.");
+        if (!focused) throw UnavailableOfficialChart("The game's EventSystem lacks foreground focus.");
         if (!navigation) throw UnavailableOfficialChart("The stock EventSystem has disabled navigation events.");
         if (selecting) throw UnavailableOfficialChart("The stock EventSystem is changing its selection.");
     }
@@ -166,13 +194,18 @@ internal sealed partial class NativeUiInputBackend
 
     private void RequireOfficialInputAvailable(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card)
     {
-        var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
+        var metadata = _officialPlayInputMetadata ??= new OfficialPlayInputMetadata(this);
         if (_disposed) throw new UiBackendException(ErrorCode.ScopeExpired, "The native UI backend has expired.");
-        if (_focusSource().Any(x => x.Modal || x.TextEditing)
-            || _api.Unbox<bool>(_api.CallStatic(metadata.TouchBlocker, "get_Blocked"))
-            || _api.Unbox<bool>(_api.CallStatic(metadata.Window, "get_HasActiveWindow"))
-            || _api.Read<bool>(card.Target, "onPlay") || _api.Unbox<bool>(_api.Call(loop.Target, "get_Dragging")))
-            throw UnavailableOfficialChart("Game or framework input is blocked, or the current card is busy.");
+        if (_focusSource().Any(x => x.Modal || x.TextEditing))
+            throw UnavailableOfficialChart("A framework modal window or text editor holds input.");
+        if (_api.Unbox<bool>(_api.CallStatic(metadata.Window, "get_HasActiveWindow")))
+            throw UnavailableOfficialChart("A stock game window holds input.");
+        if (_api.Unbox<bool>(_api.CallStatic(metadata.TouchBlocker, "get_Blocked")))
+            throw UnavailableOfficialChart("The stock game's touch blocker is active.");
+        if (_api.Read<bool>(card.Target, "onPlay"))
+            throw UnavailableOfficialChart("The current stock card is already starting Play.");
+        if (_api.Unbox<bool>(_api.Call(loop.Target, "get_Dragging")))
+            throw UnavailableOfficialChart("The stock level list is still being dragged.");
         using var manager = HoldOfficialObject(_api.ReadStatic<IntPtr>(metadata.GameManager, "Instance"), "game manager",
             metadata.GameManager, unity: true);
         using var transition = HoldOfficialObject(_api.Read<IntPtr>(manager.Target, "sceneManager"), "game scene manager",
@@ -184,43 +217,49 @@ internal sealed partial class NativeUiInputBackend
     internal static OfficialPlayButtonObservation RequireOfficialPlaySubmitButton(OfficialButtonFocus focus,
         OfficialPlayButtonObservation? normal, OfficialPlayButtonObservation? discO)
     {
-        if (normal.HasValue == discO.HasValue)
-            throw UnavailableOfficialChart("The current card must have one uniquely attributable stock Play button.");
-        var button = (normal ?? discO)!.Value;
-        if (focus.EventSystem == IntPtr.Zero || focus.SelectedGameObject == IntPtr.Zero || button.Button == IntPtr.Zero
-            || button.GameObject != focus.SelectedGameObject || !button.Active || !button.Interactable)
-            throw UnavailableOfficialChart("The current EventSystem must already select the active, interactable stock Play button.");
+        var button = RequireOfficialPlayPressButton(normal, discO);
+        if (focus.EventSystem == IntPtr.Zero || button.GameObject != focus.SelectedGameObject)
+            throw UnavailableOfficialChart("The current EventSystem does not select the stock Play button for keyboard Submit.");
         return button;
     }
 
-    internal static void CompleteOfficialPlaySubmit(OfficialPlaySubmitRoute captured, Func<OfficialPlaySubmitRoute> readRoute,
-        Action verifyChart, Action submit)
+    internal static OfficialPlayButtonObservation RequireOfficialPlayPressButton(OfficialPlayButtonObservation? normal, OfficialPlayButtonObservation? discO)
     {
-        if (readRoute() != captured)
-            throw new UiBackendException(ErrorCode.TargetExpired, "The current stock Submit route changed before dispatch.");
+        if (normal is null && discO is null) throw UnavailableOfficialChart("The current card has no visible stock Play button.");
+        if (normal.HasValue && discO.HasValue) throw UnavailableOfficialChart("The current card has more than one visible stock Play button.");
+        var button = (normal ?? discO)!.Value;
+        if (button.Button == IntPtr.Zero || button.GameObject == IntPtr.Zero)
+            throw UnavailableOfficialChart("The visible stock Play button has no verified live component.");
+        if (!button.Active) throw UnavailableOfficialChart("The visible stock Play button is inactive or disabled.");
+        if (!button.Interactable) throw UnavailableOfficialChart("The visible stock Play button is not interactable.");
+        return button;
+    }
+
+    internal static void CompleteOfficialPlaySubmit<TRoute>(TRoute captured, Func<TRoute> readRoute, Action verifyChart, Action submit)
+        where TRoute : struct, IEquatable<TRoute>
+    {
+        if (!readRoute().Equals(captured))
+            throw new UiBackendException(ErrorCode.TargetExpired, "The current stock Play route changed before dispatch.");
         verifyChart();
         submit();
     }
 
     private sealed class OfficialPlaySubmitMetadata
     {
-        internal readonly IntPtr Button, EventData, OnSubmit, InputModule, ActionReference, SubmitAction, TouchBlocker, Window,
-            GameManager, SceneManager, GameObject, EventHandler, GetComponents, InvokableCalls, RuntimeCalls;
+        internal readonly IntPtr EventData, OnSubmit, InputModule, ActionReference, SubmitAction, GameObject, EventHandler, GetComponents;
 
         internal OfficialPlaySubmitMetadata(NativeUiInputBackend owner)
         {
             var api = owner._api;
             IntPtr UiType(string name) => owner.C("UnityEngine.UI.dll", "UnityEngine.EventSystems", name);
-            IntPtr GameType(string name) => owner.C("Assembly-CSharp.dll", "", name);
             IntPtr InputType(string name) => owner.C("Unity.InputSystem.dll", "UnityEngine.InputSystem", name);
-            void BoolGetter(IntPtr cls, string getter, bool isStatic = false)
-                => owner.RequireMethod(cls, getter, isStatic, "System.Boolean");
+            void BoolGetter(IntPtr cls, string getter) => owner.RequireMethod(cls, getter, false, "System.Boolean");
 
-            Button = owner.C("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
+            var button = owner.C("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
             EventData = UiType("BaseEventData");
             owner.RequireMethod(EventData, ".ctor", false, "System.Void", EventSystemType);
-            owner.RequireMethod(Button, "OnSubmit", false, "System.Void", EventDataType);
-            OnSubmit = api.Method(Button, "OnSubmit", 1, false, new[] { EventDataType });
+            owner.RequireMethod(button, "OnSubmit", false, "System.Void", EventDataType);
+            OnSubmit = api.Method(button, "OnSubmit", 1, false, new[] { EventDataType });
             foreach (var getter in new[] { "get_isActiveAndEnabled", "get_isFocused", "get_sendNavigationEvents", "get_alreadySelecting" })
                 BoolGetter(owner._eventSystem, getter);
             owner.RequireMethod(owner._eventSystem, "get_currentInputModule", false, "UnityEngine.EventSystems.BaseInputModule");
@@ -234,21 +273,33 @@ internal sealed partial class NativeUiInputBackend
             owner.RequireMethod(ActionReference, "get_action", false, ActionType);
             BoolGetter(SubmitAction, "get_enabled");
 
-            TouchBlocker = GameType("TouchBlocker"); Window = GameType("WindowControl");
-            BoolGetter(TouchBlocker, "get_Blocked", isStatic: true); BoolGetter(Window, "get_HasActiveWindow", isStatic: true);
-            GameManager = GameType("GameManager"); SceneManager = owner.C("Assembly-CSharp.dll", "Rizline", "SceneManager");
-            owner.RequireField(GameManager, "Instance", "GameManager");
-            owner.RequireField(GameManager, "sceneManager", "Rizline.SceneManager");
-            owner.RequireField(SceneManager, "_lock", "System.Boolean");
-            owner.RequireField(owner._officialChartMetadata!.Card, "onPlay", "System.Boolean");
-            BoolGetter(owner._officialChartMetadata.Loop, "get_Dragging");
-
             GameObject = owner.C("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
             EventHandler = UiType("IEventSystemHandler");
             var getComponentsParameters = new[] { "System.Type", "System.Boolean", "System.Boolean",
                 "System.Boolean", "System.Boolean", "System.Object" };
             owner.RequireMethod(GameObject, "GetComponentsInternal", false, "System.Array", getComponentsParameters);
             GetComponents = api.Method(GameObject, "GetComponentsInternal", getComponentsParameters.Length, false, getComponentsParameters);
+        }
+    }
+
+    private sealed class OfficialPlayInputMetadata
+    {
+        internal readonly IntPtr Button, TouchBlocker, Window, GameManager, SceneManager, InvokableCalls, RuntimeCalls;
+
+        internal OfficialPlayInputMetadata(NativeUiInputBackend owner)
+        {
+            var api = owner._api;
+            IntPtr GameType(string name) => owner.C("Assembly-CSharp.dll", "", name);
+            Button = owner.C("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
+            TouchBlocker = GameType("TouchBlocker"); Window = GameType("WindowControl");
+            owner.RequireMethod(TouchBlocker, "get_Blocked", true, "System.Boolean");
+            owner.RequireMethod(Window, "get_HasActiveWindow", true, "System.Boolean");
+            GameManager = GameType("GameManager"); SceneManager = owner.C("Assembly-CSharp.dll", "Rizline", "SceneManager");
+            owner.RequireField(GameManager, "Instance", "GameManager");
+            owner.RequireField(GameManager, "sceneManager", "Rizline.SceneManager");
+            owner.RequireField(SceneManager, "_lock", "System.Boolean");
+            owner.RequireField(owner._officialChartMetadata!.Card, "onPlay", "System.Boolean");
+            owner.RequireMethod(owner._officialChartMetadata.Loop, "get_Dragging", false, "System.Boolean");
 
             var eventBase = owner.C("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityEventBase");
             InvokableCalls = owner.C("UnityEngine.CoreModule.dll", "UnityEngine.Events", "InvokableCallList");
