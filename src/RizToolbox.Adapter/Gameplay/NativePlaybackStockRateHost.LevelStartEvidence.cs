@@ -48,8 +48,20 @@ internal sealed partial class NativePlaybackStockRateHost
         // return observable even for the first song or an incomplete graph.
         if (_route is not null && prior is not null)
         {
-            try { evidence = LevelStartEvidence.Capture(_api, self, level, information, progress, prior); }
+            try
+            {
+                evidence = LevelStartEvidence.Capture(_api, self, level, information, progress, prior);
+            }
             catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start destination graph unavailable on entry.", error); }
+        }
+        if (evidence is not null && _group is { } group)
+        {
+            try
+            {
+                if (!evidence.TryObserveProgressStart(group, out var reason))
+                    _log.TryLog(LogLevel.Info, $"Playback Progress.Start timing unavailable. {reason}");
+            }
+            catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback Progress.Start observation could not register.", error); }
         }
         _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start entered. beforeTicks={before}, priorRun={prior?.RunId}, retainedGraph={evidence is not null}.");
         return new(before, evidence);
@@ -73,8 +85,12 @@ internal sealed partial class NativePlaybackStockRateHost
         try
         {
             if (ReferenceEquals(_run, evidence.PriorRun) && evidence.Matches(observed))
+            {
                 _log.TryLog(LogLevel.Info, FormattableString.Invariant(
                     $"Playback LevelControl.Start carrier matched run {observed.RunId}. priorRun={evidence.PriorRun.RunId}, beforeTicks={evidence.BeforeTicks}, returnedTicks={evidence.ReturnedTicks}, observedTicks={Stopwatch.GetTimestamp()}, thread={Environment.CurrentManagedThreadId}, counterHz={Stopwatch.Frequency}."));
+                if (evidence.DescribeProgressStart() is { } timing)
+                    _log.TryLog(LogLevel.Info, $"Playback Progress.Start timing for run {observed.RunId}. {timing}");
+            }
             else
                 _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start graph did not match run {observed.RunId}. priorRun={evidence.PriorRun.RunId}.");
         }
@@ -105,6 +121,12 @@ internal sealed partial class NativePlaybackStockRateHost
         private readonly NativeRuntime.RootHandle _level, _information, _progress;
         private readonly int _thread = Environment.CurrentManagedThreadId;
         private bool _retainedForObservation, _disposed;
+        private NativePlaybackStockSourceHub.DestinationStartWatch? _progressStartWatch;
+
+        internal bool TryObserveProgressStart(PlaybackSourceGroupLease group, out string? unavailableReason)
+            => group.TryArmDestinationStartWatch(_api, _progress, null, out _progressStartWatch, out unavailableReason);
+
+        internal string? DescribeProgressStart() => _progressStartWatch?.Read().DescribeTiming();
         internal GameEventState.PlaybackRunAssociation PriorRun { get; }
         internal long BeforeTicks { get; }
         internal long ReturnedTicks { get; private set; }
@@ -165,8 +187,14 @@ internal sealed partial class NativePlaybackStockRateHost
         {
             if (_disposed) return;
             _disposed = true;
-            try { _progress.Dispose(); }
-            finally { try { _information.Dispose(); } finally { _level.Dispose(); } }
+            // The group retains its independent Progress root until disarm is
+            // acknowledged, including when an original call has yet to return.
+            try { _progressStartWatch?.TryDisarm(); }
+            finally
+            {
+                try { _progress.Dispose(); }
+                finally { try { _information.Dispose(); } finally { _level.Dispose(); } }
+            }
         }
     }
 }

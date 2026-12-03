@@ -704,6 +704,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 if (!source.Known || source.InFlight != 0 || !getTime.Known || getTime.InFlight != 0) return;
                 group.Dispose(); _groupReleased = true;
             }
+            if (_group is { HasRetainedDestinationStartWatch: true }) return;
             PendingDrain.Remove(this);
             SetStage(NativePlaybackStockHostStage.Withdrawn, "Playback support is unavailable for this session.");
         }

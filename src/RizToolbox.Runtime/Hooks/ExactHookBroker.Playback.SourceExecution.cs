@@ -140,6 +140,7 @@ internal sealed partial class ExactHookBroker
         {
             VerifyOperationThread();
             foreach (var owner in _sources.Values) owner.PumpOperationCompleted();
+            _hub?.PumpDestinationStartDisarm();
         }
     }
 

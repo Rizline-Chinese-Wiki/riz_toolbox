@@ -1,6 +1,7 @@
 #pragma once
 // Independent source protocol V4: the exact Start BooleanReturn0 parent.
 // Frame/info are 168/136; earlier helpers/frames are rejected. Not foundation V7.
+#include <cstddef>
 #include <cstdint>
 #include "../PlaybackInitialization.h"
 
@@ -234,6 +235,41 @@ RIZ_SOURCE_API int __cdecl RtPlaybackSourceBindHostProgressWatch(void* owner, vo
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceStageProgressWatch(void* owner, void* progress, void* playerWatchReceipt, void** receipt);
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadProgressWatch(void* owner, void* receipt, RtPlaybackProgressWatchInfoV1* info);
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceRetireProgressWatch(void* owner, void* receipt);
+
+// Passive chronology only. Keep the candidate Progress and optional known enumerator independently
+// rooted until Disarm succeeds. A discovered enumerator is address-only correlation.
+// Complete means recording has stopped; callers must inspect both state/outcome/AL samples.
+// Read and Disarm remain available after owner withdrawal. Disarm fails while a sampled original
+// is in flight. All three exports require the owner thread and never dereference candidate addresses.
+enum RtPlaybackDestinationStartStatus : std::uint32_t {
+    RtDestinationStartWatching = 1, RtDestinationStartComplete = 2, RtDestinationStartInvalid = 3
+};
+enum RtPlaybackDestinationStartOutcome : std::uint32_t {
+    RtDestinationStartPending = 0, RtDestinationStartReturned = 1, RtDestinationStartAbnormal = 2
+};
+enum RtPlaybackDestinationStartReason : std::uint32_t {
+    RtDestinationStartNoReason = 0, RtDestinationStartIdentity = 1, RtDestinationStartReentry = 2,
+    RtDestinationStartException = 3, RtDestinationStartOwnerUnavailable = 4
+};
+struct RtPlaybackDestinationStartEventV1 {
+    std::uint64_t BeforeTick, ExitTick;
+    std::int32_t State;
+    std::uint32_t Outcome, RawAl, Reserved;
+};
+static_assert(sizeof(RtPlaybackDestinationStartEventV1) == 32 && offsetof(RtPlaybackDestinationStartEventV1, State) == 16
+    && offsetof(RtPlaybackDestinationStartEventV1, RawAl) == 24, "Destination Start event V1 wire layout");
+struct RtPlaybackDestinationStartInfoV1 {
+    std::uint32_t Version, Size, Status, Count, Slot, ThreadId, EnumeratorPinned, Reason;
+    std::uint64_t OwnerEpoch, Registration, Progress, Enumerator, ArmedTick;
+    RtPlaybackDestinationStartEventV1 Events[2];
+};
+static_assert(sizeof(RtPlaybackDestinationStartInfoV1) == 136 && offsetof(RtPlaybackDestinationStartInfoV1, OwnerEpoch) == 32
+    && offsetof(RtPlaybackDestinationStartInfoV1, Events) == 72, "Destination Start V1 wire layout");
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceArmDestinationStartV1(void* owner, std::uint64_t epoch, std::uint32_t slot,
+    void* target, void* expectedMethod, void* rootedProgress, void* rootedEnumeratorOrNull, std::uint64_t* registration);
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationStartV1(void* owner, std::uint64_t epoch,
+    std::uint64_t registration, RtPlaybackDestinationStartInfoV1* info);
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceDisarmDestinationStartV1(void* owner, std::uint64_t epoch, std::uint64_t registration);
 
 // Orthogonal private Progress resource continuity V1. Existing source/watch
 // layouts stay unchanged. Reference is diagnostic pointer bits, never a root or

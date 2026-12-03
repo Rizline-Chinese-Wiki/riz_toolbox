@@ -1073,6 +1073,7 @@ internal sealed partial class ExactHookBroker
         internal void PumpCompleted()
         {
             foreach (var owner in _sources.Values) owner.PumpCompleted();
+            _hub?.PumpDestinationStartDisarm();
             _hub?.PumpUnresolvedPlayerRootOwners();
             _hub?.PumpProgressResourceTickets();
         }
