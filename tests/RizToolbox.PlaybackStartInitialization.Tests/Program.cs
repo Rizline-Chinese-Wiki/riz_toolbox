@@ -32,6 +32,7 @@ internal static partial class StartChecks
  private sealed class Logger:ILogger { public void Log(LogLevel l,string s,Exception? e=null){} }
  internal static int Run(string[] a)
  {
+  if(a.Length>0&&a[0]=="seek-start-observer-body")return RunSeekStartObserverBody(a);
   var mode=a.Length==5?a[0]:"invalid";
   if(mode.StartsWith("seek-progress-",StringComparison.Ordinal))return RunSeekProgress(a,mode);
   if(mode.StartsWith("seek-source-",StringComparison.Ordinal))return RunSeekSource(a,mode);

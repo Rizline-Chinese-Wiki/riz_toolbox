@@ -38,6 +38,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     private readonly List<NativeMetadataClass> _classes = new();
     private readonly List<NativeMetadataMethod> _methods = new();
     private readonly List<NativeExactReadField> _fields = new();
+    private readonly NativeMetadataMethod _levelStart;
     private int _checking, _faulted;
     public IntPtr ChartClass => _chart.ChartClass;
     public IntPtr ProgressClass => _chart.ProgressClass;
@@ -75,7 +76,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         var noteControl = Class("NoteControl");
         RequireClass(ChartClass, "InLevel.Chart"); RequireClass(ProgressClass, "InLevel.ProgressControl");
         CaptureFields(level, noteData, noteControl);
-        Bind(level, "Start", 0x3ea580);
+        _levelStart = Bind(level, "Start", ExactHookBroker.LevelStartBodyRva);
         Bind(JudgeClass, "Update", 0x3fd9e0);
         Bind(HoldClass, "Update", 0x3e80e0);
         Bind(ProgressClass, "ChartTimeToRealTime", "System.Single", 0x400400, "System.Double");
@@ -176,15 +177,16 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     }
     private void Field(IntPtr cls, string name, string type, int offset)
         => _fields.Add(_api.InspectExactDeclaredReadField(cls, name, type, false, offset));
-    private void Bind(IntPtr cls, string name, int rva)
+    private NativeMetadataMethod Bind(IntPtr cls, string name, int rva)
         => Bind(cls, name, "System.Void", rva);
-    private void Bind(IntPtr cls, string name, string returns, int rva, params string[] parameters)
+    private NativeMetadataMethod Bind(IntPtr cls, string name, string returns, int rva, params string[] parameters)
     {
         var method = _api.InspectDeclaredMethod(cls, name, parameters, returns, _module);
         if (method.Entry?.Rva != rva || method.GenericMethod || method.InflatedMethod
             || (method.Flags & 0x10) != 0 || !Bodies.Any(body => body.Rva == rva))
             throw new UnsupportedSignatureException("Target-state method metadata/entry differs: " + name);
         _methods.Add(method);
+        return method;
     }
 
     public void VerifyCurrent()
@@ -213,15 +215,9 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
                     || current.ImplementationFlags != expected.ImplementationFlags || current.GenericMethod || current.InflatedMethod)
                     throw new UnsupportedSignatureException("Target-state method metadata changed: " + expected.Name);
             }
+            VerifyLevelStartBody(_module, _levelStart.MethodInfo, _levelStart.DeclaringClass.Class);
             foreach (var body in Bodies)
-            {
-                var address = IntPtr.Add(_module, body.Rva);
-                HookTargetValidation.VerifyExecutable(address, _module);
-                HookTargetValidation.VerifyReadable(address, (nuint)body.Length);
-                var bytes = new byte[body.Length]; Marshal.Copy(address, bytes, 0, bytes.Length);
-                if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(body.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new UnsupportedSignatureException("A complete target-state source body changed: " + body.Name);
-            }
+                if (body != LevelStartBody) VerifyUnmodifiedBody(_module, body);
             foreach (var constant in Constants)
             {
                 var expected = Convert.FromHexString(constant.HexBytes);
@@ -235,6 +231,22 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         }
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
         finally { Volatile.Write(ref _checking, 0); }
+    }
+
+    internal static void VerifyLevelStartBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
+    {
+        if (!ExactHookBroker.TryVerifyLevelStartOriginalBody(module, methodInfo, declaringClass))
+            VerifyUnmodifiedBody(module, LevelStartBody);
+    }
+
+    private static void VerifyUnmodifiedBody(IntPtr module, Body body)
+    {
+        var address = IntPtr.Add(module, body.Rva);
+        HookTargetValidation.VerifyExecutable(address, module);
+        HookTargetValidation.VerifyReadable(address, (nuint)body.Length);
+        var bytes = new byte[body.Length]; Marshal.Copy(address, bytes, 0, bytes.Length);
+        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(body.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new UnsupportedSignatureException("A complete target-state source body changed: " + body.Name);
     }
     private void VerifyModule()
     {
@@ -252,9 +264,11 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     // Full next-metadata spans include each complete image runtime-function body.
     // The producer remains the wrapped clock profile's responsibility. Converter
     // metadata is rechecked here too, so a redirected MethodInfo cannot bypass it.
+    private static readonly Body LevelStartBody = new("LevelControl.Start", ExactHookBroker.LevelStartBodyRva,
+        ExactHookBroker.LevelStartBodyLength, ExactHookBroker.LevelStartBodySha256);
     internal static IReadOnlyList<Body> Bodies { get; } = Array.AsReadOnly(new Body[]
     {
-        new("LevelControl.Start", 0x3ea580, 10656, "5d707459325a512d56a5fbca0f9ca20f5755ee253b9dc75945b903ec5508bc80"),
+        LevelStartBody,
         new("NoteJudgeControl.Update", 0x3fd9e0, 8416, "8d9b7cf9dc1995d2a304f8532c4bc935e3291b9af3b724d7c6449b26d9ac7e98"),
         new("HoldControl.Update", 0x3e80e0, 3616, "127370acc502e038ad3a37a9409856303698b3da8b5d3b37b2a913292b5089fe"),
         new("ProgressControl.ChartTimeToRealTime", 0x400400, 624, "0a9e0327261de3d598c27d21a77f72adfbc5e9d587644b506a198008124efef2"),
