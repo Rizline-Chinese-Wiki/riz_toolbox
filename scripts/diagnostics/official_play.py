@@ -15,6 +15,10 @@ PROBE = "probe.stock-official-play"
 CHART = re.compile(r"chart\.[A-Za-z0-9_.-]+\.EZ\Z")
 
 
+class StaleStatus(ValueError):
+    pass
+
+
 def read_status(folder):
     with (folder / "config-status.json").open(encoding="utf-8") as stream:
         value = json.load(stream)
@@ -23,8 +27,22 @@ def read_status(folder):
     timestamp = datetime.fromisoformat(value["UpdatedAt"])
     age = datetime.now(timezone.utc) - timestamp
     if not timedelta(seconds=-2) <= age <= timedelta(seconds=5):
-        raise ValueError("Official Play probe status is stale. Wait for the running probe.")
+        raise StaleStatus("Official Play probe status is stale. Wait for the running probe.")
     return value
+
+
+def wait_for_status(folder, seconds):
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return read_status(folder)
+        except (FileNotFoundError, StaleStatus) as error:
+            if seconds == 0:
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError(f"No live probe status within {seconds}s. Check the host enable receipt. Last observation: {error}") from error
+            time.sleep(min(0.25, remaining))
 
 
 def write_request(folder, request):
@@ -53,10 +71,12 @@ def main():
     parser.add_argument("data_root", type=Path, help="RizToolbox data directory containing config/")
     parser.add_argument("chart", nargs="?", help="Exact official chart ID ending in .EZ. Omit to read status only.")
     parser.add_argument("--timeout", type=int, default=45, choices=range(2, 81), metavar="SECONDS")
+    parser.add_argument("--wait-ready", type=int, default=0, choices=range(301), metavar="SECONDS",
+                        help="Wait up to 300 seconds for the probe heartbeat before starting the command timeout.")
     args = parser.parse_args()
     folder = args.data_root / "config" / ("plugin-" + PROBE)
     try:
-        status = read_status(folder)
+        status = wait_for_status(folder, args.wait_ready)
         if args.chart is None:
             print(json.dumps(status, ensure_ascii=False))
             return 0

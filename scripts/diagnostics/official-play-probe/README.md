@@ -1,6 +1,6 @@
 # 官方谱开局命令行探针
 
-这是单独构建的测试插件。普通 RizToolbox 安装不带这个插件，Python 工具也不启动游戏或管理 Steam。它用于固定 Steam Windows x64 构建。宿主需包含 `game.title.continue`、`game.main-menu.open-official-level-list`、`game.level-list.select-official-easy/…` 和 `game.level-list.play-official-easy/…` 四条诊断导航入口。
+这是单独构建的测试插件。普通 RizToolbox 安装不带这个插件，Python 工具也不启动游戏或管理 Steam。它用于固定 Steam Windows x64 构建。宿主需包含 `game.title.continue`、`game.main-menu.open-official-level-list`、`game.level-list.select-official-easy/…`、`game.level-list.play-official-easy/…` 和 `game.level-over.return-official-level-list` 五条诊断导航入口。
 
 ```powershell
 dotnet build scripts/diagnostics/official-play-probe -c Release
@@ -14,10 +14,10 @@ $DataRoot = Join-Path $Game 'BepInEx/RizToolbox'
 ./scripts/Send-HostCommand.ps1 -GameDirectory $Game -Action enable -PluginId probe.stock-official-play -WaitSeconds 45
 ```
 
-宿主启用后，可查询当前场景并开始测试。
+宿主收到启用命令后可能先返回 `waiting`。加上 `--wait-ready` 可等待探针发出新状态，随后开始计算开局超时。
 
 ```powershell
-py -3 scripts/diagnostics/official_play.py $DataRoot
+py -3 scripts/diagnostics/official_play.py $DataRoot --wait-ready 240
 py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ --timeout 80
 ```
 
