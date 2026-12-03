@@ -1,6 +1,7 @@
 """Exercise the official Seek sender and its offline verifier without a game."""
 
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -19,6 +20,7 @@ SESSION = "a" * 32
 CHART = "chart.PastelLines.RekuMochizuki.0.EZ"
 SAMPLE = f"[{PROBE}] N2StockPlayback SAMPLE "
 MAILBOX = f"[{PROBE}] N2StockPlayback MAILBOX RESULT "
+PUBLICATION = f"[{PROBE}] N2StockPlayback MAILBOX RECEIPT "
 
 
 class OfficialSeekProofTests(unittest.TestCase):
@@ -71,6 +73,22 @@ class OfficialSeekProofTests(unittest.TestCase):
         sample = json.loads(row["message"][len(SAMPLE):])
         row["message"] = SAMPLE + json.dumps(sample | fields)
         self.events.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    def cache_publication(self, *, companion=False, replay=False, **changes):
+        rows = [json.loads(line) for line in self.events.read_text(encoding="utf-8-sig").splitlines()]
+        index = next(i for i, row in enumerate(rows) if row["sequence"] == 6)
+        full = rows[index]
+        event = json.loads(full["message"][len(MAILBOX):])
+        marker = {"schemaVersion": 1, "SessionId": SESSION, "nonce": event["nonce"], "includesFullResult": companion,
+                  "requestSha256": hashlib.sha256(self.request.read_bytes()).hexdigest().upper(),
+                  "receiptSha256": hashlib.sha256(self.receipt.read_bytes()).hexdigest().upper()}
+        row = full | {"message": PUBLICATION + json.dumps(marker | changes)}
+        rows[index:index + 1] = [row] + ([full] if companion else [])
+        if replay:
+            rows.append(row.copy())
+        for sequence, item in enumerate(rows, 1):
+            item["sequence"] = sequence
+        self.events.write_text("".join(json.dumps(item) + "\n" for item in rows), encoding="utf-8")
 
     def test_requires_actual_paused_source_and_progress(self):
         result = self.verify(0)
@@ -126,6 +144,70 @@ class OfficialSeekProofTests(unittest.TestCase):
         self.receipt.unlink()
         self.assertTrue(self.verify(2)["missing"])
 
+    def test_short_hash_and_full_result_are_one_command_with_independent_readback(self):
+        self.write_request()
+        self.cache_publication(companion=True)
+        self.assertEqual(self.verify(2)["status"], "partial")
+        result = self.verify(0, request=True)
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(len(result["pausedSeekReadbacks"]), 1)
+
+    def test_long_refusal_can_use_only_the_receipt_marker(self):
+        self.write_refusal(message="Long SDK refusal: " + "z" * 1780)
+        self.write_request()
+        self.cache_publication()
+        result = self.verify(2, request=True)
+        self.assertEqual((result["status"], result["refusal"]["code"]), ("refused", 28))
+        self.assertEqual(result["pausedSeekReadbacks"], [])
+
+    def test_equivalent_json_with_different_request_or_receipt_bytes_is_not_the_archive(self):
+        self.write_request()
+        self.cache_publication(companion=True)
+        for path in (self.request, self.receipt):
+            raw = path.read_bytes()
+            with self.subTest(path=path):
+                path.write_bytes(raw + b"\n")
+                self.assertIn("archived request or receipt bytes", self.verify(2, request=True)["missing"][0])
+                path.write_bytes(raw)
+
+    def test_conflicting_full_result_cannot_be_ignored(self):
+        self.write_refusal()
+        self.write_request()
+        self.cache_publication(companion=True)
+        self.assertEqual(self.verify(2, request=True)["status"], "refused")
+        rows = [json.loads(line) for line in self.events.read_text(encoding="utf-8").splitlines()]
+        full = next(row for row in rows if row["sequence"] == 7)
+        event = json.loads(full["message"][len(MAILBOX):])
+        result = event["result"]
+        changed_message = result | {"Error": result["Error"] | {"Message": "A conflicting host message."}}
+        for changes in ({"stage": "validation"}, {"nonce": "e" * 32}, {"result": changed_message}):
+            with self.subTest(changes=changes):
+                full["message"] = MAILBOX + json.dumps(event | changes)
+                self.events.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                self.assertEqual(self.verify(2, request=True)["status"], "partial")
+
+    def test_wrong_marker_identity_cannot_downgrade_to_a_companion_full_result(self):
+        self.write_request()
+        self.cache_publication(companion=True, nonce="e" * 32)
+        self.assertIn("disagrees with the full result nonce", self.verify(2, request=True)["missing"][0])
+
+    def test_marker_replay_cannot_verify_a_second_publication(self):
+        self.write_request()
+        self.cache_publication(replay=True)
+        self.assertIn("Multiple host receipt markers", self.verify(2, request=True)["missing"][0])
+
+    def test_truncated_legacy_result_or_marker_remains_partial(self):
+        self.write_request()
+        for marker in (False, True):
+            with self.subTest(marker=marker):
+                shutil.copyfile(EXAMPLE / "host" / self.events.name, self.events)
+                if marker:
+                    self.cache_publication()
+                rows = [json.loads(line) for line in self.events.read_text(encoding="utf-8").splitlines()]
+                rows[5]["message"] = rows[5]["message"][:-5]
+                self.events.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+                self.assertIn("not complete JSON", self.verify(2, request=True)["missing"][0])
+
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is unavailable")
 class OfficialSeekSenderTests(unittest.TestCase):
@@ -149,7 +231,9 @@ class OfficialSeekSenderTests(unittest.TestCase):
     def test_stock_sender_writes_one_bound_request_and_returns_its_receipt(self):
         before = self.root / "status-before.json"
         saved = self.root / "request-wire.json"
-        with subprocess.Popen(self.command() + ["-BeforeStatusPath", str(before), "-RequestPath", str(saved)], stdout=subprocess.PIPE,
+        receipt_archive = self.root / "receipt-wire.json"
+        with subprocess.Popen(self.command() + ["-BeforeStatusPath", str(before), "-RequestPath", str(saved),
+                                                "-ReceiptPath", str(receipt_archive)], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True) as process:
             try:
                 deadline = time.monotonic() + 7
@@ -164,11 +248,13 @@ class OfficialSeekSenderTests(unittest.TestCase):
                 receipt = {"schemaVersion": 1, "sessionId": SESSION, "nonce": request["nonce"], "completedUtc": self.status["updatedUtc"],
                            "action": "seek", "stage": "execute", "result": {"success": True}}
                 temporary = self.mailbox / "reply.tmp"
-                temporary.write_text(json.dumps(receipt), encoding="utf-8")
+                raw = (json.dumps(receipt, indent=2).replace("\n", "\r\n") + "\r\n").encode("utf-8")
+                temporary.write_bytes(raw)
                 temporary.replace(self.mailbox / "control-result.json")
                 stdout, stderr = process.communicate(timeout=7)
                 self.assertEqual(process.returncode, 0, stderr)
                 self.assertEqual(json.loads(stdout), receipt)
+                self.assertEqual(receipt_archive.read_bytes(), raw)
                 self.assertFalse((self.storage / "plugin-example.panel").exists())
             finally:
                 if process.poll() is None:
@@ -198,6 +284,16 @@ class OfficialSeekSenderTests(unittest.TestCase):
         self.assertIn("Outcome unknown", result.stderr)
         self.assertLessEqual(datetime.fromisoformat(request["expiresUtc"]), datetime.now(timezone.utc))
         self.assertFalse(list(self.mailbox.glob("*.tmp")))
+
+    def test_receipt_archive_collision_refuses_before_sending_any_request(self):
+        existing = self.root / "previous.json"
+        existing.write_bytes(b"previous receipt")
+        for other in ([str(existing)], [str(self.request)], [str(self.root / "missing" / "receipt.json")]):
+            with self.subTest(other=other):
+                result = subprocess.run(self.command() + ["-ReceiptPath"] + other, capture_output=True, text=True, timeout=8)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.request.exists())
+                self.assertEqual(existing.read_bytes(), b"previous receipt")
 
 
 if __name__ == "__main__":

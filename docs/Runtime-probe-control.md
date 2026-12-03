@@ -18,7 +18,7 @@ pwsh -NoProfile -File .\scripts\Send-ProbeControl.ps1 -GameDirectory 'C:\Games\R
 
 ## Issue and verify one official Seek
 
-When the optional official playback probe is enabled and the observed official song is paused, select its mailbox with `-ProbeId probe.r14.official-control`. Pass the `RunId` from the official Play receipt. `-ExpectedProbeSessionId` and `-ExpectedGeneration` can additionally bind the exact activation and controller generation. `-BeforeStatusPath` saves the status checked immediately before publication. `-RequestPath` saves the exact bytes the sender writes to the mailbox. Choose new paths outside the mailbox for both files.
+When the optional official playback probe is enabled and the observed official song is paused, select its mailbox with `-ProbeId probe.r14.official-control`. Pass the `RunId` from the official Play receipt. `-ExpectedProbeSessionId` and `-ExpectedGeneration` can additionally bind the exact activation and controller generation. `-BeforeStatusPath` saves the status checked immediately before publication. `-RequestPath` saves the exact published request bytes. `-ReceiptPath` saves the exact matching SDK result bytes read from the mailbox. Choose distinct new paths outside the mailbox for all three files.
 
 Build and enable the optional probe before opening the song. [Official control probe setup and event export](../scripts/diagnostics/official-control-probe/README.md)
 
@@ -26,7 +26,7 @@ Build and enable the optional probe before opening the song. [Official control p
 $run = (Get-Content ./official-play-receipt.json -Raw | ConvertFrom-Json).RunId
 ./scripts/Send-ProbeControl.ps1 -GameDirectory $game -ProbeId probe.r14.official-control -ExpectedRunId $run `
     -Action seek -Value 30 -WaitSeconds 180 -BeforeStatusPath ./seek-before.json `
-    -RequestPath ./seek-wire.json | Set-Content ./seek-receipt.json
+    -RequestPath ./seek-wire.json -ReceiptPath ./seek-receipt.json
 ```
 
 Keep the song paused long enough to obtain a playback sample, then export the host diagnostics with `scripts/Export-Diagnostics.ps1`. Verify the matching SDK receipt and actual paused game progress, applied offset, and source media position with the same observed run and chart.
@@ -37,7 +37,7 @@ python -B ./scripts/diagnostics/verify_official_seek.py --events ./exported-host
     --run $run --chart chart.PastelLines.RekuMochizuki.0.EZ --game-seconds 30
 ```
 
-`status: verified` exits `0` when the same host and run show a matching Seek command and independent paused readback. `status: refused` exits `2` and reports the numeric SDK error code and message when the exact archived request, pre-command status, SDK execute refusal and host event agree. `status: partial` also exits `2` and identifies missing or contradictory evidence, including a missing receipt after an unknown outcome. A saved request on its own records the bytes prepared for publication. The matching host event and receipt establish that the probe handled it. This verifier takes no game action and uses game-seconds because the playback sample exposes actual progress in seconds.
+`status: verified` exits `0` when the same host and run show a matching Seek command and independent paused readback. `status: refused` exits `2` and reports the numeric SDK error code and message when the exact archived request, pre-command status, SDK execute refusal and host event agree. `status: partial` also exits `2` and identifies missing or contradictory evidence, including a missing receipt after an unknown outcome. A saved request on its own records the bytes prepared for publication. After writing the result, the probe emits a compact `MAILBOX RECEIPT` event containing SHA-256 digests of the exact request and result bytes, with the probe session and nonce. Use the archive files as written by the sender so the hashes are preserved. A complete legacy `MAILBOX RESULT` remains supported. A truncated legacy-only result remains partial. This verifier takes no game action and uses game-seconds because the playback sample exposes actual progress in seconds.
 
 ## Inspect slow playback stages from an export
 
