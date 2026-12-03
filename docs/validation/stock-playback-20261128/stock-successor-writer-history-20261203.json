@@ -1,0 +1,125 @@
+{
+  "source": "9c5dbe91890d26bf5108c9db331ef2eb4141842c",
+  "pid": 51356,
+  "steamExitCode": 0,
+  "title": {
+    "secondsToWaitingForSong": 179.956889,
+    "reportedPlaybackPhaseCount": 12,
+    "reportedPlaybackTotalMs": 45201.4,
+    "reportedPlaybackMaxMs": 10606.7
+  },
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "41a985de3e494b37aac65faa4c81d3d0",
+      "result": "Failed",
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T07:10:04.5206796+00:00"
+        },
+        {
+          "action": "seek",
+          "success": false,
+          "utc": "2026-12-03T07:11:50.1897582+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T07:11:56.6702571+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T07:11:57.8559638+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T07:12:26.3331759+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T07:12:32.8347723+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T07:12:34.0203384+00:00"
+        }
+      ],
+      "speed": {
+        "dspSeconds": 19.54133333333334,
+        "measuredRate": 0.7499999094217622,
+        "samples": 6
+      },
+      "firstPauseMs": {
+        "prepare": 15801.5,
+        "arm": 7417.1,
+        "publish": 5838.1
+      },
+      "secondsFromPauseReceiptToSpeedSupport": 29.259892,
+      "seek": {
+        "request": {
+          "runId": "41a985de3e494b37aac65faa4c81d3d0",
+          "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+          "requestedGameSeconds": 22.89,
+          "phase": "paused",
+          "beforeHostTick": 3335
+        },
+        "success": false,
+        "pausedSampleToRefusalSeconds": 74.513093,
+        "gameBefore": 20.890112105756998,
+        "gameAfter": 20.890112105756998,
+        "mediaBefore": 20.958707809448242,
+        "mediaAfter": 20.958707809448242,
+        "sourceDspBefore": 256.68266666666665,
+        "sourceDspAfter": 331.54133333333334,
+        "pairedStockRendererObserverMatched": false,
+        "observerEligibility": "The rejected child was poolIndex 0 with four siblings. The stock observer requires poolIndex 1 with two siblings.",
+        "reason": "Active renderer plan points to an available pool child (pool 0, four sibling tweens); callback quiescence unknown."
+      }
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "cf58fd24341849b2a7697e37b3ba1141",
+      "result": "Failed",
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T07:14:58.8762301+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T07:15:00.8899995+00:00"
+        }
+      ],
+      "availability": [
+        {
+          "action": "SetSpeed",
+          "supported": false
+        },
+        {
+          "action": "Seek",
+          "supported": false
+        }
+      ],
+      "initialMaintenance": "2026-12-03T07:14:54.7732960+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=6717 elapsedMs=14022.0 allocatedBytes=33656136 outcome=completed.",
+      "transitionReportCount": 1,
+      "failureToSecondSampleSeconds": 1.048787,
+      "hostTickDelta": 58,
+      "maintenanceWarningsAfterFailureTick": [],
+      "playingSamplesAfterFailure": 45,
+      "pauseDispatchThroughReceiptSeconds": 4.27377,
+      "comparisonPauseDispatchThroughReceiptSeconds": 31.954398,
+      "comparisonSource": "7b285ee58533e324faa70eb6b4eaaf799dd461f8",
+      "writerRefusal": "2026-12-03T07:14:54.7732407+00:00 [Warning] Playback transition unavailable for run cf58fd24341849b2a7697e37b3ba1141. dispatch=ordinary-admission-closed, reason=The destination initializer failed before native handoff: UnsupportedSignature: The actual completed initializer did not bind this rooted Progress: 6 (writer-fence). Writer history: initializer=1, ownerEpoch=1, finalSeq=35, ownerThread=41660, writer=6->8, source=4->4, scheduling=15->17, rows=2, overflow=False, incomplete=False. [seq=39, role=SetPitch, slot=3, receiver=DestinationWrapper, outcome=Returned, thread=41660, writer=7, source=4, scheduling=16, flags=0x0] [seq=43, role=EngineSetPitch, slot=1, receiver=DestinationBacking, outcome=Returned, thread=41660, parent=PlayScheduled#42, parentSlot=7, parentWriter=7, writer=8, source=4, scheduling=17, flags=0x6]"
+    }
+  ],
+  "restoredFiles": 8,
+  "testProbeActiveAfterExit": false
+}
