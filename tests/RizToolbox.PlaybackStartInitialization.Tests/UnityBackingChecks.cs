@@ -68,7 +68,8 @@ internal static partial class StartChecks
             Check(arguments.Length == 5 && Hash(arguments[1]) == PlaybackSourceGroupTargets.UnityBackingFixtureSha256
                 && mode is "unity-backing-sdk-stable" or "unity-backing-source-recover" or "unity-backing-clip-recover"
                     or "unity-backing-source-id-recover" or "unity-backing-clip-id-recover"
-                    or "unity-backing-successor-negative-dispatch",
+                    or "unity-backing-successor-negative-dispatch"
+                    or "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable",
                 "Unity backing validation requires its separately frozen twenty-member owned image and exact mode.");
             using var native = new ConstructorContext(arguments);
             Check(native.Targets.HasUnityBacking && native.Targets.HasProgressResource && native.PhysicalMemberCount == 20,
@@ -78,6 +79,12 @@ internal static partial class StartChecks
                 CheckUnmatchedSuccessorWithBlockedBacking(native);
                 Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks,
                     gameExecuted = false, productionAdmission = false }));
+                return 0;
+            }
+            if (mode is "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable")
+            {
+                CheckDestinationStartWatch(native, unavailable: mode.EndsWith("unavailable", StringComparison.Ordinal));
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
                 return 0;
             }
             long journalRecorded = 0; var journalApplied = 0;
@@ -263,5 +270,76 @@ internal static partial class StartChecks
             "The real matching Start did not yield.");
         Check(!native.Router.CannotDispatchUnmatchedObservedSuccessor(successor),
             "A matching Start failed to wake the original full path.");
+    }
+
+    private static void CheckDestinationStartWatch(ConstructorContext native, bool unavailable)
+    {
+        var api = native.Api.GameplayApi;
+        var baseRoots = native.Api.ActiveRoots;
+        var enumerator = Export<CreateStart>(native.Module, "StockFixtureCreateStart")(
+            native.Api.GameplayProgress, native.Api.GameplayClip);
+        native.Api.RegisterUnityEnumerator(enumerator);
+        using var progress = api.Root(native.Api.GameplayProgress);
+        using var pinned = api.Root(enumerator);
+        if (!unavailable)
+        {
+            Check(native.Group.TryArmDestinationStartWatch(api, progress, null, out var unpinned, out _)
+                && unpinned?.Read() is { Count: 0, EnumeratorPinned: 0, Enumerator: 0 }
+                && native.Api.ActiveRoots == baseRoots + 3 && unpinned.TryDisarm()
+                && native.Api.ActiveRoots == baseRoots + 2, "Address-only arming retained an enumerator or leaked its Progress root.");
+        }
+        var armed = native.Group.TryArmDestinationStartWatch(api, progress, pinned, out var watch, out var reason);
+        if (unavailable)
+        {
+            Check(!armed && watch is null && !string.IsNullOrWhiteSpace(reason)
+                && !native.Group.HasRetainedDestinationStartWatch && native.Api.ActiveRoots == baseRoots + 2,
+                "The older helper changed playback or retained roots for an unavailable passive watch.");
+            native.Arm();
+            return;
+        }
+        Check(armed && watch is not null && reason is null && native.Api.ActiveRoots == baseRoots + 4,
+            "The passive watch did not retain its two independently rooted receivers: " + reason);
+        Check(!native.Group.TryArmDestinationStartWatch(api, progress, pinned, out _, out _)
+            && native.Api.ActiveRoots == baseRoots + 4, "A second watch occupied the bounded slot.");
+        progress.Dispose();
+        pinned.Dispose();
+        Check(watch!.Read() is { Count: 0, EnumeratorPinned: 1 } && native.Api.ActiveRoots == baseRoots + 2,
+            "Releasing the caller handles released the passive native watch's independent roots.");
+
+        native.State.ControllerUnavailable(); // Leave physical Start running without a managed initializer candidate.
+        var start = native.Targets.ProgressStartMoveNext;
+        var invoke = Export<InvokeStart>(native.Module, "StockFixtureInvokeStart");
+        Check(invoke(start.Address, enumerator, start.MethodInfo, out var raw, out var code) == 1 && code == 0 && raw == 1
+            && watch.Read() is { Count: 1, First.State: 0, First.RawAl: 1 },
+            "The passive watch did not publish the actual state-0 yield.");
+        bool refusedInFlight = false;
+        var boundaryFailure = false;
+        Boundary boundary = (_, at) =>
+        {
+            if (at != 1) return;
+            try
+            {
+                var pending = watch.Read();
+                refusedInFlight = pending is { Count: 2, Second.Outcome: NativePlaybackStockSourceHub.DestinationStartOutcome.Pending }
+                    && !watch.TryDisarm();
+                native.Group.PumpCompleted();
+                boundaryFailure = !native.Group.HasRetainedDestinationStartWatch;
+            }
+            catch (Exception) { boundaryFailure = true; }
+        };
+        var setBoundary = Export<SetBoundary>(native.Module, "StockFixtureSetStartBoundary");
+        setBoundary(boundary);
+        try
+        {
+            Check(invoke(start.Address, enumerator, start.MethodInfo, out raw, out code) == 1 && code == 0 && raw == 0
+                && refusedInFlight && !boundaryFailure, "Disarm released the native borrow before the physical exit.");
+        }
+        finally { setBoundary(null!); GC.KeepAlive(boundary); }
+
+        // The callback may pump the same owner immediately after physical
+        // exit. Either way, no extra caller-side disarm should be required.
+        native.Group.PumpCompleted();
+        Check(!native.Group.HasRetainedDestinationStartWatch && watch.TryDisarm()
+            && native.Api.ActiveRoots == baseRoots, "The owner pump did not retry the disarm and release both watch roots.");
     }
 }
