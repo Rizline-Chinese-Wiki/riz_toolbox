@@ -131,6 +131,16 @@ sealed partial class FakeNative
     internal bool RendererBoolean(IntPtr owner, string name) => _gameplayStorage[(owner, RendererStorageField(owner, name))][0] != 0;
     internal void RendererSet(IntPtr owner, string name, object value) => _gameplayStorage[(owner, RendererStorageField(owner, name))] = value switch
     { int integer => BitConverter.GetBytes(integer), IntPtr reference => BitConverter.GetBytes(reference.ToInt64()), bool boolean => new[] { boolean ? (byte)1 : (byte)0 }, _ => throw new ArgumentException("Renderer storage value.") };
+    internal (IntPtr Invokable, IntPtr InvokableClass, IntPtr Action, IntPtr ActionClass, IntPtr Replacement, IntPtr Wrong) RendererWarmListener()
+    {
+        var invokableType = AddType("UnityEngine.Events.InvokableCall", 18, false, 0x18);
+        var actionType = AddType("UnityEngine.Events.UnityAction", 18, false, 0x80);
+        var invokable = SeekObject(invokableType);
+        var action = SeekObject(actionType);
+        RendererField("renderer.fixture.delegate", invokableType, "Delegate", actionType, invokable, action, 0x10);
+        return (invokable, ClassOf(invokableType), action, ClassOf(actionType),
+            SeekObject(actionType), SeekObject(_rendererChildType));
+    }
     internal IntPtr[] RendererSlots(IntPtr array) => _rendererArrays[array].ToArray();
     internal void RendererSetSlot(IntPtr array, int slot, IntPtr value)
     { _rendererArrays[array][slot] = value; Marshal.WriteIntPtr(array, ArrayHeaderBytes + slot * IntPtr.Size, value); }

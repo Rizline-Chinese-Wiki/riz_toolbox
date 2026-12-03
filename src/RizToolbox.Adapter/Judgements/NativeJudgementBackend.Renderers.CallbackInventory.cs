@@ -26,33 +26,63 @@ internal sealed partial class NativeJudgementBackend
                 var action = Native(() => _owner._api.Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityAction"));
                 for (var index = 0; index < cached.Length; ++index)
                 {
-                    var invokableRoot = Root(graph.PersistentCalls.Items[index]);
-                    if (ClassOf(invokableRoot) != invokable)
-                        throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch);
-                    var delegateAddress = ReferenceToken(invokableRoot, invokable, "Delegate", "UnityEngine.Events.UnityAction", 0x10);
-                    var role = expected[index];
-                    var rva = role.Method switch
+                    var stage = StockRendererListenerStage.InvokableClass;
+                    try
                     {
-                        "StartEvents" => 0x38a460, "SetDirty" => 0x3f7d10,
-                        "Play" => 0x3956f0, "ReturnToPool" => 0x3f7ce0,
-                        _ => throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch)
-                    };
-                    var receiverClass = ClassOf(Root(role.Target));
-                    var method = Native(() => _owner._api.InspectDeclaredMethod(receiverClass,
-                        role.Method, Array.Empty<string>(), "System.Void", module));
-                    if (method.Entry?.Rva != rva || !IsDirectStockRendererDelegate(delegateAddress, action, role.Target, method, module))
-                        throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch);
-                    cached[index] = new(invokableRoot.Target.ToInt64(), delegateAddress, role.Target, method.MethodInfo.ToInt64());
+                        var invokableRoot = Root(graph.PersistentCalls.Items[index]);
+                        if (ClassOf(invokableRoot) != invokable) throw Mismatch();
+                        stage = StockRendererListenerStage.DeclaredMethod;
+                        var role = expected[index];
+                        var rva = role.Method switch
+                        {
+                            "StartEvents" => 0x38a460, "SetDirty" => 0x3f7d10,
+                            "Play" => 0x3956f0, "ReturnToPool" => 0x3f7ce0,
+                            _ => throw Mismatch()
+                        };
+                        var receiverClass = ClassOf(Root(role.Target));
+                        var method = Native(() => _owner._api.InspectDeclaredMethod(receiverClass,
+                            role.Method, Array.Empty<string>(), "System.Void", module));
+                        if (method.Entry?.Rva != rva) throw Mismatch();
+                        stage = StockRendererListenerStage.DelegateField;
+                        var delegateRoot = ReadStockRendererListenerDelegate(invokableRoot, invokable, action, root =>
+                        {
+                            stage = StockRendererListenerStage.DelegateProjection;
+                            var matches = IsDirectStockRendererDelegate(root, action, role.Target, method, module);
+                            if (matches) stage = StockRendererListenerStage.DelegateReadback;
+                            return matches;
+                        }) ?? throw Mismatch();
+                        cached[index] = new(invokableRoot.Target.ToInt64(), Target(delegateRoot).ToInt64(), role.Target, method.MethodInfo.ToInt64());
+                    }
+                    catch (Exception error) when (error is not StockRendererCallbackInventoryMismatch)
+                    {
+                        var reason = scope == StockRendererEventScope.Prefab ? StockRendererCallbackInventoryReason.PrefabReadNotAllowed
+                            : StockRendererCallbackInventoryReason.InstanceReadNotAllowed;
+                        throw new StockRendererCallbackInventoryMismatch(reason, listener: new(scope, field, index, stage), inner: error);
+                    }
+
+                    StockRendererCallbackInventoryMismatch Mismatch()
+                        => new(StockRendererCallbackInventoryReason.ListenerDelegateMismatch, listener: new(scope, field, index, stage));
                 }
             }
             return new(owner, field, graph, Array.AsReadOnly(cached));
         }
 
-        private bool IsDirectStockRendererDelegate(long address, IntPtr delegateClass, long receiver, NativeMetadataMethod expected, IntPtr module)
+        private NativeRuntime.RootHandle? ReadStockRendererListenerDelegate(NativeRuntime.RootHandle invokable, IntPtr invokableClass,
+            IntPtr actionClass, Func<NativeRuntime.RootHandle, bool> verify)
         {
-            if (address == 0 || receiver == 0 || expected.Entry is not { } entry || expected.GenericMethod
+            // The invokable's root does not register its delegate in this access
+            // owner's ledger. Adopt the actual field publication before inspection.
+            const string name = "Delegate", type = "UnityEngine.Events.UnityAction";
+            var root = Reference(invokable, invokableClass, name, type, 0x10, required: false);
+            if (root is null || ClassOf(root) != actionClass || !verify(root)) return null;
+            return ReferenceToken(invokable, invokableClass, name, type, 0x10) == Target(root).ToInt64() ? root : null;
+        }
+
+        private bool IsDirectStockRendererDelegate(NativeRuntime.RootHandle action, IntPtr delegateClass, long receiver, NativeMetadataMethod expected, IntPtr module)
+        {
+            if (receiver == 0 || expected.Entry is not { } entry || expected.GenericMethod
                 || expected.InflatedMethod || (expected.Flags & (0x10 | 0x40 | 0x400)) != 0) return false;
-            var action = Root(address);
+            Target(action);
             var leaf = Native(() => _owner._api.InspectRootedDelegateMethod(action, delegateClass, module));
             // Stock closed-instance delegate constructors use the actual
             // method pointer both for method_ptr and invoke_impl, and put
