@@ -19,6 +19,7 @@ internal static class CommandMailboxChecks
         ("language receipts reflect selection, validation and a failing callback", LanguageReceipts),
         ("status and shutdown receipts follow the actual status write and never sign a failed stop", StatusWriteOrdering),
         ("status and receipt replacement preserve already-open delete-sharing snapshots", ReplaceOpenSnapshots),
+        ("receipt polling continues through a Windows sharing violation", ReceiptPollSharingViolation),
         ("a blocked receipt file does not replay an already dispatched command", ReceiptWriteFailure)
     };
 
@@ -327,6 +328,21 @@ internal static class CommandMailboxChecks
             "Replacing status changed what the existing reader could observe.");
     }
 
+    private static void ReceiptPollSharingViolation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var files = new MailboxFiles();
+        File.WriteAllText(files.Result, JsonSerializer.Serialize(new { sessionId = "fixture", commandId = "shared" }));
+        using var previous = File.Open(files.Result, FileMode.Open, FileAccess.Read, FileShare.None);
+        var polls = 0;
+        var result = FileResult(files.Result, "fixture", "shared", () =>
+        {
+            if (++polls == 2) previous.Dispose();
+        });
+        Equal(2, polls);
+        Equal("shared", result.GetProperty("commandId").GetString());
+    }
+
     private static void ReceiptWriteFailure()
     {
         using var files = new MailboxFiles();
@@ -399,6 +415,10 @@ internal static class CommandMailboxChecks
             JsonElement current;
             try { current = ReadFile(path); }
             catch (FileNotFoundException) { return false; }
+            catch (IOException error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070020))
+            {
+                return false;
+            }
             if (current.GetProperty("sessionId").GetString() != session || current.GetProperty("commandId").GetString() != id)
                 return false;
             result = current;

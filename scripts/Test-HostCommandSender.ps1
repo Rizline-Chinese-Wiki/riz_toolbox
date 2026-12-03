@@ -191,6 +191,25 @@ try {
         Pass-Scenario "matched $($case.Outcome) receipt"
     }
 
+    if ($IsWindows) {
+        $mailbox = New-Mailbox 'sharing-violation' $active
+        $job = Start-Sender $mailbox @{ Action = 'status'; WaitSeconds = 5 }
+        $command = Wait-Command $mailbox $job
+        [IO.File]::Move($mailbox.Command, "$($mailbox.Command).consumed")
+        $snapshot = [IO.File]::Open($mailbox.Receipt, 'CreateNew', 'Write', 'None')
+        try {
+            $receipt = New-Receipt $command 'succeeded'
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($receipt | ConvertTo-Json -Depth 5 -Compress))
+            $snapshot.Write($bytes, 0, $bytes.Length)
+            $snapshot.Flush()
+            Start-Sleep -Milliseconds 500
+        } finally { $snapshot.Dispose() }
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Error -and $run.Result.Succeeded -and $run.Result.Id -ceq $command.id) "The sender lost its matching receipt during a Windows sharing violation. $($run.Error)"
+        Assert-Check (-not [IO.File]::Exists($mailbox.Command)) 'The sender resent its command while waiting for the shared receipt.'
+        Pass-Scenario 'receipt wait survives a Windows sharing violation without resending'
+    }
+
     foreach ($case in @(
         @{ Field = 'sessionId'; Value = $nextSession }
         @{ Field = 'commandId'; Value = [guid]::NewGuid().ToString('N') }
