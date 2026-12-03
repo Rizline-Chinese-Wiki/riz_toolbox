@@ -122,13 +122,13 @@ internal sealed partial class NativePlaybackFreshSourceCapture
             VerifySourceRegistration(source);
             if (!_constructing || !ReferenceEquals(api, _capture._api))
                 throw new GameplayStateException(ErrorCode.TargetExpired, "Only the exact constructing source can read its fresh identity projection.");
-            // These two immutable values have no intervening native consumer.
-            // This local projection is data only: BorrowRoots and every actual
-            // accessor/native operation still verify the retained adoption.
-            _capture.VerifyInstallationCurrent();
-            if (!_constructing)
-                throw new GameplayStateException(ErrorCode.TargetExpired, "The source construction ended while reading its identity projection.");
-            return (_capture._binding!, _capture._origin!);
+            _capture.Open();
+            if (!_capture._claimed || _capture._binding is not { } binding || _capture._origin is not { } origin)
+                throw new GameplayStateException(ErrorCode.NotReady, "The actual native fresh-source epoch has not been claimed.");
+            // Only constructor metadata lookup follows this immutable
+            // projection. BorrowRoots still fully verifies before any handle
+            // or live source graph can reach the accessor.
+            return (binding, origin);
         }
         internal void RegisterProducer(NativePlaybackStockRootedSource source, NativePlaybackStockOccurrenceProducer producer)
         {
