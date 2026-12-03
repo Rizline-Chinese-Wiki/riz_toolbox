@@ -1,0 +1,154 @@
+{
+  "source": "c88766a575c7ee3e13050495c9865681af1c0798",
+  "pid": 15524,
+  "input": "Steam CLI, optional diagnostic plugin, stock UI handlers",
+  "titleCommand": {
+    "dispatchUtc": "2026-12-03T10:11:38.9901075+00:00",
+    "completedUtc": "2026-12-03T10:14:11.0620866+00:00",
+    "exit": 0,
+    "timeoutSeconds": 240,
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "launchPid": 15524
+  },
+  "pastelReceipt": {
+    "Schema": 1,
+    "Activation": "68e79365625141e5b7b87929bd90c6bc",
+    "Session": "52b2b8e9473c4966b66e5d7cab9f1c64",
+    "Scene": "Level",
+    "SceneGeneration": 4,
+    "Nonce": "681669e41569473c9e9269d98c8ada50",
+    "Stage": "started",
+    "ChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "RunId": "a4450de0d674475c8c6e2c1f6b6939c8",
+    "Error": null,
+    "UpdatedAt": "2026-12-03T10:14:10.8385778+00:00"
+  },
+  "pastelObservedStart": "2026-12-03T10:13:47.9653238+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = a4450de0d674475c8c6e2c1f6b6939c8, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, SessionId = 52b2b8e9473c4966b66e5d7cab9f1c64, Revision = 11, SceneGeneration = 4 }",
+  "pastelObservedFinish": "2026-12-03T10:16:25.8059142+00:00 [Info] Observed game event game.run.finished: RunFinished { RunId = a4450de0d674475c8c6e2c1f6b6939c8, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, Score = 0, RawCompletion = 0, Perfect = 0, MaxPerfect = 0, Bad = 0, Miss = 100, Crashed = True, Skipped = False, SessionId = 52b2b8e9473c4966b66e5d7cab9f1c64, Revision = 17, SceneGeneration = 5, AssociatedWithObservedStart = True, EndReason = Failed }",
+  "gleamReceipt": {
+    "Schema": 1,
+    "Activation": "68e79365625141e5b7b87929bd90c6bc",
+    "Session": "52b2b8e9473c4966b66e5d7cab9f1c64",
+    "Scene": "LevelList",
+    "SceneGeneration": 6,
+    "Nonce": "abe7ee1fe39a480f9810030082013458",
+    "Stage": "refused",
+    "ChartId": "chart.Gleam.Uske.0.EZ",
+    "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+    "RunId": null,
+    "Error": "The request expired. Last stock wait reason was The current EventSystem must already select the active, interactable stock Play button.",
+    "UpdatedAt": "2026-12-03T10:17:26.644053+00:00"
+  },
+  "installsRestoredUtc": "2026-12-03T10:18:21.8836986+00:00",
+  "observedStages": [
+    {
+      "Scene": "GameStart",
+      "Stage": "idle",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:11:38.361111+08:00"
+    },
+    {
+      "Scene": "GameStart",
+      "Stage": "accepted",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:11:42.0184192+08:00"
+    },
+    {
+      "Scene": "GameStart",
+      "Stage": "waiting-title-button",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:11:42.0559174+08:00"
+    },
+    {
+      "Scene": "GameStart",
+      "Stage": "opening-main-menu",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:13:22.4168846+08:00"
+    },
+    {
+      "Scene": "MainMenu",
+      "Stage": "waiting-main-menu",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:13:41.6509424+08:00"
+    },
+    {
+      "Scene": "MainMenu",
+      "Stage": "opening-level-list",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:13:41.8679912+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-stock-play",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "UpdatedAt": "2026-12-03T18:13:42.3022813+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "play-returned",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "UpdatedAt": "2026-12-03T18:13:43.3521659+08:00"
+    },
+    {
+      "Scene": "Level",
+      "Stage": "play-returned",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "UpdatedAt": "2026-12-03T18:13:46.1667775+08:00"
+    },
+    {
+      "Scene": "Level",
+      "Stage": "started",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "UpdatedAt": "2026-12-03T18:14:10.8385778+08:00"
+    },
+    {
+      "Scene": "LevelOver",
+      "Stage": "started",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:16:25.8065167+08:00"
+    },
+    {
+      "Scene": "LevelOver",
+      "Stage": "accepted",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:16:26.6313472+08:00"
+    },
+    {
+      "Scene": "LevelOver",
+      "Stage": "leaving-result",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:16:26.6585648+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-official-card",
+      "CurrentChartId": null,
+      "UpdatedAt": "2026-12-03T18:16:26.8637737+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "selecting-chart",
+      "CurrentChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "UpdatedAt": "2026-12-03T18:16:27.0890675+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-stock-play",
+      "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+      "UpdatedAt": "2026-12-03T18:16:27.2923683+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "waiting-stock-play",
+      "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+      "UpdatedAt": "2026-12-03T18:16:27.4985711+08:00"
+    },
+    {
+      "Scene": "LevelList",
+      "Stage": "refused",
+      "CurrentChartId": "chart.Gleam.Uske.0.EZ",
+      "UpdatedAt": "2026-12-03T18:17:26.644053+08:00"
+    }
+  ]
+}
