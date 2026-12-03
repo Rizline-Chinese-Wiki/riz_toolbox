@@ -36,6 +36,9 @@ internal sealed partial class ExactHookBroker
     internal sealed partial class Entry
     {
         internal bool RetainedStockProgressPlay;
+        internal volatile bool StockLevelStart;
+        internal int StockLevelStartUnknown;
+        internal Action? VerifyInitializationCode;
     }
     internal sealed class LocalProgressPlayConflictException : InvalidOperationException
     {
@@ -164,11 +167,75 @@ internal sealed partial class ExactHookBroker
                 || entry.LocalInitializationPolicy is not { Active: true, InstallationUnknown: false } policy
                 || policy.Targets.Start.Address != target.Address)
                 return null;
-            return BindRetainedObservation(target,
-                self => CurrentInitialization is { Scope: InitializationScope.Start, NativeToken: not 0, Policy.Active: true } frame
-                    && ReferenceEquals(frame.NativeEntry, entry) && frame.Receiver == self
-                    && (frame.Method == IntPtr.Zero || frame.Method == target.MethodInfo) && matches(self), retain, after);
+            return BindLevelStartObservation(entry, target, matches, retain, after);
         }
+    }
+
+    internal Binding ObserveLevelStart<T>(VerifiedHookTarget target, Func<IntPtr, bool> matches,
+        Func<IntPtr, T> retain, Action<T> after, Func<NativeInitializationKind, INativeInitializationContextBridge>? createNativeBridge = null)
+        where T : class, IDisposable
+    {
+        _main.VerifyAccess();
+        ArgumentNullException.ThrowIfNull(matches); ArgumentNullException.ThrowIfNull(retain); ArgumentNullException.ThrowIfNull(after);
+        if (target.Address == IntPtr.Zero || target.MethodInfo == IntPtr.Zero || target.DeclaringClass == IntPtr.Zero
+            || target.Abi != ExactHookAbi.InstanceVoid || target.ReturnClass != IntPtr.Zero)
+            throw new UnsupportedSignatureException("Stock observation requires the exact typed LevelControl.Start target.");
+        lock (Gate)
+        {
+            if (Entries.TryGetValue(target.Address, out var entry))
+            {
+                RequireStockLevelStartOwner(entry, target);
+                entry.StockLevelStart = true;
+            }
+            else
+            {
+                if (_engine is not IPreparedNativeDetourEngine || _engine is not DobbyDetourEngine && createNativeBridge is null)
+                    throw new UnsupportedSignatureException("Stock Start requires the typed native Prepare/Configure/Commit transport.");
+                // Keep production on the fixed preimage and readback-backed helper.
+                var bridge = _engine is DobbyDetourEngine ? CreateDefaultInitializationBridge(NativeInitializationKind.Start)
+                    : createNativeBridge!(NativeInitializationKind.Start);
+                if (_engine is DobbyDetourEngine)
+                {
+                    if (bridge is not NativeInitializationContextBridge { SupportsPublicationReadback: true })
+                        throw new UnsupportedSignatureException("Stock Start requires native publication readback.");
+                    NativeInitializationCodeIdentity.Preflight(target, NativeInitializationKind.Start);
+                }
+                entry = new() { Target = target, Engine = _engine, StockLevelStart = true };
+                SetNativeInitializationBridge(entry, bridge, NativeInitializationKind.Start);
+                Entries.Add(target.Address, entry);
+                InstallNativeInitializationEntry(entry);
+            }
+            return BindLevelStartObservation(entry, target, matches, retain, after);
+        }
+    }
+
+    private Binding BindLevelStartObservation<T>(Entry entry, VerifiedHookTarget target, Func<IntPtr, bool> matches,
+        Func<IntPtr, T> retain, Action<T> after) where T : class, IDisposable
+        => BindRetainedObservation(target,
+            self => CurrentInitialization is { Scope: InitializationScope.Start, NativeToken: not 0 } frame
+                && (frame.Policy is { Active: true, InstallationUnknown: false }
+                    || frame.Policy is null && entry.StockLevelStart && Volatile.Read(ref entry.StockLevelStartUnknown) == 0)
+                && ReferenceEquals(frame.NativeEntry, entry) && frame.Receiver == self
+                && (frame.Method == IntPtr.Zero || frame.Method == target.MethodInfo) && matches(self), retain,
+            context => { if (Volatile.Read(ref entry.StockLevelStartUnknown) == 0) after(context); });
+
+    private void RequireStockLevelStartOwner(Entry entry, VerifiedHookTarget target)
+    {
+        RequireProgressTargetIdentity(entry, target);
+        if (entry.NativeInitializationBridge is not { Kind: NativeInitializationKind.Start }
+            || entry.Engine != _engine && !(entry.Engine is DobbyDetourEngine owner && _engine is DobbyDetourEngine engine
+                && owner.SharesRegistration(engine))
+            || entry.Original is not null || entry.Replacement is not null
+            || entry.LocalProgressPolicy is not null || entry.Sinks.Any(sink => sink.Active && sink.LocalResultPolicy is not null)
+            || !entry.StockLevelStart && entry.LocalInitializationPolicy?.Targets.Start.Address != target.Address
+            || entry.LocalInitializationPolicy is { InstallationUnknown: true }
+            || Volatile.Read(ref entry.StockLevelStartUnknown) != 0)
+            throw new UnsupportedSignatureException("Stock observation cannot share a different Start transport or physical owner.");
+        if (InitializationEntryBusy(entry))
+            throw new InvalidOperationException("The typed Start entry is still in-flight or its activity is unknown.");
+        if (entry.Engine is DobbyDetourEngine && entry.VerifyInitializationCode is null)
+            throw new UnsupportedSignatureException("Stock Start requires the exact readback-backed physical owner.");
+        entry.VerifyInitializationCode?.Invoke();
     }
 
     internal sealed class LocalInitializationPolicy
@@ -277,7 +344,7 @@ internal sealed partial class ExactHookBroker
         var defaultNativeTransport = _engine is DobbyDetourEngine && createNativeBridge is null;
         var nativeTransport = _engine is DobbyDetourEngine || createNativeBridge is not null;
         if (nativeTransport && _engine is not IPreparedNativeDetourEngine) throw new UnsupportedSignatureException("Typed initialization requires Prepare/Configure/Commit publication.");
-        createNativeBridge ??= kind => new NativeInitializationContextBridge(Path.Combine(Path.GetDirectoryName(typeof(ExactHookBroker).Assembly.Location)!, "RizToolbox.JudgeContext.dll"), kind, _log);
+        createNativeBridge ??= CreateDefaultInitializationBridge;
         if (!progress.IsActive) throw new InvalidOperationException("The one existing Progress/Timeline authority must be active.");
         var authority = progress.Policy;
         if (targets.Mode != authority.Targets.Mode) throw new UnsupportedSignatureException("Initialization must share the exact existing Mode authority.");
@@ -307,7 +374,9 @@ internal sealed partial class ExactHookBroker
                     continue;
                 }
                 RequireProgressTargetIdentity(existing, target);
-                if (existing.Engine != _engine) throw new UnsupportedSignatureException("Initialization cannot share another native transport.");
+                if (nativeTransport && target == targets.Start && existing.StockLevelStart)
+                    RequireStockLevelStartOwner(existing, target);
+                else if (existing.Engine != _engine) throw new UnsupportedSignatureException("Initialization cannot share another native transport.");
                 if (nativeTransport && (target == targets.Start || target == targets.Getter) && existing.NativeInitializationBridge is null)
                     throw new InvalidOperationException("Typed native initialization must own the first patch; an installed managed entry cannot be upgraded.");
                 if (!nativeTransport && existing.NativeInitializationBridge is not null)
@@ -345,29 +414,9 @@ internal sealed partial class ExactHookBroker
                         {
                             var kind = target == targets.Start ? NativeInitializationKind.Start : NativeInitializationKind.Getter;
                             var preflightBridge = kind == NativeInitializationKind.Start ? startBridge : getterBridge;
-                            entry.NativeInitializationBridge = preflightBridge ?? createNativeBridge(kind)
-                                ?? throw new InvalidOperationException("Typed native initialization bridge is null.");
-                            if (entry.NativeInitializationBridge.Kind != kind || entry.NativeInitializationBridge.EntryAddress == IntPtr.Zero)
-                                throw new UnsupportedSignatureException("The typed native initialization bridge kind/entry differs.");
+                            SetNativeInitializationBridge(entry, preflightBridge ?? createNativeBridge(kind), kind);
                             Entries.Add(target.Address, entry); entries.Add(entry); policy.Entries = entries.ToArray();
-                            try
-                            {
-                                var prepared = (IPreparedNativeDetourEngine)_engine;
-                                var code = prepared is DobbyDetourEngine engine
-                                    && entry.NativeInitializationBridge is NativeInitializationContextBridge { SupportsPublicationReadback: true } bridge
-                                    ? new NativeInitializationCodeIdentity(entry, engine, bridge, _main) : null;
-                                var original = prepared.Prepare(target, entry.NativeInitializationBridge.EntryAddress);
-                                if (original == IntPtr.Zero) throw new InvalidOperationException("Typed native initialization preparation returned a null original.");
-                                code?.Prepared(original);
-                                entry.NativeInitializationBridge.Configure(original,
-                                    (IntPtr self, IntPtr info, IntPtr method, out nuint token) => EnterNativeInitialization(entry, self, info, method, out token),
-                                    (self, info, method, returned, token, flags) => ExitNativeInitialization(entry, self, info, method, returned, token, flags),
-                                    failure => InitializationFault(entry.LocalInitializationPolicy!, null, failure));
-                                code?.VerifyBeforeCommit();
-                                prepared.Commit(target);
-                                code?.Installed();
-                            }
-                            catch (Exception error) { entry.NativeInstallFailure = error.GetType().Name; throw; }
+                            InstallNativeInitializationEntry(entry);
                             continue;
                         }
                         entry.Replacement = target.Abi switch {
@@ -380,7 +429,7 @@ internal sealed partial class ExactHookBroker
                         entries.Add(entry); policy.Entries = entries.ToArray();
                         InstallLocalClrEntry(entry, includeReferenceIdentity: target == targets.Tooltip);
                     }
-                    entry.LocalInitializationPolicy = policy;
+                    Volatile.Write(ref entry.LocalInitializationPolicy, policy);
                     if (!entries.Contains(entry)) { entries.Add(entry); policy.Entries = entries.ToArray(); }
                 }
                 if (sharesOfficialPlay) playReservation!.CompleteSharedBinding(this, targets.Play);
@@ -406,6 +455,45 @@ internal sealed partial class ExactHookBroker
             return bridge;
         }
     }
+    private INativeInitializationContextBridge CreateDefaultInitializationBridge(NativeInitializationKind kind)
+        => new NativeInitializationContextBridge(Path.Combine(Path.GetDirectoryName(typeof(ExactHookBroker).Assembly.Location)!, "RizToolbox.JudgeContext.dll"), kind, _log);
+
+    private static void SetNativeInitializationBridge(Entry entry, INativeInitializationContextBridge? bridge, NativeInitializationKind kind)
+    {
+        if (bridge is null || bridge.Kind != kind || bridge.EntryAddress == IntPtr.Zero)
+            throw new UnsupportedSignatureException("The typed native initialization bridge kind/entry differs.");
+        entry.NativeInitializationBridge = bridge;
+    }
+
+    private void InstallNativeInitializationEntry(Entry entry)
+    {
+        try
+        {
+            var prepared = (IPreparedNativeDetourEngine)entry.Engine;
+            var bridge = entry.NativeInitializationBridge!;
+            var code = entry.Engine is DobbyDetourEngine engine && bridge is NativeInitializationContextBridge { SupportsPublicationReadback: true } actual
+                ? new NativeInitializationCodeIdentity(entry, engine, actual, _main) : null;
+            var original = prepared.Prepare(entry.Target, bridge.EntryAddress);
+            if (original == IntPtr.Zero) throw new InvalidOperationException("Typed native initialization preparation returned a null original.");
+            code?.Prepared(original);
+            bridge.Configure(original,
+                (IntPtr self, IntPtr info, IntPtr method, out nuint token) => EnterNativeInitialization(entry, self, info, method, out token),
+                (self, info, method, returned, token, flags) => ExitNativeInitialization(entry, self, info, method, returned, token, flags),
+                failure => NativeInitializationFault(entry, Volatile.Read(ref entry.LocalInitializationPolicy), null, failure));
+            code?.VerifyBeforeCommit();
+            prepared.Commit(entry.Target);
+            code?.Installed();
+            if (code is not null) entry.VerifyInitializationCode = code.Verify;
+        }
+        catch (Exception error) { Volatile.Write(ref entry.NativeInstallFailure, error.GetType().Name); throw; }
+    }
+
+    private static void NativeInitializationFault(Entry entry, LocalInitializationPolicy? policy, LocalInitializationArguments? args, string failure)
+    {
+        if (entry.StockLevelStart) Interlocked.Exchange(ref entry.StockLevelStartUnknown, 1);
+        if (policy is not null) InitializationFault(policy, args, failure);
+    }
+
     private static bool InitializationEntryBusy(Entry entry)
     {
         if (Interlocked.Read(ref entry.InitializationInFlight) != 0 || Interlocked.Read(ref entry.VoidInFlight) != 0) return true;
@@ -418,13 +506,13 @@ internal sealed partial class ExactHookBroker
         {
             var activity = bridge.ReadActivity();
             if (activity.InFlight < 0) throw new InvalidOperationException("Native initialization reported negative activity.");
-            if (!activity.Known && entry.LocalInitializationPolicy is { } owner)
-                InitializationFault(owner, null, "Native initialization activity is unknown; responsibility is retained.");
-            return activity;
+            if (!activity.Known)
+                NativeInitializationFault(entry, entry.LocalInitializationPolicy, null, "Native initialization activity is unknown; responsibility is retained.");
+            return Volatile.Read(ref entry.StockLevelStartUnknown) == 0 ? activity : new(activity.InFlight, false);
         }
         catch (Exception error)
         {
-            if (entry.LocalInitializationPolicy is { } owner) InitializationFault(owner, null, "Native initialization activity failed: " + error.GetType().Name);
+            NativeInitializationFault(entry, entry.LocalInitializationPolicy, null, "Native initialization activity failed: " + error.GetType().Name);
             return new(0, false);
         }
     }
@@ -473,10 +561,31 @@ internal sealed partial class ExactHookBroker
         var start = entry.NativeInitializationBridge!.Kind == NativeInitializationKind.Start;
         if (start) Interlocked.Increment(ref entry.VoidInFlight); else Interlocked.Increment(ref entry.InitializationInFlight);
         Interlocked.Increment(ref entry.NativeCalls); token = 0;
-        var policy = entry.LocalInitializationPolicy!; LocalInitializationArguments? args = null;
+        var policy = Volatile.Read(ref entry.LocalInitializationPolicy); LocalInitializationArguments? args = null;
+        var stockOnly = start && entry.StockLevelStart && (policy is null || !policy.Active
+            && !(CurrentInitialization is { Claimed: true } retainedParent && retainedParent.Policy == policy));
         try
         {
+            if (stockOnly)
+            {
+                // Passive observation never vetoes the original. A dormant LOCAL owner
+                // remains retained for an existing claimed invocation on its own stack.
+                if (entry.NativeInstallFailure is not null || Volatile.Read(ref entry.StockLevelStartUnknown) != 0
+                    || information != IntPtr.Zero || InitializationDepth >= 32)
+                    return AllowPassiveStart(entry);
+                var passive = new LocalInitializationFrame { Parent = CurrentInitialization, Scope = InitializationScope.Start,
+                    Receiver = self, Method = method, NativeEntry = entry, Sequence = NextLocalScopeSequence() };
+                token = unchecked((nuint)Interlocked.Increment(ref entry.Invocation));
+                if (token == 0) return AllowPassiveStart(entry);
+                passive.NativeToken = token;
+                passive.OriginalAllowed = true;
+                CurrentInitialization = passive; ++InitializationDepth;
+                passive.NativeSinks = Before(entry, self, (long)token, 0, 0);
+                passive.NativeRetained = RetainObservations(passive.NativeSinks, self);
+                return AllowPassiveStart(entry);
+            }
             if (entry.NativeInstallFailure is not null) throw new InvalidOperationException("Native initialization publication is unknown.");
+            if (policy is null) throw new InvalidOperationException("Native initialization has no logical owner.");
             LocalInitializationFrame? frame;
             if (start)
             {
@@ -530,28 +639,36 @@ internal sealed partial class ExactHookBroker
         }
         catch (Exception error)
         {
-            if (!start) lock (policy.Sync) ++policy.Aborted;
-            InitializationFault(policy, args, "Native initialization entry aborted without fallback: " + error.GetType().Name); return 0;
+            if (stockOnly)
+            {
+                NativeInitializationFault(entry, null, null, "Passive Start observation failed: " + error.GetType().Name);
+                return AllowPassiveStart(entry);
+            }
+            if (!start && policy is not null) lock (policy.Sync) ++policy.Aborted;
+            NativeInitializationFault(entry, policy, args, "Native initialization entry aborted without fallback: " + error.GetType().Name); return 0;
         }
     }
+    private static uint AllowPassiveStart(Entry entry)
+    { Interlocked.Increment(ref entry.OriginalCalls); return 1; }
+
     private static IntPtr ExitNativeInitialization(Entry entry, IntPtr self, IntPtr information, IntPtr method, IntPtr returned,
         nuint token, NativeInitializationExitFlags flags)
     {
         var start = entry.NativeInitializationBridge!.Kind == NativeInitializationKind.Start;
-        var policy = entry.LocalInitializationPolicy!; LocalInitializationFrame? frame = null;
+        var policy = Volatile.Read(ref entry.LocalInitializationPolicy); LocalInitializationFrame? frame = null;
         try
         {
             if (token == 0) return IntPtr.Zero; // Failed Enter owns no frame; native finally still pairs activity.
             frame = CurrentInitialization;
             if (frame is null || frame.NativeEntry != entry || frame.NativeToken != token || frame.Receiver != self || frame.Method != method)
-            { frame = null; InitializationFault(policy, null, "Native initialization exit does not match its exact TLS invocation."); return IntPtr.Zero; }
+            { frame = null; NativeInitializationFault(entry, policy, null, "Native initialization exit does not match its exact TLS invocation."); return IntPtr.Zero; }
             policy = frame.Policy; // An admitted invocation retains its original logical owner through detach.
             frame.NativeOriginalWindow = false; // Before all successful After observers and validation.
             var completed = frame.OriginalAllowed && (flags & NativeInitializationExitFlags.Returned) != 0
                 && (flags & (NativeInitializationExitFlags.Abnormal | NativeInitializationExitFlags.EnterFaulted | NativeInitializationExitFlags.Skipped)) == 0;
             if (start)
             {
-                if ((flags & NativeInitializationExitFlags.Abnormal) != 0 && frame.Claimed)
+                if ((flags & NativeInitializationExitFlags.Abnormal) != 0 && frame.Claimed && policy is not null)
                     InitializationFault(policy, null, "Claimed native Start original unwound abnormally.");
                 if (completed && frame.NativeRetained is not null)
                     foreach (var item in frame.NativeRetained)
@@ -560,7 +677,7 @@ internal sealed partial class ExactHookBroker
                             catch (Exception error) { SafeLog(item.Sink, "Retained Start observation failed.", error); }
                 return IntPtr.Zero;
             }
-            if (frame.Arguments is not { } args) return completed ? returned : IntPtr.Zero;
+            if (frame.Arguments is not { } args || policy is null) return completed ? returned : IntPtr.Zero;
             if (!completed)
             {
                 if (frame.OriginalAllowed) { lock (policy.Sync) ++policy.Aborted; InitializationFault(policy, args, "LOCAL native getter original did not return normally."); }
@@ -575,7 +692,7 @@ internal sealed partial class ExactHookBroker
             catch (Exception error)
             { lock (policy.Sync) ++policy.Aborted; InitializationFault(policy, args, "LOCAL native getter result was rejected: " + error.GetType().Name); return IntPtr.Zero; }
         }
-        catch (Exception error) { InitializationFault(policy, frame?.Arguments, "Native initialization exit failed: " + error.GetType().Name); return IntPtr.Zero; }
+        catch (Exception error) { NativeInitializationFault(entry, policy, frame?.Arguments, "Native initialization exit failed: " + error.GetType().Name); return IntPtr.Zero; }
         finally
         {
             try

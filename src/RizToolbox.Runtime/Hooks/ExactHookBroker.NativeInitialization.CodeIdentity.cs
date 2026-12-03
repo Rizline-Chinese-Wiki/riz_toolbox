@@ -124,6 +124,7 @@ internal sealed partial class ExactHookBroker
             _main.VerifyAccess();
             var current = _entry.LocalInitializationPolicy?.Targets;
             var source = _kind == NativeInitializationKind.Start ? current?.Start : current?.Getter;
+            if (source is null && _kind == NativeInitializationKind.Start && _entry.StockLevelStart) source = _entry.Target;
             if (!Monitor.IsEntered(Gate) || _unknown || !Entries.TryGetValue(Address, out var entry) || !ReferenceEquals(entry, _entry)
                 || !ReferenceEquals(_entry.Target, _target) || !ReferenceEquals(_entry.Engine, _engine)
                 || !ReferenceEquals(_entry.NativeInitializationBridge, _bridge) || _bridge.Kind != _kind || _bridge.EntryAddress != _destination

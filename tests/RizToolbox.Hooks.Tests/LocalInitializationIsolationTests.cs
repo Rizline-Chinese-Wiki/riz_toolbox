@@ -23,6 +23,9 @@ internal static class LocalInitializationIsolationTests
         ("Independent Timeline static originals remain visible to session drain and block owner replacement", StaticDrain),
         ("Typed native initialization prepares configures commits before publishing and shares ordinary Start observers", NativeTransport),
         ("Passive LevelControl.Start observation never installs and captures only the owner-thread typed invocation", PassiveLevelStart),
+        ("Stock Start publishes a pass-through native owner that LOCAL adopts and retires without repatching", StockFirstLevelStart),
+        ("Stock Start refuses physical collisions and unknown activity while keeping the installed original callable", StockLevelStartCollisions),
+        ("Stock Start can attach after LOCAL and survive retirement without a new native publication", LocalFirstLevelStart),
         ("Typed native originals unwind with exact ordinary failure identity and retain claimed LOCAL responsibility", NativeUnwind),
         ("Typed native initialization rejects managed upgrades and retains each uncertain publication phase", NativePublicationFailures),
         ("Each partial initialization install remains process owned and rejects a false complete rebind", PartialInstall),
@@ -287,6 +290,120 @@ internal static class LocalInitializationIsolationTests
         public void Dispose() => _dispose();
     }
 
+    private static void StockFirstLevelStart()
+    {
+        using var f = new Fixture(bind: false);
+        var order = new List<string>();
+        var expectedMethod = f.Targets.Start.MethodInfo;
+        f.Engine.Originals[f.Targets.Start.Address] = new ExactHookBroker.InstanceVoid((self, method) => {
+            Check(self == OrdinaryStart && method == expectedMethod);
+            order.Add("original");
+            f.StartOriginal(self);
+        });
+        ObservationScope Retain(IntPtr self)
+        {
+            Check(self == OrdinaryStart);
+            order.Add("retain");
+            return new(() => order.Add("release"));
+        }
+        using var stock = f.ObserveStart(Retain, _ => order.Add("after"));
+        Check(f.Engine.Prepares == 1 && f.Engine.Commits == 1);
+        Check(stock.ReadActivity() is { Known: true, InFlight: 0 });
+        f.StartOriginal = _ => {
+            Check(stock.ReadActivity() is { Known: true, InFlight: 1 });
+            Throws<InvalidOperationException>(() => f.Bind(native: true));
+        };
+        f.StartCall(OrdinaryStart);
+        Check(order.SequenceEqual(new[] { "retain", "original", "after", "release" }));
+        order.Clear();
+        f.StartOriginal = _ => { };
+        expectedMethod = IntPtr.Zero;
+        f.StartCall(OrdinaryStart, expectedMethod);
+        Check(order.SequenceEqual(new[] { "retain", "original", "after", "release" }));
+        order.Clear();
+        expectedMethod = Method;
+        f.StartCall(OrdinaryStart, expectedMethod);
+        Check(order.SequenceEqual(new[] { "original" }));
+        order.Clear();
+        expectedMethod = f.Targets.Start.MethodInfo;
+        Task.Run(() => f.StartCall(OrdinaryStart)).GetAwaiter().GetResult();
+        Check(order.SequenceEqual(new[] { "original" }));
+        order.Clear();
+        var failure = new IOException("stock original");
+        f.StartOriginal = _ => throw failure;
+        Check(ReferenceEquals(failure, Throws<IOException>(() => f.StartCall(OrdinaryStart))));
+        Check(order.SequenceEqual(new[] { "retain", "original", "release" }));
+        order.Clear();
+        using var local = f.Bind(native: true, broker: new(f.Engine, f.Main, new Logger()));
+        Check(f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+        f.StartOriginal = _ => Check(f.Getter(Controller, Information) == Result);
+        f.StartCall(OrdinaryStart);
+        Check(f.BeforeCalls == 1 && f.AfterCalls == 1 && order.SequenceEqual(new[] { "retain", "original", "after", "release" }));
+        order.Clear();
+        local.Dispose();
+        f.StartOriginal = _ => { };
+        f.StartCall(OrdinaryStart);
+        Check(order.SequenceEqual(new[] { "retain", "original", "after", "release" }));
+        order.Clear();
+        stock.Dispose();
+        f.StartCall(OrdinaryStart);
+        Check(order.SequenceEqual(new[] { "original" }) && f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+    }
+
+    private static void StockLevelStartCollisions()
+    {
+        using (var managed = new Fixture(bind: false))
+        {
+            using var observation = managed.Broker.Bind(managed.Targets.Start, _ => true, (_, _, _, _) => { });
+            Throws<UnsupportedSignatureException>(() => managed.ObserveStart(_ => new(() => { }), _ => { }));
+            Check(managed.Engine.Prepares == 0);
+        }
+        using (var stock = new Fixture(bind: false))
+        {
+            using var observation = stock.ObserveStart(_ => new(() => { }), _ => { });
+            var alias = stock.Targets.Start with { MethodInfo = Method };
+            Throws<UnsupportedSignatureException>(() => stock.Broker.ObserveLevelStart(alias, _ => true, _ => new ObservationScope(() => { }), _ => { }));
+            Throws<UnsupportedSignatureException>(() => stock.Broker.Bind(alias, _ => true, (_, _, _, _) => { }));
+            var foreign = new ExactHookBroker(new Engine(), stock.Main, new Logger());
+            Throws<UnsupportedSignatureException>(() => foreign.ObserveLevelStart(stock.Targets.Start, _ => true, _ => new ObservationScope(() => { }), _ => { }));
+            var bridge = stock.Engine.Bridges.Values.Single();
+            bridge.ReadUnknown = true;
+            Check(observation.ReadActivity() is { Known: false });
+            bridge.ReadUnknown = false;
+            Throws<UnsupportedSignatureException>(() => stock.Bind(native: true));
+            Check(stock.Engine.Prepares == 1 && stock.Engine.Commits == 1);
+            stock.StartCall(OrdinaryStart);
+            Check(observation.Describe().OriginalCalls == 1);
+        }
+        using (var uncertain = new Fixture(bind: false))
+        {
+            uncertain.Engine.FailNativePhase = 3;
+            Throws<IOException>(() => uncertain.ObserveStart(_ => new(() => { }), _ => { }));
+            Throws<UnsupportedSignatureException>(() => uncertain.ObserveStart(_ => new(() => { }), _ => { }));
+            Throws<UnsupportedSignatureException>(() => uncertain.Bind(native: true));
+            var originals = 0;
+            uncertain.StartOriginal = _ => ++originals;
+            uncertain.StartCall(OrdinaryStart);
+            Check(uncertain.Engine.Prepares == 1 && uncertain.Engine.Commits == 1 && originals == 1);
+        }
+    }
+
+    private static void LocalFirstLevelStart()
+    {
+        using var f = new Fixture(native: true);
+        var returned = 0;
+        using var stock = f.ObserveStart(_ => new(() => { }), _ => ++returned);
+        f.StartCall(OrdinaryStart);
+        f.Binding.Dispose();
+        f.StartCall(OrdinaryStart);
+        Check(returned == 2 && f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+        using var local = f.Bind(native: true);
+        stock.Dispose();
+        f.StartOriginal = _ => Check(f.Getter(Controller, Information) == Result);
+        f.StartCall(OrdinaryStart);
+        Check(returned == 2 && f.BeforeCalls == 1 && f.AfterCalls == 1 && f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+    }
+
     private static void NativeGetterWindow()
     {
         bool Current() => ExactHookBroker.HasCurrentNativeGetter(Token.SessionId, Token.RunGeneration, Controller.ToInt64(), Information.ToInt64());
@@ -452,7 +569,8 @@ internal static class LocalInitializationIsolationTests
                 ? new(Token.SessionId, Token.RunGeneration, Token.ControllerIdentity, Progress.ToInt64()) : null);
             if (bind) Binding = Bind(native);
         }
-        internal ExactHookBroker.LocalInitializationIsolationBinding Bind(bool native = false) => Broker.BindLocalInitializationIsolation(ProgressBinding, Targets, receiver => Classifier(receiver),
+        internal ExactHookBroker.LocalInitializationIsolationBinding Bind(bool native = false, ExactHookBroker? broker = null)
+            => (broker ?? Broker).BindLocalInitializationIsolation(ProgressBinding, Targets, receiver => Classifier(receiver),
             new(args => { BeforeCalls++; return Before(args); }, (args, result) => { AfterCalls++; return After(args, result); }, (_, _) => Faults++),
             native ? CreateNativeBridge : null);
         private INativeInitializationContextBridge CreateNativeBridge(NativeInitializationKind kind)
@@ -460,7 +578,10 @@ internal static class LocalInitializationIsolationTests
             var bridge = new MockBridge(Engine, kind == NativeInitializationKind.Start ? Targets.Start : Targets.Getter, kind);
             Engine.Bridges.Add(bridge.EntryAddress, bridge); return bridge;
         }
-        internal void StartCall(IntPtr receiver) => ((ExactHookBroker.InstanceVoid)Engine.Replacements[Targets.Start.Address])(receiver, Targets.Start.MethodInfo);
+        internal ExactHookBroker.Binding ObserveStart(Func<IntPtr, ObservationScope> retain, Action<ObservationScope> after)
+            => Broker.ObserveLevelStart(Targets.Start, _ => true, retain, after, CreateNativeBridge);
+        internal void StartCall(IntPtr receiver, IntPtr? method = null)
+            => ((ExactHookBroker.InstanceVoid)Engine.Replacements[Targets.Start.Address])(receiver, method ?? Targets.Start.MethodInfo);
         internal void Update(IntPtr receiver) => ((ExactHookBroker.InstanceVoid)Engine.Replacements[ProgressTargets.Progress.Address])(receiver, ProgressTargets.Progress.MethodInfo);
         internal IntPtr Getter(IntPtr controller, IntPtr information, IntPtr? method = null)
             => ((ExactHookBroker.LocalInitializationReference)Engine.Replacements[Targets.Getter.Address])(controller, information, method ?? Targets.Getter.MethodInfo);

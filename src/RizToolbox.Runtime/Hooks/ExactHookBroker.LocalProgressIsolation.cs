@@ -187,7 +187,7 @@ internal sealed partial class ExactHookBroker
                 if (Entries.TryGetValue(target.Address, out var existing))
                 {
                     RequireProgressTargetIdentity(existing, target);
-                    if (existing.Engine != _engine || existing.LocalInitializationPolicy is { } initialization
+                    if (existing.Engine != _engine || existing.StockLevelStart || existing.LocalInitializationPolicy is { } initialization
                         && (initialization.Active || initialization.InstallationUnknown || initialization.Entries.Any(InitializationEntryBusy)))
                         throw new InvalidOperationException("A live initialization authority or another transport still owns this Progress/Timeline entry.");
                     if (existing.LocalProgressPolicy is { } owner)
