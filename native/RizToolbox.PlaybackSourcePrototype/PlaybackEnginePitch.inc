@@ -34,6 +34,14 @@ bool EnginePitchInitializerGraphLocked(Owner* owner, const Initialization* value
         || value->Info.ownerEpoch != owner->Epoch || !value->Info.ordinal
         || !owner->WatchProgressClass || !owner->WatchAudioClass || !owner->UnityObjectClass) return false;
     const auto* progress = RelevantProgressWatchLocked(owner, value->Info.progress);
+    // The destination's source cannot open until its initializer completes.
+    if (!progress && owner->Initializer == value && value->Info.phase >= 4 && value->Info.phase < 7) {
+        const auto* destination = value->DestinationWatch;
+        if (destination && destination->DestinationRecorded == value
+            && destination->Progress == value->Info.progress && destination->DestinationSource == value->Info.source
+            && destination->DestinationClip == value->Info.clip
+            && DestinationInitializerGraphMatchesLocked(owner, destination)) progress = destination;
+    }
     if (!progress || progress->Value != owner || !progress->Ordinal
         || progress->Class != reinterpret_cast<std::uint64_t>(owner->WatchProgressClass)) return false;
     __try {
