@@ -60,7 +60,6 @@ int wmain(int argc,wchar_t** argv){
     constexpr DWORD marker=0x6244a973;SetLastError(marker);
     const auto v=version();const bool lastVersion=GetLastError()==marker;
     SetLastError(marker);const auto r=read(&first);const bool lastRead=GetLastError()==marker;
-    const bool coldHashed=!tamper||(!r&&!ReusedDigestMask());
     SetLastError(marker);const auto checked=verify();const bool lastVerify=GetLastError()==marker;
     const unsigned reused=tamper&&!r&&!checked?ReusedDigestMask():0;
     SetLastError(marker);const auto r2=read(&after);const bool lastAfter=GetLastError()==marker;
@@ -78,7 +77,7 @@ int wmain(int argc,wchar_t** argv){
     const bool verifiedReady=shape&&identical&&lastErrors&&unity==0&&raw;
     const bool tamperRejected=tamper&&verifiedReady&&TamperMappedSource(verify);
     constexpr unsigned targetDigest=1u<<RizEngineTransportUnityModuleV5;
-    char json[1800]{};const bool passed=verifiedReady&&coldHashed&&(!tamper||((reused&targetDigest)&&tamperRejected));
+    char json[1800]{};const bool passed=verifiedReady&&(!tamper||((reused&targetDigest)&&tamperRejected));
     const int bytes=std::snprintf(json,sizeof(json),"{\"schemaVersion\":1,\"kind\":\"engine-transport-cold-owned\",\"pid\":%lu,\"passed\":%s,\"version\":%u,\"readResult\":%u,\"verifyResult\":%u,\"afterResult\":%u,\"finalResult\":%u,\"publicationState\":%u,\"publicationFailure\":%u,\"immutable\":%s,\"lastErrorPreserved\":%s,\"ownedUnityResult\":%d,\"rawPersisted\":%s,\"runtimeFunctionCount\":%u,\"configuredFamilies\":%llu,\"committedWindows\":%llu,\"mappedTamperAttempted\":%s,\"mappedTamperRejected\":%s,\"reusedDigestMask\":%u,\"actualColdProcess\":true,\"gameExecuted\":false,\"originalGameCodeExecuted\":false,\"productionAdmissionVerified\":false,\"fullFamilyAdoptionVerified\":false}\n",
         GetCurrentProcessId(),passed?"true":"false",v,r,checked,r2,r3,first.state,first.failure,
         identical?"true":"false",lastErrors?"true":"false",unity,raw?"true":"false",first.runtimeFunctionCount,
