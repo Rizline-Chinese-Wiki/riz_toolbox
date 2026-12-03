@@ -114,13 +114,13 @@
           "action": "SetSpeed",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         },
         {
           "action": "Seek",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         }
       ]
     },
@@ -131,13 +131,13 @@
           "action": "SetSpeed",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         },
         {
           "action": "Seek",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         }
       ]
     },
@@ -148,13 +148,13 @@
           "action": "SetSpeed",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         },
         {
           "action": "Seek",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         }
       ]
     },
@@ -165,13 +165,13 @@
           "action": "SetSpeed",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         },
         {
           "action": "Seek",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         }
       ]
     },
@@ -182,13 +182,13 @@
           "action": "SetSpeed",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         },
         {
           "action": "Seek",
           "supported": false,
           "ready": null,
-          "errorCode": null
+          "errorCode": 18
         }
       ]
     }
