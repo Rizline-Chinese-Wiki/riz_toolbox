@@ -1,0 +1,163 @@
+{
+  "source": "Steam",
+  "processId": 30052,
+  "installedSourceCommit": "46349473dfc3af84cb4fb7a0ced571f324ad588f",
+  "firstRun": "a301449887994f52bcbd55f739c25d29",
+  "firstChart": "chart.PastelLines.RekuMochizuki.0.EZ",
+  "speed": {
+    "dspSeconds": 18.432000000000016,
+    "measuredRate": 0.7499999677141501,
+    "samples": 8
+  },
+  "commands": [
+    {
+      "nonce": "3ecaec787d7b4ab88ca3b22f196f487d",
+      "action": "pause",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    },
+    {
+      "nonce": "b505e7fa61a3455eb06e431d45699bbe",
+      "action": "set-speed",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    },
+    {
+      "nonce": "63f7803a70a5486494a2579d121a20da",
+      "action": "resume",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    },
+    {
+      "nonce": "47c92b270b6c467bb7ae657303557064",
+      "action": "pause",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    },
+    {
+      "nonce": "ba88f541f33545aaa66bec3bd5d00267",
+      "action": "set-speed",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    },
+    {
+      "nonce": "62431261e09b4d6e9b5eb3abc51aed9f",
+      "action": "resume",
+      "dispatched": true,
+      "run": "a301449887994f52bcbd55f739c25d29",
+      "success": true
+    }
+  ],
+  "speedSamples": [
+    {
+      "hostTick": 17722,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 27.12767219543457,
+      "sourceDspSeconds": 507.54133333333334,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17726,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 28.055673599243164,
+      "sourceDspSeconds": 508.77866666666665,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17743,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 31.511672973632812,
+      "sourceDspSeconds": 513.3866666666667,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17745,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 32.263671875,
+      "sourceDspSeconds": 514.3893333333333,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17762,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 35.70367431640625,
+      "sourceDspSeconds": 518.976,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17765,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 36.56767272949219,
+      "sourceDspSeconds": 520.128,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17782,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 40.07167434692383,
+      "sourceDspSeconds": 524.8,
+      "playbackRate": 0.75
+    },
+    {
+      "hostTick": 17785,
+      "playing": true,
+      "paused": false,
+      "mediaSeconds": 40.9516716003418,
+      "sourceDspSeconds": 525.9733333333334,
+      "playbackRate": 0.75
+    }
+  ],
+  "lastPlayingAt1x": {
+    "hostTick": 18242,
+    "playing": true,
+    "paused": false,
+    "mediaSeconds": 106.41031646728516,
+    "sourceDspSeconds": 603.0933333333334,
+    "playbackRate": 1
+  },
+  "secondRun": "1efe22a3f871420980467de675080200",
+  "secondChart": "chart.Gleam.Uske.0.EZ",
+  "secondStart": "2026-12-03T01:57:12.5709545+00:00 [Info] Observed lifecycle RunStarted: session=181f267287f749cc8300e61a1b3276f9; revision=24; sceneGeneration=7; phase=Playing; run=1efe22a3f871420980467de675080200; evidence=ProgressControl.isPlaying && timeReady observed for this controller/information graph.",
+  "secondEnd": "2026-12-03T01:59:23.8017486+00:00 [Info] Observed lifecycle RunEnded: session=181f267287f749cc8300e61a1b3276f9; revision=30; sceneGeneration=8; phase=Finished; run=1efe22a3f871420980467de675080200; evidence=Actual InsideLevelResult matched its rooted ControllerOver entry origin; capturedRevision=28; sourceGeneration=1.",
+  "firstMaintenanceMsBefore": 18068.5,
+  "slowPlaybackMaintenance": [
+    "2026-12-03T01:57:24.3350916+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=23602 elapsedMs=11709.5 allocatedBytes=28776120 outcome=completed."
+  ],
+  "startCarrierMatches": [],
+  "admission": "2026-12-03T01:57:24.3350432+00:00 [Warning] Playback transition unavailable for run 1efe22a3f871420980467de675080200. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=a301449887994f52bcbd55f739c25d29, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False.",
+  "controls": [
+    {
+      "nonce": "423dca37d7fa43fe8947e82a91a7f8ec",
+      "action": "pause",
+      "dispatched": true,
+      "run": "1efe22a3f871420980467de675080200",
+      "success": true
+    },
+    {
+      "nonce": "4634c7fa29da4c18afb0ed341fca02e7",
+      "action": "resume",
+      "dispatched": true,
+      "run": "1efe22a3f871420980467de675080200",
+      "success": true
+    }
+  ],
+  "secondPlayingSamples": 49,
+  "secondSampleCount": 52,
+  "secondSamplesWithPlaybackAvailable": 0,
+  "secondPauseLifecycle": [
+    "2026-12-03T01:58:40.0990351+00:00 [Info] Observed lifecycle Paused: session=181f267287f749cc8300e61a1b3276f9; revision=26; sceneGeneration=7; phase=Paused; run=1efe22a3f871420980467de675080200; evidence=PauseUIControl._pausing Boolean sampled from the active controller's own pauseUIControl.",
+    "2026-12-03T01:58:42.1725715+00:00 [Info] Observed lifecycle Resumed: session=181f267287f749cc8300e61a1b3276f9; revision=27; sceneGeneration=7; phase=Playing; run=1efe22a3f871420980467de675080200; evidence=PauseUIControl._pausing Boolean sampled from the active controller's own pauseUIControl."
+  ]
+}
