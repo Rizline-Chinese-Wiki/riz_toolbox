@@ -347,6 +347,9 @@ bool DirectRelativeCallMatches(void* rawCaller, void* target) {
         return caller + delta == target;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool ObservedStartupResume(const Owner* owner, const Initialization* value) {
+    return owner->DestinationResume.InitializerOrdinal != 0 && owner->DestinationResume.InitializerOrdinal == value->Info.ordinal;
+}
 bool DestinationResumeGraphLocked(Owner* owner, Initialization* value) {
     return owner->Flags == RtSourceArmed && !owner->Faults && !owner->InFlight && owner->FreshBlocked
         && value && value->Info.phase == 4 && !value->PhysicalInFlight && value->Info.player
@@ -411,6 +414,7 @@ void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, std::uin
         const bool same = updateProgress && updateProgress == observed->Info.progress
             && owner->Initializer == observed && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, observed)
             && DirectRelativeCallMatches(owner->DestinationResumeCaller, slot->Target);
+        owner->DestinationResumeProgressOwned = !abnormal && same;
         evidence.Outcome = abnormal ? RtDestinationWriterAbnormal : same ? RtDestinationWriterReturned : RtDestinationWriterUnknown;
     }
     ReleaseSRWLockExclusive(&owner->Lock);
@@ -1978,7 +1982,7 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceBeginInit
     if (owner->Flags != RtSourceArmed || owner->Faults || owner->Thread != GetCurrentThreadId()) result = 3;
     else if (gate->Closed || !owner->FreshBlocked || value != candidate || value->Info.phase != 4) result = 2;
     else {
-        const bool ordinary = !owner->InFlight && owner->Writer == value->Info.writer
+        const bool ordinary = !ObservedStartupResume(owner, value) && !owner->InFlight && owner->Writer == value->Info.writer
             && owner->Source == value->Info.sourceFence && owner->Scheduling == value->Info.scheduling
             && ReadFinalGraph(value) && InitializationResourceReadyLocked(owner, value);
         const bool successor = !ordinary && DestinationResumeBaselineLocked(owner, value);
@@ -2009,7 +2013,7 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceBeginInit
     auto* value = owner->Initializer; std::uint32_t result = 0;
     if (owner->Flags != RtSourceArmed || owner->Faults || owner->Thread != GetCurrentThreadId()) result = 3;
     else if (gate->Closed || !owner->FreshBlocked || value != candidate || value->Info.phase != 4) result = 2;
-    else if (owner->InFlight || owner->Writer != value->Info.writer || owner->Source != value->Info.sourceFence
+    else if (ObservedStartupResume(owner, value) || owner->InFlight || owner->Writer != value->Info.writer || owner->Source != value->Info.sourceFence
         || owner->Scheduling != value->Info.scheduling || !ReadFinalGraph(value)
         || !InitializationResourceReadyLocked(owner, value)) result = 8;
     else {

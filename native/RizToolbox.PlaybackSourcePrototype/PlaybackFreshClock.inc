@@ -140,6 +140,8 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
         const bool resumeBaseline = (phase == 4 || value->ResumeHandoff) && DestinationResumeBaselineLocked(owner, value);
         if (!resumeBaseline && owner->Writer != value->Info.writer) return CompletedMismatch(reason, "writer-fence");
         if (!resumeBaseline && owner->Scheduling != value->Info.scheduling) return CompletedMismatch(reason, "scheduling-fence");
+        // Stop can already have affected the destination before any counted writer entered.
+        if (!resumeBaseline && ObservedStartupResume(owner, value)) return CompletedMismatch(reason, "destination-resume-incomplete");
         if (value->DestinationWatch && !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
             return CompletedMismatch(reason, "destination-resource-graph");
         if (!InitializationResourceReadyLocked(owner, value)) return CompletedMismatch(reason, "resource-ticket");

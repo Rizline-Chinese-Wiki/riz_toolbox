@@ -82,7 +82,9 @@ jobs:
             'destination-late-resume-observation', 'destination-late-resume-observation-throws',
             'destination-late-resume-observation-reenters', 'destination-late-resume-observation-graph',
             'destination-late-resume-leaves', 'destination-late-resume-leaves-wrong-progress',
-            'destination-late-resume-leaves-wrong-site', 'destination-late-resume-leaves-after-return'
+            'destination-late-resume-leaves-handoff', 'destination-late-resume-leaves-handoff-stop-throws',
+            'destination-late-resume-leaves-handoff-wrong-site', 'destination-late-resume-leaves-handoff-after-return',
+            'destination-late-resume-leaves-handoff-phase-six-write', 'destination-late-resume-leaves-handoff-phase-seven-write'
           )
           foreach ($mode in $modes) {
             & (Join-Path $fixture 'ProgressResourceNativeFixture.exe') $helper $mode

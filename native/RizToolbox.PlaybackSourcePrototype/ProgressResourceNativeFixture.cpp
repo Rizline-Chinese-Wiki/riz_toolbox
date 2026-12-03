@@ -741,8 +741,9 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
     ResourceResumeProgress = &destination;
     if (afterReturn) pitchEntry(&destinationAudio, 1.0f, nullptr);
     const auto result = read();
-    const bool candidate = !wrongSite && !wrongPitch && !callback && !afterReturn && destinationResumeHandoffMode;
-    if (!candidate) CHECK(result == (stopThrows ? 0u : 6u) && ((selected != nullptr) == stopThrows));
+    const bool complete = !wrongProgress && !wrongSite && !wrongPitch && !callback && !afterReturn && !stopThrows;
+    CHECK(result == (complete ? 0u : 6u) && ((selected != nullptr) == complete));
+    if (stopThrows) CHECK(reason && !std::strcmp(reason, "destination-resume-incomplete"));
     CHECK(leaves.InitializerOrdinal == info.ordinal && stopCalls == 1 && !Health().InFlight
         && Health().Entered == Health().Exited && resume.Outcome == (stopThrows ? RtDestinationWriterAbnormal
             : wrongProgress ? RtDestinationWriterUnknown : RtDestinationWriterReturned));
@@ -787,7 +788,8 @@ void DestinationResumeHandoffChecks(const char* mode, void* completed, const Riz
     CHECK(gate && beginCapture(gate, completed, &clipA) == 8 && commitCalls == 0);
     RizPlaybackInitializationInfoV2 read{2, sizeof(read)};
     const bool mustRefuse = std::strstr(mode, "wrong-site") || std::strstr(mode, "after-return")
-        || std::strstr(mode, "wrong-pitch") || std::strstr(mode, "callback");
+        || std::strstr(mode, "wrong-pitch") || std::strstr(mode, "callback")
+        || std::strstr(mode, "wrong-progress") || std::strstr(mode, "stop-throws");
     if (mustRefuse) {
         CHECK(beginHandoff(gate, completed, &clipA) == 8 && commitCalls == 0);
         CHECK(verifyPhase(owner, &destination, completed, 4, &read) == 6);
@@ -815,7 +817,22 @@ void DestinationResumeHandoffChecks(const char* mode, void* completed, const Riz
     CHECK(stageProgress(owner, &destination, playerWatch, &progressWatch) == 1 && progressWatch);
     CHECK(stageBacking(owner, playerWatch, &destinationClip, &backingWatch) == 1 && backingWatch);
     if (std::strstr(mode, "phase-six-write")) {
+        DrainJournal();
         pitchEntry(&destinationAudio, 1.0f, nullptr);
+        CHECK(frameCount == 3);
+        const unsigned writeRoles[] = {RtSourceSetPitch, RtSourceLowerSetPitch, RtSourceEngineSetPitch};
+        for (unsigned i = 0; i < frameCount; ++i) {
+            const auto& frame = frames[i];
+            CHECK(i < 3 && frame.Role == writeRoles[i]);
+            // While the logical gate is closed the pitch wrappers only notify.
+            // The engine observer still owns a physical journal receipt.
+            const bool physical = frame.Role == RtSourceEngineSetPitch;
+            RtPlaybackSourceFrame receipt{};
+            CHECK(readReceipt(owner, frame.Sequence, frame.Token, &receipt) == (physical ? 1 : 0));
+            if (physical) CHECK(receipt.Flags & RtSourcePhysicalExitedFlag);
+            CHECK(releaseReceipt(owner, frame.Sequence, frame.Token) == (physical ? 1 : 0));
+        }
+        frameCount = 0;
         CHECK(verifyPhase(owner, &destination, completed, 6, &read) == 6 && logicalAction(gate, 4, &clipA) == 6);
         CHECK(Initialization().phase == 6 && Initialization().blocked && commitCalls == 4);
         return;
