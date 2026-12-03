@@ -1,0 +1,101 @@
+{
+  "source": "7b285ee58533e324faa70eb6b4eaaf799dd461f8",
+  "pid": 57948,
+  "steamExitCode": 0,
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "2868fc2ed16a41bda5bbaf9fc84ef549",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:23:05.3375836+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T06:23:43.4953198+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:23:44.6782805+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:24:10.4153192+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T06:24:16.7723801+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:24:17.9440379+00:00"
+        }
+      ],
+      "speed": {
+        "dspSeconds": 18.282666666666614,
+        "measuredRate": 0.7499999941577733,
+        "samples": 7
+      },
+      "firstPauseMs": {
+        "prepare": 15187.1,
+        "arm": 7325.3,
+        "publish": 5611.8
+      },
+      "secondsFromPauseReceiptToSpeedSupport": 28.366629,
+      "seekRequested": false
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "a670012399c147bc82ea5c1d9d97d86f",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:27:02.4816497+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:27:04.4969645+00:00"
+        }
+      ],
+      "initializer": [
+        "2026-12-03T06:26:13.2978566+00:00 [Info] Playback destination initializer registered on LevelControl.Start return. entryMissing=ProgressClip.",
+        "2026-12-03T06:26:19.8421174+00:00 [Info] Playback destination initializer at run association a670012399c147bc82ea5c1d9d97d86f. mode=late, state0ResourceBound=True, state1ClipBound=True, nativePhase=4, nativeReason=0, failure=none",
+        "2026-12-03T06:26:30.4511774+00:00 [Info] Playback destination initializer outcome. initializerCompleted=False, run=a670012399c147bc82ea5c1d9d97d86f. mode=late, state0ResourceBound=True, state1ClipBound=True, nativePhase=4, nativeReason=0, failure=none"
+      ],
+      "timing": {
+        "counterHz": 10000000,
+        "levelStartReturnToState0BeforeMs": 18.301,
+        "state0ReturnToState1BeforeMs": 170.7179,
+        "fixedSetClipWithinState1": true
+      },
+      "transition": "2026-12-03T06:26:30.3835714+00:00 [Warning] Playback transition unavailable for run a670012399c147bc82ea5c1d9d97d86f. dispatch=ordinary-admission-closed, reason=The destination initializer failed before native handoff: UnsupportedSignature: The actual completed initializer did not bind this rooted Progress: 6 (writer-fence)., priorRun=2868fc2ed16a41bda5bbaf9fc84ef549, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=True, latestInitializerOrdinal=1, latestInitializerPhase=4, initializationBlocked=1, latestInitializerCompletedForDestination=True, latestInitializerReceiptAvailable=False.",
+      "firstFailedCheck": "writer-fence",
+      "availability": [
+        {
+          "action": "SetSpeed",
+          "supported": false
+        },
+        {
+          "action": "Seek",
+          "supported": false
+        }
+      ],
+      "seekRequested": false
+    }
+  ],
+  "restoredFiles": 8,
+  "testProbeActiveAfterExit": false
+}

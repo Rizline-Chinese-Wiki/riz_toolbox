@@ -15,5 +15,6 @@
     <Compile Include="../RizToolbox.PlaybackStartInitialization.Tests/FakeNative.DirectAudio.cs" Link="FakeNative.DirectAudio.cs" />
     <Compile Include="../RizToolbox.PlaybackStartInitialization.Tests/FakeNative.ProgressResource.cs" Link="FakeNative.ProgressResource.cs" />
     <Compile Include="../RizToolbox.PlaybackStartInitialization.Tests/FakeNative.UnityBacking.cs" Link="FakeNative.UnityBacking.cs" />
+    <Compile Include="../RizToolbox.PlaybackStartInitialization.Tests/FakeNative.UnityLateDestination.cs" Link="FakeNative.UnityLateDestination.cs" />
   </ItemGroup>
 </Project>

@@ -53,10 +53,11 @@ internal sealed class NativePlaybackInitializationHost : IDisposable
         if (_thread != Environment.CurrentManagedThreadId) throw new GameplayStateException(ErrorCode.WrongThread, "Initialization host roots belong to their owner thread.");
     }
     internal bool RootsRetained => !_released;
-    internal NativePlaybackStockSourceHub.CompletedInitializationReceipt? TryCaptureCompletedInitializer(PlaybackSourceGroupLease group)
+    internal (bool MatchesProgress, NativePlaybackStockSourceHub.CompletedInitializationReceipt? Receipt)
+        TryCaptureObservedInitializer(PlaybackSourceGroupLease group)
     {
         VerifyCurrent(_api, _run);
-        return group.TryCaptureCompletedInitializer(_api, _roots[2]);
+        return group.TryCaptureObservedInitializer(_api, _roots[2]);
     }
     internal void Claim(NativePlaybackStockClockRouter consumer, NativeRuntime api, GameEventState.PlaybackRunAssociation run)
     {

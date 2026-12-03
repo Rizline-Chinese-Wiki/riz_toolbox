@@ -323,21 +323,54 @@ internal static class HubCases
                     initializerRoot = Api.GameplayApi.Root(Api.GameplayProgress);
                     Check(Group.TryCaptureCompletedInitializer(Api.GameplayApi, initializerRoot) is null,
                         "No real completed Start is pending, without issuing authority");
+                    Check(Group.TryCaptureObservedInitializer(Api.GameplayApi, initializerRoot) is (false, null),
+                        "An unstarted Progress is known absent rather than a pending matched initializer");
+                    Task.Run(() => Reject(() => Group.TryCaptureObservedInitializer(Api.GameplayApi, initializerRoot),
+                        "A worker classified the main-thread initializer")).GetAwaiter().GetResult();
                     var start = Export<InvokeStart>(wrapper,"StockFixtureInvokeStart");
                     var startTarget = targets.ProgressStartMoveNext;
                     CallbackMode=5;
                     Check(start(startTarget.Address,Api.UnityInitialStart,startTarget.MethodInfo,out var first,out ex)==1
                         && ex==0 && first==1 && Group.ReadInitialization() is { Phase:2, Blocked:1 },
                         "Actual Start yields before the new run observer exists");
-                    Check(Group.TryCaptureCompletedInitializer(Api.GameplayApi,initializerRoot) is null,
-                        "The same retained Progress waits for the actual final Start");
+                    var beforeSeparate = Group.ReadOperationDiagnostics();
+                    var separateTimer = System.Diagnostics.Stopwatch.StartNew();
+                    Check(Group.ReadInitialization().MatchesPendingProgress(initializerRoot.Target.ToInt64())
+                        && Group.TryCaptureCompletedInitializer(Api.GameplayApi, initializerRoot) is null,
+                        "Separate diagnostic and capture recognize the actual matching pending Start");
+                    separateTimer.Stop();
+                    var afterSeparate = Group.ReadOperationDiagnostics();
+                    var combinedTimer = System.Diagnostics.Stopwatch.StartNew();
+                    Check(Group.TryCaptureObservedInitializer(Api.GameplayApi, initializerRoot) is (true, null),
+                        "The actual first return has a matching pending Start and no completed receipt");
+                    combinedTimer.Stop();
+                    var afterCombined = Group.ReadOperationDiagnostics();
+                    var separateAudits = afterSeparate.FullAudits - beforeSeparate.FullAudits;
+                    var combinedAudits = afterCombined.FullAudits - afterSeparate.FullAudits;
+                    var separateImages = afterSeparate.FullImageAudits - beforeSeparate.FullImageAudits;
+                    var combinedImages = afterCombined.FullImageAudits - afterSeparate.FullImageAudits;
+                    Check(separateAudits == 2 && combinedAudits == 1 && combinedImages < separateImages,
+                        "Combined initializer probe must share one full audit rather than repeat both");
+                    Console.WriteLine("ObservedInitializationAudit " + JsonSerializer.Serialize(new
+                    {
+                        separateAudits, combinedAudits, separateImages, combinedImages,
+                        separateMilliseconds = separateTimer.Elapsed.TotalMilliseconds,
+                        combinedMilliseconds = combinedTimer.Elapsed.TotalMilliseconds
+                    }));
                     Check(start(startTarget.Address,Api.UnityInitialStart,startTarget.MethodInfo,out var final,out ex)==1
                         && ex==0 && final==0 && Group.ReadInitialization() is { Phase:4, Blocked:1 },
                         "Actual Start finishes set_clip and new player with physical exits");
                     CallbackMode=0;
                     Api.AdoptUnityInitializedPlayer(); Api.AdoptUnityClip(Api.GameplayClip);
-                    initializer = Group.TryCaptureCompletedInitializer(Api.GameplayApi,initializerRoot)
+                    var beforeCompleted = Group.ReadOperationDiagnostics();
+                    var capture = Group.TryCaptureObservedInitializer(Api.GameplayApi, initializerRoot);
+                    Check(capture.MatchesProgress && Group.ReadOperationDiagnostics().FullAudits - beforeCompleted.FullAudits == 1,
+                        "Capturing the matching completed Start must take one full audit");
+                    initializer = capture.Receipt
                         ?? throw new InvalidOperationException("Actual completed Start was not issued");
+                    using var secondRoot = Api.GameplayApi.Root(Api.GameplayProgress);
+                    Reject(() => Group.TryCaptureObservedInitializer(Api.GameplayApi, secondRoot),
+                        "A second handle to the same object acquired another owner's completed receipt");
                     var completed = initializer.Read();
                     Check(completed.Player==unchecked((ulong)Api.GameplayPlayer.ToInt64())
                         && completed.Source==unchecked((ulong)Api.GameplaySource.ToInt64())
@@ -414,6 +447,13 @@ internal static class HubCases
             }
             Check(Failures.Count==0 && Group.ReadActivity().Known && Group.ReadActivity().InFlight==0,"No callback faults or remaining physical borrowers");
             Check(!Group.ProductionAdmission && !Producer.ProductionAdmission,"Owned protocol check grants no production admission");
+            if (mode is "initialization" or "cross-initialization")
+            {
+                using var withdrawnRoot = Api.GameplayApi.Root(Api.GameplayProgress);
+                Group.Dispose();
+                Reject(() => Group.TryCaptureObservedInitializer(Api.GameplayApi, withdrawnRoot),
+                    "A withdrawn group reported a known absent or matched initializer");
+            }
             Api.ReleaseUnityBackingStorage(); Api.Dispose(); passed=true;
         }
         catch(Exception error) { failure=error; }

@@ -122,9 +122,46 @@ internal sealed partial class ExactHookBroker
             NativeRuntime api, NativeRuntime.RootHandle progress)
         {
             ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(progress); VerifyCurrent();
-            if (api.ObjectClass(progress.Target) != _targets.ProgressPlay.DeclaringClass)
-                throw new UnsupportedSignatureException("The actual retained Progress does not match this group's fixed metadata class.");
+            VerifyCompletedInitializerProgressClass(api, progress.Target);
             return _hub!.TryCaptureCompletedInitializer(progress);
+        }
+
+        internal (bool MatchesProgress, NativePlaybackStockSourceHub.CompletedInitializationReceipt? Receipt)
+            TryCaptureObservedInitializer(NativeRuntime api, NativeRuntime.RootHandle progress)
+        {
+            ArgumentNullException.ThrowIfNull(api);
+            ArgumentNullException.ThrowIfNull(progress);
+            VerifyOperationThread();
+            lock (_verifyGate)
+            lock (Gate)
+            {
+                // The diagnostic and private native selection are synchronous reads.
+                // Both use this group's full audit and the same retained Progress.
+                VerifyCurrent();
+                var generation = VerifyTraversalVerificationIssuer();
+                var target = progress.Target;
+                var hub = _hub!;
+                var matches = hub.ReadInitialization().MatchesPendingProgress(target.ToInt64());
+                NativePlaybackStockSourceHub.CompletedInitializationReceipt? receipt = null;
+                if (matches)
+                {
+                    VerifyCompletedInitializerProgressClass(api, target);
+                    if (progress.Target != target)
+                        throw new UnsupportedSignatureException("The observed initializer lost its retained Progress before capture.");
+                    receipt = hub.TryCaptureCompletedInitializer(progress);
+                }
+                if (progress.Target != target)
+                    throw new UnsupportedSignatureException("The observed initializer lost its retained Progress during capture.");
+                VerifyOperationGroupOwnership();
+                VerifyTraversalVerificationIssuer(generation);
+                return (matches, receipt);
+            }
+        }
+
+        private void VerifyCompletedInitializerProgressClass(NativeRuntime api, IntPtr progress)
+        {
+            if (api.ObjectClass(progress) != _targets.ProgressPlay.DeclaringClass)
+                throw new UnsupportedSignatureException("The actual retained Progress does not match this group's fixed metadata class.");
         }
     }
 }
@@ -135,4 +172,11 @@ internal sealed partial class PlaybackSourceGroupLease
         NativeRuntime api, NativeRuntime.RootHandle progress) => _owner.CaptureCompletedInitializer(api, progress);
     internal NativePlaybackStockSourceHub.CompletedInitializationReceipt? TryCaptureCompletedInitializer(
         NativeRuntime api, NativeRuntime.RootHandle progress) => _owner.TryCaptureCompletedInitializer(api, progress);
+
+    internal (bool MatchesProgress, NativePlaybackStockSourceHub.CompletedInitializationReceipt? Receipt)
+        TryCaptureObservedInitializer(NativeRuntime api, NativeRuntime.RootHandle progress)
+    {
+        VerifyOperationLease();
+        return _owner.TryCaptureObservedInitializer(api, progress);
+    }
 }
