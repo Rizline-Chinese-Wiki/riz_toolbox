@@ -28,6 +28,7 @@ struct UnityBackingWatch;
 struct ProgressWatch;
 struct ProgressResourceState;
 struct ProgressResourceTicket;
+struct Slot;
 struct Owner {
     LONG Allocated;
     SRWLOCK Lock;
@@ -78,6 +79,9 @@ struct Owner {
     std::uint64_t InitializationOrdinal;
     RtPlaybackDestinationWriterEvidenceV1 DestinationWriters;
     RtPlaybackDestinationCallEvidenceV1 DestinationCalls;
+    RtPlaybackDestinationResumeEvidenceV1 DestinationResume;
+    void* volatile DestinationResumeCaller;
+    Slot* DestinationResumeSlot;
     std::uint64_t StartClipCaller;
     std::uint64_t StockStopCallers[2], StockStopMethods[2];
     JournalRow Journal[JournalCount];
@@ -314,6 +318,61 @@ bool ReadFinalGraph(Initialization* value) {
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool DirectRelativeCallMatches(void* rawCaller, void* target) {
+    __try {
+        const auto* caller = static_cast<const unsigned char*>(rawCaller);
+        std::int32_t delta;
+        if (!caller || !target || caller[-5] != 0xe8) return false;
+        std::memcpy(&delta, caller - 4, sizeof(delta));
+        return caller + delta == target;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool DestinationResumeGraphLocked(Owner* owner, Initialization* value) {
+    return owner->Flags == RtSourceArmed && !owner->Faults && !owner->InFlight && owner->FreshBlocked
+        && value && value->Info.phase == 4 && !value->PhysicalInFlight && value->Info.player
+        && value->DestinationWatch && value->DestinationWatch == owner->DestinationInitializerWatch
+        && PlayerClassMatches(value->Info.player, reinterpret_cast<std::uint64_t>(owner->WatchClass))
+        && ReadFinalGraph(value) && DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch)
+        && InitializationResourceReadyLocked(owner, value);
+}
+Initialization* BeginDestinationResumeOriginal(Slot* slot, void* self, void* method, void* caller, std::uint32_t arg) {
+    if (slot->Role != RtSourceResume || !caller || method || arg != 0x40400000u) return nullptr;
+    auto* owner = slot->OwnerValue;
+    if (owner->Thread != GetCurrentThreadId()
+        || InterlockedCompareExchangePointer(&owner->DestinationResumeCaller, nullptr, nullptr) != caller) return nullptr;
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto* value = owner->Initializer;
+    auto& evidence = owner->DestinationResume;
+    const bool sameDestination = slot == owner->DestinationResumeSlot && value
+        && value->Info.player == reinterpret_cast<std::uint64_t>(self);
+    Initialization* observed = nullptr;
+    if (sameDestination && evidence.InitializerOrdinal == value->Info.ordinal) {
+        evidence.Repeated = 1;
+    } else if (sameDestination && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, value)
+        && DirectRelativeCallMatches(caller, slot->Target)) {
+        evidence = {1, sizeof(evidence), RtDestinationWriterInFlight, 0, value->Info.ordinal,
+            reinterpret_cast<std::uint64_t>(caller), owner->Entered, 0,
+            owner->Writer, 0, owner->Source, 0, owner->Scheduling, 0};
+        observed = value;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return observed;
+}
+void EndDestinationResumeOriginal(Slot* slot, Initialization* observed, bool abnormal) {
+    auto* owner = slot->OwnerValue;
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto& evidence = owner->DestinationResume;
+    if (evidence.InitializerOrdinal == observed->Info.ordinal && evidence.Outcome == RtDestinationWriterInFlight) {
+        evidence.ExitSequence = owner->Entered;
+        evidence.ExitWriter = owner->Writer;
+        evidence.ExitSource = owner->Source;
+        evidence.ExitScheduling = owner->Scheduling;
+        const bool same = owner->Initializer == observed && !currentScope && !currentWriter && DestinationResumeGraphLocked(owner, observed)
+            && DirectRelativeCallMatches(owner->DestinationResumeCaller, slot->Target);
+        evidence.Outcome = abnormal ? RtDestinationWriterAbnormal : same ? RtDestinationWriterReturned : RtDestinationWriterUnknown;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+}
 void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* value) {
     auto& evidence = owner->DestinationWriters;
     evidence = {1, sizeof(evidence), RtDestinationWriterTracked};
@@ -326,6 +385,7 @@ void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* va
     evidence.OwnerThread = owner->Thread;
     owner->DestinationCalls = {1, sizeof(owner->DestinationCalls), RtDestinationWriterTracked};
     owner->DestinationCalls.InitializerOrdinal = value->Info.ordinal;
+    owner->DestinationResume = {1, sizeof(owner->DestinationResume)};
 }
 std::uint32_t DestinationWriterReceiverLocked(Owner* owner, const Initialization* value, const Scope* scope) {
     const auto& frame = scope->Frame;
@@ -975,8 +1035,17 @@ template<unsigned N> __declspec(noinline) void __cdecl EntrySingle1(void* self, 
     Scope scope{}; std::uint32_t bits; std::memcpy(&bits, &value, sizeof(bits));
     auto* slot = &slots[N]; auto* caller = _ReturnAddress();
     if (!Enter(slot, &scope, self, method, caller, bits)) {
-        if ((AudioSourceRole(slot->Role) || PlayerControlRole(slot->Role)) && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1)
-            ForwardIgnored(reinterpret_cast<void(__cdecl*)(void*, float, void*)>(slot->Original), self, value, method);
+        if ((AudioSourceRole(slot->Role) || PlayerControlRole(slot->Role)) && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1) {
+            const auto original = reinterpret_cast<void(__cdecl*)(void*, float, void*)>(slot->Original);
+            auto* observed = BeginDestinationResumeOriginal(slot, self, method, caller, bits);
+            if (!observed) ForwardIgnored(original, self, value, method);
+            else {
+                // The filtered original still executes once. Observation creates no
+                // normal Scope, callback, ticket, fence or cleanup responsibility.
+                __try { ForwardIgnored(original, self, value, method); }
+                __finally { EndDestinationResumeOriginal(slot, observed, AbnormalTermination() != FALSE); }
+            }
+        }
         return;
     }
     __try {

@@ -89,6 +89,26 @@ internal sealed partial class NativePlaybackStockSourceHub
         public DestinationWriterOutcome Outcome;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DestinationResumeEvidence
+    {
+        public uint Version, Size;
+        public DestinationWriterOutcome Outcome;
+        public uint Repeated;
+        public ulong InitializerOrdinal, Caller, EntrySequence, ExitSequence;
+        public ulong EntryWriter, ExitWriter, EntrySource, ExitSource, EntryScheduling, ExitScheduling;
+
+        internal static DestinationResumeEvidence Create() => new() { Version = 1, Size = 96 };
+
+        internal string Describe(ulong ordinal)
+        {
+            if (Version != 1 || Size != 96 || ordinal == 0 || InitializerOrdinal != ordinal) return string.Empty;
+            return $" Destination Resume original caller={DescribeCaller(Caller)}, outcome={Outcome}, repeated={Repeated != 0}, "
+                + $"seq=({EntrySequence},{ExitSequence}], writer={EntryWriter}->{ExitWriter}, "
+                + $"source={EntrySource}->{ExitSource}, scheduling={EntryScheduling}->{ExitScheduling}.";
+        }
+    }
+
     private static string DescribeCaller(ulong caller)
     {
         if (caller == 0) return "none";

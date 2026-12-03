@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Runtime.Hooks;
@@ -210,8 +211,24 @@ internal sealed partial class ExactHookBroker
                     var replayStop = StockLeafCallerCore(NativePlaybackSourceRole.Replay, NativePlaybackSourceRole.AudioStop);
                     var resumeStop = StockLeafCallerCore(NativePlaybackSourceRole.Resume, NativePlaybackSourceRole.AudioStop);
                     _hub.ConfigureStockStop(replayStop, resumeStop, _targets.ReplayScheduled.MethodInfo, _targets.ResumeScheduled.MethodInfo);
+                    ConfigureDestinationResumeObservation();
                 }
             }
+        }
+
+        private void ConfigureDestinationResumeObservation()
+        {
+            if (OwnedFixture || ImageSha256 != PlaybackSourceGroupTargets.StockImageSha256) return;
+            const int updateRva = 0x400fe0, updateLength = 1728, returnRva = 0x4012f3;
+            const string updateHash = "850dc15418ec4e14c8981d2b56569c6399915fdf0d74a3f557e16f7bd33866c9";
+            var update = IntPtr.Add(Module, updateRva);
+            try
+            {
+                var body = NativePlaybackExecutableSeal.RangeSeal.Capture(update, updateLength, Module, image: true, executable: true);
+                if (!Convert.ToHexString(SHA256.HashData(body.Bytes)).Equals(updateHash, StringComparison.OrdinalIgnoreCase)) return;
+                _hub!.ConfigureDestinationResumeObservation(IntPtr.Add(Module, returnRva));
+            }
+            catch (UnsupportedSignatureException) { /* Optional evidence carries no authority. */ }
         }
 
         internal sealed class Preparation : IDisposable
