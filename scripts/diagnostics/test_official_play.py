@@ -34,6 +34,7 @@ class OfficialPlayCliTests(unittest.TestCase):
                 time.sleep(0.02)
 
     def test_cli_reports_only_its_own_observed_start(self):
+        self.publish_status(Scene="GameStart", CurrentChartId=None)
         chart = "chart.PastelLines.RekuMochizuki.0.EZ"
         with subprocess.Popen([sys.executable, official_play.__file__, self.root.name, chart, "--timeout", "4"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
@@ -60,12 +61,12 @@ class OfficialPlayCliTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["Activation"], "probe-activation")
         self.assertFalse((self.folder / "config-request.json").exists())
 
-    def test_cli_reports_title_and_does_not_submit(self):
-        self.publish_status(Scene="Title", CurrentChartId=None)
+    def test_cli_reports_unknown_scene_and_does_not_submit(self):
+        self.publish_status(Scene="AccountConsent", CurrentChartId=None)
         result = subprocess.run([sys.executable, official_play.__file__, self.root.name, "chart.Test.Artist.0.EZ"],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn("Observed scene 'Title'", result.stderr)
+        self.assertIn("Observed scene 'AccountConsent'", result.stderr)
         self.assertFalse((self.folder / "config-request.json").exists())
 
 

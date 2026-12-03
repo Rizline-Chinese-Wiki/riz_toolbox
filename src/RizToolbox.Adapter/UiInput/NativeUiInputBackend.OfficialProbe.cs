@@ -11,6 +11,7 @@ namespace RizToolbox.Adapter.UiInput;
 internal sealed partial class NativeUiInputBackend
 {
     internal const string OpenOfficialLevelList = "game.main-menu.open-official-level-list";
+    internal const string ContinueStockTitle = "game.title.continue";
     internal const string SelectOfficialEasy = "game.level-list.select-official-easy/";
     internal const string PlayOfficialEasy = "game.level-list.play-official-easy/";
 
@@ -22,10 +23,14 @@ internal sealed partial class NativeUiInputBackend
                 || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
                 throw new UiBackendException(ErrorCode.UnsupportedBuild, "This command requires the pinned Steam Windows x64 build.");
             if (_readingOfficialChart) throw new UiBackendException(ErrorCode.Conflict, "An official chart operation is already in progress.");
-            if (target == OpenOfficialLevelList)
+            if (target is OpenOfficialLevelList or ContinueStockTitle)
             {
                 _readingOfficialChart = true;
-                try { OpenStockLevelList(); }
+                try
+                {
+                    if (target == ContinueStockTitle) OpenStockTitle();
+                    else OpenStockLevelList();
+                }
                 finally { _readingOfficialChart = false; }
                 return Result.Ok();
             }

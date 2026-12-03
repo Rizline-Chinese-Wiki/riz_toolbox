@@ -65,15 +65,15 @@ def main():
         if status.get("Stage") not in ("idle", "started", "refused"):
             raise ValueError("The probe already has a pending request.")
         scene = status.get("Scene")
-        if scene not in ("MainMenu", "FakeMainMenu", "LevelList"):
-            raise ValueError(f"Observed scene {scene!r}. This command starts from the main menu or official level list.")
+        if scene not in ("GameStart", "MainMenu", "FakeMainMenu", "LevelList"):
+            raise ValueError(f"Observed scene {scene!r}. This command starts from the stock title, main menu or official level list.")
         activation, session = status["Activation"], status["Session"]
         nonce = uuid.uuid4().hex
         deadline = datetime.now(timezone.utc) + timedelta(seconds=args.timeout)
         write_request(folder, dict(Schema=1, Activation=activation, Session=session, Nonce=nonce,
                                    ChartId=args.chart, Deadline=deadline.isoformat()))
         until = time.monotonic() + args.timeout + 2
-        last_stage = None
+        last_progress = (None, None)
         while time.monotonic() < until:
             time.sleep(0.2)
             try:
@@ -84,14 +84,15 @@ def main():
                 raise ValueError("The probe activation or host session changed after submission.")
             if status.get("Nonce") != nonce:
                 continue
-            stage = status.get("Stage")
-            if stage != last_stage:
-                print(stage, file=sys.stderr)
-                last_stage = stage
+            stage, detail = status.get("Stage"), status.get("Error")
+            if (stage, detail) != last_progress:
+                print(f"{stage} {detail}" if detail else stage, file=sys.stderr)
+                last_progress = (stage, detail)
             if stage in ("started", "refused"):
                 print(json.dumps(status, ensure_ascii=False))
                 return 0 if stage == "started" and bool(status.get("RunId")) and status.get("ChartId") == args.chart else 2
-        raise ValueError(f"No terminal receipt for {nonce}. Check probe status before issuing another request.")
+        last_detail = f" Last observed progress was {last_progress[0]} {last_progress[1] or ''}." if last_progress[0] else ""
+        raise ValueError(f"No terminal receipt for {nonce}.{last_detail} Check probe status before issuing another request.")
     except (OSError, ValueError, KeyError) as error:
         print(error, file=sys.stderr)
         return 2

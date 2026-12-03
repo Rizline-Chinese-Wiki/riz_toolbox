@@ -30,6 +30,7 @@ public sealed class OfficialPlayProbe : IRizPlugin
 
 internal sealed class OfficialPlayRun
 {
+    private const string Continue = "game.title.continue";
     private const string Open = "game.main-menu.open-official-level-list";
     private const string Select = "game.level-list.select-official-easy/";
     private const string Play = "game.level-list.play-official-easy/";
@@ -47,13 +48,14 @@ internal sealed class OfficialPlayRun
     private Request? _request;
     private Status? _last, _pending;
     private GameLifecycleSnapshot? _initial, _observedStart;
-    private long _selectionScene;
+    private long _menuScene, _selectionScene;
     private long _currentChartScene;
     private string? _currentChart;
+    private string? _retryReason;
     private int _selectionList, _selectionCard;
     private OfficialChartSelectionSnapshot? _waitingCard;
     private int _selectionWrites;
-    private bool _opened, _submitted, _busy, _stopped;
+    private bool _continued, _opened, _submitted, _busy, _stopped;
 
     internal OfficialPlayRun(IPluginConfiguration config, IGameLifecycleService lifecycle, IGameNavigationService navigation,
         IOfficialChartSelectionService selection, Func<DateTimeOffset> now)
@@ -91,9 +93,10 @@ internal sealed class OfficialPlayRun
                 if (_used.Count >= 128) return;
                 _used.Add(request.Nonce);
                 (_request, _initial, _observedStart, _waitingCard) = (request, state, null, null);
-                (_opened, _submitted, _selectionWrites, _selectionScene, _selectionList, _selectionCard) = (false, false, 0, 0, 0, 0);
+                _retryReason = null;
+                (_continued, _opened, _submitted, _selectionWrites, _menuScene, _selectionScene, _selectionList, _selectionCard) = (false, false, false, 0, 0, 0, 0, 0);
                 if (request.Deadline <= now || request.Deadline > now.AddSeconds(90) || !ValidChart(request.ChartId)
-                    || state.Scene is not ("MainMenu" or "FakeMainMenu" or "LevelList")
+                    || state.Scene is not ("GameStart" or "MainMenu" or "FakeMainMenu" or "LevelList")
                     || state.Phase is RunLifecyclePhase.Loading or RunLifecyclePhase.Playing or RunLifecyclePhase.Paused or RunLifecyclePhase.AwaitingResult)
                 {
                     Fail(state, "The request does not name an exact EASY chart, a current deadline, and an idle stock menu.");
@@ -106,7 +109,7 @@ internal sealed class OfficialPlayRun
             if (_pending is null && NeedsHeartbeat(state, now))
             {
                 if (_submitted) RefreshCurrentChart(state);
-                Publish(state, _last?.Stage ?? "accepted");
+                Publish(state, _last?.Stage ?? "accepted", _retryReason);
             }
         }
         finally { _busy = false; }
@@ -117,7 +120,8 @@ internal sealed class OfficialPlayRun
         var request = _request!;
         if (state.SessionId != request.Session || now >= request.Deadline)
         {
-            Fail(state, "The request expired before the stock run started.");
+            Fail(state, _retryReason is null ? "The request expired before the stock run started."
+                : "The request expired. Last stock wait reason was " + _retryReason);
             return;
         }
         if (_submitted)
@@ -133,15 +137,31 @@ internal sealed class OfficialPlayRun
             }
             return;
         }
-        if (state.Scene is "MainMenu" or "FakeMainMenu" && _selectionScene == 0 && state.SceneGeneration == _initial!.SceneGeneration)
+        if (state.Scene == "GameStart" && _initial!.Scene == "GameStart" && state.SceneGeneration == _initial.SceneGeneration)
         {
+            if (_continued) return;
+            var continued = _navigation.Navigate(Continue);
+            if (continued.Success) { _continued = true; Progress(state, "opening-main-menu"); }
+            else RetryOrFail(state, "waiting-title-button", continued.Error);
+            return;
+        }
+        if (state.Scene is "MainMenu" or "FakeMainMenu" && _selectionScene == 0)
+        {
+            if (_menuScene == 0 && (_continued && state.Scene == "MainMenu" && state.SceneGeneration > _initial!.SceneGeneration
+                || _initial!.Scene == state.Scene && _initial.SceneGeneration == state.SceneGeneration)) _menuScene = state.SceneGeneration;
+            if (_menuScene == 0 || _menuScene != state.SceneGeneration)
+            {
+                Fail(state, "The actual stock MainMenu transition did not match the title command.");
+                return;
+            }
             if (_opened) return;
             var opened = _navigation.Navigate(Open);
-            if (opened.Success) { _opened = true; Publish(state, "opening-level-list"); }
-            else if (opened.Error is not { Retryable: true }) Fail(state, Error(opened));
+            if (opened.Success) { _opened = true; Progress(state, "opening-level-list"); }
+            else RetryOrFail(state, "waiting-main-menu", opened.Error);
             return;
         }
         if (state.Scene != "LevelList" || (_selectionScene != 0 && _selectionScene != state.SceneGeneration)
+            || _opened && state.SceneGeneration <= _menuScene
             || !_opened && state.SceneGeneration != _initial!.SceneGeneration)
         {
             Fail(state, "The active scene changed outside this official navigation command.");
@@ -152,7 +172,7 @@ internal sealed class OfficialPlayRun
         SetCurrentChart(state, observed.Value?.ChartId);
         if (!observed.Success || observed.Value is not { } current)
         {
-            if (observed.Error is not { Retryable: true }) Fail(state, observed.Error?.Message ?? "The official card is unavailable.");
+            RetryOrFail(state, "waiting-official-card", observed.Error);
             return;
         }
         if (_selectionList == 0) (_selectionList, _selectionCard) = (current.LevelListInstanceId, current.LevelCardInstanceId);
@@ -166,22 +186,34 @@ internal sealed class OfficialPlayRun
             if (_waitingCard?.ChartId == current.ChartId) return;
             if (_selectionWrites >= 2) { Fail(state, "Stock selection did not reach the requested chart in two native steps."); return; }
             var selected = _navigation.Navigate(Select + request.ChartId);
-            if (selected.Success) { ++_selectionWrites; _waitingCard = current; Publish(state, "selecting-chart"); }
-            else if (selected.Error is not { Retryable: true }) Fail(state, Error(selected));
+            if (selected.Success) { ++_selectionWrites; _waitingCard = current; Progress(state, "selecting-chart"); }
+            else RetryOrFail(state, "waiting-chart-selection", selected.Error);
             return;
         }
         // A native callback can reenter lifecycle delivery during OnSubmit.
         _submitted = true;
         var play = _navigation.Navigate(Play + request.ChartId);
-        if (play.Success) { Publish(state, "play-returned"); return; }
+        if (play.Success) { Progress(state, "play-returned"); return; }
         _submitted = false;
-        if (play.Error is not { Retryable: true } || _observedStart is not null) Fail(state, Error(play));
+        if (_observedStart is not null) Fail(state, play.Error?.Message ?? "The stock Play dispatch failed.");
+        else RetryOrFail(state, "waiting-stock-play", play.Error);
     }
 
     private static bool ValidChart(string? chart) => chart is { Length: > 9 and <= 160 }
         && chart.StartsWith("chart.", StringComparison.Ordinal) && chart.EndsWith(".EZ", StringComparison.Ordinal)
         && chart.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.' or '-');
-    private static string Error(Result result) => result.Error?.Message ?? "The stock navigation command was refused.";
+    private void RetryOrFail(GameLifecycleSnapshot state, string stage, OperationError? error)
+    {
+        var reason = error?.Message ?? "The stock navigation command was refused.";
+        if (error is not { Retryable: true }) { Fail(state, reason); return; }
+        if (_retryReason != reason || _last?.Stage != stage) Publish(state, stage, reason);
+        _retryReason = reason;
+    }
+    private void Progress(GameLifecycleSnapshot state, string stage)
+    {
+        _retryReason = null;
+        Publish(state, stage);
+    }
     private bool NeedsHeartbeat(GameLifecycleSnapshot state, DateTimeOffset now) => _last is null
         || _last.Scene != state.Scene || _last.SceneGeneration != state.SceneGeneration || now - _last.UpdatedAt > TimeSpan.FromSeconds(1);
     private void RefreshCurrentChart(GameLifecycleSnapshot state)

@@ -204,13 +204,13 @@ internal sealed partial class NativeUiInputBackend
         return observation;
     }
 
-    private int RequireOfficialScene()
+    private int RequireOfficialScene(string name = "LevelList")
     {
         var scene = _api.Unbox<int>(_api.CallStatic(_sceneManager, "GetActiveScene"));
         if (!_api.Unbox<bool>(_api.CallStatic(_scene, "IsValidInternal", A.Value(scene)))
             || !_api.Unbox<bool>(_api.CallStatic(_scene, "GetIsLoadedInternal", A.Value(scene)))
-            || _api.Text(_api.CallStatic(_scene, "GetNameInternal", A.Value(scene))) != "LevelList")
-            throw UnavailableOfficialChart("The active loaded scene is not the official LevelList.");
+            || _api.Text(_api.CallStatic(_scene, "GetNameInternal", A.Value(scene))) != name)
+            throw UnavailableOfficialChart("The active loaded scene is not the stock " + name + ".");
         return scene;
     }
 
@@ -366,7 +366,7 @@ internal sealed partial class NativeUiInputBackend
             Find = api.Method(transform, "Find", 1, false, new[] { "System.String" });
             CanvasGroup = owner.C("UnityEngine.UIModule.dll", "UnityEngine", "CanvasGroup");
             owner.RequireMethod(CanvasGroup, "get_alpha", false, "System.Single");
-            owner.RequireMethod(owner._officialChartMetadata!.Card, OfficialPlayMethod, false, "System.Void");
+            owner.RequireMethod(owner.C("Assembly-CSharp.dll", "", "LevelCardControl"), OfficialPlayMethod, false, "System.Void");
 
             Button = owner.C("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
             ClickEvent = api.NestedClass(Button, "ButtonClickedEvent");

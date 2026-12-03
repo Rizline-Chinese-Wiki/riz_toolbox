@@ -11,7 +11,9 @@ internal static class OfficialPlayCliRegression
         ("Official Play rejects stale session request and never replays a consumed nonce", StaleRequest),
         ("Official Play refuses replaced card, unknown stock focus and foreign actual run", ForeignRoute),
         ("Official Play waits for durable request acknowledgement before mutating the game", DurableAcknowledgement),
-        ("Official Play publishes observed scene and chart and refuses a stock title request", ActualStatus)
+        ("Official Play publishes observed scene and chart and refuses an unknown scene", ActualStatus),
+        ("Official Play waits for a ready stock title and the actual new MainMenu before selecting", StockTitle),
+        ("Official Play refuses manual title windows and unrelated scene transitions", TitleManualGate)
     };
 
     private static void Normal()
@@ -82,15 +84,57 @@ internal static class OfficialPlayCliRegression
     private static void ActualStatus()
     {
         var f = new Fixture();
-        f.SetScene("Title", 2); f.Tick();
-        Check(f.Status.Scene == "Title" && f.Status.CurrentChartId is null, "Title was not reported without a selected chart.");
+        f.SetScene("AccountConsent", 2); f.Tick();
+        Check(f.Status.Scene == "AccountConsent" && f.Status.CurrentChartId is null, "Consent was not reported without a selected chart.");
         f.EnterCommand(); f.Tick(); f.Tick();
-        Check(f.Status.Stage == "refused" && f.Actions.Count == 0, "Title allowed stock navigation.");
+        Check(f.Status.Stage == "refused" && f.Actions.Count == 0, "A foreign scene allowed stock navigation.");
         f.SetScene("LevelList", 3); f.Tick();
         Check(f.Status.CurrentChartId == Another && f.Status.ChartId == Chart,
             "The requested chart replaced the actual selected chart in status.");
         f.Chart = Chart; f.Tick(2);
         Check(f.Status.CurrentChartId == Chart, "Idle chart observations did not update.");
+    }
+
+    private static void StockTitle()
+    {
+        var f = new Fixture();
+        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand();
+        f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "The actual button is not yet active.", Retryable: true));
+        f.Tick(); f.Tick();
+        Check(f.Status.Stage == "waiting-title-button" && f.Status.Scene == "GameStart"
+            && f.Status.Error == "The actual button is not yet active.", "Title readiness and its origin were not reported.");
+        f.Navigation = _ => Result.Ok();
+        f.Tick(); f.Tick(); f.Tick();
+        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue");
+        Check(f.Status.Stage == "opening-main-menu", "Title return was mistaken for the actual main menu.");
+        f.SetScene("MainMenu", 3); f.Tick(); f.Tick();
+        f.SetScene("LevelList", 4); f.Chart = Chart; f.Tick(); f.Start(Chart); f.Tick(); f.Tick();
+        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue", "game.main-menu.open-official-level-list",
+            "game.level-list.play-official-easy/" + Chart);
+        Check(f.Status.Stage == "started" && f.Status.RunId == "actual-new-run", "The real title route never reached its observed run.");
+    }
+
+    private static void TitleManualGate()
+    {
+        var f = new Fixture();
+        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand();
+        f.Navigation = _ => Result.Fail(new(ErrorCode.InvalidGameState, "A window requires manual interaction."));
+        f.Tick(); f.Tick(); f.Tick();
+        f.ExpectActions("game.title.continue");
+        Check(f.Status.Stage == "refused" && f.Status.Error!.Contains("manual"), "The manual title gate was retried or bypassed.");
+
+        f = new Fixture();
+        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand(); f.Tick();
+        f.SetScene("FakeMainMenu", 3); f.Tick(); f.Tick();
+        f.ExpectActions("game.title.continue");
+        Check(f.Status.Stage == "refused", "The title accepted a different successor scene.");
+
+        f = new Fixture();
+        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand();
+        f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "The actual button is not yet active.", Retryable: true));
+        f.Tick(); f.Tick(61); f.Tick();
+        Check(f.Status.Stage == "refused" && f.Status.Error!.Contains("The actual button is not yet active."),
+            "Title timeout dropped the observed wait reason.");
     }
 
     private static void Check(bool condition, string message)
