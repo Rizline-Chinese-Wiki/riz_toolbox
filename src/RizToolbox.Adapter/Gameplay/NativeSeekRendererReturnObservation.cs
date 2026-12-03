@@ -5,7 +5,10 @@ using RizToolbox.Sdk;
 namespace RizToolbox.Adapter.Gameplay;
 
 internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal,
-    long? CompletionReturnBorrowOrdinal, bool ObservedBeforeSeek = false);
+    long? CompletionReturnBorrowOrdinal, bool ObservedBeforeSeek = false)
+{
+    internal SeekRendererPlanBorrow? PlanBorrow { get; init; }
+}
 
 // A selected child and pool stay rooted for the run. Only a subsequent
 // exact GetItem result creates a borrow ordinal that a return can close.
@@ -111,7 +114,7 @@ internal sealed partial class NativeSeekRendererReturnObservation : IDisposable
         _borrowInside = true;
     }
 
-    private void ExitBorrow(IntPtr pool, IntPtr result, bool returned)
+    private void ExitBorrow(IntPtr pool, IntPtr _, IntPtr result, bool returned)
     {
         if (pool != _pool || Environment.CurrentManagedThreadId != _thread || !_borrowInside) return;
         try

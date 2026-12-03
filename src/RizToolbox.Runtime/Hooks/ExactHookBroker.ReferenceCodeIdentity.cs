@@ -371,6 +371,11 @@ internal sealed partial class ExactHookBroker
                     && RendererBodyHashMatches(NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address,
                         StockRendererPoolBorrowLength, module, true, true).Bytes, StockRendererPoolBorrowSha256))
                     moved = RendererPoolBorrowMovedPrefix;
+                if (entry.Target.Abi == ExactHookAbi.InstanceVoid
+                    && entry.Target.Address == IntPtr.Add(module, StockRendererAppearRva)
+                    && RendererBodyHashMatches(NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address,
+                        StockRendererAppearLength, module, true, true).Bytes, StockRendererAppearSha256))
+                    moved = RendererAppearMovedPrefix;
                 if (moved is null)
                 {
                     LogUnavailable(log, entry.Target, module, captured, "Unknown complete relocation prefix"); return null;
