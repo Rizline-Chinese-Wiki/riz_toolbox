@@ -6,6 +6,21 @@ namespace RizToolbox.Adapter.Gameplay;
 /// The expected clip comes from the asset store before the original SetClip call.</summary>
 internal sealed class NativePlaybackDestinationClip : IDisposable
 {
+    internal enum MissingReference { ProgressClip, AssetRef, AudioClipObject }
+
+    internal sealed class NotLoadedException : InvalidOperationException
+    {
+        internal NotLoadedException(MissingReference reference) : base(reference switch
+        {
+            MissingReference.ProgressClip => "Progress.<Clip> is null.",
+            MissingReference.AssetRef => "Progress.<Clip>.assetRef is null.",
+            MissingReference.AudioClipObject => "Progress.<Clip>.assetRef.obj is null.",
+            _ => throw new ArgumentOutOfRangeException(nameof(reference))
+        }) => Reference = reference;
+
+        internal MissingReference Reference { get; }
+    }
+
     private readonly NativeRuntime _api;
     private readonly NativeRuntime.RootHandle _progress;
     private readonly NativeExactReadField _resourceField, _assetField, _clipField, _released, _done, _failed;
@@ -29,36 +44,46 @@ internal sealed class NativePlaybackDestinationClip : IDisposable
         var cls = api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl");
         var ownedProgress = api.RetainExactObject(progress.Target, cls);
         NativeRuntime.RootHandle? resource = null, asset = null, clip = null;
+        var captured = false;
         try
         {
             var resourceField = api.InspectProgressClipResourceField(cls);
-            resource = ReadRoot(api, ownedProgress, resourceField);
+            resource = ReadRoot(api, ownedProgress, resourceField, MissingReference.ProgressClip);
             var assetField = api.InspectStockAudioAssetField(resource, resourceField);
-            asset = ReadRoot(api, resource, assetField);
+            asset = ReadRoot(api, resource, assetField, MissingReference.AssetRef);
             if (api.ObjectClass(asset.Target) != assetField.FieldClass)
                 throw new UnsupportedSignatureException("The destination changed its concrete asset type.");
             var clipField = api.InspectExactDeclaredReadField(assetField.FieldClass, "obj", "UnityEngine.AudioClip", false);
-            clip = ReadRoot(api, asset, clipField);
-            if (clipField.FieldClass != api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioClip")
-                || api.ObjectClass(clip.Target) != clipField.FieldClass)
+            if (clipField.FieldClass != api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioClip"))
+                throw new UnsupportedSignatureException("The destination asset does not declare an exact Unity AudioClip.");
+            clip = ReadRoot(api, asset, clipField, MissingReference.AudioClipObject);
+            if (api.ObjectClass(clip.Target) != clipField.FieldClass)
                 throw new UnsupportedSignatureException("The destination asset does not contain an exact Unity AudioClip.");
             var result = new NativePlaybackDestinationClip(api, ownedProgress, resource, asset, clip, resourceField, assetField, clipField);
             result.VerifyCurrent();
+            captured = true;
             return result;
         }
-        catch
+        catch (NotLoadedException)
         {
-            Release(ownedProgress, resource, asset, clip);
+            if (resource is not null && ReadFlag(resource, "released") || asset is not null && ReadFlag(asset, "<IsFailed>k__BackingField"))
+                throw new UnsupportedSignatureException("The destination audio asset was released or failed.");
             throw;
         }
+        finally { if (!captured) Release(ownedProgress, resource, asset, clip); }
+
+        bool ReadFlag(NativeRuntime.RootHandle owner, string name) => api.ReadExactField<bool>(owner,
+            api.InspectExactDeclaredReadField(api.ObjectClass(owner.Target), name, "System.Boolean", false));
     }
 
-    private static NativeRuntime.RootHandle ReadRoot(NativeRuntime api, NativeRuntime.RootHandle owner, NativeExactReadField field)
+    private static NativeRuntime.RootHandle ReadRoot(NativeRuntime api, NativeRuntime.RootHandle owner, NativeExactReadField field,
+        MissingReference? reportMissing = null)
     {
         NativeRuntime.RootHandle? root = null;
         try
         {
-            api.PublishExactReferenceField(owner, field, token => root = api.Root(token));
+            api.PublishExactReferenceField(owner, field, token => { if (token != IntPtr.Zero) root = api.Root(token); });
+            if (root is null && reportMissing is { } missing) throw new NotLoadedException(missing);
             return root ?? throw new UnsupportedSignatureException("The destination audio reference has no root.");
         }
         catch { root?.Dispose(); throw; }

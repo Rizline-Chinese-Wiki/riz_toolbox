@@ -5,7 +5,8 @@ using RizToolbox.Runtime;
 internal static partial class NativePlaybackStockMetadataChecks
 {
     internal static IEnumerable<(string Name, Action Run)> DestinationClipChecks =>
-        new[] { "loaded", "loading", "failed", "released", "resource-replaced", "asset-replaced", "clip-replaced" }
+        new[] { "loaded", "loading", "failed", "released", "resource-replaced", "asset-replaced", "clip-replaced",
+            "resource-null", "asset-null", "object-null", "released-null", "failed-null", "object-lost-after-capture" }
         .Select(mode => ("official destination audio: " + mode, (Action)(() =>
         {
             using var fixture = new MetadataFixture(IntPtr.Zero);
@@ -31,12 +32,12 @@ internal static partial class NativePlaybackStockMetadataChecks
             var assetObj = AudioObject(_assetClass);
             var clipObj = AudioObject(Base.ClassOf(clipType));
             _audioFields.Add(ResourceField, new(_resourceProgress, "<Clip>k__BackingField", ResourceType, 0x30));
-            _audioValues.Add(ResourceField, wrapperObj.ToInt64());
-            var assetField = AudioField(_wrapperClass, "assetRef", asset, 0x10, assetObj.ToInt64());
-            AudioField(_wrapperClass, "released", Base.Boolean, 0x18, mode == "released" ? 1 : 0);
-            var objField = AudioField(_assetClass, "obj", clipType, 0x18, clipObj.ToInt64());
+            _audioValues.Add(ResourceField, mode == "resource-null" ? 0 : wrapperObj.ToInt64());
+            var assetField = AudioField(_wrapperClass, "assetRef", asset, 0x10, mode is "asset-null" or "released-null" ? 0 : assetObj.ToInt64());
+            AudioField(_wrapperClass, "released", Base.Boolean, 0x18, mode is "released" or "released-null" ? 1 : 0);
+            var objField = AudioField(_assetClass, "obj", clipType, 0x18, mode is "object-null" or "failed-null" ? 0 : clipObj.ToInt64());
             AudioField(_assetClass, "<IsDone>k__BackingField", Base.Boolean, 0x20, mode == "loading" ? 0 : 1);
-            AudioField(_assetClass, "<IsFailed>k__BackingField", Base.Boolean, 0x21, mode == "failed" ? 1 : 0);
+            AudioField(_assetClass, "<IsFailed>k__BackingField", Base.Boolean, 0x21, mode is "failed" or "failed-null" ? 1 : 0);
             Export("il2cpp_object_get_class", "Ptr1", nameof(AudioObjectClass));
             Export("il2cpp_class_is_assignable_from", "Assignable", nameof(AudioAssignable));
             Export("il2cpp_class_get_image", "Ptr1", nameof(AudioClassImage));
@@ -52,6 +53,13 @@ internal static partial class NativePlaybackStockMetadataChecks
             var api = new NativeRuntime(name => Marshal.GetFunctionPointerForDelegate(_exports[name]));
             api.BindCurrentThread();
             using var progress = api.Root(progressObj);
+            var expectedMissing = mode switch
+            {
+                "resource-null" => NativePlaybackDestinationClip.MissingReference.ProgressClip,
+                "asset-null" => NativePlaybackDestinationClip.MissingReference.AssetRef,
+                "object-null" => NativePlaybackDestinationClip.MissingReference.AudioClipObject,
+                _ => (NativePlaybackDestinationClip.MissingReference?)null
+            };
             var refused = false;
             try
             {
@@ -60,11 +68,23 @@ internal static partial class NativePlaybackStockMetadataChecks
                 if (mode == "resource-replaced") _audioValues[ResourceField] = AudioObject(_wrapperClass).ToInt64();
                 if (mode == "asset-replaced") _audioValues[assetField] = AudioObject(_assetClass).ToInt64();
                 if (mode == "clip-replaced") _audioValues[objField] = AudioObject(Base.ClassOf(clipType)).ToInt64();
+                if (mode == "object-lost-after-capture") _audioValues[objField] = 0;
                 destination.VerifyCurrent();
             }
-            catch (UnsupportedSignatureException) when (mode != "loaded") { refused = true; }
+            catch (NativePlaybackDestinationClip.NotLoadedException error) when (error.Reference == expectedMissing) { refused = true; }
+            catch (UnsupportedSignatureException) when (mode != "loaded" && expectedMissing is null) { refused = true; }
             Check(refused == (mode != "loaded") && Base.ActiveRoots == 1 && Base.Invocations == 0,
                 "The destination check missed a change, leaked a root, or invoked a game method.");
+            if (expectedMissing is not null)
+            {
+                _audioValues[ResourceField] = wrapperObj.ToInt64();
+                _audioValues[assetField] = assetObj.ToInt64();
+                _audioValues[objField] = clipObj.ToInt64();
+                using (var published = NativePlaybackDestinationClip.Capture(api, progress))
+                    Check(published.Resource.Target == wrapperObj && published.Clip.Target == clipObj,
+                        "Loading the verified null reference did not make the destination eligible for capture.");
+                Check(Base.ActiveRoots == 1 && Base.Invocations == 0, "The successful retry leaked a root or invoked a game method.");
+            }
         }
 
         private IntPtr AudioObject(IntPtr cls)
