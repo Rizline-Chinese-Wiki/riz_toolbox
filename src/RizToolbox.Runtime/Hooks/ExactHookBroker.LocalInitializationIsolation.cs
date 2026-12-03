@@ -149,6 +149,28 @@ internal sealed partial class ExactHookBroker
                 api.ResolveLocalTimelineHook(module, timeline, ExactHookAbi.StaticTimelineTooltipVoid));
         }
     }
+    internal Binding? TryObserveInstalledLevelStart<T>(VerifiedHookTarget target, Func<IntPtr, bool> matches,
+        Func<IntPtr, T> retain, Action<T> after) where T : class, IDisposable
+    {
+        _main.VerifyAccess();
+        lock (Gate)
+        {
+            // Observation can share only the currently registered typed Start.
+            // Holding Gate across the bind rules out its missing-entry install path.
+            if (!Entries.TryGetValue(target.Address, out var entry) || entry.NativeInstallFailure is not null
+                || entry.Target.Abi != ExactHookAbi.InstanceVoid || entry.Target.MethodInfo != target.MethodInfo
+                || entry.Target.DeclaringClass != target.DeclaringClass
+                || entry.NativeInitializationBridge is not { Kind: NativeInitializationKind.Start }
+                || entry.LocalInitializationPolicy is not { Active: true, InstallationUnknown: false } policy
+                || policy.Targets.Start.Address != target.Address)
+                return null;
+            return BindRetainedObservation(target,
+                self => CurrentInitialization is { Scope: InitializationScope.Start, NativeToken: not 0, Policy.Active: true } frame
+                    && ReferenceEquals(frame.NativeEntry, entry) && frame.Receiver == self
+                    && (frame.Method == IntPtr.Zero || frame.Method == target.MethodInfo) && matches(self), retain, after);
+        }
+    }
+
     internal sealed class LocalInitializationPolicy
     {
         internal LocalInitializationIsolationTargets Targets = null!; internal LocalProgressPolicy Progress = null!;

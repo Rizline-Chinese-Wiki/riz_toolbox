@@ -18,7 +18,7 @@ internal enum NativePlaybackStockHostStage
 /// <summary>One process-owned physical installation, its first fresh source and
 /// actual typed successors. Progress follows the shared observer's Poll; event
 /// callbacks never create a run token, capture roots or arm a Clock.</summary>
-internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
+internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateProvider,
     INativePlaybackRateProviderLifetime, INativePlaybackGetTimeHookProvider,
     INativePlaybackRateSourceDescriptorProvider, INativePlaybackRateSourceDescriptorObservation, INativePlaybackAvailabilityObservation,
     INativePlaybackClockReadProvider, INativePlaybackSeekProvider
@@ -252,6 +252,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
                 SetStage(NativePlaybackStockHostStage.WaitingForSuccessorRun, _transitionError.Message);
                 return;
             }
+            ReportLevelStartEvidence(observed);
             var dispatch = "before-route";
             try
             {
@@ -420,6 +421,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
         if (_stopped) { preparation.Dispose(); return; }
         _installationFiles = files;
         _nativePreparation = preparation;
+        AttachLevelStartEvidence(broker, foundation.Module);
     }
 
     private void AdvancePhysicalPreparation(ExactHookBroker.PlaybackSourceInstallGroup.Preparation preparation)
@@ -670,6 +672,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
     private void Stop(string reason)
     {
         VerifyOwner(); _stopped = true; _failure ??= reason;
+        ReleaseLevelStartEvidence();
         CancelFilePreparation();
         if (!PendingDrain.Contains(this)) PendingDrain.Add(this);
         SetStage(NativePlaybackStockHostStage.Draining, "Playback support ended; pending calls are being released.");

@@ -1,0 +1,149 @@
+using System.Diagnostics;
+using RizToolbox.Core.Diagnostics;
+using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.Adapter.Gameplay;
+
+internal sealed partial class NativePlaybackStockRateHost
+{
+    private ExactHookBroker.Binding? _levelStartObserver;
+    private LevelStartEvidence? _levelStartEvidence;
+
+    private void AttachLevelStartEvidence(ExactHookBroker broker, IntPtr module)
+    {
+        try
+        {
+            var level = _api.Class("Assembly-CSharp.dll", "InLevel", "LevelControl");
+            var information = _api.Class("Assembly-CSharp.dll", "InLevel", "LevelInformation");
+            var progress = _api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl");
+            _api.RequireInstanceFieldLayout(level, "levelInformation", "InLevel.LevelInformation", 0x20);
+            _api.RequireInstanceFieldLayout(information, "progressControl", "InLevel.ProgressControl", 0x28);
+            _api.RequireInstanceFieldLayout(progress, "levelInformation", "InLevel.LevelInformation", 0x20);
+            var target = _api.ResolveExactHook("local.initialization.start", module, level,
+                "Start", Array.Empty<string>(), 0x3ea580, ExactHookAbi.InstanceVoid);
+            _levelStartObserver = broker.TryObserveInstalledLevelStart(target,
+                self => !_stopped && _route is not null && _run is not null && _api.ObjectClass(self) == level,
+                self => LevelStartEvidence.Capture(_api, self, level, information, progress, _run!),
+                ObserveLevelStartReturned);
+            if (_levelStartObserver is null)
+                _log.TryLog(LogLevel.Debug, "No installed typed LevelControl.Start was available for playback observation.");
+        }
+        catch (Exception error)
+        {
+            _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start observation could not attach.", error);
+        }
+    }
+
+    private void ObserveLevelStartReturned(LevelStartEvidence evidence)
+    {
+        if (_stopped || !ReferenceEquals(_run, evidence.PriorRun)) return;
+        if (!evidence.TryRetainForObservation()) return;
+        var previous = _levelStartEvidence;
+        _levelStartEvidence = evidence;
+        previous?.Release();
+    }
+
+    private void ReportLevelStartEvidence(GameEventState.PlaybackRunAssociation observed)
+    {
+        if (_levelStartEvidence is not { } evidence || ReferenceEquals(observed, evidence.PriorRun)) return;
+        _levelStartEvidence = null;
+        try
+        {
+            if (ReferenceEquals(_run, evidence.PriorRun) && evidence.Matches(observed))
+                _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
+                    $"Playback LevelControl.Start carrier matched run {observed.RunId}. priorRun={evidence.PriorRun.RunId}, beforeTicks={evidence.BeforeTicks}, returnedTicks={evidence.ReturnedTicks}, observedTicks={Stopwatch.GetTimestamp()}, thread={Environment.CurrentManagedThreadId}, counterHz={Stopwatch.Frequency}."));
+        }
+        catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start correlation could not be read.", error); }
+        finally { ReleaseLevelStartEvidence(evidence); }
+    }
+
+    private void ReleaseLevelStartEvidence()
+    {
+        var evidence = _levelStartEvidence;
+        _levelStartEvidence = null;
+        _levelStartObserver?.Dispose();
+        _levelStartObserver = null;
+        if (evidence is not null) ReleaseLevelStartEvidence(evidence);
+    }
+
+    private void ReleaseLevelStartEvidence(LevelStartEvidence evidence)
+    {
+        try { evidence.Release(); }
+        catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start observation cleanup failed.", error); }
+    }
+
+    // One diagnostic candidate retained until a different committed run is seen.
+    // It is never accepted by a source registration or an initializer operation.
+    internal sealed class LevelStartEvidence : IDisposable
+    {
+        private readonly NativeRuntime _api;
+        private readonly NativeRuntime.RootHandle _level, _information, _progress;
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+        private bool _retainedForObservation, _disposed;
+        internal GameEventState.PlaybackRunAssociation PriorRun { get; }
+        internal long BeforeTicks { get; }
+        internal long ReturnedTicks { get; private set; }
+
+        private LevelStartEvidence(NativeRuntime api, NativeRuntime.RootHandle level, NativeRuntime.RootHandle information,
+            NativeRuntime.RootHandle progress, GameEventState.PlaybackRunAssociation priorRun, long beforeTicks)
+            => (_api, _level, _information, _progress, PriorRun, BeforeTicks) = (api, level, information, progress, priorRun, beforeTicks);
+
+        internal static LevelStartEvidence Capture(NativeRuntime api, IntPtr self, IntPtr levelClass, IntPtr informationClass,
+            IntPtr progressClass, GameEventState.PlaybackRunAssociation priorRun)
+        {
+            var before = Stopwatch.GetTimestamp();
+            var level = api.RetainExactObject(self, levelClass);
+            NativeRuntime.RootHandle? information = null, progress = null;
+            try
+            {
+                information = api.RetainExactObject(api.Read<IntPtr>(level.Target, "levelInformation"), informationClass);
+                progress = api.RetainExactObject(api.Read<IntPtr>(information.Target, "progressControl"), progressClass);
+                var evidence = new LevelStartEvidence(api, level, information, progress, priorRun, before);
+                if (!evidence.MatchesRetainedGraph()) throw new InvalidOperationException("The actual Start receiver has a different Progress graph.");
+                return evidence;
+            }
+            catch
+            {
+                try { progress?.Dispose(); }
+                finally { try { information?.Dispose(); } finally { level.Dispose(); } }
+                throw;
+            }
+        }
+
+        internal bool TryRetainForObservation()
+        {
+            if (_disposed || _retainedForObservation || _thread != Environment.CurrentManagedThreadId || !MatchesRetainedGraph()) return false;
+            ReturnedTicks = Stopwatch.GetTimestamp();
+            _retainedForObservation = true;
+            return true;
+        }
+
+        internal bool Matches(GameEventState.PlaybackRunAssociation run)
+        {
+            if (_disposed || !_retainedForObservation || _thread != Environment.CurrentManagedThreadId
+                || run.RunId == PriorRun.RunId || run.SessionId != PriorRun.SessionId || run.Information != _information.Target.ToInt64()) return false;
+            run.VerifyHostCurrent();
+            using var controller = _api.RetainExactObject(new(run.Controller), _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"));
+            var matches = _api.Read<IntPtr>(controller.Target, "LevelInformation") == _information.Target && MatchesRetainedGraph();
+            run.VerifyHostCurrent();
+            return matches;
+        }
+
+        private bool MatchesRetainedGraph()
+            => _api.Read<IntPtr>(_level.Target, "levelInformation") == _information.Target
+            && _api.Read<IntPtr>(_information.Target, "progressControl") == _progress.Target
+            && _api.Read<IntPtr>(_progress.Target, "levelInformation") == _information.Target;
+
+        public void Dispose() { if (!_retainedForObservation) Release(); }
+
+        internal void Release()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _progress.Dispose(); }
+            finally { try { _information.Dispose(); } finally { _level.Dispose(); } }
+        }
+    }
+}
