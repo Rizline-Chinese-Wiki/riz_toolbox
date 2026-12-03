@@ -21,7 +21,8 @@ internal static class NativePlaybackStockHostChecks
         ("later control demand re-enters the unchanged physical preparation checks", LaterControlDemand),
         ("unrequested playback maintenance still consumes native faults and retires ownership", DormantFaultDrain),
         ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals),
-        ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason)
+        ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason),
+        ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence)
     };
 
     internal static IEnumerable<(string Name, Action Run)> FilePreparationChecks => OperatingSystem.IsWindows()
@@ -272,6 +273,44 @@ internal static class NativePlaybackStockHostChecks
         }
     }
 
+    private static void LevelStartEvidence()
+    {
+        using var native = new FakeNative();
+        native.ConfigureGameplay();
+        var (receiver, level, information, progress) = native.CreateLevelStartEvidenceGraph();
+        var state = new GameEventState();
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Scene("Level");
+        state.Controller(11, true, false, "prior-chart", 13);
+        var prior = state.CaptureCurrentPlaybackRun();
+        var baselineRoots = native.ActiveRoots;
+        var capture = NativePlaybackStockRateHost.LevelStartEvidence.Capture(native.GameplayApi, receiver, level, information, progress, prior);
+        try
+        {
+            Check(native.ActiveRoots == baselineRoots + 3 && !capture.Matches(prior), "The early root graph matched its prior run.");
+            state.Scene("Menu"); state.Scene("Level");
+            state.Controller(native.GameplayInformation.ToInt64(), true, false, "destination-chart", native.GameplayController.ToInt64());
+            var destination = state.CaptureCurrentPlaybackRun();
+            Check(!capture.Matches(destination) && capture.TryRetainForObservation() && !capture.TryRetainForObservation(),
+                "A before-only, repeated, or unverified Start became a valid diagnostic.");
+            capture.Dispose(); // Existing callback cleanup does not release the one retained candidate.
+            Check(capture.BeforeTicks <= capture.ReturnedTicks && capture.Matches(destination)
+                && !Task.Run(() => capture.Matches(destination)).GetAwaiter().GetResult(),
+                "The exact destination did not correlate on the callback's thread.");
+            native.SetGameplayField("progress.info", new IntPtr(17));
+            Check(!capture.Matches(destination), "A different Progress back-reference matched the retained destination.");
+            try
+            {
+                using var invalid = NativePlaybackStockRateHost.LevelStartEvidence.Capture(native.GameplayApi, receiver, level, information, progress, prior);
+                throw new Exception("An inconsistent graph was retained.");
+            }
+            catch (InvalidOperationException) { }
+            Check(native.ActiveRoots == baselineRoots + 3, "Rejected capture leaked temporary roots.");
+        }
+        finally { capture.Release(); }
+        Check(native.ActiveRoots == baselineRoots, "The correlated destination did not release its three roots.");
+    }
+
     private static void FilePreparationHandoff()
     {
         using var fixture = new PreparationFiles();
@@ -421,5 +460,19 @@ internal static class NativePlaybackStockHostChecks
             if (exception is not null) Error = exception;
             if (level == LogLevel.Warning) Warnings.Add(message);
         }
+    }
+}
+
+sealed partial class FakeNative
+{
+    internal (IntPtr Receiver, IntPtr LevelClass, IntPtr InformationClass, IntPtr ProgressClass) CreateLevelStartEvidenceGraph()
+    {
+        var level = AddType("InLevel.LevelControl", 18, false, 8);
+        var information = _boxedTypes[GameplayInformation];
+        var receiver = Box(level, new byte[16]);
+        GameplayField("start.info", level, "levelInformation", information, receiver, GameplayInformation);
+        foreach (var target in new[] { receiver, GameplayInformation, GameplayProgress, GameplayController })
+            System.Runtime.InteropServices.Marshal.WriteIntPtr(target, GameplayApi.ObjectClass(target));
+        return (receiver, GameplayApi.ObjectClass(receiver), GameplayApi.ObjectClass(GameplayInformation), GameplayApi.ObjectClass(GameplayProgress));
     }
 }

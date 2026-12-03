@@ -22,6 +22,7 @@ internal static class LocalInitializationIsolationTests
         ("Ordinary initialization children mask all terminal Progress Timeline authority and preserve native payloads", TerminalChildMask),
         ("Independent Timeline static originals remain visible to session drain and block owner replacement", StaticDrain),
         ("Typed native initialization prepares configures commits before publishing and shares ordinary Start observers", NativeTransport),
+        ("Passive LevelControl.Start observation never installs and captures only the owner-thread typed invocation", PassiveLevelStart),
         ("Typed native originals unwind with exact ordinary failure identity and retain claimed LOCAL responsibility", NativeUnwind),
         ("Typed native initialization rejects managed upgrades and retains each uncertain publication phase", NativePublicationFailures),
         ("Each partial initialization install remains process owned and rejects a false complete rebind", PartialInstall),
@@ -244,6 +245,48 @@ internal static class LocalInitializationIsolationTests
         var before = f.BeforeCalls; Task.Run(() => f.StartCall(Start)).GetAwaiter().GetResult();
         Check(f.BeforeCalls == before && f.Faults == 1 && f.Binding.Read() is { InFlight: 0, Known: false });
     }
+    private static void PassiveLevelStart()
+    {
+        using var f = new Fixture(bind: false);
+        var order = new List<string>();
+        var ownedThread = Environment.CurrentManagedThreadId;
+        ObservationScope Capture(IntPtr receiver)
+        {
+            Check(receiver == OrdinaryStart && Environment.CurrentManagedThreadId == ownedThread);
+            order.Add("retain");
+            return new(() => order.Add("dispose"));
+        }
+        void Returned(ObservationScope _) => order.Add("returned");
+        var installs = f.Engine.Installs;
+        Check(f.Broker.TryObserveInstalledLevelStart(f.Targets.Start, _ => true, Capture, Returned) is null
+            && f.Engine.Installs == installs && f.Engine.Prepares == 0);
+        using var installed = f.Bind(native: true);
+        using var observation = f.Broker.TryObserveInstalledLevelStart(f.Targets.Start, _ => true, Capture, Returned);
+        Check(observation is not null && f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+        f.StartOriginal = _ => order.Add("original");
+        f.StartCall(OrdinaryStart);
+        Check(order.SequenceEqual(new[] { "retain", "original", "returned", "dispose" }));
+        order.Clear();
+        Task.Run(() => f.StartCall(OrdinaryStart)).GetAwaiter().GetResult();
+        Check(order.SequenceEqual(new[] { "original" }));
+        order.Clear();
+        ((ExactHookBroker.InstanceVoid)f.Engine.Replacements[f.Targets.Start.Address])(OrdinaryStart, Method);
+        Check(order.SequenceEqual(new[] { "original" }));
+        order.Clear();
+        var failure = new IOException("ordinary Start original");
+        f.StartOriginal = _ => { order.Add("original"); throw failure; };
+        Check(ReferenceEquals(failure, Throws<IOException>(() => f.StartCall(OrdinaryStart))));
+        Check(order.SequenceEqual(new[] { "retain", "original", "dispose" }));
+        Check(f.Engine.Prepares == 2 && f.Engine.Commits == 2);
+    }
+
+    private sealed class ObservationScope : IDisposable
+    {
+        private readonly Action _dispose;
+        internal ObservationScope(Action dispose) => _dispose = dispose;
+        public void Dispose() => _dispose();
+    }
+
     private static void NativeGetterWindow()
     {
         bool Current() => ExactHookBroker.HasCurrentNativeGetter(Token.SessionId, Token.RunGeneration, Controller.ToInt64(), Information.ToInt64());

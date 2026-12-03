@@ -107,6 +107,14 @@ internal static partial class StartChecks
    var lease=group.SourceLease(NativePlaybackSourceRole.ProgressStartMoveNext);
    Check(lease.RelocatedByteCount==6&&lease.PatchedByteCount<=6&&lease.TrampolineUnwindAddress!=IntPtr.Zero,"Start lacks actual closed RBP/RSI Dobby/private unwind proof.");
    group.RequireFreshAdmission();
+   void CheckOrdinaryBoundary(bool expected)
+   {
+    var before=group.ReadOperationDiagnostics();
+    Check(group.HasOrdinarySuccessorBoundary()==expected,"The ordinary successor probe misread the live Fresh gate.");
+    var after=group.ReadOperationDiagnostics();
+    Check(after.FullAudits==before.FullAudits+1,"The ordinary successor probe repeated or skipped the full group audit.");
+   }
+   CheckOrdinaryBoundary(true);
    bool CheckUnmatchedStart(long progressIdentity)
    {
     var before=group.ReadOperationDiagnostics();
@@ -133,6 +141,7 @@ internal static partial class StartChecks
      "Yield failed to retain its exact native initialization association/hold.");
     Check(!CheckUnmatchedStart(progress.ToInt64())&&CheckUnmatchedStart(0x1234),
      "An actual matching Start must wake the full path even before the final return.");
+    CheckOrdinaryBoundary(false);
     Check(group.ReadSourceHealth() is{Known:true,Armed:true,InFlight:0},"Fresh hold changed observer Armed/physical health.");
     Reject(group.RequireFreshAdmission,"Zero in-flight yield reopened fresh capture.");
     Check(nativeTime(player,targets.GetTime.MethodInfo)==3,"Native GetTime still applied old policy during yield.");

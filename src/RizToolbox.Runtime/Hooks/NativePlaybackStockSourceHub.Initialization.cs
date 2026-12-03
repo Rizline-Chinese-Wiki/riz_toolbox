@@ -36,13 +36,13 @@ internal sealed partial class NativePlaybackStockSourceHub
         return ReadInitializationCore();
     }
 
-    internal bool IsObservedInitializerUnmatched(long progress)
+    internal InitializationInformation ReadInitializationForDispatch()
     {
         VerifyThread();
         _image.VerifyOperationModule();
         var value = ReadInitializationCore();
         _image.VerifyOperationModule();
-        return !value.MatchesPendingProgress(progress);
+        return value;
     }
 
     private InitializationInformation ReadInitializationCore()
@@ -123,18 +123,28 @@ internal sealed partial class ExactHookBroker
         internal bool MatchesInitializationCall(NativePlaybackSourceObservation actual, ulong sequence, ulong token)
         { VerifyCurrent(); return _hub!.MatchesInitializationCall(actual, sequence, token); }
         internal void RequireFreshAdmission() { VerifyCurrent(); _hub!.RequireFreshAdmission(); }
+
+        internal bool HasOrdinarySuccessorBoundary()
+        {
+            // Keep the full validation outside the refusal filter. The
+            // complete activity sample below already includes both channels.
+            VerifyCurrent();
+            try { _hub!.RequireFreshAdmission(); return true; }
+            catch (UnsupportedSignatureException) when (ReadActivity().Known) { return false; }
+        }
+
         internal NativePlaybackStockSourceHub.InitializationInformation ReadInitialization()
         { VerifyCurrent(); return _hub!.ReadInitialization(); }
-        internal bool IsObservedInitializerUnmatched(long progress)
+        internal NativePlaybackStockSourceHub.InitializationInformation ReadInitializationForDispatch()
         {
             VerifyOperationThread();
             lock (_verifyGate)
             lock (Gate)
             {
                 VerifyOperationGroupOwnership();
-                var unmatched = _hub!.IsObservedInitializerUnmatched(progress);
+                var value = _hub!.ReadInitializationForDispatch();
                 VerifyOperationGroupOwnership();
-                return unmatched;
+                return value;
             }
         }
     }
@@ -142,12 +152,21 @@ internal sealed partial class ExactHookBroker
 
 internal sealed partial class PlaybackSourceGroupLease
 {
+    internal bool HasOrdinarySuccessorBoundary()
+    {
+        VerifyOperationLease();
+        return _owner.HasOrdinarySuccessorBoundary();
+    }
+
     // A dispatch hint to defer an impossible attempt. A matching live read
     // only wakes the full receipt, source and Clock verification path.
     internal bool IsObservedInitializerUnmatched(long progress)
+        => !ReadInitializationForDispatch().MatchesPendingProgress(progress);
+
+    internal NativePlaybackStockSourceHub.InitializationInformation ReadInitializationForDispatch()
     {
         VerifyOperationLease();
-        return _owner.IsObservedInitializerUnmatched(progress);
+        return _owner.ReadInitializationForDispatch();
     }
 
     internal NativeRuntime.RootHandle RetainOperationInitializationEnumerator(NativeRuntime api, NativePlaybackSourceObservation observation)
