@@ -55,6 +55,8 @@ Get-ChildItem -LiteralPath ./exported-host -Filter 'events-*.jsonl' |
 
 For a startup stage lasting at least 100 ms, `Playback startup detail` reports milliseconds and the number of complete executable-image checks performed on that thread in each step. `Slow adapter phase` reports the enclosing maintenance duration. The two measurements overlap. The elapsed time between publishing a command and receiving its reply is a separate measurement.
 
+`Playback startup V5` counts full publication verifications during the same capture or adoption. Its `nativeCallMs` measures time inside the native verifier, including repeated calls if it reports busy. Managed checks and the sleep between busy retries are outside that timer. Compare elapsed time alongside counts using the same chart and probe switches.
+
 ## Mailbox location and contract
 
 For `GameDirectory` `<game>`, the actual directory derived by `ToolboxHost` and `StoragePaths.PluginDirectory` is:
