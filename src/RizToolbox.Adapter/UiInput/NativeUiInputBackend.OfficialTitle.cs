@@ -129,10 +129,6 @@ internal sealed partial class NativeUiInputBackend
         }
         var trigger = StockProbeMethod(starts, "TriggerGameStart", "System.Void", Array.Empty<string>(), 0x3e7260, 0x60,
             "6b2227e36a769696251e7adad50ae3e680be13eac2356e974997f683d14fd1ce");
-        _ = StockProbeMethod(transitionClass, "StartNextScenePrepared", "System.Void", new[] { "System.Single" }, 0x401fb0, 0x60,
-            "fa681242d3e71b2a8cae12c479b019242fc4f6ead1146ace33f21454ce3462a6");
-        _ = StockProbeMethod(Core("UnityEngine.Events", "UnityEvent"), "Invoke", "System.Void", Array.Empty<string>(), 0x15642e0, 0x280,
-            "042b18fd63a88c541ffab02cd1f0c660f8c18eb1e7369f6603c1402f876629fa");
         GuardInput();
         Ready();
         if (_api.ReadStatic<IntPtr>(managerClass, "Instance") != manager.Target || _api.Read<IntPtr>(manager.Target, "sceneManager") != transition.Target
@@ -147,6 +143,8 @@ internal sealed partial class NativeUiInputBackend
             using var list = HoldOfficialObject(_api.Read<IntPtr>(invokables.Target, field), "title invokable list", type);
             if (_api.Read<int>(list.Target, "_size") != 0) throw BadTitleListeners();
         }
+        // The stock trigger dispatches through UnityEvent.Invoke, where the
+        // process-owned listener observer must continue to receive stock calls.
         _api.Invoke(trigger, start.Target);
 
         bool MatchObject(IntPtr pointer, string cls, string owner)

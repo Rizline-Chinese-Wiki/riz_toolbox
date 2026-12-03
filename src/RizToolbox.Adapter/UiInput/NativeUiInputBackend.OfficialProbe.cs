@@ -63,6 +63,8 @@ internal sealed partial class NativeUiInputBackend
         && value.StartsWith("chart.", StringComparison.Ordinal) && value.EndsWith(".EZ", StringComparison.Ordinal)
         && value.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.' or '-');
 
+    // Verify the game entry the probe calls. Its own downstream calls stay on
+    // the live game route, which may include framework-owned observation hooks.
     private IntPtr StockProbeMethod(IntPtr cls, string method, string returns, string[] parameters, int rva, int length, string sha)
     {
         var module = GameplayClockNativeProfile.RequireMappedModule();
@@ -111,10 +113,6 @@ internal sealed partial class NativeUiInputBackend
             throw UnavailableOfficialChart("The stock LevelList action is hidden.");
         var click = StockProbeMethod(cls, "OnButtonClick", "System.Void", parameters, 0x3f0790, 0x50,
             "9f300bd1e99e21b37c350d17618c0192c0e529e7317065da2cb2f7ed7aa0d4aa");
-        _ = StockProbeMethod(cls, "OnClickMainPageButton", "System.Void", parameters, 0x3f0870, 0x260,
-            "4375ca728b88d4823a39ffd7a6dab1cfa8ef7b7d912558ba7c21466f075cec33");
-        _ = StockProbeMethod(cls, "SetSelectedButton", "System.Void", new[] { "System.Int32", "System.Boolean", "System.Boolean" },
-            0x3f10e0, 0x270, "ced1b80c2f431e22e5d3ebe6178ec3880d8562b54eaf48410e132d45635a6e96");
         using var again = Menu();
         if (NavigationReason() is not null || again.Target != menu.Target || _api.Read<bool>(menu.Target, "_onPredicate")
             || _api.Read<IntPtr>(menu.Target, "mainPageButtons") != choices.Target
@@ -182,9 +180,6 @@ internal sealed partial class NativeUiInputBackend
                 "f484fa8ba0bd3e8d16523aefdaa16a1162c8f0b2375f262f5088e201449eef33")
             : StockProbeMethod(metadata.Card, "SetChartIndex", "System.Void", parameters, 0x3a6740, 0x170,
                 "f841da1f4c3f57521e9c1e79144f5283c2d0c4b76f27f8dbb4a9232a56da5418");
-        if (matchLevel == current)
-            _ = StockProbeMethod(metadata.Loop, "ChangeChartIndex", "System.Boolean", parameters, 0x3bd500, 0x170,
-                "6f12884b01fff7fb70566080361d487321699fefb06b8f37e33e169830a63dd6");
         Ready();
         if (_api.Read<IntPtr>(loop.Target, "levels") != levels.Target || _api.Read<int>(levels.Target, "_version") != version
             || _api.Read<int>(levels.Target, "_size") != size || _api.Read<int>(loop.Target, "targetIndex") != index
