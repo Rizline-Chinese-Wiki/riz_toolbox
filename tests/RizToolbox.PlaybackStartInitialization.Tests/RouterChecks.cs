@@ -81,7 +81,50 @@ internal static partial class StartChecks
                     "Actual routed Start original failed: " + router.LastFailure);
                 return raw;
             }
-            Pause(); session = router.PreparePausedClock(); Check(session.TryArm(), "First final Clock did not arm."); finalClock = session.Clock;
+            Pause();
+            var beforePreparation = group.ReadOperationDiagnostics();
+            var beforePreparationPitch = api.RootedPitchReads;
+            var beforePreparationDsp = api.RootedDspReads;
+            var prepareTimer = System.Diagnostics.Stopwatch.StartNew();
+            session = router.PreparePausedClock();
+            prepareTimer.Stop();
+            var afterPreparation = group.ReadOperationDiagnostics();
+            var prepareMilliseconds = prepareTimer.Elapsed.TotalMilliseconds;
+            var preparePitchReads = api.RootedPitchReads - beforePreparationPitch;
+            var prepareDspReads = api.RootedDspReads - beforePreparationDsp;
+            if (mode == "router-busy")
+            {
+                var originalPitch = Marshal.ReadInt32(api.GameplaySource, 16);
+                Marshal.WriteInt32(api.GameplaySource, 16, BitConverter.SingleToInt32Bits(1.25f));
+                try
+                {
+                    Refuse(() => session.TryArm(), "A changed native Pause readback armed its still-dormant Clock.");
+                    Check(!group.GetTimeLease.ReadCurrent().Active, "The mismatched paused pitch activated the native Clock.");
+                }
+                finally { Marshal.WriteInt32(api.GameplaySource, 16, originalPitch); }
+            }
+            var beforeArm = group.ReadOperationDiagnostics();
+            var beforeArmPitch = api.RootedPitchReads;
+            var beforeArmDsp = api.RootedDspReads;
+            var armTimer = System.Diagnostics.Stopwatch.StartNew();
+            var armed = session.TryArm();
+            armTimer.Stop();
+            var afterArm = group.ReadOperationDiagnostics();
+            Check(armed, "First final Clock did not arm.");
+            finalClock = session.Clock;
+            Console.WriteLine("FirstPausePreparation " + JsonSerializer.Serialize(new
+            {
+                prepareMilliseconds,
+                armMilliseconds = armTimer.Elapsed.TotalMilliseconds,
+                prepareGroupAudits = afterPreparation.FullAudits - beforePreparation.FullAudits,
+                armGroupAudits = afterArm.FullAudits - beforeArm.FullAudits,
+                prepareSourceChecks = afterPreparation.SourceChecks - beforePreparation.SourceChecks,
+                armSourceChecks = afterArm.SourceChecks - beforeArm.SourceChecks,
+                preparePitchReads,
+                prepareDspReads,
+                armPitchReads = api.RootedPitchReads - beforeArmPitch,
+                armDspReads = api.RootedDspReads - beforeArmDsp
+            }));
             if (mode == "router-missing-successor-start")
             {
                 state.ControllerUnavailable();
