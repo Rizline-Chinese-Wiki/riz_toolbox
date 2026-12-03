@@ -421,9 +421,13 @@ internal sealed partial class ExactHookBroker
         retained = RetainObservations(sinks, instance, retained);
         Interlocked.Increment(ref entry.OriginalCalls);
         var completed = false;
+        var priorAppear = _rendererAppearOriginal;
+        var changesAppear = priorAppear is not null || entry.RendererAppearObservation;
+        if (changesAppear) _rendererAppearOriginal = entry.RendererAppearObservation ? entry : null;
         try { original(instance, method); completed = true; } // Outside every managed catch. Exactly one call per native entry.
         finally
         {
+            if (changesAppear) _rendererAppearOriginal = priorAppear;
             try
             {
                 // Read direct postconditions before ordinary after observers can mutate the game again.

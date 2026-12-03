@@ -69,7 +69,23 @@ internal sealed partial class NativeJudgementBackend
                     VerifyConflict();
                     var observed = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool, completionTween,
                         (watch, broker) => AttachCompletion(watch, broker, completionTween, second.Siblings), out var completionFailure);
-                    evidence = evidence with { SubsequentChildReturn = observed, TweenCompletionObservationFailure = completionFailure };
+                    if (observed?.PlanBorrow is { } acquired)
+                    {
+                        var noteOrdinal = Array.IndexOf(_noteRefs, acquired.Note);
+                        var note = noteOrdinal < 0 ? null : ReadRendererNote(noteOrdinal);
+                        if (acquired.Plan != conflict.Plan.Reference || acquired.Parent != conflict.Plan.TargetParent
+                            || note is null || note.Array != acquired.RendererArray || (uint)acquired.Slot >= note.Plans.Count
+                            || note.Plans[acquired.Slot] != acquired.Plan)
+                            observed = observed with { PlanBorrow = null };
+                    }
+                    var window = _owner._rendererBorrowWindow;
+                    evidence = evidence with
+                    {
+                        SubsequentChildReturn = observed,
+                        TweenCompletionObservationFailure = completionFailure,
+                        AppearObservationFailure = window is { Closed: false } && window.Run.RunId == _run.RunId
+                            && window.Run.SceneGeneration == _run.SceneGeneration ? window.AppearUnavailable : null
+                    };
                 }
             }
             catch (Exception error) { evidence = evidence with { ChildReturnObservationFailure = error.Message }; }
