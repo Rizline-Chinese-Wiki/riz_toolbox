@@ -87,6 +87,7 @@ internal static partial class SourceGroupChecks
             var nativeRoles = new[] { NativePlaybackSourceRole.LowerSetPitch, NativePlaybackSourceRole.EngineSetPitch,
                 NativePlaybackSourceRole.LowerSetTime };
             var nativeCommits = new List<SourcePreparationAudit>();
+            long armImageAudits = 0;
             PlaybackSourceGroupLease? lease;
             do
             {
@@ -94,6 +95,7 @@ internal static partial class SourceGroupChecks
                 var before = ReadGeneration();
                 var images = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
                 lease = pending.CommitNext();
+                if (lease is not null) armImageAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images;
                 var committedNow = broker.ReadActualPlaybackDobbyCallCounts().Committed;
                 if (lease is null)
                     Check(committedNow == committedBefore + 1 && !group.IsActive
@@ -109,6 +111,8 @@ internal static partial class SourceGroupChecks
                         NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images));
                 }
             } while (lease is null);
+            // This fixed two-image fixture needed 536 full image checks with independent Stop caller lookups.
+            Check(armImageAudits <= 451, $"The final arm step repeated a full image audit batch: {armImageAudits}.");
             Check(nativeCommits.Count == nativeRoles.Length, "Every native-family commit must finish before the final wrapper/arm frame.");
             using (lease)
             {
@@ -119,7 +123,7 @@ internal static partial class SourceGroupChecks
             }
             Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks,
                 sourceSteps = measurements.Count, fullImageAudits = measurements.Sum(value => value.FullImageAudits), measurements,
-                nativeCommits, actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
+                nativeCommits, armImageAudits, actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
             return 0;
         }
 
