@@ -12,7 +12,16 @@ New-Item -ItemType Directory -Path $toolsDir -Force | Out-Null
 if (-not (Test-Path -LiteralPath $archive)) {
     $partial = $archive + '.' + [Guid]::NewGuid().ToString('N') + '.partial'
     try {
-        Invoke-WebRequest -Uri $lock.bepinex.url -OutFile $partial
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Invoke-WebRequest -Uri $lock.bepinex.url -OutFile $partial
+                break
+            } catch {
+                if ($attempt -eq 3) { throw }
+                Write-Warning "Dependency download failed on attempt $attempt. Retrying."
+                Start-Sleep -Seconds $attempt
+            }
+        }
         if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $lock.bepinex.sha256) { throw 'Downloaded dependency archive hash mismatch.' }
         Move-Item -LiteralPath $partial -Destination $archive
     } finally { if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial } }
