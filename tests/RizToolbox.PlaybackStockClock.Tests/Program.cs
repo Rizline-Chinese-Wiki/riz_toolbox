@@ -105,7 +105,33 @@ internal static class StockClockChecks
             }
             Marshal.WriteInt32(api.GameplaySource,48,1);Call(NativePlaybackSourceRole.Pause);
             Check(getTime(api.GameplayPlayer,targets.GetTime.MethodInfo)==3&&readerCalls==0,"Unpublished original was not forwarded exactly.");
+            if (mode == "prepare-audit-source-loss")
+            {
+                var lostDuringSample = false;
+                api.DuringRootedPitchRead = () =>
+                {
+                    if (lostDuringSample) return;
+                    lostDuringSample = true;
+                    state.ControllerUnavailable();
+                };
+                try { Reject(() => router.PreparePausedClock(), "Withdrawal during the live Pause sample admitted a Clock."); }
+                finally { api.DuringRootedPitchRead = null; }
+                Check(lostDuringSample && !group.GetTimeLease.ReadHealth().AuthorityActive && readerCalls == 0,
+                    "The test did not withdraw the actual source during preparation, or published authority afterward.");
+                router.Dispose();
+                router.PumpCompleted();
+                Check(router.RootsReleased && api.ActiveRoots == 0, "Lost preparation retained the old roots.");
+                group.Dispose();
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks }));
+                return 0;
+            }
+            var beforePreparation = group.ReadOperationDiagnostics();
+            var beforePreparationImages = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+            var prepareTimer = System.Diagnostics.Stopwatch.StartNew();
             session=router.PreparePausedClock();
+            prepareTimer.Stop();
+            var preparationAudits = group.ReadOperationDiagnostics().FullAudits - beforePreparation.FullAudits;
+            var preparationImages = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - beforePreparationImages;
             Check(!group.GetTimeLease.ReadHealth().AuthorityActive&&group.GetTimeLease.ReadCurrent().Authority?.Revision==1,
                 "Dormant initial policy was activated during construction.");
             Reject(()=>{_=session.Clock;},"A dormant session publicly exposed its final Clock.");
@@ -113,6 +139,18 @@ internal static class StockClockChecks
             Check(getTime(api.GameplayPlayer,targets.GetTime.MethodInfo)==3&&readerCalls==0&&api.RootedDspReads==dspReads,
                 "Dormant native entry called an unassigned Clock/source reader.");
             Reject(()=>Clone(session).TryArm(),"A copied session armed a native publication.");
+            if (mode == "prepare-audit")
+            {
+                Check(preparationAudits is > 0 and <= 5 && preparationImages is > 0 and <= 225,
+                    "Selecting the Pause receipt repeated a full authority audit before its own verified read.");
+                router.Dispose();
+                router.PumpCompleted();
+                Check(router.RootsReleased && api.ActiveRoots == 0, "The dormant preparation leaked owned native roots.");
+                group.Dispose();
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks,
+                    preparationAudits, preparationImages, milliseconds = prepareTimer.Elapsed.TotalMilliseconds }));
+                return 0;
+            }
             if (mode is "staged-first-pause" or "staged-first-pause-run-loss")
             {
                 var preparation = new NativePlaybackStockRateHost.FirstPausedClockPreparation(router, session, run, group);
