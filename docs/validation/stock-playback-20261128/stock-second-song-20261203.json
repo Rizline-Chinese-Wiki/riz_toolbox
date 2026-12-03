@@ -1,0 +1,116 @@
+{
+  "pid": 16168,
+  "runId": "0bb2790efb46425b99115a9d040f9e79",
+  "predecessor": "b09c5a36a45d4387a91196036a89e12c",
+  "chartId": "chart.Gleam.Uske.0.EZ",
+  "warnings": [
+    "2026-12-03T01:09:17.1411895+00:00 [Warning] Playback transition unavailable for run 0bb2790efb46425b99115a9d040f9e79. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=b09c5a36a45d4387a91196036a89e12c, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The independently read native DSP clock regressed or became nonfinite., freshAdoptionRegistered=True, freshHostEnded=False, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False. ",
+    "2026-12-03T01:09:26.6150142+00:00 [Warning] Playback transition unavailable for run 0bb2790efb46425b99115a9d040f9e79. dispatch=pending-observed-initializer, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=b09c5a36a45d4387a91196036a89e12c, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The independently read native DSP clock regressed or became nonfinite., freshAdoptionRegistered=True, freshHostEnded=False, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False. "
+  ],
+  "slowPlaybackMaintenance": [
+    {
+      "hostTick": 43009,
+      "elapsedMs": 7702.7,
+      "allocatedBytes": 35783592
+    },
+    {
+      "hostTick": 43011,
+      "elapsedMs": 7626.4,
+      "allocatedBytes": 35783592
+    },
+    {
+      "hostTick": 43013,
+      "elapsedMs": 7548.6,
+      "allocatedBytes": 35759256
+    },
+    {
+      "hostTick": 43015,
+      "elapsedMs": 7596.4,
+      "allocatedBytes": 35783592
+    },
+    {
+      "hostTick": 43017,
+      "elapsedMs": 7620.1,
+      "allocatedBytes": 35759256
+    },
+    {
+      "hostTick": 43019,
+      "elapsedMs": 8081.0,
+      "allocatedBytes": 35783592
+    }
+  ],
+  "mainThreadStackExcerpt": [
+    "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.NativeEngineTransportFirstInstall.RetryBusy(class System.Func`1<unsigned int32>)",
+    "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.NativeEngineTransportFirstInstall.VerifyReady()",
+    "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.NativeEngineTransportFirstInstall.ComposeVerifiedPlaybackWindows(int,class System.String,unsigned int32,unsigned int8[])",
+    "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.PlaybackSourceGroupLease.ReadInitialization()",
+    "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativePlaybackStockClockRouter+ObservedInitialization.TryComplete(class PlaybackRunAssociation)",
+    "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativePlaybackStockRateHost.Pump(bool)"
+  ],
+  "operations": [
+    {
+      "action": "Pause",
+      "supported": true,
+      "ready": true,
+      "error": null
+    },
+    {
+      "action": "Resume",
+      "supported": true,
+      "ready": false,
+      "error": {
+        "code": 19,
+        "message": "Resume/Retry requires the live paused, non-ending pause UI.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/3/Resume",
+        "retryable": false,
+        "knownCode": 19
+      }
+    },
+    {
+      "action": "Retry",
+      "supported": true,
+      "ready": false,
+      "error": {
+        "code": 19,
+        "message": "Resume/Retry requires the live paused, non-ending pause UI.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/3/Retry",
+        "retryable": false,
+        "knownCode": 19
+      }
+    },
+    {
+      "action": "Skip",
+      "supported": true,
+      "ready": true,
+      "error": null
+    },
+    {
+      "action": "SetSpeed",
+      "supported": false,
+      "ready": null,
+      "error": {
+        "code": 18,
+        "message": "No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/SetSpeed",
+        "retryable": false,
+        "knownCode": 18
+      }
+    },
+    {
+      "action": "Seek",
+      "supported": false,
+      "ready": null,
+      "error": {
+        "code": 18,
+        "message": "No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/Seek",
+        "retryable": false,
+        "knownCode": 18
+      }
+    }
+  ]
+}
