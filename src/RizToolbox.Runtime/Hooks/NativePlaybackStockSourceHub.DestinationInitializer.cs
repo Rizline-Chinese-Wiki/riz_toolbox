@@ -107,18 +107,20 @@ internal sealed partial class NativePlaybackStockSourceHub
         var candidate = new DestinationInitializerRegistration(this, group, api, channel, late);
         Volatile.Write(ref _destinationInitializer, candidate);
         var bound = false;
+        string? failure = null;
         try
         {
             candidate.Retain(rootedProgress, rootedExpectedResource, expectedAudioClip, rootedExpectedAsset);
             verifyMember();
             bound = candidate.Bind(channel.Slot, start.MethodInfo);
         }
-        catch (Exception) { /* Optional registration cannot replace the caller's original. */ }
+        catch (Exception error) { failure = error.Message; }
         finally { candidate.FinishPreparing(); }
         if (!bound || candidate.RetirementRequested)
         {
             candidate.TryRetire();
-            unavailableReason = "The exact destination graph or native owner refused initializer registration.";
+            unavailableReason = "The exact destination graph or native owner refused initializer registration."
+                + (failure is null ? "" : " " + failure);
             return false;
         }
         registration = candidate;
@@ -203,12 +205,21 @@ internal sealed partial class NativePlaybackStockSourceHub
             var progress = _progress!.Target;
             var audioSource = _audioSource!.Target;
             var resource = _resourceReference!.Target;
-            _nativeMayBorrow = true;
-            var result = IsLate
-                ? _owner._bindLateDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method, progress, audioSource,
-                    resource, _assetField!.DeclaringClass, _asset!.Target, _assetField.FieldClass, out _receipt)
-                : _owner._bindDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method,
-                    progress, audioSource, resource, _expectedClip!.Target, out _receipt);
+            int result;
+            if (IsLate)
+            {
+                var asset = _asset!.Target;
+                _nativeMayBorrow = true;
+                result = _owner._bindLateDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method, progress, audioSource,
+                    resource, _assetField!.DeclaringClass, asset, _assetField.FieldClass, out _receipt);
+            }
+            else
+            {
+                var clip = _expectedClip!.Target;
+                _nativeMayBorrow = true;
+                result = _owner._bindDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method,
+                    progress, audioSource, resource, clip, out _receipt);
+            }
             if (result == 0 && _receipt == IntPtr.Zero) _nativeMayBorrow = false;
             if (_receipt == IntPtr.Zero) return false;
             _watch = new ProgressWatch(_owner, this, _progress, progress, _owner._progressWatchClass,
