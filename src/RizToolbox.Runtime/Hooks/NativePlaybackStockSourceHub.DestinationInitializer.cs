@@ -275,10 +275,12 @@ internal sealed partial class NativePlaybackStockSourceHub
             _retiring = true;
             try
             {
-                if (_resourceTicket is not null && !_resourceTicket.TryRetire()) return false;
+                // A live phase-six handoff refuses watch retirement. Retiring
+                // its resource ticket first would invalidate that native phase.
                 if (_nativeMayBorrow && (_receipt == IntPtr.Zero || _watch is null
                     || !_owner._progressWatches.Contains(_watch) || !_owner.TryRetireProgressWatch(this))) return false;
                 _nativeMayBorrow = false;
+                if (_resourceTicket is not null && !_resourceTicket.TryRetire()) return false;
                 try { ReleaseRoots(); }
                 catch (Exception) { _releaseUnknown = true; return false; }
                 _released = true;
