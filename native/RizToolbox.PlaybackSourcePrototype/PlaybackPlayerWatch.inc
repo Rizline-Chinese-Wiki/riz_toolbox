@@ -118,15 +118,6 @@ void CommitPlayerWatchLocked(Owner* owner) {
 }
 std::uint32_t __cdecl RtPlaybackPlayerWatchVersion() { return 2; }
 std::uint32_t __cdecl RtPlaybackStockStopVersion() { return 1; }
-namespace {
-bool DirectStopCallMatches(void* rawCaller, void* target) {
-    __try {
-        const auto* caller = static_cast<const unsigned char*>(rawCaller);
-        return caller && target && caller[-5] == 0xe8
-            && caller + *reinterpret_cast<const std::int32_t*>(caller - 4) == target;
-    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-}
 int __cdecl RtPlaybackSourceConfigureStockStop(void* raw, void* replayCaller, void* resumeCaller,
     void* replayMethod, void* resumeMethod) {
     auto* owner = FindOwner(raw);
@@ -145,8 +136,8 @@ int __cdecl RtPlaybackSourceConfigureStockStop(void* raw, void* replayCaller, vo
         && !owner->StockStopCallers[0] && !owner->StockStopCallers[1]
         && owner->WatchClass && owner->WatchAudioClass && replayCount == 1 && resumeCount == 1 && stopCount == 1
         && replay && resume && stop && replay->Kind == RtSourceSingle1 && resume->Kind == RtSourceSingle1
-        && stop->Kind == RtSourceVoid0 && DirectStopCallMatches(replayCaller, stop->Target)
-        && DirectStopCallMatches(resumeCaller, stop->Target);
+        && stop->Kind == RtSourceVoid0 && DirectRelativeCallMatches(replayCaller, stop->Target)
+        && DirectRelativeCallMatches(resumeCaller, stop->Target);
     if (valid) {
         owner->StockStopCallers[0] = reinterpret_cast<std::uint64_t>(replayCaller);
         owner->StockStopCallers[1] = reinterpret_cast<std::uint64_t>(resumeCaller);

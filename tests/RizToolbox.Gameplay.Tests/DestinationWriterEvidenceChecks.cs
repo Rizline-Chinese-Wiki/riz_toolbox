@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Calls = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationCallEvidence;
 using CallRow = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationCallRow;
 using Evidence = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterEvidence;
+using Resume = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationResumeEvidence;
 using Row = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterRow;
 
 internal static class DestinationWriterEvidenceChecks
@@ -44,6 +45,19 @@ internal static class DestinationWriterEvidenceChecks
             if (!text.Contains("[seq=18,") || !text.Contains("caller=none") || text.Contains("[seq=19,")
                 || calls.Describe(1) != string.Empty)
                 throw new Exception("The caller projection read a foreign initializer or an out-of-count row.");
+        }),
+        ("destination Resume projection preserves the original call window for the same initializer", () =>
+        {
+            var evidence = Resume.Create();
+            if (evidence.Size != Marshal.SizeOf<Resume>() || evidence.Size != 96
+                || Marshal.OffsetOf<Resume>(nameof(Resume.EntryWriter)).ToInt32() != 48)
+                throw new Exception("Destination Resume wire layout drifted.");
+            evidence.InitializerOrdinal = 2;
+            evidence.EntrySequence = 36; evidence.ExitSequence = 43;
+            evidence.EntryWriter = 6; evidence.ExitWriter = 8;
+            var text = evidence.Describe(2);
+            if (!text.Contains("seq=(36,43]") || !text.Contains("writer=6->8") || evidence.Describe(1) != string.Empty)
+                throw new Exception("The Resume original window lost its initializer identity or bounds.");
         })
     };
 }

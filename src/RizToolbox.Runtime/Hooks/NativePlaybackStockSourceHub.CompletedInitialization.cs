@@ -9,11 +9,23 @@ internal sealed partial class NativePlaybackStockSourceHub
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerWithCallsNative(
         IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence,
         ref DestinationCallEvidence calls);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerWithResumeNative(
+        IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence,
+        ref DestinationCallEvidence calls, ref DestinationResumeEvidence resume);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConfigureDestinationResumeNative(IntPtr owner, IntPtr caller);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint VerifyCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt, uint phase, ref InitializationInformation information);
     private readonly Dictionary<IntPtr, CompletedInitializationReceipt> _completedInitializers = new();
+    private bool _destinationResumeConfigured;
+
+    internal void ConfigureDestinationResumeObservation(IntPtr caller)
+    {
+        VerifyThread();
+        if (NativeLibrary.TryGetExport(_library, "RtPlaybackSourceConfigureDestinationResumeObservationV1", out var configure))
+            _destinationResumeConfigured = Marshal.GetDelegateForFunctionPointer<ConfigureDestinationResumeNative>(configure)(_owner, caller) == 1;
+    }
 
     internal CompletedInitializationReceipt CaptureCompletedInitializer(NativeRuntime.RootHandle progress)
         => TryCaptureCompletedInitializer(progress)
@@ -27,10 +39,18 @@ internal sealed partial class NativePlaybackStockSourceHub
         var target = progress.Target;
         var evidence = DestinationWriterEvidence.Create();
         var calls = DestinationCallEvidence.Create();
-        var result = NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV4", out var withCalls)
-            ? Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithCallsNative>(withCalls)(
-                _owner, target, out var pointer, out var reason, ref evidence, ref calls)
-            : Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializerV3")(
+        var resume = DestinationResumeEvidence.Create();
+        IntPtr pointer, reason;
+        uint result;
+        var hasResume = NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV5", out var withResume);
+        if (hasResume)
+            result = Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithResumeNative>(withResume)(
+                _owner, target, out pointer, out reason, ref evidence, ref calls, ref resume);
+        else if (NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV4", out var withCalls))
+            result = Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithCallsNative>(withCalls)(
+                _owner, target, out pointer, out reason, ref evidence, ref calls);
+        else
+            result = Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializerV3")(
                 _owner, target, out pointer, out reason, ref evidence);
         if (result == 8 && pointer == IntPtr.Zero && progress.Target == target) return null;
         if (result != 0 || pointer == IntPtr.Zero || progress.Target != target)
@@ -38,6 +58,12 @@ internal sealed partial class NativePlaybackStockSourceHub
             var check = reason == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(reason);
             var detail = check is null ? string.Empty : $" ({check})";
             var history = check == "writer-fence" ? evidence.Describe() + calls.Describe(evidence.InitializerOrdinal) : string.Empty;
+            if (hasResume && check is ("writer-fence" or "scheduling-fence" or "source-fence"))
+            {
+                var observation = resume.Describe(evidence.InitializerOrdinal);
+                history += observation.Length > 0 ? observation : _destinationResumeConfigured
+                    ? " No matching destination Resume original." : " Destination Resume observation unavailable.";
+            }
             throw new UnsupportedSignatureException($"The actual completed initializer did not bind this rooted Progress: {result}{detail}.{history}");
         }
         if (_completedInitializers.TryGetValue(pointer, out var existing))
