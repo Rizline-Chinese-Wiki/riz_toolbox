@@ -1,0 +1,69 @@
+{
+  "source": "114218fe899f9e49e05273bbde2a5250af5feb11",
+  "controlInterface": "CLI",
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "run": "5ba48abc569f43738447aa8f891f71f6",
+      "session": "9cd9dc10a3944559a9322cf8de04f7c6",
+      "cliNonce": "12109b7bae1545b69912531264585d2a",
+      "runStartedUtc": "2026-12-03T10:29:03.3598128+00:00",
+      "cliObservedUtc": "2026-12-03T10:29:24.2725179+00:00",
+      "rateReadbacks": [
+        {
+          "utc": "2026-12-03T10:30:07.9827567+00:00",
+          "confirmedRate": 0.75
+        },
+        {
+          "utc": "2026-12-03T10:30:41.5522943+00:00",
+          "confirmedRate": 1
+        }
+      ],
+      "stockResult": "Failed",
+      "runningClockMeasurements": [
+        {
+          "requestedRate": 0.75,
+          "dspSeconds": 17.49333333333334,
+          "measuredRate": 0.7499999389415831,
+          "mediaStartSeconds": 24.177410125732422,
+          "mediaEndSeconds": 37.29740905761719,
+          "clockRevision": 3,
+          "samples": 7
+        },
+        {
+          "requestedRate": 1.0,
+          "dspSeconds": 5.503999999999962,
+          "measuredRate": 0.9999996007875023,
+          "mediaStartSeconds": 40.196067810058594,
+          "mediaEndSeconds": 45.70006561279297,
+          "clockRevision": 6,
+          "samples": 3
+        }
+      ]
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "run": "9b9927e24dd2438a9aabf8894b16ff1c",
+      "session": "9cd9dc10a3944559a9322cf8de04f7c6",
+      "cliNonce": "40a6b91177414d5aba93e0b0b4f1ed67",
+      "runStartedUtc": "2026-12-03T10:32:14.1394082+00:00",
+      "cliObservedUtc": "2026-12-03T10:32:54.613523+00:00",
+      "rateReadbacks": [
+        {
+          "utc": "2026-12-03T10:35:52.8482747+00:00",
+          "confirmedRate": 0.75
+        },
+        {
+          "utc": "2026-12-03T10:37:27.4240398+00:00",
+          "confirmedRate": 1
+        }
+      ],
+      "runningClockMeasurements": [],
+      "stockResult": null,
+      "observation": "The game returned to Paused after both Resume commands. No continuous playing window or final result observed."
+    }
+  ],
+  "seekTested": false,
+  "restoredAtUtc": "2026-12-03T10:38:12.5442657+00:00",
+  "restoredFileCount": 9
+}

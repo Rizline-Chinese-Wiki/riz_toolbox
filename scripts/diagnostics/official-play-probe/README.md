@@ -30,3 +30,7 @@ py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochi
 连续测试两首时，等第一首出现结算页，再用同一条命令传第二首的谱面 ID。探针核对已结束的上一局，调用原版返回动作。状态进入 `leaving-result` 后，只有实际切换到新的 `LevelList` 才开始选下一首。第二首成功回执包含新的 `RunId`。
 
 标题路由的离线资源证据来自 `Rizline_Data/level1`，SHA-256 `08312bc6a24bfc83c5ce94fdde9d30f67621d3cff738dc1c4c0e5500ec156748`。组件路径 ID 134 指向 Button 路径 ID 147 和标题进度组件 ID 84，Button 依序包含 13 个持久监听。`StartNextScenePrepared(float)` 使用已准备的目标，并保留其余的转场、动画与输入处理。离线回归验证命令状态机，实机还需确认现场实例通过校验。
+
+## Steam 实测
+
+同一进程用两条命令先后开局《Pastel Lines》EASY 和《Gleam》EASY。第一条从标题发起，第二条从第一局结算页发起。两次均收到与目标谱面相符的游戏开局事件，RunId 各自独立。首曲测得约 0.75 倍，恢复后约 1 倍。第二首两档倍率写入与读回成功，但游戏恢复后又暂停，未取得连续播放样本。本次未测试跳转。[同会话验收记录](../../../docs/validation/stock-playback-20261128/official-cli-two-runs-20261203.json)
