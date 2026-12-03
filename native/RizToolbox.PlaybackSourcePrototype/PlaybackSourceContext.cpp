@@ -64,6 +64,8 @@ struct Owner {
     void* WatchProgressClass; void* WatchStartClass;
     std::uint64_t ProgressWatchOrdinal;
     RtPlaybackDestinationStartInfoV1 DestinationStart;
+    RtPlaybackDestinationClipObservationV1 DestinationClip;
+    std::uint64_t DestinationClipStartSource;
     std::uint64_t DestinationStartOrdinal;
     void* DestinationStartMethod;
     volatile LONG DestinationStartActive;
@@ -168,6 +170,7 @@ Slot slots[SlotCount]{};
 SRWLOCK configureLock = SRWLOCK_INIT;
 volatile LONG64 nextEpoch{}, nextToken{}, nextPlayObservation{};
 __declspec(thread) Scope* currentScope;
+__declspec(thread) Owner* currentDestinationStartOriginal;
 __declspec(thread) WriterReservation* currentWriter;
 volatile LONG64 writerNonce{};
 
@@ -183,6 +186,7 @@ void FaultLocked(Owner* owner) {
 bool PlayerWatchRelevantLocked(Owner* owner, void* self);
 bool StockStopRelevantLocked(Owner* owner, Slot* slot, void* self, void* method, void* caller);
 bool AudioWatchRelevantLocked(Owner* owner, void* self);
+bool PlayerClassMatches(std::uint64_t player, std::uint64_t cls);
 bool LegacyAudioRelevantLocked(Owner* owner, void* self);
 bool ProgressRelevantLocked(Owner* owner, void* self);
 bool StartProgressRelevantLocked(Owner* owner, void* self);
@@ -639,6 +643,18 @@ void InvalidateDestinationStartLocked(Owner* owner, RtPlaybackDestinationStartRe
     watch.Status = RtDestinationStartInvalid; watch.Reason = reason;
     InterlockedExchange(&owner->DestinationStartActive, 0);
 }
+void SampleDestinationClipBeforeLocked(Owner* owner, std::uint64_t progress) {
+    if (!owner->ResourceEnabled || !owner->StartClipCaller) return;
+    __try {
+        owner->DestinationClip.Resource = *reinterpret_cast<const std::uint64_t*>(progress + 0x30)
+            ? RtDestinationClipResourcePresent : RtDestinationClipResourceNull;
+        const auto source = *reinterpret_cast<const std::uint64_t*>(progress + 0x28);
+        if (PlayerClassMatches(source, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass)))
+            owner->DestinationClipStartSource = source;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        owner->DestinationClip.Resource = RtDestinationClipResourceUnreadable;
+    }
+}
 bool DestinationStartBeforeLocked(Owner* owner, void* self, void* method) {
     auto& watch = owner->DestinationStart;
     const auto address = reinterpret_cast<std::uint64_t>(self);
@@ -670,12 +686,56 @@ bool DestinationStartBeforeLocked(Owner* owner, void* self, void* method) {
         const auto state = *reinterpret_cast<const std::int32_t*>(bytes + 0x10);
         watch.Enumerator = address;
         watch.Events[watch.Count++] = {DestinationStartTick(), 0, state, RtDestinationStartPending, 0, 0};
+        if (watch.Count == 2 && state == 1) SampleDestinationClipBeforeLocked(owner, watch.Progress);
         owner->DestinationStartInCall = true;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         if (candidate) InvalidateDestinationStartLocked(owner, RtDestinationStartIdentity);
         return false;
     }
+}
+std::uint64_t BeginDestinationClip(Slot* slot, void* self, void* clip, void* method, void* caller) {
+    auto* owner = currentDestinationStartOriginal;
+    if (!owner || slot->Role != RtSourceSetClip || slot->OwnerValue != owner
+        || !owner->StartClipCaller || owner->StartClipCaller != reinterpret_cast<std::uint64_t>(caller)) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    const auto& watch = owner->DestinationStart;
+    auto& observed = owner->DestinationClip;
+    std::uint64_t registration = 0;
+    if (watch.Status == RtDestinationStartWatching && owner->DestinationStartInCall
+        && observed.Resource != RtDestinationClipResourceNotObserved && DestinationStartOwnerAvailable(owner)) {
+        if (observed.ChildCount == 0) {
+            observed.ChildCount = 1;
+            observed.ChildBeforeTick = DestinationStartTick();
+            if (owner->DestinationClipStartSource && reinterpret_cast<std::uint64_t>(self) == owner->DestinationClipStartSource
+                && PlayerClassMatches(owner->DestinationClipStartSource, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass)))
+                observed.ChildFlags |= RtDestinationClipSourceMatches;
+            if (!method) observed.ChildFlags |= RtDestinationClipMethodMatches;
+            if (PlayerClassMatches(reinterpret_cast<std::uint64_t>(clip), owner->UnityClipClass))
+                observed.ChildFlags |= RtDestinationClipClassMatches;
+            registration = watch.Registration;
+        } else observed.ChildCount = 2;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return registration;
+}
+void EndDestinationClip(Owner* owner, std::uint64_t registration, bool returned) {
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto& observed = owner->DestinationClip;
+    if (observed.Registration == registration && observed.ChildOutcome == RtDestinationStartPending) {
+        observed.ChildExitTick = DestinationStartTick();
+        observed.ChildOutcome = returned ? RtDestinationStartReturned : RtDestinationStartAbnormal;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+}
+std::uint8_t CallObservedDestinationStartOriginal(Slot* slot, void* self, void* method, std::uint64_t registration, bool ignored) {
+    const auto original = reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original);
+    auto* previous = currentDestinationStartOriginal;
+    if (!registration && !previous) return ignored ? ForwardIgnored(original, self, method) : original(self, method);
+    currentDestinationStartOriginal = registration ? slot->OwnerValue : nullptr;
+    __try {
+        return ignored ? ForwardIgnored(original, self, method) : original(self, method);
+    } __finally { currentDestinationStartOriginal = previous; }
 }
 std::uint64_t BeginDestinationStart(Slot* slot, void* self, void* method) {
     auto* owner = slot->OwnerValue;
@@ -815,18 +875,34 @@ template<unsigned N> __declspec(noinline) void __cdecl EntryDouble1(void* self, 
         Notify(&scope, RtSourceOriginalReturned);
     } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
 }
+void CallObservedRefOriginal(Slot* slot, void* self, void* value, void* method, void* caller, bool ignored) {
+    const auto original = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(slot->Original);
+    const auto registration = BeginDestinationClip(slot, self, value, method, caller);
+    __try {
+        if (ignored) ForwardIgnored(original, self, value, method);
+        else original(self, value, method);
+    } __finally {
+        if (registration) EndDestinationClip(slot->OwnerValue, registration, AbnormalTermination() == FALSE);
+    }
+}
 template<unsigned N> __declspec(noinline) void __cdecl EntryRef1(void* self, void* value, void* method) {
     Scope scope{}; auto* slot = &slots[N]; auto* caller = _ReturnAddress();
+    const auto original = reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(slot->Original);
     if (!Enter(slot, &scope, self, method, caller, reinterpret_cast<std::uint64_t>(value))) {
         // Ignored is a transparent call, not rejection of the actual original.
         if ((slot->Role == RtSourcePlayerConstructor || slot->Role == RtSourceProgressMusicPlayer || slot->Role == RtSourceProgressClip || AudioSourceRole(slot->Role))
-            && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1)
-            ForwardIgnored(reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(slot->Original), self, value, method);
+            && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1) {
+            if (currentDestinationStartOriginal && slot->Role == RtSourceSetClip)
+                CallObservedRefOriginal(slot, self, value, method, caller, true);
+            else ForwardIgnored(original, self, value, method);
+        }
         return;
     }
     __try {
         Notify(&scope, RtSourceBefore);
-        reinterpret_cast<void(__cdecl*)(void*, void*, void*)>(slot->Original)(self, value, method);
+        if (currentDestinationStartOriginal && slot->Role == RtSourceSetClip)
+            CallObservedRefOriginal(slot, self, value, method, caller, false);
+        else original(self, value, method);
         Notify(&scope, RtSourceOriginalReturned);
     } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
 }
@@ -902,12 +978,11 @@ template<unsigned N> __declspec(noinline) std::uint8_t __cdecl EntryBooleanRetur
     Scope scope{}; auto* slot = &slots[N]; auto* caller = _ReturnAddress();
     if (!Enter(slot, &scope, self, method, caller, 0)) {
         if (slot->Role != RtSourceProgressStartMoveNext || InterlockedCompareExchange(&slot->Configured, 0, 0) != 1) return 0;
-        const auto original = reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original);
         const auto registration = BeginDestinationStart(slot, self, method);
         // The foreign path keeps its original TLS masking and native unwind.
-        if (!registration) return ForwardIgnored(original, self, method);
+        if (!registration) return CallObservedDestinationStartOriginal(slot, self, method, 0, true);
         std::uint8_t raw = 0;
-        __try { raw = ForwardIgnored(original, self, method); }
+        __try { raw = CallObservedDestinationStartOriginal(slot, self, method, registration, true); }
         __finally { EndDestinationStart(slot->OwnerValue, registration, raw, AbnormalTermination() != FALSE); }
         return raw;
     }
@@ -916,7 +991,7 @@ template<unsigned N> __declspec(noinline) std::uint8_t __cdecl EntryBooleanRetur
     __try {
         Notify(&scope, RtSourceBefore);
         registration = BeginDestinationStart(slot, self, method);
-        raw = reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original)(self, method);
+        raw = CallObservedDestinationStartOriginal(slot, self, method, registration, false);
         if (registration) {
             const auto completed = registration;
             registration = 0;
@@ -1112,6 +1187,8 @@ int __cdecl RtPlaybackSourceArmDestinationStartV1(void* raw, std::uint64_t epoch
             rootedEnumeratorOrNull ? 1u : 0u, RtDestinationStartNoReason, epoch, ++owner->DestinationStartOrdinal,
             reinterpret_cast<std::uint64_t>(rootedProgress), reinterpret_cast<std::uint64_t>(rootedEnumeratorOrNull),
             DestinationStartTick(), {}};
+        owner->DestinationClip = {1, sizeof(owner->DestinationClip), 0, 0, 0, 0, epoch, watch.Registration, 0, 0};
+        owner->DestinationClipStartSource = 0;
         owner->DestinationStartMethod = expectedMethod;
         *registration = watch.Registration;
         InterlockedExchange(&owner->DestinationStartActive, 1);
@@ -1142,9 +1219,28 @@ int __cdecl RtPlaybackSourceDisarmDestinationStartV1(void* raw, std::uint64_t ep
     if (valid) {
         InterlockedExchange(&owner->DestinationStartActive, 0);
         owner->DestinationStart = {};
+        owner->DestinationClip = {};
+        owner->DestinationClipStartSource = 0;
         owner->DestinationStartMethod = nullptr;
     }
     ReleaseSRWLockExclusive(&owner->Lock);
+    return valid ? 1 : 0;
+}
+int __cdecl RtPlaybackSourceReadDestinationClipObservationV1(void* raw, std::uint64_t epoch,
+    std::uint64_t registration, RtPlaybackDestinationClipObservationV1* output) {
+    auto* owner = FindOwner(raw);
+    if (!owner || owner->Thread != GetCurrentThreadId() || !registration || !output) return 0;
+    __try { if (output->Version != 1 || output->Size != sizeof(*output)) return 0; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+    AcquireSRWLockShared(&owner->Lock);
+    const auto& observed = owner->DestinationClip;
+    bool valid = owner->Epoch == epoch && owner->DestinationStart.Registration == registration
+        && observed.OwnerEpoch == epoch && observed.Registration == registration;
+    if (valid) {
+        __try { *output = observed; }
+        __except (EXCEPTION_EXECUTE_HANDLER) { valid = false; }
+    }
+    ReleaseSRWLockShared(&owner->Lock);
     return valid ? 1 : 0;
 }
 int __cdecl RtPlaybackSourceMarkFault(void* raw, std::uint64_t epoch) {

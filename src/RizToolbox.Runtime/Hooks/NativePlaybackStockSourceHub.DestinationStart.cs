@@ -7,6 +7,10 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal enum DestinationStartStatus : uint { Watching = 1, Complete, Invalid }
     internal enum DestinationStartOutcome : uint { Pending, Returned, Abnormal }
     internal enum DestinationStartReason : uint { None, Identity, Reentry, Abnormal, OwnerUnavailable }
+    internal enum DestinationClipResource : uint { NotObserved, Null, Present, Unreadable }
+
+    [Flags]
+    internal enum DestinationClipChildFlags : uint { None = 0, SourceMatches = 1, MethodMatches = 2, ClipClassMatches = 4 }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
     internal struct DestinationStartEvent
@@ -49,6 +53,44 @@ internal sealed partial class NativePlaybackStockSourceHub
         }
     }
 
+    [StructLayout(LayoutKind.Sequential, Pack = 8)]
+    internal struct DestinationClipObservation
+    {
+        internal uint Version, Size;
+        internal DestinationClipResource Resource;
+        internal uint ChildCount;
+        internal DestinationClipChildFlags ChildFlags;
+        internal DestinationStartOutcome ChildOutcome;
+        internal ulong OwnerEpoch, Registration, ChildBeforeTick, ChildExitTick;
+
+        internal readonly bool Matches(DestinationStartInformation timing)
+        {
+            if (Version != 1 || Size != 56 || OwnerEpoch != timing.OwnerEpoch || Registration != timing.Registration
+                || Resource > DestinationClipResource.Unreadable || ChildCount > 2
+                || (ChildFlags & ~(DestinationClipChildFlags.SourceMatches | DestinationClipChildFlags.MethodMatches
+                    | DestinationClipChildFlags.ClipClassMatches)) != 0) return false;
+            if (Resource != DestinationClipResource.NotObserved
+                && (timing.Count != 2 || timing.First.State != 0 || timing.First.Outcome != DestinationStartOutcome.Returned
+                    || timing.First.RawAl != 1 || timing.Second.State != 1)) return false;
+            return ChildCount == 0
+                ? ChildFlags == DestinationClipChildFlags.None && ChildOutcome == DestinationStartOutcome.Pending
+                    && ChildBeforeTick == 0 && ChildExitTick == 0
+                : Resource != DestinationClipResource.NotObserved && ChildBeforeTick >= timing.Second.BeforeTick
+                    && (ChildOutcome switch
+                    {
+                        DestinationStartOutcome.Pending => ChildExitTick == 0 && timing.Second.Outcome == DestinationStartOutcome.Pending,
+                        DestinationStartOutcome.Returned or DestinationStartOutcome.Abnormal => ChildExitTick >= ChildBeforeTick
+                            && (timing.Second.ExitTick == 0 || ChildExitTick <= timing.Second.ExitTick),
+                        _ => false
+                    });
+        }
+
+        internal readonly string Describe()
+            => $"state1ProgressClip={Resource}, fixedSetClipCalls={(ChildCount == 2 ? "2+" : ChildCount.ToString())}, "
+                + $"setClipFlags={ChildFlags}, setClipOutcome={(ChildCount == 0 ? "none" : ChildOutcome.ToString())}, "
+                + $"setClipBeforeTicks={ChildBeforeTick}, setClipExitTicks={ChildExitTick}";
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int ArmDestinationStartNative(IntPtr owner, ulong epoch, uint slot, IntPtr target, IntPtr method,
         IntPtr progress, IntPtr enumerator, out ulong registration);
@@ -56,12 +98,15 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal delegate int ReadDestinationStartNative(IntPtr owner, ulong epoch, ulong registration, ref DestinationStartInformation info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int DisarmDestinationStartNative(IntPtr owner, ulong epoch, ulong registration);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int ReadDestinationClipObservationNative(IntPtr owner, ulong epoch, ulong registration, ref DestinationClipObservation info);
 
     internal sealed record DestinationStartApi(ArmDestinationStartNative Arm, ReadDestinationStartNative Read,
         DisarmDestinationStartNative Disarm);
 
     private bool _destinationStartApiProbed;
     private DestinationStartApi? _destinationStartApi;
+    private ReadDestinationClipObservationNative? _readDestinationClipObservation;
     private DestinationStartWatch? _destinationStartWatch;
 
     internal bool HasRetainedDestinationStartWatch => Volatile.Read(ref _destinationStartWatch) is not null;
@@ -85,6 +130,16 @@ internal sealed partial class NativePlaybackStockSourceHub
             _destinationStartApi = new(Marshal.GetDelegateForFunctionPointer<ArmDestinationStartNative>(arm),
                 Marshal.GetDelegateForFunctionPointer<ReadDestinationStartNative>(read),
                 Marshal.GetDelegateForFunctionPointer<DisarmDestinationStartNative>(disarm));
+            try
+            {
+                if (Marshal.SizeOf<DestinationClipObservation>() == 56 && NativeLibrary.TryGetExport(_library,
+                    "RtPlaybackSourceReadDestinationClipObservationV1", out var readClip))
+                {
+                    HookTargetValidation.VerifyExecutable(readClip, _library);
+                    _readDestinationClipObservation = Marshal.GetDelegateForFunctionPointer<ReadDestinationClipObservationNative>(readClip);
+                }
+            }
+            catch (UnsupportedSignatureException) { /* V1 timing is independently available. */ }
         }
         return _destinationStartApi;
     }
@@ -227,6 +282,17 @@ internal sealed partial class NativePlaybackStockSourceHub
                 throw new UnsupportedSignatureException("The live Destination Start timing snapshot differs from its native registration.");
             VerifyRootAddresses();
             return value;
+        }
+
+        internal string DescribeWithClipObservation()
+        {
+            var timing = Read();
+            var text = timing.DescribeTiming();
+            if (_owner._readDestinationClipObservation is not { } read || timing.Count != 2) return text;
+            var clip = new DestinationClipObservation { Version = 1, Size = 56 };
+            if (read(_owner._owner, _owner.Epoch, _registration, ref clip) != 1 || !clip.Matches(timing))
+                return text + ", state1 clip observation unavailable";
+            return text + ", " + clip.Describe();
         }
 
         internal bool TryDisarm()
