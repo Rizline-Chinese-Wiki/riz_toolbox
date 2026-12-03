@@ -134,8 +134,16 @@ public interface IGameplayControlLease : IDisposable
     /// <summary>Convenience for the valueless Pause/Resume/Retry/Skip commands. Speed/Seek require an explicit request.</summary>
     Result<GameplayControlReceipt> Execute(GameplayControlAction action, CancellationToken cancellationToken = default);
 }
+/// <summary>Process-wide preparation for advanced stock playback. Ready means the
+/// physical playback hooks and their profiles are attached. Song commands have
+/// their own readiness in GameplayControlSnapshot. A loading UI can read this
+/// stage on a later frame without first starting a song or acquiring a lease.</summary>
+public enum GameplayPlaybackPreparationStage { Pending, CheckingFiles, PreparingRuntime, Ready, Unavailable }
+
 public interface IGameplayControlService
 {
+    /// <summary>Read the current preparation stage without advancing it or touching the song.</summary>
+    Result<GameplayPlaybackPreparationStage> GetPlaybackPreparation(CancellationToken cancellationToken = default);
     /// <summary>Read the latest host sample or its availability error. This does not acquire control.</summary>
     Result<GameplayControlSnapshot> GetState(CancellationToken cancellationToken = default);
     Result<IGameplayControlSubscription> Subscribe(Action<GameplayControlObservationSnapshot> handler,

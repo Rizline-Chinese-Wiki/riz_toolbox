@@ -5,7 +5,7 @@
 ## 安装引用
 
 ```xml
-<PackageReference Include="RizToolbox.Sdk" Version="1.6.0"
+<PackageReference Include="RizToolbox.Sdk" Version="1.7.0"
                   IncludeAssets="compile" PrivateAssets="all" />
 ```
 

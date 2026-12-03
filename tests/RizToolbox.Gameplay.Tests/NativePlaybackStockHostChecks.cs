@@ -82,6 +82,7 @@ internal static class NativePlaybackStockHostChecks
         using var host = new NativePlaybackStockRateHost(null!, main, new Logger(), new GameEventState(), null!, "unused");
         var probe = host.Probe();
         Check(!probe.Supported && probe.Error?.KnownCode == ErrorCode.NotReady && !host.FrameworkReady
+            && host.PlaybackPreparation == GameplayPlaybackPreparationStage.Pending
             && !host.ProductionAdmission && host.Stage == NativePlaybackStockHostStage.WaitingForInstallation,
             "A dormant formal host claimed a source, clock or engine permission.");
         Refused(() => host.CaptureGetTimeHook(), ErrorCode.NotReady);
@@ -105,6 +106,7 @@ internal static class NativePlaybackStockHostChecks
             && host.Probe().Error?.KnownCode == ErrorCode.NotReady, "Rejected cleanup mutated the actual host.");
         host.Dispose(); NativePlaybackStockRateHost.PumpRetired();
         Check(host.Stage == NativePlaybackStockHostStage.Withdrawn && !host.FrameworkReady
+            && host.PlaybackPreparation == GameplayPlaybackPreparationStage.Unavailable
             && host.Probe().Error?.KnownCode == ErrorCode.TargetExpired, "Owner cleanup failed to withdraw the dormant host.");
     }
 

@@ -71,6 +71,21 @@ if (args.Length == 1 && args[0] == "--actual-source-lifetime-checks")
 var tests = new (string Name, Action Run)[]
 {
     ("clock sources are independent raw snapshots with honest units", IndependentClocks),
+    ("loading UI reads playback preparation before a run without pumping the game", () =>
+    {
+        var stage = GameplayPlaybackPreparationStage.Pending;
+        var reads = 0;
+        using var f = new Fixture(playbackPreparation: () => { reads++; return stage; });
+        foreach (var next in Enum.GetValues<GameplayPlaybackPreparationStage>())
+        {
+            stage = next;
+            Check(Need(f.Controls.GetPlaybackPreparation()) == stage, "Incorrect process preparation state.");
+        }
+        var before = reads;
+        Error(f.Controls.GetPlaybackPreparation(new CancellationToken(true)), ErrorCode.Cancelled);
+        Check(reads == before && f.Backend.Captures == 0 && f.Backend.Dispatches.Count == 0,
+            "Preparation observation pumped a song or bypassed its cancellation guard.");
+    }),
     ("DSP and monotonic survive absence of gameplay controller", ClockWithoutController),
     ("clock read cancellation and wrong thread happen before backend access", ReadGuards),
     ("experimental control is explicit and leases are automatically owned", ExperimentalOwnership),
@@ -391,12 +406,13 @@ sealed class Fixture : IDisposable
     internal long HostTickSequence;
     public Fixture(GameplayControlAction? unsupported = null, Action<RunModificationInput>? record = null, bool values = false,
         Func<double>? monotonicSeconds = null, Func<long, long, string, long, bool>? matchesCurrentGameplayRun = null,
-        CallbackPerformanceMonitor? performance = null, ILogger? log = null)
+        CallbackPerformanceMonitor? performance = null, ILogger? log = null,
+        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null)
     {
         if (values) Lifecycle = new("controlled-session", 1, 1, "NormalMode", "controlled-run", "chart", RunLifecyclePhase.Playing, false, true, true, true, Array.Empty<OperationError>());
         Backend = new(unsupported, values);
         Service = new(Backend, Main, () => Lifecycle, record, monotonicSeconds, matchesCurrentGameplayRun,
-            controlSource: () => ControlSource, performance: performance, log: log);
+            controlSource: () => ControlSource, performance: performance, log: log, playbackPreparation: playbackPreparation);
         Context = new("plugin", Main);
         Clocks = Service.ClockForPlugin(Context); Controls = Service.ControlsForPlugin(Context);
     }
