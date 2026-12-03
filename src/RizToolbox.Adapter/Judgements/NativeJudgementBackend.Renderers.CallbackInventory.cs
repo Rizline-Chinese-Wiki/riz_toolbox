@@ -13,10 +13,10 @@ internal sealed partial class NativeJudgementBackend
         {
             var eventClass = ClassOf(eventRoot);
             if (eventClass != metadata.OnComplete.FieldClass && (eventClass != metadata.OnTween.FieldClass || expected.Count != 0))
-                throw new UnsupportedSignatureException("A renderer listener inventory has another event class.");
+                throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.StockGraphMismatch);
             var graph = Native(() => _owner._api.ReadRootedUnityEventGraph(eventRoot, eventClass, Adopt));
             if (!StockRendererEventInventory.HasStockCacheShape(graph, expected.Count))
-                throw new UnsupportedSignatureException("A renderer event has runtime listeners or a different executing cache.");
+                throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.EventCacheMismatch);
             var cached = new StockRendererCachedListener[graph.PersistentCalls.Count];
             if (cached.Length > 0)
             {
@@ -26,20 +26,20 @@ internal sealed partial class NativeJudgementBackend
                 {
                     var invokableRoot = Root(graph.PersistentCalls.Items[index]);
                     if (ClassOf(invokableRoot) != invokable)
-                        throw new UnsupportedSignatureException("A stock renderer cache contains a foreign InvokableCall.");
+                        throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch);
                     var delegateAddress = ReferenceToken(invokableRoot, invokable, "Delegate", "UnityEngine.Events.UnityAction", 0x10);
                     var role = expected[index];
                     var rva = role.Method switch
                     {
                         "StartEvents" => 0x38a460, "SetDirty" => 0x3f7d10,
                         "Play" => 0x3956f0, "ReturnToPool" => 0x3f7ce0,
-                        _ => throw new UnsupportedSignatureException("A renderer event names an unsupported stock callback.")
+                        _ => throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch)
                     };
                     var receiverClass = ClassOf(Root(role.Target));
                     var method = Native(() => _owner._api.InspectDeclaredMethod(receiverClass,
                         role.Method, Array.Empty<string>(), "System.Void", module));
                     if (method.Entry?.Rva != rva || !IsDirectStockRendererDelegate(delegateAddress, action, role.Target, method, module))
-                        throw new UnsupportedSignatureException("A warmed renderer listener does not dispatch directly to its exact fixed receiver and method.");
+                        throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.ListenerDelegateMismatch);
                     cached[index] = new(invokableRoot.Target.ToInt64(), delegateAddress, role.Target, method.MethodInfo.ToInt64());
                 }
             }

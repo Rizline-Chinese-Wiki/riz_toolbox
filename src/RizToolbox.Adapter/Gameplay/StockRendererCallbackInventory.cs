@@ -2,6 +2,32 @@ using RizToolbox.Runtime;
 
 namespace RizToolbox.Adapter.Gameplay;
 
+internal enum StockRendererCallbackInventoryReason
+{
+    ExecuteProbeUnavailable,
+    ExactExecuteReturnMissing,
+    ManagerQueuesUnavailable,
+    ManagerNotRegistered,
+    SiblingStillActive,
+    SiblingStillQueued,
+    ManagerDelegateMismatch,
+    StockGraphMismatch,
+    EventCacheMismatch,
+    ListenerDelegateMismatch,
+    ManagerReadNotAllowed,
+    PrefabReadNotAllowed,
+    InstanceReadNotAllowed,
+    RendererReadNotAllowed,
+    ChangedDuringRead,
+    Verified
+}
+
+internal sealed class StockRendererCallbackInventoryMismatch : Exception
+{
+    internal StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason reason) => Reason = reason;
+    internal StockRendererCallbackInventoryReason Reason { get; }
+}
+
 internal sealed record StockRendererCachedListener(long Invokable, long Delegate, long Receiver, long Method);
 
 internal sealed record StockRendererEventInventory(long Owner, string Field, NativeSingleEventGraph Graph,
@@ -32,6 +58,20 @@ internal sealed record StockRendererEventInventory(long Owner, string Field, Nat
 internal sealed record StockRendererCallbackInventory(SeekRendererExecuteReturnEvidence Execution, long AddTweenDelegate,
     IReadOnlyList<StockRendererEventInventory> Prefab, IReadOnlyList<StockRendererEventInventory> Instance)
 {
+    internal static bool IsRequested(IReadOnlyList<string>? processArguments = null)
+        => NativeSeekRendererBorrowWindow.IsExecuteProbeRequested(processArguments)
+            && NativeSeekRendererBorrowWindow.IsAppearProbeRequested(processArguments);
+
+    internal static StockRendererCallbackInventoryReason? MissingPrerequisite(SeekRendererExecuteManagerQueueEvidence? manager)
+        => manager switch
+        {
+            null => StockRendererCallbackInventoryReason.ManagerQueuesUnavailable,
+            { CurrentlyRegistered: false } => StockRendererCallbackInventoryReason.ManagerNotRegistered,
+            { SiblingsMarkedOver: false } => StockRendererCallbackInventoryReason.SiblingStillActive,
+            { Occurrences.Count: > 0 } => StockRendererCallbackInventoryReason.SiblingStillQueued,
+            _ => null
+        };
+
     internal bool Same(StockRendererCallbackInventory other)
         => Execution == other.Execution && AddTweenDelegate == other.AddTweenDelegate
             && SameEvents(Prefab, other.Prefab) && SameEvents(Instance, other.Instance);

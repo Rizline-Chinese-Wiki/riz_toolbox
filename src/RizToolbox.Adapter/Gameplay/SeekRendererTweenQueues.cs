@@ -31,6 +31,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal string? ExecuteObservationFailure { get; init; }
     internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
     internal StockRendererCallbackInventory? CurrentCallbackInventory { get; init; }
+    internal StockRendererCallbackInventoryReason? CallbackInventoryReason { get; init; }
 }
 
 internal static class SeekRendererTweenQueues
@@ -100,8 +101,32 @@ internal static class SeekRendererTweenQueues
                     $"tweenExecuteManagerQueueMatches={executionQueues.Occurrences.Count}, tweenSiblingsMarkedOver={executionQueues.SiblingsMarkedOver}";
             if (evidence.ExecuteObservationFailure is { } executeFailure)
                 detail += ", rendererExecuteObservationUnavailable=" + executeFailure;
+            if (evidence.CallbackInventoryReason is { } inventoryReason)
+            {
+                var status = inventoryReason switch
+                {
+                    StockRendererCallbackInventoryReason.Verified => "VerifiedPaired",
+                    StockRendererCallbackInventoryReason.ExecuteProbeUnavailable or StockRendererCallbackInventoryReason.ExactExecuteReturnMissing
+                        or StockRendererCallbackInventoryReason.ManagerQueuesUnavailable or StockRendererCallbackInventoryReason.ManagerNotRegistered
+                        or StockRendererCallbackInventoryReason.SiblingStillActive or StockRendererCallbackInventoryReason.SiblingStillQueued
+                        => "MissingPrerequisite",
+                    StockRendererCallbackInventoryReason.ManagerReadNotAllowed or StockRendererCallbackInventoryReason.PrefabReadNotAllowed
+                        or StockRendererCallbackInventoryReason.InstanceReadNotAllowed or StockRendererCallbackInventoryReason.RendererReadNotAllowed
+                        => "ReadUnavailable",
+                    _ => "Mismatch"
+                };
+                detail += $", callbackInventory={status}, callbackInventoryReason={inventoryReason}";
+                if (evidence.CurrentCallbackInventory is { } inventory)
+                    detail += $", callbackInventoryPrefabEvents={inventory.Prefab.Count}, callbackInventoryInstanceEvents={inventory.Instance.Count}";
+            }
         }
-        catch (Exception error) { observationFailure = error; detail = $"tweenQueueObservationUnavailable={error.Message}"; }
+        catch (Exception error)
+        {
+            observationFailure = error;
+            detail = $"tweenQueueObservationUnavailable={error.Message}";
+            if (StockRendererCallbackInventory.IsRequested())
+                detail += ", callbackInventory=ReadUnavailable, callbackInventoryReason=RendererReadNotAllowed";
+        }
 
         var refusal = new InvalidDataException($"{original.Message} {detail}, callbackQuiescence=Unknown", original);
         refusal.Data[nameof(SeekRendererOwnershipConflict)] = conflict;

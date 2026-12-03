@@ -157,12 +157,48 @@ internal static partial class NativeSeekRendererCommandsChecks
             new TweenQueueObserver(actual => SeekRendererTweenQueues.Match(actual.Plan.Child, 5, new long[] { 10 }, new long[] { 6 },
                 new[] { new SeekRendererTweenQueue(6, SeekRendererTweenQueueKind.Scheduled, 9, 12, 0, 4, new long[] { 10 }) })));
         Check(empty.Message.Contains("playingMatches=0, scheduledMatches=0, readyMatches=0")
-            && empty.Message.Contains("callbackQuiescence=Unknown"), "An absent registered queue occurrence incorrectly closed callback ownership.");
+            && !empty.Message.Contains("callbackInventory=") && empty.Message.Contains("callbackQuiescence=Unknown"),
+            "An absent registered queue occurrence incorrectly enabled inventory or closed callback ownership.");
         var missing = SeekRendererTweenQueues.AddEvidence(original, conflict,
             new TweenQueueObserver(_ => throw new InvalidOperationException("Synthetic unavailable queue.")));
         Check(missing.InnerException == original && missing.Data[nameof(SeekRendererTweenQueueEvidence)] is null
             && missing.Message.Contains("tweenQueueObservationUnavailable=Synthetic unavailable queue.")
             && missing.Message.Contains("callbackQuiescence=Unknown"), "Unavailable queue evidence was converted into an empty result.");
+
+        var execute = new SeekRendererExecuteReturnEvidence(new SeekRendererPlanBorrow(3, 1, 2, 0, 3, 4), 5, 6, 7, 8, 9);
+        var queues = new SeekRendererExecuteManagerQueueEvidence(execute, true, true, Array.Empty<SeekRendererTweenQueueOccurrence>());
+        Check(StockRendererCallbackInventory.MissingPrerequisite(queues) is null
+            && StockRendererCallbackInventory.MissingPrerequisite(null) == StockRendererCallbackInventoryReason.ManagerQueuesUnavailable
+            && StockRendererCallbackInventory.MissingPrerequisite(queues with { CurrentlyRegistered = false }) == StockRendererCallbackInventoryReason.ManagerNotRegistered
+            && StockRendererCallbackInventory.MissingPrerequisite(queues with { SiblingsMarkedOver = false }) == StockRendererCallbackInventoryReason.SiblingStillActive
+            && StockRendererCallbackInventory.MissingPrerequisite(queues with
+            {
+                Occurrences = new[] { new SeekRendererTweenQueueOccurrence(7, SeekRendererTweenQueueKind.Playing, 5, 1, false) }
+            }) == StockRendererCallbackInventoryReason.SiblingStillQueued, "A manager prerequisite lost its specific inventory refusal.");
+
+        var eventList = new NativeSingleExecutingList(42, 43, 44, 0, 1, Array.Empty<long>());
+        var graph = new NativeSingleEventGraph(42, 45, 46, false, false, eventList, eventList, eventList, eventList);
+        var evt = new StockRendererEventInventory(47, "event", graph, Array.Empty<StockRendererCachedListener>());
+        var inventory = new StockRendererCallbackInventory(execute, 0x1234abcd, new[] { evt }, new[] { evt, evt });
+        CheckReceipt(StockRendererCallbackInventoryReason.ExactExecuteReturnMissing, "MissingPrerequisite");
+        CheckReceipt(StockRendererCallbackInventoryReason.PrefabReadNotAllowed, "ReadUnavailable");
+        CheckReceipt(StockRendererCallbackInventoryReason.EventCacheMismatch, "Mismatch");
+        CheckReceipt(StockRendererCallbackInventoryReason.ChangedDuringRead, "Mismatch");
+        CheckReceipt(StockRendererCallbackInventoryReason.Verified, "VerifiedPaired", inventory);
+
+        void CheckReceipt(StockRendererCallbackInventoryReason reason, string status, StockRendererCallbackInventory? sample = null)
+        {
+            var result = SeekRendererTweenQueues.AddEvidence(original, conflict,
+                new TweenQueueObserver(_ => new SeekRendererTweenQueueEvidence(4, 5, new long[] { 10 }, new long[] { 7 },
+                    Array.Empty<SeekRendererTweenQueueOccurrence>())
+                { CallbackInventoryReason = reason, CurrentCallbackInventory = sample }));
+            Check(result.Message.Contains($"callbackInventory={status}, callbackInventoryReason={reason}")
+                && result.Message.Contains("callbackQuiescence=Unknown")
+                && !result.Message.Contains("1234abcd", StringComparison.OrdinalIgnoreCase)
+                && (sample is null ? !result.Message.Contains("callbackInventoryPrefabEvents=")
+                    : result.Message.Contains("callbackInventoryPrefabEvents=1, callbackInventoryInstanceEvents=2")),
+                "A callback inventory receipt lost its safe explicit result or implied callback retirement.");
+        }
     }
 
     private static void FullArrays()

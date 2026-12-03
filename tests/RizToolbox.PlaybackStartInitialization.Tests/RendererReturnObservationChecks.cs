@@ -816,6 +816,32 @@ internal static partial class StartChecks
         static NativeSingleExecutingList Calls(long list, params long[] rows)
             => new(1, list, list + 10, rows.Length, 4, rows);
 
+        const string appearFlag = NativeSeekRendererBorrowWindow.AppearProbeArgument;
+        const string executeFlag = NativeSeekRendererBorrowWindow.ExecuteProbeArgument;
+        const string appearVariable = NativeSeekRendererBorrowWindow.AppearProbeVariable;
+        const string executeVariable = NativeSeekRendererBorrowWindow.ExecuteProbeVariable;
+        var previousAppear = Environment.GetEnvironmentVariable(appearVariable);
+        var previousExecute = Environment.GetEnvironmentVariable(executeVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(appearVariable, null);
+            Environment.SetEnvironmentVariable(executeVariable, null);
+            Check(StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe", appearFlag, executeFlag })
+                && !StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe", appearFlag })
+                && !StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe", executeFlag })
+                && !StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe", appearFlag.ToUpperInvariant(), executeFlag }),
+                "Callback inventory accepted a missing or non-exact process opt-in.");
+            Environment.SetEnvironmentVariable(executeVariable, "1");
+            Check(!StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe" })
+                && StockRendererCallbackInventory.IsRequested(new[] { "Rizline.exe", appearFlag }),
+                "Callback inventory bypassed or lost the other opt-in when enabled by environment.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(appearVariable, previousAppear);
+            Environment.SetEnvironmentVariable(executeVariable, previousExecute);
+        }
+
         var cold = new NativeSingleEventGraph(1, 2, 3, true, true, Calls(4, 21, 22), Calls(5), Calls(6), Calls(7));
         var cached = cold with { CallsDirty = false, NeedsUpdate = false, PersistentCalls = Calls(5, 31, 32), ExecutingCalls = Calls(7, 31, 32) };
         Check(StockRendererEventInventory.HasStockCacheShape(cold, 2), "A dirty prefab may have an unmaterialized persistent cache.");
