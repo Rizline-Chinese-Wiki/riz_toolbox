@@ -119,6 +119,17 @@ internal static partial class StartChecks
         RejectChangedByte(IntPtr.Add(appearAddress, ExactHookBroker.StockRendererAppearLength - 1),
             () => ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls),
             "Appear suffix mutation escaped complete original-body verification.");
+        var executeProfile = TweenOperationProfile.Get(NativeTweenOperation.ExecuteTween);
+        var executeBody = new byte[0x398554 - executeProfile.Rva];
+        Marshal.Copy(IntPtr.Add(module, executeProfile.Rva), executeBody, 0, executeBody.Length);
+        Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(executeBody))
+            == "F2A209B87B946F88E6D817F4991A61D38BA056B24E72D62B152CD023EBC48F55",
+            "The entire mapped ExecuteTween original differs from the published native profile.");
+        const int callback = 0x3984c2, continuation = callback + 5;
+        var callbackOffset = callback - executeProfile.Rva;
+        Check(executeBody[callbackOffset] == 0xe8 && continuation + BitConverter.ToInt32(executeBody, callbackOffset + 1) == 0x15642e0
+            && executeBody.AsSpan(continuation - executeProfile.Rva, 7).SequenceEqual(new byte[] { 0xc6, 0x86, 0xd8, 0, 0, 0, 1 }),
+            "The stock UnityEvent callback does not lead directly to the TweenInfo.isOver store.");
         Check(Hash(path) == NativeSeekRendererProfile.Fingerprint, "The stock input changed on disk.");
     }
 
@@ -662,6 +673,142 @@ internal static partial class StartChecks
         state.Scene("Select");
         Check(early.Closed && early.Released && early.Read(child, pool, tween, managedEvent) is null && fake.ActiveRoots == expectedRoots,
             "A previous run left completion credit or roots after withdrawal.");
+        CheckEarlyExecute(module, voidHelper, fake, broker, state, earlyForRun, target, (playCaller, executeCaller),
+            pool, child, borrow, borrowMethod, returnChild, returnMethod, invokeMethod, execute);
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ConfigureOwnedExecuteTween(IntPtr method, uint markOver, IntPtr nestedTween);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void OwnedExecuteTween(IntPtr manager, IntPtr tween, IntPtr method);
+
+    private static void CheckEarlyExecute(IntPtr module, string helper, FakeNative fake, ExactHookBroker broker,
+        GameEventState state, Func<NativeSeekRendererBorrowWindow> window, VerifiedHookTarget completionTarget,
+        (IntPtr Play, IntPtr Execute) callers, IntPtr pool, IntPtr child, ExactHookBroker.RendererPoolBorrowReference1 borrow,
+        IntPtr borrowMethod, ExactHookBroker.InstanceVoid returnChild, IntPtr returnMethod, IntPtr invokeMethod,
+        ExactHookBroker.InstanceVoid callbackWithoutParent)
+    {
+        var (note, noteClass, planClass, array, plans, parent, otherChild) = fake.PrepareOwnedRendererAppear(pool, child);
+        var (originalMetadata, tween, siblings, completionEvent) = fake.PrepareOwnedRendererTweenSample(extraSiblings: true);
+        var manager = fake.GameplaySource;
+        var metadata = originalMetadata with { ManagerClass = Marshal.ReadIntPtr(manager) };
+        var appearTarget = new VerifiedHookTarget("owned.renderer-early-execute-appear", NativeLibrary.GetExport(module, "AppearExecuteOwned"),
+            new IntPtr(0x77120), noteClass, ExactHookAbi.InstanceVoid);
+        using var appearBinding = broker.Bind(appearTarget, _ => false, (_, _, _, _) => { });
+        Private<ExactHookBroker.Entry>(appearBinding, "_entry").RendererAppearObservation = true;
+        var appear = Export<ExactHookBroker.InstanceVoid>(module, "AppearExecuteOwned");
+        var executeTarget = new VerifiedHookTarget("owned.renderer-early-execute", NativeLibrary.GetExport(module, "ExecuteTween"),
+            new IntPtr(0x77128), metadata.ManagerClass, ExactHookAbi.OperationReference1Void);
+        var execute = Export<OwnedExecuteTween>(module, "ExecuteTween");
+        var configureExecute = Export<ConfigureOwnedExecuteTween>(module, "ConfigureExecuteTween");
+        var configureAppear = Export<ConfigureOwnedCompletionBody>(module, "ConfigureAppearBody");
+        var configureBody = Export<ConfigureOwnedCompletionBody>(module, "ConfigureCompletionBody");
+        var configureBorrow = Export<ConfigureOwnedBorrowResult>(module, "ConfigureBorrowResult");
+        const string variable = NativeSeekRendererBorrowWindow.ExecuteProbeVariable;
+        var prior = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, null);
+        var roots = fake.ActiveRoots;
+        try
+        {
+            foreach (var scenario in new[] { "off", "before-seek", "no-parent", "no-store", "nested", "wrong-tween", "wrong-manager" })
+                Run(scenario);
+        }
+        finally { Environment.SetEnvironmentVariable(variable, prior); }
+
+        void Run(string scenario)
+        {
+            state.Scene("Select");
+            using var early = window();
+            var appeared = early.AttachRequestedAppearObservation(broker, () => (appearTarget, planClass),
+                new[] { "Rizline.exe", NativeSeekRendererBorrowWindow.AppearProbeArgument });
+            Check(appeared, "The early combined fixture could not observe Appear.");
+            early.AttachCompletionObservation(metadata, callers, () => callers, _ =>
+            {
+                var api = fake.GameplayApi;
+                return new(tween, completionEvent, api.RetainExactObject(tween, metadata.TweenClass),
+                    api.RetainExactObject(completionEvent, metadata.OnComplete.FieldClass),
+                    siblings.Select(value => api.RetainExactObject(value, metadata.TweenClass)).ToArray());
+            }, (capture, after, fault) =>
+            {
+                var binding = broker.BindNativeVoidObservation(completionTarget, () => new NativeVoidContextBridge(helper, new Logger()),
+                    capture, after, fault);
+                return (binding, broker.BindBoundaryProbe(completionTarget, (_, _, _) => { }, (_, _, _, _) => { }));
+            });
+            var configured = early.AttachRequestedExecuteObservation(metadata, (enter, exit, fault) =>
+                broker.BindNativeOperationObservation(executeTarget, NativeOperationKind.Reference1,
+                    () => new NativeOperationContextBridge(helper, NativeOperationKind.Reference1, new Logger()), enter, exit, fault),
+                scenario == "off" ? new[] { "Rizline.exe" } : new[] { "Rizline.exe", NativeSeekRendererBorrowWindow.ExecuteProbeArgument });
+            Check(configured == (scenario != "off"), "Execute observation did not obey its independent opt-in.");
+            fake.SetOwnedRendererPlan(plans[0], IntPtr.Zero, false);
+            fake.SetOwnedRendererPlan(plans[1], otherChild, true);
+            Marshal.WriteByte(tween, 0xd8, 0);
+            Marshal.WriteByte(siblings[0], 0xd8, 0);
+            Marshal.WriteIntPtr(siblings[0], 0x90, completionEvent);
+            var inFlightCredit = false;
+            ExactHookBroker.InstanceVoid appearBody = (_, _) =>
+            {
+                configureBorrow(child);
+                var result = borrow(pool, parent, borrowMethod);
+                fake.SetOwnedRendererPlan(plans[0], result, true);
+            };
+            ExactHookBroker.InstanceVoid completionBody = (_, _) =>
+            {
+                returnChild(child, returnMethod);
+                inFlightCredit |= early.Read(child, pool, tween, completionEvent)?.ExecuteReturn is not null;
+            };
+            configureAppear(appearBody);
+            configureBody(completionBody);
+            try
+            {
+                appear(note, appearTarget.MethodInfo);
+                configureExecute(invokeMethod, scenario == "no-store" ? 0u : 1u, scenario == "nested" ? tween : IntPtr.Zero);
+                if (scenario == "no-parent") callbackWithoutParent(completionEvent, invokeMethod);
+                else execute(scenario == "wrong-manager" ? note : manager, scenario is "nested" or "wrong-tween" ? siblings[0] : tween,
+                    executeTarget.MethodInfo);
+                var result = early.Read(child, pool, tween, completionEvent);
+                var expected = new SeekRendererPlanBorrow(1, note.ToInt64(), array.ToInt64(), 0, plans[0].ToInt64(), parent.ToInt64());
+                Check(!inFlightCredit && result is { PlanBorrow: { } witnessed, ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: 1 }
+                    && witnessed == expected && (scenario == "before-seek" ? result.ExecuteReturn is not null : result.ExecuteReturn is null),
+                    "Early original association granted or lost an Execute receipt: " + scenario);
+                if (result!.ExecuteReturn is { } executed)
+                {
+                    NativeRuntime.RootHandle? readerRoot = null;
+                    var publications = 0;
+                    try
+                    {
+                        var published = early.PublishExecuteManager(child, pool, executed, value =>
+                        {
+                            ++publications;
+                            readerRoot = fake.GameplayApi.RetainExactObject(value, metadata.ManagerClass);
+                        });
+                        Check(published && publications == 1 && readerRoot?.Target == manager
+                            && executed.PlanBorrow == expected && executed.Manager == manager.ToInt64()
+                            && executed.Tween == tween.ToInt64() && executed.CompletionEvent == completionEvent.ToInt64()
+                            && executed.OperationSequence != 0 && executed.ExecuteCompletionCaller == callers.Execute.ToInt64(),
+                            "The Execute receipt did not transfer its actual manager into the independent reader's roots.");
+                        Check(!early.PublishExecuteManager(child, pool, executed with { Manager = note.ToInt64() }, _ => ++publications)
+                            && publications == 1, "A foreign manager was published using the actual Execute receipt.");
+                    }
+                    finally { readerRoot?.Dispose(); }
+                    configureBody(null);
+                    Check(!early.PublishExecuteManager(child, pool, executed, _ => execute(manager, tween, executeTarget.MethodInfo)),
+                        "An extra exact Execute during publication left the old manager evidence valid.");
+                    Check(early.Read(child, pool, tween, completionEvent) is { CompletionReturnBorrowOrdinal: 1, ExecuteReturn: null }
+                        && !early.PublishExecuteManager(child, pool, executed, _ => ++publications) && publications == 1,
+                        "An extra exact Execute left a stale post-original receipt.");
+                }
+            }
+            finally
+            {
+                configureBody(null);
+                configureAppear(null);
+                configureBorrow(IntPtr.Zero);
+                GC.KeepAlive(appearBody);
+                GC.KeepAlive(completionBody);
+            }
+            state.Scene("Select");
+            Check(early.Released && fake.ActiveRoots == roots, "The early Execute window leaked its actual manager or plan roots.");
+        }
     }
 
     private static void CheckStockRendererReturnVariants()
@@ -791,11 +938,11 @@ sealed partial class FakeNative
 
     internal (NativeTweenSourceMetadata Metadata, IntPtr Tween, IntPtr[] Siblings, IntPtr Event) PrepareOwnedRendererTweenSample(bool extraSiblings = false)
     {
-        var tweenType = extraSiblings ? _ownedRendererTweenType : AddType("TweenInfo", 18, false, 0xa0);
+        var tweenType = extraSiblings ? _ownedRendererTweenType : AddType("TweenInfo", 18, false, 0xe0);
         var eventType = extraSiblings ? _ownedRendererEventType : AddType("UnityEngine.Events.UnityEvent", 18, false, 0x40);
         (_ownedRendererTweenType, _ownedRendererEventType) = (tweenType, eventType);
-        var tween = GameplayAllocate(0xa0);
-        var siblings = Enumerable.Range(0, extraSiblings ? 3 : 1).Select(_ => GameplayAllocate(0xa0)).ToArray();
+        var tween = GameplayAllocate(0xe0);
+        var siblings = Enumerable.Range(0, extraSiblings ? 3 : 1).Select(_ => GameplayAllocate(0xe0)).ToArray();
         var callbackEvent = GameplayAllocate(0x40);
         foreach (var row in siblings.Select(value => (value, tweenType)).Append((tween, tweenType)).Append((callbackEvent, eventType)))
         {
@@ -806,9 +953,16 @@ sealed partial class FakeNative
         {
             GameplayField("owned.completion.enabled", tweenType, "useOnComplete", Boolean, tween, true);
             GameplayField("owned.completion.event", tweenType, "onComplete", eventType, tween, callbackEvent);
+            GameplayField("owned.completion.over", tweenType, "isOver", Boolean, tween, false);
+            var overField = _gameplayFields["owned.completion.over"].Field;
+            _fieldMetadata[overField] = ("isOver", Boolean, 0xd8);
+            ReadGameplayNativeField = (owner, field) => field == overField
+                ? new[] { Marshal.ReadByte(owner, 0xd8) } : null;
         }
         SetGameplayFieldForOwner("owned.completion.enabled", tween, true);
         SetGameplayFieldForOwner("owned.completion.event", tween, callbackEvent);
+        Marshal.WriteIntPtr(tween, 0x90, callbackEvent);
+        Marshal.WriteByte(tween, 0xd8, 0);
         foreach (var sibling in siblings)
         {
             SetGameplayFieldForOwner("owned.completion.enabled", sibling, false);

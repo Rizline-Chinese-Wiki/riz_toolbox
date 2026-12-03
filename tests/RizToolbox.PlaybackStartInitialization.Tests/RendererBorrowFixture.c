@@ -74,3 +74,33 @@ __declspec(dllexport) void __cdecl AppearOwned(void *note, void *method)
     if (appear_body) appear_body(note, method);
     ++appear_exits;
 }
+
+__declspec(dllexport) NOINLINE void __cdecl AppearExecuteOwned(void *note, void *method)
+{
+    if (appear_body) appear_body(note, method);
+    appear_exits += 2;
+}
+
+static void *execute_invoke_method;
+static unsigned execute_marks_over;
+static void *execute_nested_tween;
+
+__declspec(dllexport) void __cdecl ConfigureExecuteTween(void *invoke_method, unsigned mark_over, void *nested_tween)
+{
+    execute_invoke_method = invoke_method;
+    execute_marks_over = mark_over;
+    execute_nested_tween = nested_tween;
+}
+
+__declspec(dllexport) NOINLINE void __cdecl ExecuteTween(void *manager, void *tween, void *method)
+{
+    unsigned char *fields = (unsigned char *)tween;
+    void *nested = execute_nested_tween;
+    if (nested)
+    {
+        execute_nested_tween = 0;
+        ExecuteTween(manager, nested, method);
+    }
+    else ExecuteCompletion(*(void **)(fields + 0x90), execute_invoke_method);
+    if (execute_marks_over) fields[0xd8] = 1;
+}

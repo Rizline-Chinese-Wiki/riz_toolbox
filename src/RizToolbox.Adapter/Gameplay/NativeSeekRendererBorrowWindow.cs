@@ -98,6 +98,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
                 VerifyPool(lease);
                 if (Known)
                 {
+                    ReleaseExecute(lease);
                     lease.ReleasePlanOwner();
                     lease.Returned = 0; lease.Completed = 0; lease.Open = ++_ordinal;
                     CaptureAppearBorrow(lease, parent);
@@ -167,10 +168,15 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
     {
         _main.VerifyAccess();
         if (!Drained || !_children.TryGetValue(child, out var lease) || lease.Pool != pool || lease.Returned == 0) return null;
+        var ordinal = lease.Returned;
         Run.VerifyHostCurrent(); VerifyPool(lease);
         var completed = ReadCompletion(lease, expectedTween, expectedEvent);
         var plan = ReadPlanBorrow(lease);
-        return Drained && lease.Returned != 0 ? new(lease.Calls, lease.Returned, completed, ObservedBeforeSeek: true) { PlanBorrow = plan } : null;
+        var execute = ReadExecute(lease, completed, plan);
+        return Drained && lease.Returned == ordinal ? new(lease.Calls, ordinal, completed, ObservedBeforeSeek: true)
+        {
+            PlanBorrow = plan, ExecuteReturn = execute
+        } : null;
     }
 
     public void Dispose()
@@ -202,8 +208,14 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         if (!Closed || _released || _rootReads != 0) return;
         _released = true;
         Exception? failure = null;
+        var pendingExecute = _pendingExecution;
+        _pendingExecution = null;
+        try { pendingExecute?.Dispose(); } catch (Exception error) { failure ??= error; }
         foreach (var lease in _children.Values)
+        {
+            try { ReleaseExecute(lease); } catch (Exception error) { failure ??= error; }
             try { lease.ReleasePlanOwner(); } catch (Exception error) { failure ??= error; }
+        }
         foreach (var root in _children.Values.SelectMany(value => value.CompletionOwner is { } owner
             ? owner.OtherTweens.Concat(new[] { owner.EventRoot, owner.TweenRoot, value.Root }) : new[] { value.Root }).Concat(_pools.Values))
             try { root.Dispose(); } catch (Exception error) { failure ??= error; }
@@ -221,6 +233,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         internal bool NormalReturn, CompletionOwnerRejected;
         internal CompletionOwner? CompletionOwner;
         internal PlanOwner? PlanOwner;
+        internal ExecuteCompletion? Execution;
         internal void ReleasePlanOwner()
         {
             var prior = PlanOwner;

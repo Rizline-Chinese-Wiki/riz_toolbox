@@ -159,17 +159,21 @@ internal sealed partial class NativeSeekGameStatePreparation : IGameplayValuePar
         if (!float.IsFinite(_speed) || _speed <= 0)
             throw new GameplayStateException(ErrorCode.NotReady, "The actual chart movement speed is not finite and positive.");
         Current();
-        _target = Own(_capture.CaptureSeekTargetStatePlan(_profiles.Target,
-            new(Coordinates.ProgressSeconds), new(SeekCrossingHoldPolicy.ContinuationRequired)));
-        if (_target.Coordinates != Coordinates)
-            throw new GameplayStateException(ErrorCode.TargetExpired, "The independent native conversion differs from the canonical Seek target.");
-        if (_target.Coverage.MissingLocations.Count != 0)
-            throw new GameplayStateException(ErrorCode.NotReady, "The complete target contains chart notes without actual retained runtime instances.");
-        if (_target.RequiredWork.Any(row => row.Kind == SeekTargetRequiredWorkKind.RuntimeTimeMismatch))
-            throw new GameplayStateException(ErrorCode.NotReady, "Runtime note timing differs from the native chart conversion before target queue projection.");
-        // Renderer preparation can reject the actual pool graph before the
-        // independent chart, Hold epoch, and value baselines are captured.
-        _renderer = Own(_capture.PrepareSeekRendererCommands(_profiles.Renderer, _target.RendererCommands));
+        // The renderer's live ownership rules do not depend on the requested target.
+        // Reuse its accepted baseline and recheck it after the target planner returns.
+        _renderer = Own(_capture.PrepareSeekRendererCommands(_profiles.Renderer, () =>
+        {
+            Current();
+            _target = Own(_capture.CaptureSeekTargetStatePlan(_profiles.Target,
+                new(Coordinates.ProgressSeconds), new(SeekCrossingHoldPolicy.ContinuationRequired)));
+            if (_target.Coordinates != Coordinates)
+                throw new GameplayStateException(ErrorCode.TargetExpired, "The independent native conversion differs from the canonical Seek target.");
+            if (_target.Coverage.MissingLocations.Count != 0)
+                throw new GameplayStateException(ErrorCode.NotReady, "The complete target contains chart notes without actual retained runtime instances.");
+            if (_target.RequiredWork.Any(row => row.Kind == SeekTargetRequiredWorkKind.RuntimeTimeMismatch))
+                throw new GameplayStateException(ErrorCode.NotReady, "Runtime note timing differs from the native chart conversion before target queue projection.");
+            return _target.RendererCommands;
+        }));
         _chart = Own(_capture.CaptureSeekPlan(new(Coordinates.ProgressSeconds), _profiles.Clock));
         _holdEpoch = Own(_prepareEpoch(_capture, _target, _profiles.Target)
             ?? throw new InvalidOperationException("The original backend epoch preparation is absent."));

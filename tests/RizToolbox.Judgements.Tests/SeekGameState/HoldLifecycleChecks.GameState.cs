@@ -24,7 +24,8 @@ internal static partial class HoldLifecycleChecks
         ("Seek five-participant Canvas scalar before-store failure restores the original paused graph", GameStateBeforeCanvasFailure),
         ("Seek five-participant partial target Start failure reverses reconstruction before resuming predecessors", GameStatePartialTargetFailure),
         ("Seek five-participant abnormal native Start retains unknown responsibility without predecessor restart", GameStateUnknownTarget),
-        ("Seek rejects contradictory renderer ownership before independent game-state baselines", GameStateRendererRefusal)
+        ("Seek rejects contradictory renderer ownership before target planning or independent baselines", GameStateRendererRefusal),
+        ("Seek renderer rechecks the retained baseline after deferred target planning", GameStateRendererPlannerChange)
     };
 
     private sealed class GameStateImage : IDisposable
@@ -86,6 +87,7 @@ internal static partial class HoldLifecycleChecks
         n.RendererSetTrs(n.RendererChildTransform(child),
             new(n.RendererChildTransform(pool), new(0, 0, 0), new(0, 0, 0, 1), new(0, 0, 0)));
         var roots = n.ActiveRoots;
+        var conversions = n.SeekConversions;
         var epochRequests = 0;
         var counterReads = 0;
         var readPool = false;
@@ -100,10 +102,31 @@ internal static partial class HoldLifecycleChecks
         Check(readPool && failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict
             { Child.Reference: var actualChild, Membership.ListKind: "available", Membership.Slot: 0 }
             && actualChild == child.ToInt64(), "The actual renderer ownership rejection or identity evidence was lost.");
-        Check(epochRequests == 0 && counterReads == 0 && n.GameStateScalarStores.Count == 0 && n.GameStateTimeStores.Count == 0
+        Check(n.SeekConversions == conversions && epochRequests == 0 && counterReads == 0
+            && n.GameStateScalarStores.Count == 0 && n.GameStateTimeStores.Count == 0
             && n.FingerWrites.Count == 0 && n.FlagWrites.Count == 0 && n.JudgeQueueWrites.Count == 0
             && n.HoldStateWrites.Count == 0 && n.RendererCalls.Count == 0 && n.ActiveRoots == roots,
-            "The refusal entered an independent preparation, wrote state or left retained roots.");
+            "The refusal entered target planning or an independent preparation, wrote state or left retained roots.");
+        f.Drained();
+    }
+
+    private static void GameStateRendererPlannerChange()
+    {
+        using var image = new GameStateImage();
+        using var f = new EpochFixture(compositionImage: image.Address);
+        var n = f.Native;
+        var available = n.RendererList(n.RendererReference(n.RendererPools[0], "_childList"));
+        var roots = n.ActiveRoots;
+        var calls = 0;
+        var failure = Expect<InvalidOperationException>(() => f.Run.PrepareSeekRendererCommands(n.RendererProfile, () =>
+        {
+            ++calls;
+            n.RendererSet(available.Reference, "_version", unchecked(available.Version + 1));
+            return n.RendererNotes.Select(note => new SeekRendererCommand(note.ToInt64(), SeekRendererCommandKind.Preserve)).ToArray();
+        }));
+        Check(calls == 1 && failure.Message == "The complete actual renderer/pool graph changed during preparation."
+            && n.RendererCalls.Count == 0 && n.ActiveRoots == roots,
+            "Seek reused a renderer baseline that changed during the planner, dispatched native work or leaked roots.");
         f.Drained();
     }
 

@@ -18,6 +18,9 @@ internal sealed record SeekRendererTweenQueue(long Manager, SeekRendererTweenQue
 internal sealed record SeekRendererTweenQueueOccurrence(long Manager, SeekRendererTweenQueueKind Kind,
     long Tween, int Slot, bool WithinLogicalCount);
 
+internal sealed record SeekRendererExecuteManagerQueueEvidence(SeekRendererExecuteReturnEvidence Execution,
+    bool CurrentlyRegistered, bool SiblingsMarkedOver, IReadOnlyList<SeekRendererTweenQueueOccurrence> Occurrences);
+
 internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObject, IReadOnlyList<long> Siblings,
     IReadOnlyList<long> RegisteredManagers, IReadOnlyList<SeekRendererTweenQueueOccurrence> Occurrences)
 {
@@ -25,6 +28,8 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal string? ChildReturnObservationFailure { get; init; }
     internal string? TweenCompletionObservationFailure { get; init; }
     internal string? AppearObservationFailure { get; init; }
+    internal string? ExecuteObservationFailure { get; init; }
+    internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
 }
 
 internal static class SeekRendererTweenQueues
@@ -78,6 +83,10 @@ internal static class SeekRendererTweenQueues
                     detail += $", tweenCompletionReturnBorrowOrdinal={completedOrdinal}";
                 if (observedReturn.PlanBorrow is { } borrowed)
                     detail += $", rendererPlanBorrowOrdinal={borrowed.Ordinal}, rendererBorrowNote=0x{borrowed.Note:x}, rendererBorrowPlanSlot={borrowed.Slot}";
+                if (observedReturn.ExecuteReturn is { } execute)
+                    detail += $", tweenExecuteReturnedBorrowOrdinal={execute.PlanBorrow.Ordinal}, " +
+                        $"tweenExecuteSequence={execute.OperationSequence}, tweenExecuteManager=0x{execute.Manager:x}, " +
+                        $"tweenExecuteCompletionCaller=0x{execute.ExecuteCompletionCaller:x}";
             }
             if (evidence.ChildReturnObservationFailure is { } returnFailure)
                 detail += ", childReturnObservationUnavailable=" + returnFailure;
@@ -85,6 +94,11 @@ internal static class SeekRendererTweenQueues
                 detail += ", tweenCompletionObservationUnavailable=" + completionFailure;
             if (evidence.AppearObservationFailure is { } appearFailure)
                 detail += ", rendererAppearObservationUnavailable=" + appearFailure;
+            if (evidence.ExecuteManagerQueues is { } executionQueues)
+                detail += $", tweenExecuteManagerRegistered={executionQueues.CurrentlyRegistered}, " +
+                    $"tweenExecuteManagerQueueMatches={executionQueues.Occurrences.Count}, tweenSiblingsMarkedOver={executionQueues.SiblingsMarkedOver}";
+            if (evidence.ExecuteObservationFailure is { } executeFailure)
+                detail += ", rendererExecuteObservationUnavailable=" + executeFailure;
         }
         catch (Exception error) { observationFailure = error; detail = $"tweenQueueObservationUnavailable={error.Message}"; }
 

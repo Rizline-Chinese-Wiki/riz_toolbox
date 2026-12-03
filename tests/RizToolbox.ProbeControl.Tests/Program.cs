@@ -35,7 +35,8 @@ var checks = new (string Name, Action Run)[]
     ("list and read length mismatch is refused", ReadLengthMismatch),
     ("32 commands are the activation limit", CommandBudget),
     ("validation failures also consume the 32-command budget", ValidationBudget),
-    ("SDK exception becomes an effects-unknown result and never replays", ExecuteException)
+    ("SDK exception becomes an effects-unknown result and never replays", ExecuteException),
+    ("optional first Pause binds one real ready observation and never replays", FirstReadyPauseChecks.Run)
 };
 
 var failed = 0;

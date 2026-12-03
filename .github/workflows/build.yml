@@ -35,6 +35,9 @@ jobs:
       - name: Check command-line diagnostics
         run: python -B -m unittest discover -s scripts/diagnostics -p "test_*.py"
 
+      - name: Check probe mailbox and first-ready Pause
+        run: dotnet run --project tests/RizToolbox.ProbeControl.Tests -c Release
+
       - name: Install the native export verifier dependency
         run: python -m pip install --disable-pip-version-check pefile==2024.8.26
 

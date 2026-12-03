@@ -35,8 +35,14 @@ internal abstract class JudgementRunCapture : IDisposable
     internal virtual NativeSeekFingerIdsParticipant PrepareSeekFingerIds(ISeekChartNativeProfile profile,
         IReadOnlyList<SeekFingerIdsTarget> targets)
         => throw new NotSupportedException("This retained run has no actual explicit nullable fingerIds accessor.");
-    internal virtual NativeSeekRendererCommands PrepareSeekRendererCommands(ISeekRendererNativeProfile profile,
+    internal NativeSeekRendererCommands PrepareSeekRendererCommands(ISeekRendererNativeProfile profile,
         IReadOnlyList<SeekRendererCommand> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        return PrepareSeekRendererCommands(profile, () => commands);
+    }
+    internal virtual NativeSeekRendererCommands PrepareSeekRendererCommands(ISeekRendererNativeProfile profile,
+        Func<IReadOnlyList<SeekRendererCommand>> planCommands)
         => throw new NotSupportedException("This retained run has no actual explicit renderer command/effects accessor.");
     internal virtual NativeSeekTargetStatePlan CaptureSeekTargetStatePlan(ISeekTargetNativeProfile profile,
         GameplaySeekTargetSeconds target, SeekPracticePolicy policy)
@@ -339,18 +345,18 @@ internal sealed partial class NativeJudgementBackend : IJudgementBackend, IDispo
             finally { _preparingSeekFingerIds = false; }
         }
         internal override NativeSeekRendererCommands PrepareSeekRendererCommands(ISeekRendererNativeProfile profile,
-            IReadOnlyList<SeekRendererCommand> commands)
+            Func<IReadOnlyList<SeekRendererCommand>> planCommands)
         {
             Controller.VerifyOwnerThread();
             if (_disposed) throw new ObjectDisposedException(nameof(JudgementRunCapture));
             if (_owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
-            ArgumentNullException.ThrowIfNull(commands); ArgumentNullException.ThrowIfNull(profile);
+            ArgumentNullException.ThrowIfNull(planCommands); ArgumentNullException.ThrowIfNull(profile);
             if (_preparingSeekRendererCommands)
                 throw new InvalidOperationException("Renderer command preparation cannot reenter the same retained run.");
             _preparingSeekRendererCommands = true;
             try
             {
-                return NativeSeekRendererCommands.Prepare(() => new NativeSeekRendererAccess(_owner, this, profile), commands);
+                return NativeSeekRendererCommands.Prepare(() => new NativeSeekRendererAccess(_owner, this, profile), planCommands);
             }
             finally { _preparingSeekRendererCommands = false; }
         }

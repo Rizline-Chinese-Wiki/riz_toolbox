@@ -10,7 +10,14 @@ internal sealed partial class NativeJudgementBackend
     private sealed partial class NativeSeekRendererAccess
     {
         private sealed record TweenQueueRead(long GameObject, long[] Siblings, long AddTween, long DelegateArray, long[] Delegates,
-            long[] Managers, SeekRendererTweenQueue[] Queues);
+            long[] Managers, SeekRendererTweenQueue[] Queues)
+        {
+            internal bool Same(TweenQueueRead other)
+                => GameObject == other.GameObject && AddTween == other.AddTween && DelegateArray == other.DelegateArray
+                    && Siblings.SequenceEqual(other.Siblings) && Delegates.SequenceEqual(other.Delegates)
+                    && Managers.SequenceEqual(other.Managers) && Queues.Length == other.Queues.Length
+                    && Queues.Zip(other.Queues).All(pair => pair.First.Same(pair.Second));
+        }
 
         public SeekRendererTweenQueueEvidence ObserveTweenQueues(SeekRendererOwnershipConflict conflict)
         {
@@ -20,6 +27,9 @@ internal sealed partial class NativeJudgementBackend
             var child = conflict.Plan.Child;
             var member = conflict.Membership ?? throw new InvalidDataException("The renderer child has no exact observed pool membership.");
             var api = _owner._api;
+            var window = _owner._rendererBorrowWindow;
+            var sameWindow = window is { Closed: false } && window.Run.RunId == _run.RunId
+                && window.Run.SceneGeneration == _run.SceneGeneration ? window : null;
             var metadata = Native(() => api.InspectTweenSourcesMetadata(stock.Module));
             var expectedAdd = Native(() => api.ResolveTweenOperation(stock.Module, NativeTweenOperation.AddTweenToWaitingList));
             var gameObjectClass = Native(() => api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject"));
@@ -42,10 +52,7 @@ internal sealed partial class NativeJudgementBackend
             var second = Read();
             VerifyConflict();
             VerifySource();
-            if (first.GameObject != second.GameObject || first.AddTween != second.AddTween || first.DelegateArray != second.DelegateArray
-                || !first.Siblings.SequenceEqual(second.Siblings) || !first.Delegates.SequenceEqual(second.Delegates)
-                || !first.Managers.SequenceEqual(second.Managers) || first.Queues.Length != second.Queues.Length
-                || !first.Queues.Zip(second.Queues).All(pair => pair.First.Same(pair.Second)))
+            if (!first.Same(second))
                 throw new InvalidOperationException("The actual sibling or registered TweenManager graph changed across paired reads.");
             var evidence = SeekRendererTweenQueues.Match(child, second.GameObject, Array.AsReadOnly(second.Siblings),
                 Array.AsReadOnly(second.Managers), second.Queues);
@@ -76,20 +83,49 @@ internal sealed partial class NativeJudgementBackend
                         if (acquired.Plan != conflict.Plan.Reference || acquired.Parent != conflict.Plan.TargetParent
                             || note is null || note.Array != acquired.RendererArray || (uint)acquired.Slot >= note.Plans.Count
                             || note.Plans[acquired.Slot] != acquired.Plan)
-                            observed = observed with { PlanBorrow = null };
+                            observed = observed with { PlanBorrow = null, ExecuteReturn = null };
                     }
-                    var window = _owner._rendererBorrowWindow;
                     evidence = evidence with
                     {
                         SubsequentChildReturn = observed,
                         TweenCompletionObservationFailure = completionFailure,
-                        AppearObservationFailure = window is { Closed: false } && window.Run.RunId == _run.RunId
-                            && window.Run.SceneGeneration == _run.SceneGeneration ? window.AppearUnavailable : null
+                        AppearObservationFailure = sameWindow?.AppearUnavailable,
+                        ExecuteObservationFailure = sameWindow?.ExecuteUnavailable
                     };
+                    if (sameWindow is not null && observed?.ExecuteReturn is { } execution)
+                    {
+                        try { evidence = evidence with { ExecuteManagerQueues = ReadExecuteQueues(sameWindow, execution, second) }; }
+                        catch (Exception error) { evidence = evidence with { ExecuteObservationFailure = error.Message }; }
+                    }
                 }
             }
             catch (Exception error) { evidence = evidence with { ChildReturnObservationFailure = error.Message }; }
             return evidence;
+
+            SeekRendererExecuteManagerQueueEvidence? ReadExecuteQueues(NativeSeekRendererBorrowWindow window,
+                SeekRendererExecuteReturnEvidence execution, TweenQueueRead expected)
+            {
+                if (!window.PublishExecuteManager(new(child), new(member.Pool), execution, value => Adopt(value)))
+                    return null;
+                var manager = Root(execution.Manager);
+                if (ClassOf(manager) != metadata.ManagerClass) return null;
+                var over = Field(metadata.TweenClass, "isOver", "System.Boolean", 0xd8);
+                bool[] ReadSiblingsOver() => expected.Siblings.Select(sibling => Native(() => api.ReadExactField<bool>(Root(sibling), over))).ToArray();
+                var beforeOver = ReadSiblingsOver();
+                var before = ReadManagerQueues(manager);
+                var actual = Read();
+                var after = ReadManagerQueues(manager);
+                var afterOver = ReadSiblingsOver();
+                VerifyConflict();
+                VerifySource();
+                if (!expected.Same(actual) || !beforeOver.SequenceEqual(afterOver)
+                    || !before.Zip(after).All(pair => pair.First.Same(pair.Second))
+                    || window.Read(new(child), new(member.Pool), new(execution.Tween), new(execution.CompletionEvent))?.ExecuteReturn != execution)
+                    return null;
+                var matches = SeekRendererTweenQueues.Match(child, actual.GameObject, actual.Siblings,
+                    actual.Managers, after).Occurrences;
+                return new(execution, actual.Managers.Contains(execution.Manager), afterOver.All(value => value), matches);
+            }
 
             void VerifyConflict()
             {
@@ -231,6 +267,24 @@ internal sealed partial class NativeJudgementBackend
                 var slots = ReadArray(backing, layout.ArrayClass, layout.ElementClass, NativeRuntime.MaximumReadOnlyReferenceArrayLength);
                 return new(Target(manager).ToInt64(), kind, Target(queue).ToInt64(), Target(backing).ToInt64(), count, version, slots);
             }
+            SeekRendererTweenQueue[] ReadManagerQueues(NativeRuntime.RootHandle manager)
+            {
+                var playing = ReadReference(manager, metadata.Playing)
+                    ?? throw new InvalidDataException("An actual TweenManager has no playing array.");
+                var playingId = Target(playing).ToInt64();
+                var slots = ReadArray(playing, metadata.Playing.FieldClass, metadata.TweenClass, NativeRuntime.MaximumReadOnlyReferenceArrayLength);
+                var track = Native(() => api.ReadExactField<int>(manager, trackSize));
+                var working = Native(() => api.ReadExactField<int>(manager, workingSize));
+                if (track < 0 || track > slots.Length || working < 0 || working > track)
+                    throw new InvalidDataException("An actual TweenManager has contradictory playing array counts.");
+                return new[]
+                {
+                    new SeekRendererTweenQueue(Target(manager).ToInt64(), SeekRendererTweenQueueKind.Playing,
+                        playingId, playingId, working, 0, slots, track),
+                    ReadQueue(manager, metadata.Scheduled, scheduledLayout, SeekRendererTweenQueueKind.Scheduled),
+                    ReadQueue(manager, metadata.Ready, readyLayout, SeekRendererTweenQueueKind.Ready)
+                };
+            }
             long GameObjectOf(long component)
                 => Target(RetirementReference(Root(component), getGameObject, gameObjectClass)).ToInt64();
 
@@ -263,7 +317,16 @@ internal sealed partial class NativeJudgementBackend
             {
                 var objectId = GameObjectOf(child);
                 var siblings = ReadSiblings(objectId);
-                var add = ReadReference(null, addTween) ?? throw new InvalidDataException("The current TweenManager.AddTween registration is absent.");
+                var add = ReadReference(null, addTween);
+                if (add is null)
+                {
+                    // An executing manager is retained independently of its
+                    // current registration. Preserve exact absence only in
+                    // the active diagnostic, never as callback retirement.
+                    if (sameWindow?.ExecutesObserved == true)
+                        return new(objectId, siblings, 0, 0, Array.Empty<long>(), Array.Empty<long>(), Array.Empty<SeekRendererTweenQueue>());
+                    throw new InvalidDataException("The current TweenManager.AddTween registration is absent.");
+                }
                 if (ClassOf(add) != addTween.FieldClass) throw new UnsupportedSignatureException("TweenManager.AddTween changed its exact delegate class.");
                 var arrayOfDelegates = ReadReference(add, delegates);
                 var entries = arrayOfDelegates is null ? new[] { Target(add).ToInt64() }
@@ -282,17 +345,7 @@ internal sealed partial class NativeJudgementBackend
                     if (method.Target.ToInt64() != managerId || method.Virtual || method.Method.MethodInfo != expectedAdd.MethodInfo)
                         throw new UnsupportedSignatureException("An actual TweenManager.AddTween leaf is not the pinned queue admission.");
                     if (!managers.Add(managerId)) continue;
-                    var playing = ReadReference(manager, metadata.Playing)
-                        ?? throw new InvalidDataException("A registered TweenManager has no playing array.");
-                    var playingId = Target(playing).ToInt64();
-                    var slots = ReadArray(playing, metadata.Playing.FieldClass, metadata.TweenClass, NativeRuntime.MaximumReadOnlyReferenceArrayLength);
-                    var track = Native(() => api.ReadExactField<int>(manager, trackSize));
-                    var working = Native(() => api.ReadExactField<int>(manager, workingSize));
-                    if (track < 0 || track > slots.Length || working < 0 || working > track)
-                        throw new InvalidDataException("A registered TweenManager has contradictory playing array counts.");
-                    queues.Add(new(managerId, SeekRendererTweenQueueKind.Playing, playingId, playingId, working, 0, slots, track));
-                    queues.Add(ReadQueue(manager, metadata.Scheduled, scheduledLayout, SeekRendererTweenQueueKind.Scheduled));
-                    queues.Add(ReadQueue(manager, metadata.Ready, readyLayout, SeekRendererTweenQueueKind.Ready));
+                    queues.AddRange(ReadManagerQueues(manager));
                 }
                 var delegateArray = arrayOfDelegates is null ? 0 : Target(arrayOfDelegates).ToInt64();
                 return new(objectId, siblings, Target(add).ToInt64(), delegateArray, entries, managers.OrderBy(value => value).ToArray(), queues.ToArray());

@@ -21,6 +21,7 @@ sealed partial class FakeNative
     internal long GameplayPitchRevision = 1;
     internal int GameplayPitchWrites, GameplayCommandCalls;
     internal Action? AfterGameplayPitchWrite;
+    internal Func<IntPtr, IntPtr, byte[]?>? ReadGameplayNativeField;
     internal string? MissingGameplayField;
     internal readonly List<float> GameplayPitchAttempts = new();
 
@@ -145,7 +146,8 @@ sealed partial class FakeNative
     private void GameplayReadField(IntPtr owner, IntPtr field, IntPtr output)
     {
         FieldReads++; AllGameplayReceiversRooted &= HasRootFor(owner);
-        var bytes = _gameplayStorage[(owner, field)]; Marshal.Copy(bytes, 0, output, bytes.Length);
+        var bytes = ReadGameplayNativeField?.Invoke(owner, field) ?? _gameplayStorage[(owner, field)];
+        Marshal.Copy(bytes, 0, output, bytes.Length);
     }
     private IntPtr GameplayInvoke(IntPtr method, IntPtr instance, IntPtr arguments, IntPtr exception)
     {

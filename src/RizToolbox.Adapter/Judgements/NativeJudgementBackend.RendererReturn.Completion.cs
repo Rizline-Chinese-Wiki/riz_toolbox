@@ -21,6 +21,15 @@ internal sealed partial class NativeJudgementBackend
         var enabled = _api.InspectExactDeclaredReadField(metadata.TweenClass, "useOnComplete", "System.Boolean", false, 0x46);
         window.AttachCompletionObservation(metadata, callers, () => source.ReadRendererCompletionCallers(module), Resolve,
             (enter, exit, fault) => broker.BindNativeVoidObservationWithActivity(invoke, enter, exit, fault));
+        try
+        {
+            window.AttachRequestedExecuteObservation(metadata, (enter, exit, fault) =>
+            {
+                var execute = _api.ResolveTweenOperation(module, NativeTweenOperation.ExecuteTween);
+                return broker.BindNativeOperationObservation(execute, NativeOperationKind.Reference1, enter, exit, fault);
+            });
+        }
+        catch (Exception error) { window.ExecuteUnavailable = error.Message; }
 
         NativeSeekRendererBorrowWindow.CompletionOwner? Resolve(NativeRuntime.RootHandle child)
         {
