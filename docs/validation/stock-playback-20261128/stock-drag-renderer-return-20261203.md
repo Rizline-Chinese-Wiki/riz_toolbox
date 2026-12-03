@@ -1,0 +1,46 @@
+# 官方 DragRenderer 归池与 Seek 拒绝
+
+2026 年 12 月 3 日，候选 `60e7e613` 在《Pastel Lines》EASY 暂停后请求从 42.361 秒跳到 37.361 秒。Seek 已通过 `LevelControl.Start` 校验，在准备渲染器操作时返回错误 28。拒绝前后，同局进度均为 42.361240569502115 秒。此次复核只读取原版资源、固定函数体和既有实机回执。
+
+## 实机回执
+
+进程 13296 的 `seek-dispatched.json` SHA-256 为 `4a849a0126b833db161b3bc9a12f0fc1bc27ccabfec18b95cfdd61b9f55ebb2f`。回执报告 `NoteRenderer.active=true`，其 `poolIndex=1`，指向所属池的可用列表下标 35（40 项，版本 50）。子对象 `dirty=false`，`targetComponent` 和 prefab 上对应字段均为空。子对象在池 Transform 下，本地位置和缩放为零，旋转为单位四元数。
+
+同一 GameObject 上观察到两个 `TweenInfo`，一个已登记的 TweenManager 的三个队列均未找到这两个对象。此前进程 16168 在同一首曲目也记录到下标 35 的这一类归属矛盾。队列快照没有记录这次借用对应的回调进入、正常返回或物理退出。
+
+## 固定资源与函数体
+
+用 UnityPy 1.24.2 读取原版 `Rizline_Data`。令 `$RizlineDirectory` 指向固定构建的原版安装目录或离线副本，从仓库根运行下列命令。脚本核对文件 SHA-256，并输出结构字段和引用身份。
+
+```powershell
+py -3 docs/validation/stock-playback-20261128/verify-stock-drag-renderer.py (Join-Path $RizlineDirectory 'Rizline_Data')
+```
+
+| 文件 | SHA-256 | 观察 |
+| --- | --- | --- |
+| `level6` | `e95ea6ba4b09ade889b087fc91addc7cfa89274b367477927550759d4dd188bc` | `LevelControl` Path ID 188 的 `notePools[1]` 指向 `EasyPool` 198（`pool (1)`），容量 40。其 `easyPoolChild` PPtr 为外部文件 3、Path ID 160。 |
+| `sharedassets6.assets` | `f1b0d3f042283db011c4c1f94c34d10d41ae3c494080462b314616f5fb5221e8` | Path ID 160 是 `DragRenderer` GameObject 47 的 `EasyPoolChild`，其 `targetComponent` 为空。GameObject 47 上的 `TweenInfo` 为 149、153，`EventTrigger` 为 184。 |
+| `globalgamemanagers.assets` | `0b40ece56a0a01b0aa91d3ccfca44144177bc1507db23b0d6a9e75483112149f` | 解析上述 MonoBehaviour 的 MonoScript 类身份。 |
+| `GameAssembly.dll` | `853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79` | `LevelControl.Start` 在 RVA `0x3ec0fc–0x3ec12d` 读取 `notePools` 和计划 `poolIndex`，写入对应的 `NoteRenderer.pool`。 |
+
+原版 `NoteJudgeControl.Update` 在 `0x3fe1b9` 和 `0x3fe3a4` 调用 `NoteInformation.SendRendererEvent(0)`。该方法在 `0x3fcfb2` 读取计划的 `active`，然后向其 `poolChild` 派发 `StartTrigger`。以下引用均是同一 `sharedassets6.assets` 中的 runtime-only 持久监听器。
+
+| 源 | 按序读取到的目标 |
+| --- | --- |
+| `EasyPoolChild` 160 的唯一 `triggers` 项 | `EventTrigger` 184.`StartEvents`，随后 `EasyPoolChild` 160.`SetDirty` |
+| `EventTrigger` 184 的唯一 `triggers` 项 | `TweenInfo` 149.`Play`，随后 `TweenInfo` 153.`Play` |
+| `TweenInfo` 153 的完成事件 | `EasyPoolChild` 160.`ReturnToPool` |
+
+两个序列化 Trigger 的 `offset` 都是零。固定 `EventTrigger.StartEvents` 的无延迟分支在 `0x38a68e` 直接调用 UnityEvent，延迟分支在 `0x38a6ad` 启动协程。`TweenInfo` 153 的序列化 `useOnComplete` 已启用，`duration` 为 1；固定 `TweenManager.ExecuteTween` 在 `0x3984ae–0x3984c2` 检查 `useOnComplete` 并调用 `onComplete`。实机未采集这些运行时字段的当时值、该次补间的时长或完成顺序。
+
+`EasyPoolChild.ReturnToPool` 在 `0x3f7cfa` 将自己传给 `EasyPool.ReturnToPool`。池方法根据 `dirty` 进入立即归还或 dirty 列表，后者由 `LateUpdate` 的 Reset 和归池分支处理。这条调用链没有 NoteRenderer 参数，也没有清除其 `active`。普通 `NoteInformation.Disappear` 则在归池调用正常返回后于 `0x3fcf37` 清 `active`，保留原 `poolChild` 引用。当前 Seek 会给所有音符准备 `Disappear`，所以仅放宽检查会让原始方法再次归还已在可用列表中的子对象。[Seek 目标策略](../../../src/RizToolbox.Adapter/Gameplay/NativeSeekTargetStatePlan.Policy.cs)
+
+这些固定引用和代码证明 stock 拖键的特效能形成“子对象已归还、旧计划仍 active”的状态，也解释了实机中容量、组件形状和池布局为何一致。实机仍缺少该子对象某次具体借用的归还回执，不能据此确认此次冲突中所有回调已经退出。
+
+## 最小修复所需的观察
+
+先只记录目标 run 中这个池的借用、触发与归还。通过真实 `GetItem` 返回及 `Appear` 原始退出关联 note、计划、池、子对象和借用序号。再次借用同一对象必须推进序号，并使旧归还凭据失效。对这两个实际 TweenInfo 记录入队及完成事件的原始进入、正常返回和物理退出；将 `EasyPoolChild.ReturnToPool` 的实际接收者关联到同一借用，再核对 `LateUpdate` 后的活动列表成员、完整父级和姿态。仅当现场仍符合精确零 offset、持久连接和已知监听器形态时，先做窄版。其它情况还需要观察 `OffsetTrigger.MoveNext` 和 `EventTrigger.StartEventsEnumerator.MoveNext` 的原始退出，保留未知责任。
+
+拿到归还及完整回调退出凭据后，第一版只处理仍在同池可用列表中的子对象。在 Seek 准备阶段冻结原计划和借用身份，在提交阶段再次核对所有关联后，仅把已证实的旧计划 `active` 从 true 改为 false，保留原 `poolChild` 和池内容。将这次条件写入纳入事务观察与恢复。原来的 `Disappear` 即可处理同音符其它仍有效的计划，其他音符仍由 stock FIFO 获取可用对象。待处理归还、已被别的计划重借、接收者变化和无法证明退出的回调继续拒绝。
+
+回归应覆盖完整归还及回调退出后只清一个旧计划、同音符其它活动计划仍正常归还、其他音符按原 FIFO 获取，以及回调正在返回、存在延迟触发、不同借用序号重用同一地址、重复归还、丢失退出凭据和恢复期间被重新借用。现有回归已覆盖已归池但仍 active 的计划在发送命令前拒绝，也覆盖零队列匹配仍返回 `callbackQuiescence=Unknown`。没有加入生产放行或回收逻辑。[现有拒绝回归](../../../tests/RizToolbox.Judgements.Tests/Renderers/NativeSeekRendererCommandsChecks.Observations.cs)
