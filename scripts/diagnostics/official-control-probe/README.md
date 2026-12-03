@@ -4,6 +4,8 @@
 
 ## 构建并启用
 
+GitHub Actions 的 Windows 构建提供独立附件 `RizToolbox-Official-CLI-Probes`，其中包含开局与播放控制两个插件。将所需插件目录解压到测试实例的 `BepInEx/RizToolbox/mods/`，即可跳到下方的启用步骤。
+
 从仓库根目录用 .NET 8 SDK 构建。输出目录包含 `LiveN2.StockPlaybackProbe.dll` 与 `plugin.json`。关闭测试实例后，将这两件放入其 `BepInEx/RizToolbox/mods/probe.r14.official-control/`。
 
 ```powershell
