@@ -86,5 +86,114 @@
     "2026-12-03T03:09:13.0690131+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":null,\"generation\":null,\"Revision\":26,\"action\":\"Seek\",\"Supported\":false,\"units\":[],\"errorCode\":\"NotReady\",\"error\":\"Playback support is waiting for the next song to start.\",\"evidence\":\"Playback support is waiting for the next song to start.\"}"
   ],
   "secondSamples": 46,
-  "sessionLogSha256": "85e76f46f110bc218a41e3475730555cd7533304cd02b3a0757e309ff336d81e"
+  "sessionLogSha256": "85e76f46f110bc218a41e3475730555cd7533304cd02b3a0757e309ff336d81e",
+  "slowPlaybackMaintenance": [
+    {
+      "utc": "2026-12-03T02:57:10.4205264Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 2,
+      "milliseconds": 4527.7
+    },
+    {
+      "utc": "2026-12-03T02:57:21.4371289Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 5,
+      "milliseconds": 2858.5
+    },
+    {
+      "utc": "2026-12-03T02:57:31.6467597Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 8,
+      "milliseconds": 5522.7
+    },
+    {
+      "utc": "2026-12-03T02:57:43.7937151Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 12,
+      "milliseconds": 2995.4
+    },
+    {
+      "utc": "2026-12-03T02:57:55.9671045Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 16,
+      "milliseconds": 2968.2
+    },
+    {
+      "utc": "2026-12-03T02:58:08.3455554Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 20,
+      "milliseconds": 2960.5
+    },
+    {
+      "utc": "2026-12-03T02:58:20.5761480Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 24,
+      "milliseconds": 2962.2
+    },
+    {
+      "utc": "2026-12-03T02:58:30.6195597Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 28,
+      "milliseconds": 795.2
+    },
+    {
+      "utc": "2026-12-03T02:58:41.7216008Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 35,
+      "milliseconds": 1537.4
+    },
+    {
+      "utc": "2026-12-03T02:58:52.8920825Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 42,
+      "milliseconds": 1533.5
+    },
+    {
+      "utc": "2026-12-03T02:59:06.6121256Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 47,
+      "milliseconds": 7252.0
+    },
+    {
+      "utc": "2026-12-03T02:59:19.6677373Z",
+      "phase": "beforeFirstRun",
+      "hostTick": 48,
+      "milliseconds": 12991.1
+    },
+    {
+      "utc": "2026-12-03T03:01:34.4742816Z",
+      "phase": "firstRun",
+      "hostTick": 7465,
+      "milliseconds": 8040.9
+    },
+    {
+      "utc": "2026-12-03T03:01:46.6122385Z",
+      "phase": "firstRun",
+      "hostTick": 7466,
+      "milliseconds": 12063.6
+    },
+    {
+      "utc": "2026-12-03T03:02:21.2820149Z",
+      "phase": "firstRun",
+      "hostTick": 7697,
+      "milliseconds": 30186.8
+    },
+    {
+      "utc": "2026-12-03T03:04:28.3237809Z",
+      "phase": "firstRun",
+      "hostTick": 8419,
+      "milliseconds": 4456.0
+    },
+    {
+      "utc": "2026-12-03T03:07:20.8470718Z",
+      "phase": "secondRun",
+      "hostTick": 17851,
+      "milliseconds": 11677.5
+    }
+  ],
+  "firstCaptureAndAdopt": [
+    "2026-12-03T03:01:34.4742579+00:00 [Warning] Playback startup capture: sourceProfileMs=1817.5 clockProfileMs=1.9 drainAndRunMs=0.4 captureOrIssueMs=6220.4 adoptMs=0.4.",
+    "2026-12-03T03:01:46.6029986+00:00 [Warning] Playback startup adopt: sourceProfileMs=1737.3 clockProfileMs=4.2 drainAndRunMs=0.0 captureOrIssueMs=3508.4 adoptMs=6804.3."
+  ],
+  "firstPause": "2026-12-03T03:01:51.0809248+00:00 [Info] Observed lifecycle Paused: session=a1df0100d1cd4587851bdd447452e123; revision=13; sceneGeneration=4; phase=Paused; run=e1fb0be267194b20be940eca11a1ab4b; evidence=PauseUIControl._pausing Boolean sampled from the active controller's own pauseUIControl."
 }
