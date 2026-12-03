@@ -39,14 +39,18 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     {
         private readonly NativeSeekRendererBorrowWindow _owner;
         internal IntPtr Event { get; }
+        internal IntPtr Caller { get; }
         internal object? Borrow { get; set; }
         internal long Ordinal { get; set; }
         internal bool Ambiguous { get; set; }
         internal bool ChildReturned { get; set; }
-        internal CompletionScope(NativeSeekRendererBorrowWindow owner, IntPtr callbackEvent) => (_owner, Event) = (owner, callbackEvent);
+        internal IDisposable? Execution { get; set; }
+        internal CompletionScope(NativeSeekRendererBorrowWindow owner, IntPtr callbackEvent, IntPtr caller)
+            => (_owner, Event, Caller) = (owner, callbackEvent, caller);
         public void Dispose()
         {
             if (ReferenceEquals(_owner._completionScope, this)) _owner._completionScope = null;
+            Execution?.Dispose();
         }
     }
 
@@ -54,7 +58,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     {
         if (!Known || _completionBinding is null || _completionScope is not null
             || (frame.Caller != _completionCallers.Play && frame.Caller != _completionCallers.Execute)) return null;
-        return _completionScope = new(this, frame.Self);
+        return _completionScope = new(this, frame.Self, frame.Caller);
     }
 
     private bool IsCurrentCompletion(CompletionScope scope)
@@ -84,6 +88,8 @@ internal sealed partial class NativeSeekRendererBorrowWindow
             if (!Known || !IsCurrentCompletion(scope) || _returning != lease || lease.Open == 0) return;
             scope.Borrow = lease;
             scope.Ordinal = lease.Open;
+            try { CaptureExecuteCompletion(scope, lease, owner); }
+            catch { Volatile.Write(ref _executeFault, 1); }
         }
         catch { lease.CompletionOwnerRejected = true; }
         finally { --_rootReads; if (Closed) Pump(); }
@@ -99,7 +105,11 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     {
         if (!Known || scope.Ambiguous || !scope.ChildReturned || scope.Borrow is not Borrow lease
             || lease.CompletionOwner is not { } owner || lease.Returned != scope.Ordinal) return;
-        if (VerifyCompletionOwner(owner) && Known) lease.Completed = scope.Ordinal;
+        if (VerifyCompletionOwner(owner) && Known)
+        {
+            lease.Completed = scope.Ordinal;
+            ConfirmExecuteCompletion(scope);
+        }
     }
 
     private void FaultCompletion(NativeVoidFrame frame, string _)
@@ -146,7 +156,11 @@ internal sealed partial class NativeSeekRendererBorrowWindow
 
     private void DisposeCompletionObservation()
     {
-        try { _completionActivity?.Dispose(); }
-        finally { _completionBinding?.Dispose(); }
+        try { _executeBinding?.Dispose(); }
+        finally
+        {
+            try { _completionActivity?.Dispose(); }
+            finally { _completionBinding?.Dispose(); }
+        }
     }
 }

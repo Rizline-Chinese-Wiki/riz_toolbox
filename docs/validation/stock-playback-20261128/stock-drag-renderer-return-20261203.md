@@ -79,3 +79,13 @@ $env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE = '1'
 ```
 
 使用环境变量时，测量结束后在下一次启动前运行 `Remove-Item Env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE -ErrorAction SilentlyContinue`。每局在建立借用观察窗口时读取设置，原有 `GetItem` 和归还观察在两种设置下均运行。用日志 `Renderer Appear observation attached` 确认首次实际挂接成功。只有已匹配的冲突计划才会在拒绝回执中增加 `rendererPlanBorrowOrdinal`、`rendererBorrowNote` 和 `rendererBorrowPlanSlot`。比较相同谱面、相同操作时点的帧耗时，并核对该序号是否等于这次归还及 Tween 完成的序号。该回执仍保留 `callbackQuiescence=Unknown` 和 Seek 拒绝。
+
+## 首次 Seek 前的 ExecuteTween 测量
+
+在单独的测试进程中同时开启两个探针。只传 `--riztoolbox-probe-renderer-appear` 可继续做 Appear 的对照轮。
+
+```powershell
+steam.exe -applaunch 2272590 --riztoolbox-probe-renderer-appear --riztoolbox-probe-renderer-execute
+```
+
+通过继承环境启动时，可在 Appear 的环境变量之外设置 `RIZTOOLBOX_SEEK_RENDERER_EXECUTE_PROBE=1`。首次 Seek 可读取同一次借用的 `tweenExecuteReturnedBorrowOrdinal`、实际 `tweenExecuteManager`、原调用序号和完成回调返回位置。原版 `0x3984c2` 的完成调用正常返回后，`0x3984c7` 才给同一个 Tween 写入 `isOver`。探针要求完成回调内仍为 false、已核对的同一原调用正常退出后变为 true，然后才读取实际执行管理器的三个队列。管理器退订时仍能读取该管理器保留的队列。所有 sibling 曾使用过的管理器、迟发任务及动态监听器仍需独立跟踪，`callbackQuiescence` 保持 `Unknown`，Seek 继续拒绝。启用 Execute 探针的进程会保留托管运输层，退出该测试进程后再运行对照轮。

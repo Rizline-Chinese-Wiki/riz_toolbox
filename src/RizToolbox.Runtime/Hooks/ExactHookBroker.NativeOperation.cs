@@ -15,6 +15,7 @@ internal sealed partial class ExactHookBroker
         internal readonly int Overflow = _operationOverflow;
         internal readonly Sink[] Observers;
         internal Sink? CapturingObserver;
+        internal bool OriginalWindow;
         internal readonly List<(Sink Sink, IDisposable Context)> Contexts = new();
         internal OperationInvocation(Entry entry, NativeOperationFrame frame, Sink[] observers) => (Entry, Frame, Observers) = (entry, frame, observers);
     }
@@ -138,6 +139,7 @@ internal sealed partial class ExactHookBroker
                     OperationFaults(entry, new[] { sink }, frame, "Operation capture failed.");
                 }
             }
+            call.OriginalWindow = true;
             return token;
         }
         catch (Exception error)
@@ -163,6 +165,7 @@ internal sealed partial class ExactHookBroker
         { Interlocked.Exchange(ref entry.OperationUnknown, 1); OperationFaults(entry, call.Observers, frame, "Operation completion crossed its exact thread, frame or physical parent."); return; }
         if (!entry.OperationInvocations.TryRemove(token, out _))
         { Interlocked.Exchange(ref entry.OperationUnknown, 1); return; }
+        call.OriginalWindow = false;
         // Native admission can suppress the original before it starts. That
         // attempt still owns Before/After/context disposal, but earns neither
         // returned-original credit nor a listener/effects completion receipt.
@@ -189,6 +192,23 @@ internal sealed partial class ExactHookBroker
                 catch (Exception error)
                 { Interlocked.Exchange(ref entry.OperationUnknown, 1); SafeLog(call.Contexts[index].Sink, "Operation context cleanup failed.", error); OperationFaults(entry, new[] { call.Contexts[index].Sink }, frame, "Operation context cleanup failed."); }
             _operationTop = call.Parent; Interlocked.Decrement(ref entry.OperationCount);
+        }
+    }
+    internal sealed partial class Binding
+    {
+        internal bool TryGetOutermostNativeOperation(IDisposable context, out NativeOperationFrame frame)
+        {
+            frame = default;
+            var call = _operationTop;
+            if (!_sink.Active || call is not { OriginalWindow: true } || !ReferenceEquals(call.Entry, _entry)
+                || call.Thread != Environment.CurrentManagedThreadId || call.Overflow != _operationOverflow
+                || Volatile.Read(ref _entry.OperationUnknown) != 0
+                || !call.Contexts.Any(item => ReferenceEquals(item.Sink, _sink) && ReferenceEquals(item.Context, context)))
+                return false;
+            for (var parent = call.Parent; parent is not null; parent = parent.Parent)
+                if (ReferenceEquals(parent.Entry, _entry)) return false;
+            frame = call.Frame;
+            return true;
         }
     }
     private static bool SameOperationFrame(NativeOperationFrame a, NativeOperationFrame b)
