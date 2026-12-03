@@ -1,5 +1,11 @@
 # 当前续接点（2026-11-26，优先读本页）
 
+## 12 月 3 日，官方谱播放控制与命令行测试
+
+同一 Steam 进程已能从命令行开局《Pastel Lines》EASY、从结算页进入《Gleam》EASY，暂停、调为 0.75 倍、恢复 1 倍再继续播放。宿主分别读回两局的实际媒体速度和原版结算。[双曲实测](../docs/validation/stock-playback-20261128/stock-successor-wait-and-speed-20261203.json)
+
+候选 `03f66c1c` 已修复 Seek 读取实际动画管理器时的身份错误。实机显示相关动画均已标记结束，三个队列均无匹配；原计划仍引用已经归池的对象，过去可能安排的延迟回调仍待确认。请求 19.794 秒时 SDK 拒绝，原进度保持，后续恢复播放并结算。带测试探针的两次开局维护各约十秒，卡顿仍需优化。[同曲复测与耗时](../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
+
 ## SDK 1.4 和 Windows 预览包集成候选
 
 维护者可在 [PR #15](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/pull/15) 一次审阅 SDK 1.4、官方谱的选曲读取与 Play 导航、宿主控制和自动构建。r23 的封包验收有[独立记录](../docs/validation/r23-delivery-20261126/README.md)。后续集成源码在同一组 DLL 上通过 Loader 33/33、UI/Input 90/90、Game 92/92。Runtime 预览 ZIP 的 38 个文件经过回读，从 ZIP 提取的命令脚本通过 21 个场景。
