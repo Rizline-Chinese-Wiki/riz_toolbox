@@ -97,7 +97,7 @@ internal sealed class OfficialPlayRun
                 _retryReason = null;
                 _returned = false;
                 (_continued, _opened, _submitted, _selectionWrites, _menuScene, _selectionScene, _selectionList, _selectionCard) = (false, false, false, 0, 0, 0, 0, 0);
-                if (request.Deadline <= now || request.Deadline > now.AddSeconds(90) || !ValidChart(request.ChartId)
+                if (request.Deadline <= now || request.Deadline > now.AddMinutes(5) || !ValidChart(request.ChartId)
                     || state.Scene is not ("GameStart" or "MainMenu" or "FakeMainMenu" or "LevelList" or "LevelOver")
                     || state.Scene == "LevelOver" && !HasFinishedRun(state)
                     || state.Phase is RunLifecyclePhase.Loading or RunLifecyclePhase.Playing or RunLifecyclePhase.Paused or RunLifecyclePhase.AwaitingResult)
@@ -123,8 +123,9 @@ internal sealed class OfficialPlayRun
         var request = _request!;
         if (state.SessionId != request.Session || now >= request.Deadline)
         {
-            Fail(state, _retryReason is null ? "The request expired before the stock run started."
-                : "The request expired. Last stock wait reason was " + _retryReason);
+            Fail(state, _submitted ? "The stock card accepted Play, but no matching RunStarted was observed before the deadline."
+                : _retryReason is not null ? "The request expired. Last stock wait reason was " + _retryReason
+                : "The request expired before the stock run started.");
             return;
         }
         if (_submitted)

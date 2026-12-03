@@ -56,6 +56,25 @@ class OfficialPlayCliTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
 
+    def test_wait_ready_skips_a_stale_status_without_submitting(self):
+        self.publish_status()
+        path = self.folder / "config-status.json"
+        stale = dict(self.status, UpdatedAt="2020-01-01T00:00:00+00:00")
+        path.write_text(json.dumps(stale), encoding="utf-8")
+        with subprocess.Popen([sys.executable, official_play.__file__, self.root.name, "--wait-ready", "3"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+            try:
+                time.sleep(.3)
+                self.assertIsNone(process.poll())
+                self.publish_status(Activation="fresh-activation")
+                output, errors = process.communicate(timeout=4)
+                self.assertEqual(process.returncode, 0, errors)
+                self.assertEqual(json.loads(output)["Activation"], "fresh-activation")
+                self.assertFalse((self.folder / "config-request.json").exists())
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
     def test_cli_read_status_does_not_submit(self):
         result = subprocess.run([sys.executable, official_play.__file__, self.root.name], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)["Activation"], "probe-activation")

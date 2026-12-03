@@ -15,7 +15,8 @@ internal static class OfficialPlayCliRegression
         ("Official Play waits for a ready stock title and the actual new MainMenu before selecting", StockTitle),
         ("Official Play refuses manual title windows and unrelated scene transitions", TitleManualGate),
         ("Official Play leaves a finished result once and waits for the next actual chart run", FinishedResult),
-        ("Official Play preserves unassociated results and refuses an unrelated successor", ForeignResult)
+        ("Official Play preserves unassociated results and refuses an unrelated successor", ForeignResult),
+        ("Official Play waits for the stock preview and never replays an unaccepted original return", StockPlayPreview)
     };
 
     private static void Normal()
@@ -100,18 +101,19 @@ internal static class OfficialPlayCliRegression
     private static void StockTitle()
     {
         var f = new Fixture();
-        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand();
+        f.SetScene("GameStart", 2); f.Tick(); f.EnterCommand(seconds: 240);
         f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "The actual button is not yet active.", Retryable: true));
         f.Tick(); f.Tick();
         Check(f.Status.Stage == "waiting-title-button" && f.Status.Scene == "GameStart"
             && f.Status.Error == "The actual button is not yet active.", "Title readiness and its origin were not reported.");
+        f.Tick(100);
         f.Navigation = _ => Result.Ok();
         f.Tick(); f.Tick(); f.Tick();
-        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue");
+        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue", "game.title.continue");
         Check(f.Status.Stage == "opening-main-menu", "Title return was mistaken for the actual main menu.");
         f.SetScene("MainMenu", 3); f.Tick(); f.Tick();
         f.SetScene("LevelList", 4); f.Chart = Chart; f.Tick(); f.Start(Chart); f.Tick(); f.Tick();
-        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue", "game.main-menu.open-official-level-list",
+        f.ExpectActions("game.title.continue", "game.title.continue", "game.title.continue", "game.title.continue", "game.main-menu.open-official-level-list",
             "game.level-list.play-official-easy/" + Chart);
         Check(f.Status.Stage == "started" && f.Status.RunId == "actual-new-run", "The real title route never reached its observed run.");
     }
@@ -164,6 +166,31 @@ internal static class OfficialPlayCliRegression
         Check(f.Status.Stage == "refused", "Unrelated successor was accepted.");
     }
 
+    private static void StockPlayPreview()
+    {
+        var f = new Fixture();
+        f.SetScene("LevelList", 2); f.Chart = Chart; f.Tick(); f.EnterCommand();
+        var actualSubmits = 0;
+        f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "The stock preview is still switching.", Retryable: true));
+        f.Tick(); f.Tick();
+        Check(f.Status.Stage == "waiting-stock-play" && f.Status.Error!.Contains("preview") && actualSubmits == 0,
+            "The chart arrived before the preview, but the pending reason was lost.");
+        f.Navigation = _ =>
+        {
+            ++actualSubmits;
+            return Result.Fail(new(ErrorCode.InvalidGameState, "The original Play submit returned without starting the current card's launch."));
+        };
+        f.Tick(); f.Tick(); f.Tick();
+        Check(f.Status.Stage == "refused" && actualSubmits == 1 && f.Status.RunId is null,
+            "A declined original Play was repeated or reported as a run.");
+
+        f = new Fixture();
+        f.SetScene("LevelList", 2); f.Chart = Chart; f.Tick(); f.EnterCommand(); f.Tick(); f.Tick(61); f.Tick();
+        f.ExpectActions("game.level-list.play-official-easy/" + Chart);
+        Check(f.Status.Stage == "refused" && f.Status.Error!.Contains("accepted Play"),
+            "A native acceptance without RunStarted was not distinguished from a pre-dispatch wait.");
+    }
+
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
 
@@ -184,8 +211,8 @@ internal static class OfficialPlayCliRegression
             _probe = new(Configuration, this, this, this, () => _now);
             _probe.Tick();
         }
-        internal void EnterCommand() => Configuration.Input = new(1, Status.Activation, State.SessionId, Guid.NewGuid().ToString("N"), ChartId: OfficialPlayCliRegression.Chart,
-            Deadline: _now.AddSeconds(60));
+        internal void EnterCommand(int seconds = 60) => Configuration.Input = new(1, Status.Activation, State.SessionId, Guid.NewGuid().ToString("N"), ChartId: OfficialPlayCliRegression.Chart,
+            Deadline: _now.AddSeconds(seconds));
         internal void Tick(double seconds = .25) { _now = _now.AddSeconds(seconds); _probe.Tick(); }
         internal void SetScene(string name, long id) => State = State with { Scene = name, SceneGeneration = id, Revision = State.Revision + 1 };
         internal void Start(string chart)
