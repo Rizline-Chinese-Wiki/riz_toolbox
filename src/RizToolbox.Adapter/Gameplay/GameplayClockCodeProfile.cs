@@ -80,25 +80,37 @@ internal sealed class GameplayClockCodeProfile
             throw new InvalidOperationException("The clock code profile needs its owner thread and one exact GetTime attachment.");
 
         var lease = group.GetTimeLease;
-        var getTime = Bodies[^1];
         using (var verification = group.BeginSourceVerification())
         {
-            void VerifyGetTime()
-            {
-                if (!verification.MatchesGetTimeOriginalBody(lease, _module, IntPtr.Add(_module, getTime.Rva),
-                        methodInfo, getTime.Sha256, getTime.Length))
-                    throw new UnsupportedSignatureException("The broker's complete original GetTime body differs from the pinned unit profile.");
-            }
-
-            VerifyGetTime();
-            VerifyReadOnlyBodies();
-            VerifyGetTime();
+            VerifyStockConsumers(verification, lease, methodInfo);
             stock.VerifyAttachedBodies(verification, targets, requireFreshSourceProtocol: true);
         }
 
         // The exit audit must succeed before publishing either profile.
         _methodInfo = methodInfo;
         _getTimeHook = lease;
+    }
+
+    internal void VerifyAttachedConsumers(ExactHookBroker.PlaybackSourceInstallGroup.SourceVerificationScope verification)
+    {
+        if (!ReferenceEquals(_registered, this) || _thread != Environment.CurrentManagedThreadId || _getTimeHook is null)
+            throw new UnsupportedSignatureException("A joint profile audit needs the attached Clock on its registered thread.");
+        VerifyStockConsumers(verification, _getTimeHook, _methodInfo);
+    }
+
+    private void VerifyStockConsumers(ExactHookBroker.PlaybackSourceInstallGroup.SourceVerificationScope verification,
+        NativePlaybackGetTimeHookLease lease, IntPtr methodInfo)
+    {
+        var getTime = Bodies[^1];
+        void VerifyGetTime()
+        {
+            if (!verification.MatchesGetTimeOriginalBody(lease, _module, IntPtr.Add(_module, getTime.Rva),
+                    methodInfo, getTime.Sha256, getTime.Length))
+                throw new UnsupportedSignatureException("The broker's complete original GetTime body differs from the pinned unit profile.");
+        }
+        VerifyGetTime();
+        VerifyReadOnlyBodies();
+        VerifyGetTime();
     }
 
     internal void VerifyCurrent()

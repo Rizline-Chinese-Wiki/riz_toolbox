@@ -48,9 +48,24 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet build RizToolbox.sln -c Release --nologo
-          dotnet build scripts/diagnostics/official-play-probe -c Release --nologo
+          foreach ($probe in 'official-play-probe','official-control-probe') {
+            $project = "scripts/diagnostics/$probe"
+            dotnet build $project -c Release --nologo
+            $output = "$project/bin/Release/net6.0"
+            $manifest = Get-Content "$output/plugin.json" -Raw | ConvertFrom-Json
+            $folder = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/official-probes/$($manifest.id)"
+            Copy-Item -LiteralPath "$output/plugin.json","$output/$($manifest.entryAssembly)" -Destination $folder
+          }
           dotnet build tests/FreshClockOwnedChecks -c Release --nologo
           dotnet build tests/FreshSourceOwnedChecks -c Release --nologo
+
+      - name: Upload optional official chart CLI probes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RizToolbox-Official-CLI-Probes
+          path: ${{ runner.temp }}/official-probes/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Check gameplay controls with the native playback fixture
         shell: pwsh

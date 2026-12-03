@@ -9,6 +9,22 @@ param(
     [ValidateSet('pause', 'resume', 'set-speed', 'seek')]
     [string]$Action,
 
+    [ValidateSet('example.panel', 'probe.r14.official-control')]
+    [string]$ProbeId = 'example.panel',
+
+    [ValidatePattern('^[0-9a-f]{32}$')]
+    [string]$ExpectedProbeSessionId,
+
+    [ValidateNotNullOrEmpty()]
+    [ValidateLength(1, 128)]
+    [string]$ExpectedRunId,
+
+    [ValidateRange(1, [long]::MaxValue)]
+    [long]$ExpectedGeneration,
+
+    [ValidateNotNullOrEmpty()]
+    [string]$BeforeStatusPath,
+
     [double]$Value,
 
     [ValidateSet('game-seconds', 'chart-coordinates')]
@@ -28,15 +44,26 @@ $script:ConvertFromJsonSupportsDateKind = (Get-Command ConvertFrom-Json).Paramet
 function Read-MailboxDocument {
     param([string]$Path, [int]$MaximumBytes)
 
-    if (-not [System.IO.File]::Exists($Path)) { return $null }
-    $length = ([System.IO.FileInfo]::new($Path)).Length
-    if ($length -lt 1 -or $length -gt $MaximumBytes) {
-        throw "Mailbox file has invalid length ($length bytes): $Path"
+    try {
+        $stream = [IO.FileStream]::new($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+            [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
     }
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
-    if ($bytes.Length -lt 1 -or $bytes.Length -gt $MaximumBytes) {
-        throw "Mailbox file changed size while reading: $Path"
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $null }
+    try {
+        $length = $stream.Length
+        if ($length -lt 1 -or $length -gt $MaximumBytes) {
+            throw "Mailbox file has invalid length ($length bytes): $Path"
+        }
+        $bytes = [byte[]]::new([int]$length)
+        $offset = 0
+        while ($offset -lt $bytes.Length) {
+            $count = $stream.Read($bytes, $offset, $bytes.Length - $offset)
+            if ($count -eq 0) { throw "Mailbox file changed size while reading: $Path" }
+            $offset += $count
+        }
+        if ($stream.ReadByte() -ne -1) { throw "Mailbox file changed size while reading: $Path" }
     }
+    finally { $stream.Dispose() }
     $json = [System.Text.UTF8Encoding]::new($false, $true).GetString($bytes)
     $parseOptions = @{ InputObject = $json; AsHashtable = $true; Depth = 16 }
     if ($script:ConvertFromJsonSupportsDateKind) { $parseOptions.DateKind = 'String' }
@@ -142,6 +169,10 @@ function Write-RequestAtomically {
 }
 
 $actionName = $Action.ToLowerInvariant()
+$probeIdName = $ProbeId.ToLowerInvariant()
+if ($probeIdName -eq 'probe.r14.official-control' -and [string]::IsNullOrWhiteSpace($ExpectedRunId)) {
+    throw 'The official probe requires -ExpectedRunId from the observed run. No request was sent.'
+}
 $hasValue = $PSBoundParameters.ContainsKey('Value')
 if ($actionName -ne 'seek' -and $PSBoundParameters.ContainsKey('SeekUnit')) {
     throw '-SeekUnit is allowed only for seek.'
@@ -157,7 +188,7 @@ elseif ($hasValue) { throw '-Value is allowed only for set-speed and seek.' }
 $game = Get-Item -LiteralPath $GameDirectory -ErrorAction Stop
 if (-not $game.PSIsContainer) { throw 'GameDirectory must be an existing directory.' }
 $mailboxDirectory = [System.IO.Path]::Combine($game.FullName, 'BepInEx', 'RizToolbox', 'plugin-storage',
-    'storage', 'plugin-example.panel', 'data', 'runtime-module-proof')
+    'storage', "plugin-$probeIdName", 'data', 'runtime-module-proof')
 $statusPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-status.json')
 $requestPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-request.json')
 $resultPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-result.json')
@@ -195,6 +226,11 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if ($null -eq $status) { throw "No fresh, usable probe status appeared within the bounded wait. $statusIssue No request was sent." }
+    if (($PSBoundParameters.ContainsKey('ExpectedProbeSessionId') -and $status['sessionId'] -cne $ExpectedProbeSessionId) -or
+        ($PSBoundParameters.ContainsKey('ExpectedRunId') -and $status['state']['observedRunId'] -cne $ExpectedRunId) -or
+        ($PSBoundParameters.ContainsKey('ExpectedGeneration') -and $status['state']['controllerGeneration'] -ne $ExpectedGeneration)) {
+        throw 'The current probe session, run or controller generation differs from the requested target. No request was sent.'
+    }
 
     $priorRequest = Read-MailboxDocument -Path $requestPath -MaximumBytes 4096
     if ($null -ne $priorRequest) {
@@ -223,7 +259,18 @@ try {
         throw 'Probe session, run, generation, or command count changed before publication; no request was sent.'
     }
 
+    $encoding = [System.Text.UTF8Encoding]::new($false)
+    if ($PSBoundParameters.ContainsKey('BeforeStatusPath')) {
+        $before = [IO.FileStream]::new($BeforeStatusPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+        try {
+            $beforeBytes = $encoding.GetBytes($currentDocument.Json)
+            $before.Write($beforeBytes, 0, $beforeBytes.Length)
+        }
+        finally { $before.Dispose() }
+    }
+
     $nonce = [System.Guid]::NewGuid().ToString('N')
+    $publishedAt = [System.DateTimeOffset]::UtcNow
     $request = [ordered]@{
         schemaVersion = 1
         sessionId = $status['sessionId']
@@ -231,18 +278,18 @@ try {
         expectedRunId = $status['state']['observedRunId']
         expectedGeneration = $status['state']['controllerGeneration']
         action = $actionName
-        expiresUtc = [System.DateTimeOffset]::UtcNow.AddSeconds(120).ToString('O', [System.Globalization.CultureInfo]::InvariantCulture)
+        expiresUtc = $publishedAt.AddSeconds([Math]::Min($WaitSeconds, 120)).ToString('O', [System.Globalization.CultureInfo]::InvariantCulture)
     }
     if ($hasValue) {
         $request['value'] = $Value
         $request['unit'] = if ($actionName -eq 'set-speed') { 'rate' } else { $SeekUnit.ToLowerInvariant() }
     }
     $requestJson = ConvertTo-Json -InputObject $request -Compress -Depth 5
-    $requestBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($requestJson)
+    $requestBytes = $encoding.GetBytes($requestJson)
     if ($requestBytes.Length -gt 4096) { throw 'Request exceeds 4096 bytes; no request was sent.' }
     Write-RequestAtomically -Directory $mailboxDirectory -Destination $requestPath -Nonce $nonce -Bytes $requestBytes
 
-    $resultDeadline = [System.DateTimeOffset]::UtcNow.AddSeconds($WaitSeconds)
+    $resultDeadline = $publishedAt.AddSeconds($WaitSeconds)
     while ([System.DateTimeOffset]::UtcNow -lt $resultDeadline) {
         try {
             $reply = Read-MailboxDocument -Path $resultPath -MaximumBytes 32768

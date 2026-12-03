@@ -36,3 +36,5 @@ py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochi
 同一 Steam 进程用两条命令先后开局《Pastel Lines》EASY 和《Gleam》EASY。第一条从标题发起，第二条从第一局结算页发起。两次均收到与目标谱面相符的游戏开局事件和结算事件，RunId 各自独立。
 
 在候选 `856e03ab` 上，两首均通过独立的播放控制探针验证了 0.75 倍和恢复 1 倍。倍率按同一时钟版本中的媒体时间增量除以 DSP 时间增量计算。本次没有执行 Seek。Gleam 等待首次暂停时的连续慢帧已消失，换曲时仍有一次约 25 秒的维护。[双曲速率与慢帧对照](../../../docs/validation/stock-playback-20261128/stock-successor-wait-and-speed-20261203.json)
+
+候选 `67c679ee` 上，同一命令行流程分别测试了向后和向前跳转。两曲都因渲染对象已归池而被拒绝，原暂停位置保持，随后可恢复至结算。[双曲跳转实测](../../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)

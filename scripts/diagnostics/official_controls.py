@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 import math
 import re
+import struct
 import official_resume as stock
 
 
@@ -107,6 +108,10 @@ def camel_keys(value):
 
 def load_step(step, args):
     before_path, receipt_path = step.paths(args.watch_output)
+    load_step_files(step, args, before_path, receipt_path)
+
+
+def load_step_files(step, args, before_path, receipt_path):
     before = stock.load(before_path, before_path.name)
     state = stock.obj(before.get("state"))
     generation = state.get("controllerGeneration")
@@ -174,10 +179,27 @@ def check_dispatch(step, run):
         value.get("immediatePostconditionObserved") is True
         and exact_integer(modification.get("transactionState"), 1)
         and exact_integer(modification.get("confirmedUnit"), control.unit)
-        and near(confirmed, control.value),
+        and stock.finite_number(confirmed)
+        and (control.action == "seek" or near(confirmed, control.value)),
         "The SDK did not confirm the requested value and unit by immediate readback.",
     )
     step.confirmed_value = confirmed
+
+
+def bind_dispatch(step, run, commands, probe):
+    candidates = [(row, data) for row, data in commands if data.get("nonce") == step.nonce]
+    stock.require(len(candidates) == 1, "The host does not contain one mailbox result for the receipt nonce.")
+    row, data = candidates[0]
+    stock.require(
+        data.get("SessionId") == probe and data.get("action") == step.control.action
+        and data.get("stage") == step.stage
+        and camel_keys(data.get("result")) == step.result
+        and stock.timestamp(row.get("timestamp")) >= step.completed,
+        "The host mailbox result disagrees with the receipt or its completion time.",
+    )
+    step.mailbox_sequence = row["sequence"]
+    check_dispatch(step, run)
+    step.dispatch_verified = True
 
 
 def collect_timeline(args, steps, report, rows):
@@ -211,19 +233,7 @@ def collect_timeline(args, steps, report, rows):
                 step.missing.append("The pre-command status precedes the preceding command's completion.")
         if step.nonce is not None:
             try:
-                candidates = [(row, data) for row, data in commands if data.get("nonce") == step.nonce]
-                stock.require(len(candidates) == 1, "The host does not contain one mailbox result for the receipt nonce.")
-                row, data = candidates[0]
-                stock.require(
-                    data.get("SessionId") == args.probe and data.get("action") == step.control.action
-                    and data.get("stage") == step.stage
-                    and camel_keys(data.get("result")) == step.result
-                    and stock.timestamp(row.get("timestamp")) >= step.completed,
-                    "The host mailbox result disagrees with the receipt or its completion time.",
-                )
-                step.mailbox_sequence = row["sequence"]
-                check_dispatch(step, args.run)
-                step.dispatch_verified = True
+                bind_dispatch(step, args.run, commands, args.probe)
             except stock.MissingEvidence as issue:
                 step.missing.append(str(issue))
         previous = step
@@ -257,7 +267,9 @@ def collect_timeline(args, steps, report, rows):
 def clock_tick(sample, identity, args, generation):
     tick = stock.sample_tick(sample, identity["session"], args, int(identity["scene"]), generation)
     if (sample.get("sameRunAndGeneration") is True and sample.get("clockRunId") == args.run
-            and sample.get("clockGeneration") == generation):
+            and exact_integer(sample.get("sceneGeneration"), int(identity["scene"]))
+            and exact_integer(sample.get("controlGeneration"), generation)
+            and exact_integer(sample.get("clockGeneration"), generation)):
         return tick
     return None
 
@@ -281,7 +293,8 @@ def check_clock(args, timeline, identity, speed, seek, resume, report):
         after_seek = seek.mailbox_sequence is not None and sequence > seek.mailbox_sequence
         if before_resume and after_speed and sample.get("paused") is True:
             paused_step = seek if after_seek else speed
-            if clock_tick(sample, identity, args, paused_step.generation) is not None:
+            if (clock_tick(sample, identity, args, paused_step.generation) is not None
+                    and stock.timestamp(row.get("timestamp")) >= paused_step.completed):
                 check_paused_readback(sample, sequence, paused_step, speed, report)
 
         if resumed_at is None or sequence <= resumed_sequence or not pair_ticks:
@@ -309,6 +322,7 @@ def check_clock(args, timeline, identity, speed, seek, resume, report):
         len(pair) != len(pair_ticks) or any(not near(sample["playbackRate"], speed.control.value) for sample in pair.values())
     ):
         report["missing"].append("The advancing post-Resume media ticks do not both confirm playback at 0.75×.")
+    require_seek_readback(seek, report)
 
 
 def check_paused_readback(sample, sequence, step, speed, report):
@@ -320,15 +334,39 @@ def check_paused_readback(sample, sequence, step, speed, report):
         })
         if not near(rate, speed.confirmed_value):
             report["missing"].append(f"The paused playback sample at host sequence {sequence} disagrees with the confirmed rate.")
-    progress = sample.get("progressSeconds")
-    if step.control.action != "seek" or step.confirmed_value is None or not stock.finite_number(progress):
+    if step.control.action == "seek":
+        check_seek_readback(sample, sequence, step, report)
+
+
+def check_seek_readback(sample, sequence, step, report):
+    if (not step.dispatch_verified or sample.get("paused") is not True or sample.get("playing") is not False
+            or sample.get("playbackAvailable") is not True or sample.get("playbackPhase") != "Paused"
+            or not stock.integer(sample.get("clockRevision"))):
         return
-    report["pausedSeekReadbacks"].append({"sequence": sequence, "progressSeconds": progress})
-    if not near(progress, step.confirmed_value):
-        report["missing"].append(f"The paused Seek sample at host sequence {sequence} disagrees with its confirmed position.")
-    offset, media = sample.get("appliedOffsetSeconds"), sample.get("mediaSeconds")
-    if playback and stock.finite_number(offset) and not near(media, progress + offset):
-        report["missing"].append(f"The paused Seek media sample at host sequence {sequence} disagrees with progress plus applied offset.")
+    progress, offset, media = (sample.get(field) for field in ("progressSeconds", "appliedOffsetSeconds", "mediaSeconds"))
+    if not all(stock.finite_number(value) for value in (progress, offset, media)):
+        return
+    try:
+        # The stock writer narrows the requested media time to native Single
+        # before deriving its canonical game-seconds progress readback.
+        media_target = struct.unpack("<f", struct.pack("<f", step.control.value + offset))[0]
+    except (OverflowError, struct.error):
+        media_target = math.inf
+    if not near(step.confirmed_value, media_target - offset) or not near(progress, step.confirmed_value):
+        step.missing.append(f"The paused Seek sample at host sequence {sequence} disagrees with its confirmed game-seconds target.")
+        return
+    if not near(media, media_target) or not near(media, progress + offset):
+        step.missing.append(f"The paused Seek media sample at host sequence {sequence} disagrees with progress plus applied offset.")
+        return
+    report["pausedSeekReadbacks"].append({
+        "sequence": sequence, "hostTick": sample["hostTick"], "clockRevision": sample["clockRevision"],
+        "progressSeconds": progress, "appliedOffsetSeconds": offset, "mediaSeconds": media,
+    })
+
+
+def require_seek_readback(step, report):
+    if step.dispatch_verified and not report["pausedSeekReadbacks"]:
+        step.missing.append("No same-run paused Seek sample confirms both actual progress and media after the receipt.")
 
 def control_report(args, rows):
     steps = [Step(number, control) for number, control in enumerate(CONTROLS, 1)]

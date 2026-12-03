@@ -89,6 +89,15 @@ class SameSessionCliTests(unittest.TestCase):
         self.assertEqual(report["local"]["outcome"], "verified")
         self.assertEqual(report["missing"], [])
 
+    def test_official_seek_needs_independent_paused_media(self):
+        prefix = "[probe.r14.official-control] N2StockPlayback SAMPLE "
+        row = next(row for row in self.rows if row["sequence"] == 7 and row["message"].startswith(prefix))
+        payload = json.loads(row["message"][len(prefix):])
+        payload.pop("mediaSeconds")
+        row["message"] = prefix + json.dumps(payload)
+        report = self.assert_partial(official_controls="partial")
+        self.assertNotIn("seek", report["official"]["confirmed"])
+
     def test_local_result_cannot_precede_acceptance(self):
         request, _ = self.local_event("play-requested")
         receipt, _ = self.local_event("play-receipt")

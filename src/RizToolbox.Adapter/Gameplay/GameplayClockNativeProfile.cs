@@ -90,6 +90,12 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
         _code.VerifyCurrent();
     }
 
+    internal void VerifyWithSourceGroup(PlaybackSourceGroupLease group, NativePlaybackStockCodeProfile stock)
+    {
+        VerifyModule();
+        stock.VerifyAttachedGroup(group, _code);
+    }
+
     internal void VerifyOperation()
     {
         VerifyModule();
