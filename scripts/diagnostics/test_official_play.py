@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -33,10 +33,24 @@ class OfficialPlayCliTests(unittest.TestCase):
                     raise
                 time.sleep(0.02)
 
+    def publish_controls(self, *, enabled=True, active=True, started_seconds=-60, heartbeat_seconds=0):
+        root = Path(self.root.name)
+        now = datetime.now(timezone.utc)
+        host = dict(stopped=False, plugins=[dict(Id=official_play.CONTROL_PROBE, State=2 if enabled else 0,
+                                                DesiredEnabled=enabled)],
+                    diagnostics=dict(StartedAt=(now + timedelta(seconds=started_seconds)).isoformat()))
+        (root / "status.json").write_text(json.dumps(host), encoding="utf-8")
+        folder = root / "plugin-storage" / "storage" / ("plugin-" + official_play.CONTROL_PROBE) / "data" / "runtime-module-proof"
+        folder.mkdir(parents=True, exist_ok=True)
+        control = dict(schemaVersion=1, active=active, sessionId="a" * 32,
+                       updatedUtc=(now + timedelta(seconds=heartbeat_seconds)).isoformat())
+        (folder / "control-status.json").write_text(json.dumps(control), encoding="utf-8")
+
     def test_cli_reports_only_its_own_observed_start(self):
         self.publish_status(Scene="GameStart", CurrentChartId=None)
+        self.publish_controls()
         chart = "chart.PastelLines.RekuMochizuki.0.EZ"
-        with subprocess.Popen([sys.executable, official_play.__file__, self.root.name, chart, "--timeout", "4"],
+        with subprocess.Popen([sys.executable, official_play.__file__, self.root.name, chart, "--require-controls", "--timeout", "4"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
             try:
                 until = time.monotonic() + 3
@@ -79,6 +93,18 @@ class OfficialPlayCliTests(unittest.TestCase):
         result = subprocess.run([sys.executable, official_play.__file__, self.root.name], capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)["Activation"], "probe-activation")
         self.assertFalse((self.folder / "config-request.json").exists())
+
+    def test_required_controls_prevent_play_with_missing_or_stale_probe(self):
+        for fields in (None, dict(enabled=False), dict(active=False), dict(heartbeat_seconds=-25),
+                       dict(started_seconds=-1, heartbeat_seconds=-3)):
+            with self.subTest(fields=fields):
+                if fields is not None:
+                    self.publish_controls(**fields)
+                self.publish_status()
+                result = subprocess.run([sys.executable, official_play.__file__, self.root.name, "chart.Test.Artist.0.EZ",
+                                         "--require-controls"], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse((self.folder / "config-request.json").exists())
 
     def test_cli_reports_unknown_scene_and_does_not_submit(self):
         self.publish_status(Scene="AccountConsent", CurrentChartId=None)

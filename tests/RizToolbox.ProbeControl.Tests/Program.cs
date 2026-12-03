@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using RizToolbox.Examples;
@@ -25,6 +26,7 @@ var checks = new (string Name, Action Run)[]
     ("duplicate nonce never executes again, even with changed request bytes", DuplicateNonce),
     ("same nonce with different GUID letter case cannot execute again", NonceCase),
     ("result write failure retries the original result without executing again", PendingResult),
+    ("a long completion publishes byte digests instead of an oversized result log", LongResult),
     ("status write failure blocks request processing", StatusWriteFailure),
     ("cancelled scope and disposed mailbox do not touch controls", Lifetime),
     ("malformed, unknown, duplicate, and invalid fields never execute", InvalidRequests),
@@ -328,15 +330,52 @@ static void PendingResult()
     f.Tick();
     Equal(1, f.Controls.Lease.Requests.Count, "initial control execution");
     Check(!f.Storage.Has(ModuleControlMailbox.ResultName), "failed result write was treated as success");
+    Check(f.ReceiptMarkers.Count == 0, "receipt marker preceded successful storage");
     f.Tick();
     Equal(1, f.Controls.Lease.Requests.Count, "pending result re-executed");
     Check(!f.Storage.Has(ModuleControlMailbox.ResultName), "second result write unexpectedly succeeded");
+    Check(f.ReceiptMarkers.Count == 0, "second failure published a receipt marker");
     f.Tick();
     Equal(1, f.Controls.Lease.Requests.Count, "successful retry re-executed");
     using var result = f.File(ModuleControlMailbox.ResultName);
     Equal(nonce, result.RootElement.GetProperty("nonce").GetString(), "pending result nonce");
     Equal("execute", result.RootElement.GetProperty("stage").GetString(), "pending result stage");
     Equal(3, f.Storage.WritesFor(ModuleControlMailbox.ResultName), "result write retry count");
+    CheckReceiptMarker(f, nonce, includesFullResult: true);
+    Equal(1, f.Logs.Count(label => label == "MAILBOX RESULT"), "short complete legacy log");
+    f.PutRequest("resume", nonce: nonce);
+    f.Tick();
+    Equal(1, f.ReceiptMarkers.Count, "republication emitted another completion marker");
+    Equal(1, f.Logs.Count(label => label == "MAILBOX RESULT"), "republication emitted another result log");
+}
+
+static void LongResult()
+{
+    using var f = new Fixture();
+    var message = new string('x', 1800);
+    f.Controls.Lease.NextResult = Result<GameplayControlReceipt>.Fail(
+        new OperationError(ErrorCode.InvalidGameState, message, "riz.gameplay.controls", "gameplay.controller/7/Seek", false));
+    var nonce = f.PutRequest("seek", value: 30, unit: "game-seconds");
+    f.Tick();
+    CheckReceiptMarker(f, nonce, includesFullResult: false);
+    Check(!f.Logs.Contains("MAILBOX RESULT"), "a result that would be truncated reached the logger");
+    using var result = f.File(ModuleControlMailbox.ResultName);
+    Equal(message, result.RootElement.GetProperty("result").GetProperty("error").GetProperty("message").GetString(),
+        "the actual SDK result was shortened");
+}
+
+static void CheckReceiptMarker(Fixture f, string nonce, bool includesFullResult)
+{
+    using var marker = JsonDocument.Parse(f.ReceiptMarkers.Single());
+    var fields = marker.RootElement;
+    Equal(1, fields.GetProperty("schemaVersion").GetInt32(), "receipt marker schema");
+    Equal(f.Mailbox.SessionId, fields.GetProperty("SessionId").GetString(), "receipt marker session");
+    Equal(nonce, fields.GetProperty("nonce").GetString(), "receipt marker nonce");
+    Equal(includesFullResult, fields.GetProperty("includesFullResult").GetBoolean(), "receipt marker full result flag");
+    Equal(Convert.ToHexString(SHA256.HashData(f.Storage.Bytes(ModuleControlMailbox.RequestName))),
+        fields.GetProperty("requestSha256").GetString(), "receipt marker request digest");
+    Equal(Convert.ToHexString(SHA256.HashData(f.Storage.Bytes(ModuleControlMailbox.ResultName))),
+        fields.GetProperty("receiptSha256").GetString(), "receipt marker result digest");
 }
 
 static void StatusWriteFailure()
@@ -573,13 +612,18 @@ internal sealed class Fixture : IDisposable
     internal ControlService Controls { get; } = new();
     internal CancellationTokenSource Cancellation { get; } = new();
     internal List<string> Logs { get; } = new();
+    internal List<string> ReceiptMarkers { get; } = new();
     internal ModuleControlMailbox Mailbox { get; }
 
     internal Fixture(MemoryStorage? storage = null)
     {
         Storage = storage ?? new MemoryStorage();
         Mailbox = new ModuleControlMailbox(Storage, () => Controls, Cancellation.Token,
-            (message, _) => Logs.Add(message), () => Now);
+            (message, value) =>
+            {
+                Logs.Add(message);
+                if (message == "MAILBOX RECEIPT") ReceiptMarkers.Add(JsonSerializer.Serialize(value));
+            }, () => Now);
     }
 
     internal Dictionary<string, object?> Request(string action, double? value = null, string? unit = null,

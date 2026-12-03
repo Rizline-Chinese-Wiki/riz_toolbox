@@ -111,7 +111,7 @@ def load_step(step, args):
     load_step_files(step, args, before_path, receipt_path)
 
 
-def load_step_files(step, args, before_path, receipt_path):
+def load_step_files(step, args, before_path, receipt_path, receipt=None):
     before = stock.load(before_path, before_path.name)
     state = stock.obj(before.get("state"))
     generation = state.get("controllerGeneration")
@@ -128,7 +128,8 @@ def load_step_files(step, args, before_path, receipt_path):
     step.commands_consumed, step.generation = count, generation
     step.before = stock.timestamp(before.get("updatedUtc"))
 
-    receipt = stock.load(receipt_path, receipt_path.name)
+    if receipt is None:
+        receipt = stock.load(receipt_path, receipt_path.name)
     nonce = receipt.get("nonce")
     result = receipt.get("result")
     stock.require(

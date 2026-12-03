@@ -2,28 +2,50 @@
 
 import argparse
 from datetime import timedelta
+import hashlib
 import json
 from pathlib import Path
+import re
 
 import official_controls as controls
 import official_resume as stock
 
 
-def bind_request(path, args, step):
+RECEIPT_LABEL = "MAILBOX RECEIPT "
+RESULT_LABEL = "MAILBOX RESULT "
+RECEIPT_PREFIX = stock.PROBE_PREFIX + RECEIPT_LABEL
+
+
+def exact_json(raw, label):
     def fields(pairs):
         value = dict(pairs)
-        stock.require(len(value) == len(pairs), "The archived Seek request contains a duplicate field.")
+        stock.require(len(value) == len(pairs), f"{label} contains a duplicate field.")
         return value
 
     try:
+        document = json.loads(raw, object_pairs_hook=fields)
+    except ValueError as issue:
+        raise stock.MissingEvidence(f"{label} is not complete JSON.") from issue
+    stock.require(isinstance(document, dict), f"{label} is not a JSON object.")
+    return document
+
+
+def read_wire(path, limit, label):
+    try:
         with path.open("rb") as source:
-            raw = source.read(4097)
-        stock.require(0 < len(raw) <= 4096, "The archived Seek request has an invalid length.")
-        request = json.loads(raw.decode("utf-8"), object_pairs_hook=fields)
-    except stock.MissingEvidence:
-        raise
-    except (OSError, ValueError) as issue:
-        raise stock.MissingEvidence("Cannot read a complete archived Seek request.") from issue
+            raw = source.read(limit + 1)
+    except OSError as issue:
+        raise stock.MissingEvidence(f"Cannot read {label}.") from issue
+    stock.require(0 < len(raw) <= limit, f"{label} has an invalid length.")
+    return raw
+
+
+def bind_request(path, args, step):
+    raw = read_wire(path, 4096, "The archived Seek request")
+    try:
+        request = exact_json(raw.decode("utf-8"), "The archived Seek request")
+    except UnicodeDecodeError as issue:
+        raise stock.MissingEvidence("The archived Seek request is not UTF-8.") from issue
     stock.require(isinstance(request, dict) and set(request) == {
         "schemaVersion", "sessionId", "nonce", "expectedRunId", "expectedGeneration", "action", "expiresUtc", "unit", "value"
     }, "The archived Seek request does not have the exact mailbox fields.")
@@ -39,6 +61,79 @@ def bind_request(path, args, step):
     # A long, admitted command may complete after this pre-admission deadline.
     stock.require(expires.utcoffset() == timedelta(0) and timedelta(0) < expires - step.before <= timedelta(seconds=140),
                   "The archived Seek request has an invalid expiry for the pre-command status.")
+    return raw
+
+
+def command_event(row):
+    return stock.plugin_event(row, RECEIPT_LABEL) or stock.plugin_event(row, RESULT_LABEL)
+
+
+def check_command_interval(step, rows, start, run):
+    interval = [row for row in rows if start["sequence"] < row["sequence"] < step.mailbox_sequence]
+    stock.require(len(interval) == step.mailbox_sequence - start["sequence"] - 1,
+                  "The host timeline has a sequence gap before the Seek result.")
+    for row in interval:
+        if stock.timestamp(row.get("timestamp")) < step.before:
+            continue
+        stock.require(row["eventCode"] not in ("game.scene.changed", "game.run.started", "game.run.finished")
+                      and not (row["eventCode"] == "game.lifecycle" and stock.bound_event(row, stock.RESUMED, run)),
+                      "The host observed a run, scene or pause transition before the Seek result.")
+        stock.require(not command_event(row),
+                      "Another probe command completed between the pre-Seek status and this result.")
+
+
+def bind_command(step, rows, start, args, request, receipt):
+    publications = []
+    markers = []
+    results = []
+    for row in rows:
+        if stock.plugin_event(row, RECEIPT_LABEL):
+            marker = exact_json(row["message"][len(RECEIPT_PREFIX):], "A probe mailbox receipt marker")
+            stock.require(
+                set(marker) == {"schemaVersion", "SessionId", "nonce", "includesFullResult", "requestSha256", "receiptSha256"}
+                and controls.exact_integer(marker["schemaVersion"], 1)
+                and type(marker["includesFullResult"]) is bool
+                and all(isinstance(marker[key], str) and re.fullmatch(r"[0-9a-f]{32}", marker[key])
+                        for key in ("SessionId", "nonce"))
+                and all(isinstance(marker[key], str) and re.fullmatch(r"[0-9A-F]{64}", marker[key])
+                        for key in ("requestSha256", "receiptSha256")),
+                "A probe mailbox receipt marker has unsupported fields.",
+            )
+            if marker["nonce"] == step.nonce:
+                publications.append((row, marker))
+            markers.append(row)
+        elif stock.plugin_event(row, RESULT_LABEL) and row["sequence"] > start["sequence"]:
+            results.append((row, exact_json(row["message"][len(controls.MAILBOX):], "A probe mailbox result")))
+    if not publications:
+        controls.bind_mailbox_result(step, results, args.probe)
+        stock.require(not any(
+            start["sequence"] < row["sequence"] < step.mailbox_sequence and stock.timestamp(row.get("timestamp")) >= step.before
+            for row in markers
+        ), "A receipt marker in the command interval disagrees with the full result nonce.")
+        return None
+
+    stock.require(len(publications) == 1, "Multiple host receipt markers claim the same nonce.")
+    row, marker = publications[0]
+    stock.require(request is not None, "The host receipt marker requires the exact archived wire request.")
+    stock.require(row["sequence"] > start["sequence"] and marker["SessionId"] == args.probe
+                  and stock.timestamp(row.get("timestamp")) >= step.completed,
+                  "The host receipt marker disagrees with the probe session or completion timeline.")
+    stock.require(marker["requestSha256"] == hashlib.sha256(request).hexdigest().upper()
+                  and marker["receiptSha256"] == hashlib.sha256(receipt).hexdigest().upper(),
+                  "The host receipt marker disagrees with the archived request or receipt bytes.")
+    matching = [(item, data) for item, data in results if data.get("nonce") == step.nonce]
+    stock.require(len(matching) == int(marker["includesFullResult"]),
+                  "The receipt marker and host full result disagree on the matching nonce or result count.")
+    companion_sequence = None
+    if matching:
+        controls.bind_mailbox_result(step, matching, args.probe)
+        companion_sequence = step.mailbox_sequence
+        stock.require(companion_sequence > row["sequence"] and not any(
+            command_event(other) for other in rows if row["sequence"] < other["sequence"] < companion_sequence
+        ), "The host full result is out of order with its receipt marker.")
+    step.mailbox_sequence = row["sequence"]
+    check_command_interval(step, rows, start, args.run)
+    return companion_sequence
 
 
 def bind_refusal(args, step, rows, start):
@@ -54,17 +149,7 @@ def bind_refusal(args, step, rows, start):
     )
     stock.require(not message.startswith(("Control failed; partial side effects are unknown.", "Value transaction failed;", "Control returned after its exact run association ended;")),
                   "The SDK reported a failure after entering control, so a Seek refusal alone cannot be verified. " + message)
-    interval = [row for row in rows if start["sequence"] < row["sequence"] < step.mailbox_sequence]
-    stock.require(len(interval) == step.mailbox_sequence - start["sequence"] - 1,
-                  "The host timeline has a sequence gap before the Seek refusal.")
-    for row in interval:
-        if stock.timestamp(row.get("timestamp")) < step.before:
-            continue
-        stock.require(row["eventCode"] not in ("game.scene.changed", "game.run.started", "game.run.finished")
-                      and not (row["eventCode"] == "game.lifecycle" and stock.bound_event(row, stock.RESUMED, args.run)),
-                      "The host observed a run, scene or pause transition before the Seek refusal.")
-        stock.require(not stock.plugin_event(row, "MAILBOX RESULT "),
-                      "Another probe command completed between the pre-Seek status and this refusal.")
+    check_command_interval(step, rows, start, args.run)
     return {"stage": step.stage, "code": error["code"], "message": message}
 
 
@@ -74,9 +159,9 @@ def collect(args, step, report):
     stock.require(isinstance(host, str) and host, "The diagnostic export has no host session ID.")
     stock.require(isinstance(args.probe, str) and args.probe, "The pre-Seek status has no probe session ID.")
     report.update(host=host, probe=args.probe)
-    controls.load_step_files(step, args, args.before, args.receipt)
-    if args.request is not None:
-        bind_request(args.request, args, step)
+    receipt = read_wire(args.receipt, 32768, "The archived SDK receipt")
+    controls.load_step_files(step, args, args.before, args.receipt, exact_json(receipt, "The archived SDK receipt"))
+    request = bind_request(args.request, args, step) if args.request is not None else None
     rows = stock.host_rows(args.events, host)
     starts = [row for row in rows if row["eventCode"] == "game.run.started" and stock.bound_event(row, stock.START, args.run)]
     stock.require(len(starts) == 1, "The host export does not identify one start for the requested run.")
@@ -84,9 +169,7 @@ def collect(args, step, report):
     identity = stock.bound_event(start, stock.START, args.run)
     stock.require(identity["chart"] == args.chart and stock.timestamp(start.get("timestamp")) <= step.before,
                   "The chart or pre-Seek status does not match the host's observed run start.")
-    commands = [(row, stock.payload(row, controls.MAILBOX, "A probe mailbox result"))
-                for row in rows if row["sequence"] > start["sequence"] and stock.plugin_event(row, "MAILBOX RESULT ")]
-    controls.bind_mailbox_result(step, commands, args.probe)
+    companion_sequence = bind_command(step, rows, start, args, request, receipt)
     if step.result["success"] is False:
         report["refusal"] = bind_refusal(args, step, rows, start)
         return
@@ -99,7 +182,9 @@ def collect(args, step, report):
             continue
         stock.require(sequence == next_sequence, "The host timeline has a sequence gap before the paused Seek readback.")
         next_sequence += 1
-        if stock.plugin_event(row, "MAILBOX RESULT ") or row["eventCode"] in ("game.scene.changed", "game.run.started", "game.run.finished"):
+        if sequence == companion_sequence:
+            continue
+        if command_event(row) or row["eventCode"] in ("game.scene.changed", "game.run.started", "game.run.finished"):
             break
         if row["eventCode"] == "game.lifecycle" and stock.bound_event(row, stock.RESUMED, args.run):
             break
@@ -118,8 +203,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--events", required=True, type=Path, help="exported host directory with session.json and events JSONL")
     parser.add_argument("--before", required=True, type=Path, help="status captured immediately before the request")
-    parser.add_argument("--receipt", required=True, type=Path, help="raw SDK mailbox result JSON for this command")
-    parser.add_argument("--request", type=Path, help="exact wire request saved by the sender, required to verify a refusal")
+    parser.add_argument("--receipt", required=True, type=Path, help="exact SDK mailbox result saved with -ReceiptPath")
+    parser.add_argument("--request", type=Path, help="exact wire request saved with -RequestPath, required for a receipt marker or refusal")
     parser.add_argument("--run", required=True, help="observed run ID from official Play or the host start")
     parser.add_argument("--chart", required=True, help="exact observed official chart ID")
     parser.add_argument("--game-seconds", required=True, type=float, help="the original value sent in game-seconds")

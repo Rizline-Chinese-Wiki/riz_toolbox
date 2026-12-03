@@ -21,6 +21,12 @@ py -3 scripts/diagnostics/official_play.py $DataRoot --wait-ready 240
 py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ
 ```
 
+要接着测暂停、变速或跳转，用以下命令开局。它等待宿主启用播放控制探针，并检查两个探针的心跳都来自这次启动。控制探针加载失败或仍留着上次运行的状态时，命令会在开局前报出原因。
+
+```powershell
+py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ --require-controls --wait-ready 240
+```
+
 第一条读取活跃插件的状态。`Scene` 来自宿主的实际生命周期快照，`CurrentChartId` 是选曲页或当前运行中的实读谱面，`ChartId` 是请求目标。第二条保存一份绑定当次插件激活、游戏会话和 nonce 的请求。工具在标准错误输出阶段变化，在标准输出给出最终回执。退出状态为 `0` 时，宿主实际观察到了指定官方谱面的新 `RunStarted`。`2` 表示命令被拒绝、会话发生变化或规定时间内没有收到启动回执。超时后先读状态，CLI 不重发请求。
 
 可以从原版 `GameStart` 标题、稳定主菜单或官方选曲页发起。标题步骤等待原版按钮启用以及游戏准备 `MainMenu` 转场，核对按钮原有监听后执行 `GameStart.TriggerGameStart`，再等待宿主观察到新 `MainMenu`。游戏窗口或框架模态窗口需要人工完成，探针会拒绝该请求。其它场景也会原样报告并拒绝请求。暂不可用的原生理由随状态更新与超时回执输出。

@@ -41,7 +41,7 @@ internal sealed partial class ExactHookBroker
                 // checks at both ends. Nested reads retain all live publication,
                 // source, relay, RF, graph and Kernel checks. This interval has
                 // no pump, observer callback or physical write.
-                (_lowerImage ?? Image).VerifyInstallationRead(this, ReadOnlyAudit);
+                (_lowerImage ?? Image).VerifyGroupImageRead(this, ReadOnlyAudit);
             }
         }
         internal void VerifySourcePreparation(PlaybackSourceOwner owner)

@@ -39,10 +39,10 @@ internal sealed partial class NativeEngineTransportFirstInstall
             throw new UnsupportedSignatureException("Playback transport composition requires the exact independently pinned V5 target image.");
     }
 
-    // An installation read must own its own full native entry/exit. An outer
+    // One playback image read owns its full native entry/exit. An outer
     // operation may perform real writes, so its verification depth cannot
-    // sponsor this independent read interval or a later installation phase.
-    internal void VerifyPlaybackInstallationRead(IntPtr module, string imageSha256, Action read)
+    // sponsor this independent read interval or a later phase.
+    internal void VerifyPlaybackImageRead(IntPtr module, string imageSha256, Action read)
     {
         ArgumentNullException.ThrowIfNull(read);
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? playbackFailure = null;
@@ -50,7 +50,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
         {
             RequirePlaybackImage(module, imageSha256);
             if (_verificationDepth != 0 || _activityOwnerThread != 0 || _activityCoordinator is not null)
-                throw new UnsupportedSignatureException("Playback installation verification must begin outside another V5 operation or activity read.");
+                throw new UnsupportedSignatureException("Playback image verification must begin outside another V5 operation or activity read.");
 
             VerifyOperation(() =>
             {

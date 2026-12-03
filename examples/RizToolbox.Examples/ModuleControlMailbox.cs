@@ -21,11 +21,13 @@ internal sealed class ModuleControlMailbox : IDisposable
     private readonly Action<string, object?> _log;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Dictionary<string, byte[]> _outcomes = new(StringComparer.Ordinal);
-    private byte[]? _pendingResult;
+    private PendingResult? _pendingResult;
     private string? _lastInputFingerprint;
     private OperationError? _inputError;
     private OperationError? _storageError;
     private bool _disposed;
+
+    private sealed record PendingResult(byte[] Bytes, Action? LogAfterWrite);
 
     internal string SessionId { get; } = Guid.NewGuid().ToString("N");
     internal int CompletedCommandCount => _outcomes.Count;
@@ -93,14 +95,14 @@ internal sealed class ModuleControlMailbox : IDisposable
                 return;
             }
             if (_outcomes.TryGetValue(nonce!, out var previous))
-            { _pendingResult = previous; FlushResult(); return; }
+            { _pendingResult = new(previous, null); FlushResult(); return; }
             if (_outcomes.Count >= MaximumCommands)
-            { Publish(nonce!, action, "validation", Failed(ErrorCode.QuotaExceeded, "Probe command budget exhausted; explicitly reactivate the probe."), remember: false); return; }
+            { Publish(nonce!, action, "validation", Failed(ErrorCode.QuotaExceeded, "Probe command budget exhausted; explicitly reactivate the probe."), fingerprint, remember: false); return; }
             GameplayControlRequest request;
             DateTimeOffset expires;
             try { request = ParseRequest(root, now, out expires); }
             catch (Exception error) when (error is FormatException or InvalidOperationException or JsonException)
-            { Publish(nonce!, action, "validation", Failed(ErrorCode.InvalidArgument, error.Message)); return; }
+            { Publish(nonce!, action, "validation", Failed(ErrorCode.InvalidArgument, error.Message), fingerprint); return; }
 
             // Reserve the nonce before acquiring or invoking anything. Even a thrown SDK
             // call or a failed result write leaves this request consumed for this session.
@@ -131,7 +133,7 @@ internal sealed class ModuleControlMailbox : IDisposable
             }
             catch (Exception error)
             { stage = "exception"; result = Failed(ErrorCode.InternalError, "SDK control call threw; effects may be unknown: " + Bounded(error.Message)); }
-            Publish(nonce!, action, stage, result);
+            Publish(nonce!, action, stage, result, fingerprint);
         }
         catch (Exception error) when (error is JsonException or FormatException or InvalidOperationException)
         {
@@ -188,22 +190,35 @@ internal sealed class ModuleControlMailbox : IDisposable
         return new(action, generation, run, value, unit);
     }
 
-    private void Publish(string nonce, string? action, string stage, Result<GameplayControlReceipt> result, bool remember = true)
+    private void Publish(string nonce, string? action, string stage, Result<GameplayControlReceipt> result,
+        string requestFingerprint, bool remember = true)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
             { schemaVersion = 1, SessionId, nonce, completedUtc = _utcNow(), action, stage, result }, JsonOptions);
         // SDK evidence is retained as supplied. Dispatched and Confirmed are never relabelled.
         if (remember) _outcomes[nonce] = bytes;
-        _pendingResult = bytes;
-        _log("MAILBOX RESULT", new { SessionId, nonce, action, stage, result });
+        _pendingResult = new(bytes, () =>
+        {
+            var detail = new { SessionId, nonce, action, stage, result };
+            // Leave room for the probe's log prefix inside the host message limit.
+            var includesFullResult = JsonSerializer.Serialize(detail).Length <= 1900;
+            _log("MAILBOX RECEIPT", new
+            {
+                schemaVersion = 1, SessionId, nonce, includesFullResult,
+                requestSha256 = requestFingerprint, receiptSha256 = Convert.ToHexString(SHA256.HashData(bytes))
+            });
+            if (includesFullResult)
+                _log("MAILBOX RESULT", detail);
+        });
         FlushResult();
     }
 
     private bool FlushResult()
     {
-        if (_pendingResult is null) return true;
-        if (!Write(ResultName, _pendingResult)) return false;
+        if (_pendingResult is not { } pending) return true;
+        if (!Write(ResultName, pending.Bytes)) return false;
         _pendingResult = null;
+        pending.LogAfterWrite?.Invoke();
         return true;
     }
 

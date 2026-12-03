@@ -28,6 +28,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$RequestPath,
 
+    [ValidateNotNullOrEmpty()]
+    [string]$ReceiptPath,
+
     [double]$Value,
 
     [ValidateSet('game-seconds', 'chart-coordinates')]
@@ -87,7 +90,7 @@ function Read-MailboxDocument {
         }
     }
     finally { $parsed.Dispose() }
-    return [pscustomobject]@{ Object = $value; Json = $json }
+    return [pscustomobject]@{ Object = $value; Json = $json; Bytes = $bytes }
 }
 
 function Test-Integer {
@@ -203,10 +206,17 @@ $statusPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-status.json'
 $mailboxRequestPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-request.json')
 $resultPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-result.json')
 $lockPath = [System.IO.Path]::Combine($mailboxDirectory, 'sender.lock')
-foreach ($evidencePath in @($BeforeStatusPath, $RequestPath)) {
-    if ($evidencePath -and [IO.Path]::GetFullPath($evidencePath).StartsWith(
+$evidencePaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($evidencePath in @($BeforeStatusPath, $RequestPath, $ReceiptPath)) {
+    if (-not $evidencePath) { continue }
+    $fullPath = [IO.Path]::GetFullPath($evidencePath)
+    if ($fullPath.StartsWith(
         $mailboxDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Evidence files must be outside the live probe mailbox. No request was sent.'
+    }
+    if (-not $evidencePaths.Add($fullPath) -or (Test-Path -LiteralPath $fullPath) -or
+        -not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($fullPath))) {
+        throw 'Evidence files must be distinct new files in existing directories. No request was sent.'
     }
 }
 
@@ -277,7 +287,7 @@ try {
 
     $encoding = [System.Text.UTF8Encoding]::new($false)
     if ($PSBoundParameters.ContainsKey('BeforeStatusPath')) {
-        Write-NewEvidenceFile -Path $BeforeStatusPath -Bytes ($encoding.GetBytes($currentDocument.Json))
+        Write-NewEvidenceFile -Path $BeforeStatusPath -Bytes $currentDocument.Bytes
     }
 
     $nonce = [System.Guid]::NewGuid().ToString('N')
@@ -305,15 +315,22 @@ try {
 
     $resultDeadline = $publishedAt.AddSeconds($WaitSeconds)
     while ([System.DateTimeOffset]::UtcNow -lt $resultDeadline) {
+        $reply = $null
         try {
             $reply = Read-MailboxDocument -Path $resultPath -MaximumBytes 32768
-            if ($null -ne $reply -and (Test-CompletedResult -Result $reply.Object `
-                -SessionId $status['sessionId'] -Nonce $nonce -ExpectedAction $actionName)) {
-                Write-Output $reply.Json
-                return
-            }
         }
         catch { } # A concurrent atomic replacement or invalid result does not authorize a resend.
+        if ($null -ne $reply -and (Test-CompletedResult -Result $reply.Object `
+            -SessionId $status['sessionId'] -Nonce $nonce -ExpectedAction $actionName)) {
+            if ($PSBoundParameters.ContainsKey('ReceiptPath')) {
+                try { Write-NewEvidenceFile -Path $ReceiptPath -Bytes $reply.Bytes }
+                catch {
+                    throw "A matching result was read, but its archive could not be written. sessionId=$($status['sessionId']) nonce=$nonce. Do not retry this request automatically. $_"
+                }
+            }
+            Write-Output $reply.Json
+            return
+        }
         Start-Sleep -Milliseconds 250
     }
     throw "Outcome unknown: no matching result within $WaitSeconds seconds. sessionId=$($status['sessionId']) nonce=$nonce. Do not retry this request automatically."

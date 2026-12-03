@@ -12,6 +12,7 @@ import uuid
 
 
 PROBE = "probe.stock-official-play"
+CONTROL_PROBE = "probe.r14.official-control"
 CHART = re.compile(r"chart\.[A-Za-z0-9_.-]+\.EZ\Z")
 
 
@@ -31,11 +32,39 @@ def read_status(folder):
     return value
 
 
-def wait_for_status(folder, seconds):
+def require_control_heartbeat(data_root, play):
+    with (data_root / "status.json").open(encoding="utf-8-sig") as stream:
+        host = json.load(stream)
+    if host.get("stopped") is not False or not any(
+        plugin.get("Id") == CONTROL_PROBE and plugin.get("State") == 2 and plugin.get("DesiredEnabled") is True
+        for plugin in host["plugins"]
+    ):
+        raise StaleStatus("The host has not enabled the official control probe.")
+    folder = data_root / "plugin-storage" / "storage" / ("plugin-" + CONTROL_PROBE) / "data" / "runtime-module-proof"
+    with (folder / "control-status.json").open(encoding="utf-8-sig") as stream:
+        control = json.load(stream)
+    if (control.get("schemaVersion") != 1 or control.get("active") is not True
+            or not re.fullmatch(r"[0-9a-fA-F]{32}", str(control.get("sessionId", "")))):
+        raise StaleStatus("The official control probe has no active mailbox.")
+    started = datetime.fromisoformat(host["diagnostics"]["StartedAt"])
+    updated = datetime.fromisoformat(control["updatedUtc"])
+    if any(stamp.utcoffset() is None for stamp in (started, updated)):
+        raise ValueError("Host and control timestamps must include a time zone.")
+    age = datetime.now(timezone.utc) - updated
+    if (min(updated, datetime.fromisoformat(play["UpdatedAt"])) < started
+            or not timedelta(seconds=-5) <= age <= timedelta(seconds=15)):
+        raise StaleStatus("Waiting for fresh Play and control heartbeats from this host startup.")
+
+
+def wait_for_status(data_root, seconds, require_controls):
     deadline = time.monotonic() + seconds
+    folder = data_root / "config" / ("plugin-" + PROBE)
     while True:
         try:
-            return read_status(folder)
+            play = read_status(folder)
+            if require_controls:
+                require_control_heartbeat(data_root, play)
+            return play
         except (FileNotFoundError, StaleStatus) as error:
             if seconds == 0:
                 raise
@@ -74,10 +103,12 @@ def main():
                         help="Overall request deadline (2–300 seconds). Defaults to 240 at the title and 60 in menus.")
     parser.add_argument("--wait-ready", type=int, default=0, choices=range(301), metavar="SECONDS",
                         help="Wait up to 300 seconds for the probe heartbeat before starting the command timeout.")
+    parser.add_argument("--require-controls", action="store_true",
+                        help="Require the host to have enabled the playback control probe and both probes to report fresh status.")
     args = parser.parse_args()
     folder = args.data_root / "config" / ("plugin-" + PROBE)
     try:
-        status = wait_for_status(folder, args.wait_ready)
+        status = wait_for_status(args.data_root, args.wait_ready, args.require_controls)
         if args.chart is None:
             print(json.dumps(status, ensure_ascii=False))
             return 0

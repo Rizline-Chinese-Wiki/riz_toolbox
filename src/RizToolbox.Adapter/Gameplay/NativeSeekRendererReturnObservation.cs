@@ -9,6 +9,7 @@ internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? R
 {
     internal SeekRendererPlanBorrow? PlanBorrow { get; init; }
     internal SeekRendererExecuteReturnEvidence? ExecuteReturn { get; init; }
+    internal SeekRendererInlineStartEvents? InlineStartEvents { get; init; }
 }
 
 // A selected child and pool stay rooted for the run. Only a subsequent

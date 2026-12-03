@@ -4,6 +4,9 @@ using System.Text.Json;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 
+if (args.Length == 2 && args[0] == "--official-cli-packages")
+    return OfficialCliPackageChecks.Run(args[1]);
+
 var checks = new (string Name, Action Test)[]
 {
     ("same-named entry and private libraries coexist in independent contexts with shared SDK", Isolation),

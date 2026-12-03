@@ -102,4 +102,10 @@ Unity 2022.3 的 `DirtyPersistentCalls` 清除 persistent 缓存，将 executing
 
 Unity 也可在生成时跳过无法解析或不满足 RuntimeOnly 的 listener。这时 `m_CallsDirty=false` 但生成数少于序列化数，回执为 `MaterializedPersistentCountMismatch`。该条件只说明确切 stock 叶尚未证实，不能据此认定存在第三方 listener。
 
-为了封闭具体借用的历史责任，需要在同一借用内证明 `EasyPoolChild.StartTrigger` 的 `0x3f7e27` 与 `EventTrigger.StartEvents` 的 `0x38a68e` 均走实际零延迟分支，并在真实 Invoke 中核对生效列表。随后记录每个精确 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。现场有当前形状时，只能确定当前候选；正式 Seek 还需要这些历史证据。
+### 同一次借用的原始 StartEvents
+
+给双探针测试进程另传 `--riztoolbox-probe-renderer-triggers`。首个显式 Seek 在取得同次真实借用及归还回执后，可额外报告 `rendererStartEventsInlineBorrowOrdinal`。观察复用已安装的 UnityEvent 调用通道。它把原版 StartEvents 内部实际直接 Invoke 的两个事件身份与其原始物理父调用配对，要求两层正常返回及借用未变。原版函数体和两个调用点在固定 GameAssembly 上分别核对。重借、迟发的同事件调用、其它紧邻父调用或源撤回都会取消旧证据。
+
+固定原版 `EventTrigger.StartEvents` 的 `0x38a677` 分支让该 Trigger 的直接 Invoke `0x38a68e` 与协程派发 `0x38a6ad` 互斥。较外层的 `EasyPoolChild.StartTrigger` 则不同。它可以先在 `0x3f7df6` 启动协程，随后仍执行 `0x3f7e27` 的直接 Invoke。这个外层 Caller 只可作为当前物理父调用证明。拥有实际事件身份也无法代替实际 executing 列表的 listener 归属。
+
+为了封闭本次借用的责任，还需确定外层 `StartTrigger` 从未派发协程，并在真实 Invoke 中核对生效列表。随后记录每个 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。当前的原始 StartEvents 观察不签发 Seek 权限。

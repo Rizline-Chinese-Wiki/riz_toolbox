@@ -99,6 +99,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
                 if (Known)
                 {
                     ReleaseExecute(lease);
+                    if (lease.StartEvents is not null) ReleaseStartEvents(lease);
                     lease.ReleasePlanOwner();
                     lease.Returned = 0; lease.Completed = 0; lease.Open = ++_ordinal;
                     CaptureAppearBorrow(lease, parent);
@@ -173,9 +174,10 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         var completed = ReadCompletion(lease, expectedTween, expectedEvent);
         var plan = ReadPlanBorrow(lease);
         var execute = ReadExecute(lease, completed, plan);
+        var startEvents = lease.StartEvents is not null ? ReadStartEvents(lease, plan) : null;
         return Drained && lease.Returned == ordinal ? new(lease.Calls, ordinal, completed, ObservedBeforeSeek: true)
         {
-            PlanBorrow = plan, ExecuteReturn = execute
+            PlanBorrow = plan, ExecuteReturn = execute, InlineStartEvents = startEvents
         } : null;
     }
 
@@ -186,17 +188,21 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         try { _borrowBinding?.Dispose(); }
         finally
         {
-            try { DisposeCompletionObservation(); }
+            try { DisposeStartEventsObservation(); }
             finally
             {
-                try { DisposeAppearObservation(); }
+                try { DisposeCompletionObservation(); }
                 finally
                 {
-                    try { _returnProbe?.Dispose(); }
+                    try { DisposeAppearObservation(); }
                     finally
                     {
-                        try { _returnBinding?.Dispose(); }
-                        finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                        try { _returnProbe?.Dispose(); }
+                        finally
+                        {
+                            try { _returnBinding?.Dispose(); }
+                            finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                        }
                     }
                 }
             }
@@ -214,6 +220,8 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         foreach (var lease in _children.Values)
         {
             try { ReleaseExecute(lease); } catch (Exception error) { failure ??= error; }
+            if (lease.StartEvents is not null)
+                try { ReleaseStartEvents(lease); } catch (Exception error) { failure ??= error; }
             try { lease.ReleasePlanOwner(); } catch (Exception error) { failure ??= error; }
         }
         foreach (var root in _children.Values.SelectMany(value => value.CompletionOwner is { } owner
@@ -234,6 +242,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         internal CompletionOwner? CompletionOwner;
         internal PlanOwner? PlanOwner;
         internal ExecuteCompletion? Execution;
+        internal StartEventOwner? StartEvents;
         internal void ReleasePlanOwner()
         {
             var prior = PlanOwner;

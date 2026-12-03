@@ -30,8 +30,7 @@ internal sealed partial class ExactHookBroker
                 try
                 {
                     group.VerifyTraversalVerificationIssuer();
-                    traversal = VerificationTraversal.Create(group);
-                    group.VerifyCurrentBody(traversal);
+                    traversal = VerificationTraversal.CreateAndVerifyActiveBody(group);
                     return new(group, traversal);
                 }
                 catch (Exception error)

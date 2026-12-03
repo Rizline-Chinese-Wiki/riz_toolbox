@@ -29,6 +29,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal string? TweenCompletionObservationFailure { get; init; }
     internal string? AppearObservationFailure { get; init; }
     internal string? ExecuteObservationFailure { get; init; }
+    internal string? StartEventsObservationFailure { get; init; }
     internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
     internal StockRendererCallbackInventory? CurrentCallbackInventory { get; init; }
     internal StockRendererCallbackInventoryReason? CallbackInventoryReason { get; init; }
@@ -90,6 +91,8 @@ internal static class SeekRendererTweenQueues
                     detail += $", tweenExecuteReturnedBorrowOrdinal={execute.PlanBorrow.Ordinal}, " +
                         $"tweenExecuteSequence={execute.OperationSequence}, tweenExecuteManager=0x{execute.Manager:x}, " +
                         $"tweenExecuteCompletionCaller=0x{execute.ExecuteCompletionCaller:x}";
+                if (observedReturn.InlineStartEvents is { } startEvents)
+                    detail += $", rendererStartEventsInlineBorrowOrdinal={startEvents.PlanBorrow.Ordinal}";
             }
             if (evidence.ChildReturnObservationFailure is { } returnFailure)
                 detail += ", childReturnObservationUnavailable=" + returnFailure;
@@ -102,6 +105,8 @@ internal static class SeekRendererTweenQueues
                     $"tweenExecuteManagerQueueMatches={executionQueues.Occurrences.Count}, tweenSiblingsMarkedOver={executionQueues.SiblingsMarkedOver}";
             if (evidence.ExecuteObservationFailure is { } executeFailure)
                 detail += ", rendererExecuteObservationUnavailable=" + executeFailure;
+            if (evidence.StartEventsObservationFailure is not null)
+                detail += ", rendererStartEventsObservationUnavailable=AttachFailed";
             if (evidence.CallbackInventoryReason is { } inventoryReason)
             {
                 var status = inventoryReason switch

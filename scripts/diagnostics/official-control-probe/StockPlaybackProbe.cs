@@ -7,7 +7,10 @@ namespace LiveN2;
 
 public sealed class StockPlaybackProbe : IRizPlugin
 {
-    public PluginManifest Manifest => new("probe.r14.official-control", new(1, 1, 2), new(1, 5, 0),
+    // Package manifests use three components. The CLR assembly version adds a revision.
+    private static readonly Version AssemblyVersion = typeof(StockPlaybackProbe).Assembly.GetName().Version!;
+    public PluginManifest Manifest { get; } = new("probe.r14.official-control",
+        new(AssemblyVersion.Major, AssemblyVersion.Minor, AssemblyVersion.Build), new(1, 5, 0),
         new(2, 0, 0), RequiredCapabilities: new[]
             { GameplayCapabilityIds.Clock, GameplayCapabilityIds.Controls, StorageCapabilityIds.Storage });
 

@@ -130,6 +130,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow
             {
                 row.Lease.PlanOwner = new(appearance, row.Ordinal, row.Slot, row.Plan.Plan, row.Plan.Parent);
                 ++appearance.Owners;
+                if (_startEventsBinding is not null) ArmStartEvents(row.Lease);
             }
             appearance.Before = null;
             appearance.Borrows.Clear();

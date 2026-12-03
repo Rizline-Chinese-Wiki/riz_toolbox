@@ -62,6 +62,10 @@ jobs:
           dotnet build tests/FreshClockOwnedChecks -c Release --nologo
           dotnet build tests/FreshSourceOwnedChecks -c Release --nologo
 
+      - name: Load the packaged official CLI probes in the Host
+        shell: pwsh
+        run: dotnet run --project tests/RizToolbox.Hosting.Tests -c Release --no-build -- --official-cli-packages "$env:RUNNER_TEMP/official-probes"
+
       - name: Upload optional official chart CLI probes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
