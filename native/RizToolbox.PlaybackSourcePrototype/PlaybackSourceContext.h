@@ -97,14 +97,29 @@ struct RtPlaybackDestinationWriterEvidenceV1 {
     std::uint32_t OwnerThread, Reserved;
     RtPlaybackDestinationWriterRowV1 Rows[RtDestinationWriterCapacity];
 };
+struct RtPlaybackDestinationCallRowV1 {
+    std::uint64_t Sequence, Caller, ParentCaller;
+    std::uint32_t Role, Slot, ParentRole, Outcome;
+};
+struct RtPlaybackDestinationCallEvidenceV1 {
+    std::uint32_t Version, Size, Flags, Count;
+    std::uint64_t InitializerOrdinal;
+    RtPlaybackDestinationCallRowV1 Rows[RtDestinationWriterCapacity];
+};
 #pragma pack(pop)
 static_assert(sizeof(RtPlaybackDestinationWriterRowV1) == 80, "Destination writer row V1 wire size");
 static_assert(offsetof(RtPlaybackDestinationWriterEvidenceV1, Rows) == 96
     && sizeof(RtPlaybackDestinationWriterEvidenceV1) == 736, "Destination writer evidence V1 wire size");
+static_assert(sizeof(RtPlaybackDestinationCallRowV1) == 40
+    && offsetof(RtPlaybackDestinationCallEvidenceV1, Rows) == 24
+    && sizeof(RtPlaybackDestinationCallEvidenceV1) == 344, "Destination call evidence V1 wire size");
 // Exact capture result plus a private diagnostic snapshot from the same lock.
 // Receiver classifies live rooted identity; the snapshot carries no object addresses or authority.
 RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV3(void* owner, void* rootedProgress,
     void** receipt, const char** reason, RtPlaybackDestinationWriterEvidenceV1* evidence);
+RIZ_SOURCE_API std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV4(void* owner, void* rootedProgress,
+    void** receipt, const char** reason, RtPlaybackDestinationWriterEvidenceV1* evidence,
+    RtPlaybackDestinationCallEvidenceV1* calls);
 
 using RtPlaybackSourceObserver = void(__cdecl*)(void*, const RtPlaybackSourceFrame*);
 using RtPlaybackProgressPlayEnter = std::uintptr_t(__cdecl*)(void*, void*, std::uint32_t, void*, void*, std::uint64_t);

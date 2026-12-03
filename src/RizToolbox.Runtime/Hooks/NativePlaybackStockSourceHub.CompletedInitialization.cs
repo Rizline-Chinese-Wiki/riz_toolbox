@@ -6,6 +6,9 @@ internal sealed partial class NativePlaybackStockSourceHub
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerNative(
         IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerWithCallsNative(
+        IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason, ref DestinationWriterEvidence evidence,
+        ref DestinationCallEvidence calls);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint VerifyCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadCompletedInitializerNative(
@@ -23,14 +26,18 @@ internal sealed partial class NativePlaybackStockSourceHub
             throw new UnsupportedSignatureException("The native completed-initializer capture protocol is unavailable.");
         var target = progress.Target;
         var evidence = DestinationWriterEvidence.Create();
-        var result = Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializerV3")(
-            _owner, target, out var pointer, out var reason, ref evidence);
+        var calls = DestinationCallEvidence.Create();
+        var result = NativeLibrary.TryGetExport(_library, "RtPlaybackSourceCaptureCompletedInitializerV4", out var withCalls)
+            ? Marshal.GetDelegateForFunctionPointer<CaptureCompletedInitializerWithCallsNative>(withCalls)(
+                _owner, target, out var pointer, out var reason, ref evidence, ref calls)
+            : Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializerV3")(
+                _owner, target, out pointer, out reason, ref evidence);
         if (result == 8 && pointer == IntPtr.Zero && progress.Target == target) return null;
         if (result != 0 || pointer == IntPtr.Zero || progress.Target != target)
         {
             var check = reason == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(reason);
             var detail = check is null ? string.Empty : $" ({check})";
-            var history = check == "writer-fence" ? evidence.Describe() : string.Empty;
+            var history = check == "writer-fence" ? evidence.Describe() + calls.Describe(evidence.InitializerOrdinal) : string.Empty;
             throw new UnsupportedSignatureException($"The actual completed initializer did not bind this rooted Progress: {result}{detail}.{history}");
         }
         if (_completedInitializers.TryGetValue(pointer, out var existing))

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using Calls = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationCallEvidence;
+using CallRow = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationCallRow;
 using Evidence = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterEvidence;
 using Row = RizToolbox.Runtime.Hooks.NativePlaybackStockSourceHub.DestinationWriterRow;
 
@@ -28,6 +30,20 @@ internal static class DestinationWriterEvidenceChecks
             if (evidence.Describe().Contains("[seq=349,")) throw new Exception("An unused writer row was exposed.");
             evidence.Count = 9;
             if (evidence.Describe().Contains("[seq=")) throw new Exception("An oversized writer record was used.");
+        }),
+        ("destination caller projection binds the same initializer and respects the fixed row count", () =>
+        {
+            var calls = Calls.Create();
+            if (calls.Size != Marshal.SizeOf<Calls>() || calls.Size != 344 || Marshal.SizeOf<CallRow>() != 40
+                || Marshal.OffsetOf<Calls>(nameof(Calls.First)).ToInt32() != 24
+                || Marshal.OffsetOf<CallRow>(nameof(CallRow.ParentCaller)).ToInt32() != 16)
+                throw new Exception("Destination caller wire layout drifted.");
+            calls.Flags = 1; calls.Count = 1; calls.InitializerOrdinal = 2;
+            calls.First.Sequence = 18; calls.Second.Sequence = 19;
+            var text = calls.Describe(2);
+            if (!text.Contains("[seq=18,") || !text.Contains("caller=none") || text.Contains("[seq=19,")
+                || calls.Describe(1) != string.Empty)
+                throw new Exception("The caller projection read a foreign initializer or an out-of-count row.");
         })
     };
 }

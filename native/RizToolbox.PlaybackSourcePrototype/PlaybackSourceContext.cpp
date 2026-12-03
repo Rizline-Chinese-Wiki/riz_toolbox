@@ -77,6 +77,7 @@ struct Owner {
     bool FreshBlocked;
     std::uint64_t InitializationOrdinal;
     RtPlaybackDestinationWriterEvidenceV1 DestinationWriters;
+    RtPlaybackDestinationCallEvidenceV1 DestinationCalls;
     std::uint64_t StartClipCaller;
     std::uint64_t StockStopCallers[2], StockStopMethods[2];
     JournalRow Journal[JournalCount];
@@ -147,6 +148,7 @@ struct Scope {
     bool SuppressObserver;
     bool StockStopSeen;
     std::uint64_t DestinationWriterOrdinal;
+    std::uint64_t DestinationCallOrdinal;
     Initialization* InitializerValue;
     ProgressWatch* DestinationWatch;
     std::uint64_t LateDestinationExpectedClip;
@@ -322,6 +324,8 @@ void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* va
     evidence.BaselineSource = value->Info.sourceFence;
     evidence.BaselineScheduling = value->Info.scheduling;
     evidence.OwnerThread = owner->Thread;
+    owner->DestinationCalls = {1, sizeof(owner->DestinationCalls), RtDestinationWriterTracked};
+    owner->DestinationCalls.InitializerOrdinal = value->Info.ordinal;
 }
 std::uint32_t DestinationWriterReceiverLocked(Owner* owner, const Initialization* value, const Scope* scope) {
     const auto& frame = scope->Frame;
@@ -376,6 +380,32 @@ void RecordDestinationWriterEntryLocked(Owner* owner, Scope* scope) {
     if (owner->ScheduledEnginePitchEnabled && parent->Frame.Role == RtSourcePlayScheduled
         && parent->SlotValue == &slots[owner->ScheduledEnginePitchSlot]) row.Flags |= RtDestinationWriterScheduledParent;
 }
+void RecordDestinationCallEntryLocked(Owner* owner, Scope* scope) {
+    const auto* value = owner->Initializer;
+    auto& calls = owner->DestinationCalls;
+    if (!owner->FreshBlocked || !value || value->Info.phase != 4 || !calls.InitializerOrdinal
+        || value->Info.ordinal != calls.InitializerOrdinal) return;
+    if (calls.Count == RtDestinationWriterCapacity) { calls.Flags |= RtDestinationWriterOverflow; return; }
+
+    scope->DestinationCallOrdinal = calls.InitializerOrdinal;
+    const auto& frame = scope->Frame;
+    const auto* parent = scope->Parent;
+    auto& row = calls.Rows[calls.Count++];
+    row.Sequence = frame.Sequence;
+    row.Caller = frame.Caller;
+    row.Role = frame.Role;
+    row.Slot = frame.Slot;
+    if (parent && parent->OwnerValue == owner) {
+        row.ParentCaller = parent->Frame.Caller;
+        row.ParentRole = parent->Frame.Role;
+    }
+}
+std::uint32_t DestinationWriterOutcome(const Owner* owner, const Scope* scope) {
+    const auto flags = scope->Frame.Flags;
+    if (flags & RtSourceAbnormalFlag) return RtDestinationWriterAbnormal;
+    if ((flags | owner->Flags) & (RtSourceUnknown | RtSourceWithdrawn)) return RtDestinationWriterUnknown;
+    return flags & RtSourceReturnedFlag ? RtDestinationWriterReturned : RtDestinationWriterUnknown;
+}
 void RecordDestinationWriterExitLocked(Owner* owner, const Scope* scope) {
     auto& evidence = owner->DestinationWriters;
     if (!scope->DestinationWriterOrdinal || scope->DestinationWriterOrdinal != evidence.InitializerOrdinal) return;
@@ -383,10 +413,17 @@ void RecordDestinationWriterExitLocked(Owner* owner, const Scope* scope) {
     for (std::uint32_t i = 0; i < evidence.Count; ++i) {
         auto& row = evidence.Rows[i];
         if (row.Sequence != frame.Sequence) continue;
-        if (frame.Flags & RtSourceAbnormalFlag) row.Outcome = RtDestinationWriterAbnormal;
-        else if ((frame.Flags | owner->Flags) & (RtSourceUnknown | RtSourceWithdrawn)) row.Outcome = RtDestinationWriterUnknown;
-        else if (frame.Flags & RtSourceReturnedFlag) row.Outcome = RtDestinationWriterReturned;
-        else row.Outcome = RtDestinationWriterUnknown;
+        row.Outcome = DestinationWriterOutcome(owner, scope);
+        return;
+    }
+}
+void RecordDestinationCallExitLocked(Owner* owner, const Scope* scope) {
+    auto& calls = owner->DestinationCalls;
+    if (!scope->DestinationCallOrdinal || scope->DestinationCallOrdinal != calls.InitializerOrdinal) return;
+    for (std::uint32_t i = 0; i < calls.Count; ++i) {
+        auto& row = calls.Rows[i];
+        if (row.Sequence != scope->Frame.Sequence) continue;
+        row.Outcome = DestinationWriterOutcome(owner, scope);
         return;
     }
 }
@@ -602,6 +639,7 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
         else {
             ++*fence;
             if (fence == &owner->Writer) RecordDestinationWriterEntryLocked(owner, scope);
+            if (fence != &owner->Source) RecordDestinationCallEntryLocked(owner, scope);
         }
     }
     if ((slot->Role == RtSourceLowerSetPitch && !scope->LowerPitchChild) || (enginePitch && !scope->EnginePitchChild)) InvalidateLowerPitchLocked(owner, scope);
@@ -719,6 +757,7 @@ void Exit(Scope* scope, bool abnormal) {
     LowerTimePhysicalExitLocked(scope);
     if (scope->Frame.Role != RtSourceLowerSetPitch && scope->Frame.Role != RtSourceEngineSetPitch && scope->Frame.Role != RtSourceLowerSetTime) InitializationExit(owner, scope);
     RecordDestinationWriterExitLocked(owner, scope);
+    RecordDestinationCallExitLocked(owner, scope);
     if (scope->JournalIndex != UINT32_MAX) {
         auto& row = owner->Journal[scope->JournalIndex]; row.Frame = scope->Frame; row.State = 2;
     }

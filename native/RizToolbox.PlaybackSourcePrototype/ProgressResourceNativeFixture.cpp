@@ -461,6 +461,16 @@ void DestinationWriterChecks(const char* mode, void* completed, const RizPlaybac
         && evidence.BaselineWriter == info.writer && evidence.CurrentWriter == info.writer
         && evidence.BaselineSource == info.sourceFence && evidence.CurrentSource == info.sourceFence
         && evidence.BaselineScheduling == info.scheduling && evidence.CurrentScheduling == info.scheduling);
+    const auto captureCalls = Symbol<decltype(&RtPlaybackSourceCaptureCompletedInitializerV4)>(
+        "RtPlaybackSourceCaptureCompletedInitializerV4");
+    RtPlaybackDestinationCallEvidenceV1 calls{2, sizeof(calls)};
+    selected = nullptr;
+    CHECK(captureCalls(owner, &destination, &selected, &reason, &evidence, &calls) == 1 && !selected);
+    calls.Version = 1;
+    CHECK(captureCalls(owner, &progress, &selected, &reason, &evidence, &calls) != 0 && !selected
+        && !calls.Flags && !calls.Count && !calls.InitializerOrdinal);
+    CHECK(captureCalls(owner, &destination, &selected, &reason, &evidence, &calls) == 0 && selected == completed && !reason
+        && calls.Flags == RtDestinationWriterTracked && !calls.Count && calls.InitializerOrdinal == info.ordinal);
     const bool overflow = std::strstr(mode, "overflow") != nullptr;
     const bool reenter = std::strstr(mode, "nested") != nullptr;
     const bool wrongThread = std::strstr(mode, "foreign-thread") != nullptr;
@@ -494,6 +504,18 @@ void DestinationWriterChecks(const char* mode, void* completed, const RizPlaybac
     using CaptureWithReason = std::uint32_t(__cdecl*)(void*, void*, void**, const char**);
     const auto captureWithReason = Symbol<CaptureWithReason>("RtPlaybackSourceCaptureCompletedInitializerV2");
     CHECK(captureWithReason(owner, &destination, &selected, &reason) == status && !selected && Same(beforeCapture, Health()));
+    CHECK(captureCalls(owner, &destination, &selected, &reason, &evidence, &calls) == status
+        && !selected && Same(beforeCapture, Health()) && calls.InitializerOrdinal == info.ordinal);
+    CHECK(calls.Flags == (RtDestinationWriterTracked | (overflow ? RtDestinationWriterOverflow | RtDestinationWriterIncomplete : 0))
+        && calls.Count == expectedCount + (scheduled ? 1u : 0u));
+    if (scheduled) {
+        const auto& schedule = calls.Rows[0];
+        CHECK(schedule.Role == RtSourcePlayScheduled && schedule.Slot == 9 && schedule.Caller
+            && schedule.Outcome == RtDestinationWriterReturned && !schedule.ParentRole && !schedule.ParentCaller
+            && schedule.Sequence == evidence.Rows[0].ParentSequence);
+        CHECK(calls.Rows[1].Caller == reinterpret_cast<std::uint64_t>(&ResourceScheduledEngineReturned)
+            && calls.Rows[1].ParentCaller == schedule.Caller && calls.Rows[1].ParentRole == RtSourcePlayScheduled);
+    }
     CHECK(evidence.Flags == (RtDestinationWriterTracked | (overflow ? RtDestinationWriterOverflow | RtDestinationWriterIncomplete : 0))
         && evidence.Count == expectedCount && evidence.CurrentWriter == info.writer + expectedDelta
         && evidence.CurrentSource == info.sourceFence && evidence.CurrentScheduling == info.scheduling + (scheduled ? 1u : 0u));
@@ -507,6 +529,10 @@ void DestinationWriterChecks(const char* mode, void* completed, const RizPlaybac
                 : destinationEnginePitch && !wrongThread ? RtDestinationWriterBacking : RtDestinationWriterUnattributed));
         CHECK(row.Outcome == (throws ? RtDestinationWriterAbnormal : wrongThread ? RtDestinationWriterUnknown : RtDestinationWriterReturned)
             && (row.Thread != evidence.OwnerThread) == wrongThread);
+        const auto& call = calls.Rows[i + (scheduled ? 1u : 0u)];
+        CHECK(call.Sequence == row.Sequence && call.Role == row.Role && call.Slot == row.Slot && call.Caller
+            && call.Outcome == row.Outcome && call.ParentRole == row.ParentRole);
+        if (reenter && i == 1) CHECK(call.ParentCaller == calls.Rows[0].Caller);
         const bool nested = reenter && i == 1;
         CHECK(row.Flags == (scheduled ? RtDestinationWriterScheduledCallsite | RtDestinationWriterScheduledParent
             : nested ? RtDestinationWriterParentInObserver : wrongThread ? RtDestinationWriterWrongThread : 0)
@@ -520,6 +546,7 @@ void DestinationWriterChecks(const char* mode, void* completed, const RizPlaybac
         CHECK(unjournaledWriter.Sequence == evidence.Rows[0].Sequence && unjournaledWriter.Token
             && (unjournaledWriter.Flags & RtSourceDormant)
             && !readReceipt(owner, unjournaledWriter.Sequence, unjournaledWriter.Token, &receipt));
+        CHECK(calls.Rows[0].Caller == unjournaledWriter.Caller && !calls.Rows[0].ParentCaller);
     }
 }
 void LateDestinationChecks(const char* mode) {
