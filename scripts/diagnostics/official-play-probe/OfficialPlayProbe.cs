@@ -31,6 +31,7 @@ public sealed class OfficialPlayProbe : IRizPlugin
 internal sealed class OfficialPlayRun
 {
     private const string Continue = "game.title.continue";
+    private const string Back = "game.level-over.return-official-level-list";
     private const string Open = "game.main-menu.open-official-level-list";
     private const string Select = "game.level-list.select-official-easy/";
     private const string Play = "game.level-list.play-official-easy/";
@@ -55,7 +56,7 @@ internal sealed class OfficialPlayRun
     private int _selectionList, _selectionCard;
     private OfficialChartSelectionSnapshot? _waitingCard;
     private int _selectionWrites;
-    private bool _continued, _opened, _submitted, _busy, _stopped;
+    private bool _returned, _continued, _opened, _submitted, _busy, _stopped;
 
     internal OfficialPlayRun(IPluginConfiguration config, IGameLifecycleService lifecycle, IGameNavigationService navigation,
         IOfficialChartSelectionService selection, Func<DateTimeOffset> now)
@@ -94,12 +95,14 @@ internal sealed class OfficialPlayRun
                 _used.Add(request.Nonce);
                 (_request, _initial, _observedStart, _waitingCard) = (request, state, null, null);
                 _retryReason = null;
+                _returned = false;
                 (_continued, _opened, _submitted, _selectionWrites, _menuScene, _selectionScene, _selectionList, _selectionCard) = (false, false, false, 0, 0, 0, 0, 0);
                 if (request.Deadline <= now || request.Deadline > now.AddSeconds(90) || !ValidChart(request.ChartId)
-                    || state.Scene is not ("GameStart" or "MainMenu" or "FakeMainMenu" or "LevelList")
+                    || state.Scene is not ("GameStart" or "MainMenu" or "FakeMainMenu" or "LevelList" or "LevelOver")
+                    || state.Scene == "LevelOver" && !HasFinishedRun(state)
                     || state.Phase is RunLifecyclePhase.Loading or RunLifecyclePhase.Playing or RunLifecyclePhase.Paused or RunLifecyclePhase.AwaitingResult)
                 {
-                    Fail(state, "The request does not name an exact EASY chart, a current deadline, and an idle stock menu.");
+                    Fail(state, "The request does not name an exact EASY chart, a current deadline, and an available stock menu or finished result.");
                     return;
                 }
                 Publish(state, "accepted");
@@ -137,6 +140,19 @@ internal sealed class OfficialPlayRun
             }
             return;
         }
+        if (state.Scene == "LevelOver" && _initial!.Scene == "LevelOver" && state.SceneGeneration == _initial.SceneGeneration)
+        {
+            if (_returned) return;
+            if (!HasFinishedRun(state) || state.RunId != _initial.RunId || state.ChartId != _initial.ChartId)
+            {
+                Fail(state, "The observed result no longer belongs to the finished run.");
+                return;
+            }
+            var back = _navigation.Navigate(Back);
+            if (back.Success) { _returned = true; Progress(state, "leaving-result"); }
+            else RetryOrFail(state, "waiting-result-back", back.Error);
+            return;
+        }
         if (state.Scene == "GameStart" && _initial!.Scene == "GameStart" && state.SceneGeneration == _initial.SceneGeneration)
         {
             if (_continued) return;
@@ -162,7 +178,8 @@ internal sealed class OfficialPlayRun
         }
         if (state.Scene != "LevelList" || (_selectionScene != 0 && _selectionScene != state.SceneGeneration)
             || _opened && state.SceneGeneration <= _menuScene
-            || !_opened && state.SceneGeneration != _initial!.SceneGeneration)
+            || _returned && state.SceneGeneration <= _initial!.SceneGeneration
+            || !_opened && !_returned && (_initial!.Scene != "LevelList" || state.SceneGeneration != _initial.SceneGeneration))
         {
             Fail(state, "The active scene changed outside this official navigation command.");
             return;
@@ -198,6 +215,9 @@ internal sealed class OfficialPlayRun
         if (_observedStart is not null) Fail(state, play.Error?.Message ?? "The stock Play dispatch failed.");
         else RetryOrFail(state, "waiting-stock-play", play.Error);
     }
+
+    private static bool HasFinishedRun(GameLifecycleSnapshot state)
+        => state.Phase == RunLifecyclePhase.Finished && !string.IsNullOrEmpty(state.RunId) && !string.IsNullOrEmpty(state.ChartId);
 
     private static bool ValidChart(string? chart) => chart is { Length: > 9 and <= 160 }
         && chart.StartsWith("chart.", StringComparison.Ordinal) && chart.EndsWith(".EZ", StringComparison.Ordinal)

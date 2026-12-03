@@ -19,4 +19,6 @@ py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochi
 
 探针调用实际主菜单项进入 `LevelList`，通过原本的歌曲和难度操作选择当前唱片上唯一匹配的官方 EASY 谱面。找不到该谱面时会报告当前唱片不匹配。Play 必须有唯一可交互的原版按钮和合法的原版 Submit 路由。空焦点可以通过原版 EventSystem 选择该按钮，已有其它焦点、弹窗、转场锁或变化的谱面会阻止提交。原版解锁条件、开局和结算继续负责游戏流程。插件只读生命周期观测，没有补造 Run 或任何结算调用。
 
+连续测试两首时，等第一首出现结算页，再用同一条命令传第二首的谱面 ID。探针核对已结束的上一局，调用原版返回动作。状态进入 `leaving-result` 后，只有实际切换到新的 `LevelList` 才开始选下一首。第二首成功回执包含新的 `RunId`。
+
 标题路由的离线资源证据来自 `Rizline_Data/level1`，SHA-256 `08312bc6a24bfc83c5ce94fdde9d30f67621d3cff738dc1c4c0e5500ec156748`。组件路径 ID 134 指向 Button 路径 ID 147 和标题进度组件 ID 84，Button 依序包含 13 个持久监听。`StartNextScenePrepared(float)` 使用已准备的目标，并保留其余的转场、动画与输入处理。离线回归验证命令状态机，实机还需确认现场实例通过校验。

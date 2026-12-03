@@ -13,7 +13,9 @@ internal static class OfficialPlayCliRegression
         ("Official Play waits for durable request acknowledgement before mutating the game", DurableAcknowledgement),
         ("Official Play publishes observed scene and chart and refuses an unknown scene", ActualStatus),
         ("Official Play waits for a ready stock title and the actual new MainMenu before selecting", StockTitle),
-        ("Official Play refuses manual title windows and unrelated scene transitions", TitleManualGate)
+        ("Official Play refuses manual title windows and unrelated scene transitions", TitleManualGate),
+        ("Official Play leaves a finished result once and waits for the next actual chart run", FinishedResult),
+        ("Official Play preserves unassociated results and refuses an unrelated successor", ForeignResult)
     };
 
     private static void Normal()
@@ -135,6 +137,31 @@ internal static class OfficialPlayCliRegression
         f.Tick(); f.Tick(61); f.Tick();
         Check(f.Status.Stage == "refused" && f.Status.Error!.Contains("The actual button is not yet active."),
             "Title timeout dropped the observed wait reason.");
+    }
+
+    private static void FinishedResult()
+    {
+        var f = new Fixture();
+        f.SetScene("LevelOver", 7);
+        f.State = f.State with { Phase = RunLifecyclePhase.Finished, RunId = "previous-run", ChartId = Another };
+        f.EnterCommand(); f.Tick(); f.Tick(); f.Tick();
+        f.ExpectActions("game.level-over.return-official-level-list");
+        Check(f.Status.Stage == "leaving-result" && f.Status.RunId is null, "Returning credited a new run.");
+        f.SetScene("LevelList", 8); f.Chart = Chart; f.Tick(); f.Start(Chart); f.Tick(); f.Tick();
+        f.ExpectActions("game.level-over.return-official-level-list", "game.level-list.play-official-easy/" + Chart);
+        Check(f.Status.Stage == "started" && f.Status.RunId == "actual-new-run", "The next actual chart was not observed.");
+    }
+
+    private static void ForeignResult()
+    {
+        var f = new Fixture();
+        f.SetScene("LevelOver", 7); f.EnterCommand(); f.Tick(); f.Tick();
+        f.ExpectActions();
+        Check(f.Status.Stage == "refused", "Unassociated result navigated.");
+        f.State = f.State with { Phase = RunLifecyclePhase.Finished, RunId = "last", ChartId = Another };
+        f.EnterCommand(); f.Tick(); f.SetScene("MainMenu", 8); f.Tick(); f.Tick();
+        f.ExpectActions("game.level-over.return-official-level-list");
+        Check(f.Status.Stage == "refused", "Unrelated successor was accepted.");
     }
 
     private static void Check(bool condition, string message)
