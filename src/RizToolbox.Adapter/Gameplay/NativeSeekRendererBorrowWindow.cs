@@ -5,8 +5,8 @@ using RizToolbox.Sdk;
 namespace RizToolbox.Adapter.Gameplay;
 
 // A demand-scoped observation of the official pools. Only actual borrowed children
-// are rooted. No chart, tween, or scene discovery runs in the callback path.
-internal sealed class NativeSeekRendererBorrowWindow : IDisposable
+// are rooted. Borrow callbacks do not traverse the chart or discover Tween graphs.
+internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
 {
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
@@ -95,7 +95,7 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
                 }
                 if (lease.Pool != pool || lease.Open != 0 || _ordinal == long.MaxValue) { Fault(); return; }
                 VerifyPool(lease);
-                if (Known) { lease.Returned = 0; lease.Open = ++_ordinal; }
+                if (Known) { lease.Returned = 0; lease.Completed = 0; lease.Open = ++_ordinal; }
             }
             finally { --_rootReads; if (Closed) Pump(); }
         }
@@ -112,7 +112,12 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
         _returning = lease;
         lease.NormalReturn = false;
     }
-    private Borrow CaptureReturn(IntPtr _) => VerifyReturn();
+    private Borrow CaptureReturn(IntPtr _)
+    {
+        var lease = VerifyReturn();
+        CaptureCompletionChild(lease);
+        return lease;
+    }
     private Borrow VerifyReturn()
     {
         var lease = _returning ?? throw new InvalidOperationException("Renderer return has no exact physical owner.");
@@ -132,6 +137,7 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
         ++lease.Calls;
         lease.Returned = lease.Open;  // A duplicate never reuses the previous ordinal.
         lease.Open = 0;
+        ConfirmCompletionChildExit(lease);
     }
     private void VerifyPool(Borrow lease)
     {
@@ -151,12 +157,13 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
     private bool Drained => Known && _borrowBinding?.Drained == true
         && _returnProbe?.ReadActivity() is { Known: true, InFlight: 0 };
 
-    internal SeekRendererReturnOccurrence? Read(IntPtr child, IntPtr pool)
+    internal SeekRendererReturnOccurrence? Read(IntPtr child, IntPtr pool, IntPtr expectedTween = default, IntPtr expectedEvent = default)
     {
         _main.VerifyAccess();
         if (!Drained || !_children.TryGetValue(child, out var lease) || lease.Pool != pool || lease.Returned == 0) return null;
         Run.VerifyHostCurrent(); VerifyPool(lease);
-        return Drained && lease.Returned != 0 ? new(lease.Calls, lease.Returned, null, ObservedBeforeSeek: true) : null;
+        var completed = ReadCompletion(lease, expectedTween, expectedEvent);
+        return Drained && lease.Returned != 0 ? new(lease.Calls, lease.Returned, completed, ObservedBeforeSeek: true) : null;
     }
 
     public void Dispose()
@@ -166,11 +173,15 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
         try { _borrowBinding?.Dispose(); }
         finally
         {
-            try { _returnProbe?.Dispose(); }
+            try { DisposeCompletionObservation(); }
             finally
             {
-                try { _returnBinding?.Dispose(); }
-                finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                try { _returnProbe?.Dispose(); }
+                finally
+                {
+                    try { _returnBinding?.Dispose(); }
+                    finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+                }
             }
         }
     }
@@ -180,7 +191,8 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
         if (!Closed || _released || _rootReads != 0) return;
         _released = true;
         Exception? failure = null;
-        foreach (var root in _children.Values.Select(value => value.Root).Concat(_pools.Values))
+        foreach (var root in _children.Values.SelectMany(value => value.CompletionOwner is { } owner
+            ? owner.OtherTweens.Concat(new[] { owner.EventRoot, owner.TweenRoot, value.Root }) : new[] { value.Root }).Concat(_pools.Values))
             try { root.Dispose(); } catch (Exception error) { failure ??= error; }
         if (failure is not null) throw failure;
     }
@@ -192,8 +204,9 @@ internal sealed class NativeSeekRendererBorrowWindow : IDisposable
         internal IntPtr Child { get; }
         internal IntPtr Pool { get; }
         internal NativeRuntime.RootHandle Root { get; }
-        internal long Open, Returned, Calls;
-        internal bool NormalReturn;
+        internal long Open, Returned, Calls, Completed;
+        internal bool NormalReturn, CompletionOwnerRejected;
+        internal CompletionOwner? CompletionOwner;
         public void Dispose() { }
     }
 }

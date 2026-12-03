@@ -329,7 +329,12 @@ internal static partial class StartChecks
         {
             state.Scene("Select");
             CheckOwnedRendererTweenCompletion(module, voidHelper, fake, broker, child, pool, returnMethod,
-                borrow, borrowMethod, invokeReturn, Watch, state);
+                borrow, borrowMethod, invokeReturn, Watch, state, () => new NativeSeekRendererBorrowWindow(fake.GameplayApi, main,
+                    broker, beginRun(), target, returns, new[] { pool }, probe =>
+                    {
+                        entry.PoolBorrowProbe = probe;
+                        return new ExactHookBroker.RendererPoolBorrowBinding(entry, probe, main);
+                    }));
         }
         GC.KeepAlive(entry);
     }
@@ -340,7 +345,7 @@ internal static partial class StartChecks
     private static void CheckOwnedRendererTweenCompletion(IntPtr module, string voidHelper, FakeNative fake, ExactHookBroker broker,
         IntPtr child, IntPtr pool, IntPtr returnMethod,
         ExactHookBroker.RendererPoolBorrowReference1 borrow, IntPtr borrowMethod, ExactHookBroker.InstanceVoid returnChild,
-        Func<NativeSeekRendererReturnObservation> watchForRun, GameEventState state)
+        Func<NativeSeekRendererReturnObservation> watchForRun, GameEventState state, Func<NativeSeekRendererBorrowWindow> earlyForRun)
     {
         var (metadata, tween, siblings, managedEvent) = fake.PrepareOwnedRendererTweenSample();
         var invokeAddress = NativeLibrary.GetExport(module, "InvokeCompletion");
@@ -478,6 +483,58 @@ internal static partial class StartChecks
             }
             finally { configureBody(null); GC.KeepAlive(body); }
         }
+        state.Scene("Select");
+        var expectedRoots = fake.ActiveRoots;
+        using var early = earlyForRun();
+        var lookups = 0;
+        early.AttachCompletionObservation(metadata, (playCaller, executeCaller), () => (playCaller, executeCaller), root =>
+        {
+            ++lookups;
+            if (root.Target != child) return null;
+            var api = fake.GameplayApi;
+            return new(tween, managedEvent, api.RetainExactObject(tween, metadata.TweenClass),
+                api.RetainExactObject(managedEvent, metadata.OnComplete.FieldClass),
+                siblings.Select(value => api.RetainExactObject(value, metadata.TweenClass)).ToArray());
+        }, (capture, after, fault) =>
+        {
+            var binding = broker.BindNativeVoidObservation(target, () => new NativeVoidContextBridge(voidHelper, new Logger()),
+                capture, after, fault);
+            return (binding, broker.BindBoundaryProbe(target, (_, _, _) => { }, (_, _, _, _) => { }));
+        });
+        var earlyReturnedDuringOriginal = false;
+        ExactHookBroker.InstanceVoid earlyBody = (_, _) =>
+        {
+            returnChild(child, returnMethod);
+            earlyReturnedDuringOriginal |= early.Read(child, pool, tween, managedEvent)?.CompletionReturnBorrowOrdinal is not null;
+        };
+        configureBody(earlyBody);
+        try
+        {
+            borrow(pool, child, borrowMethod);
+            execute(managedEvent, invokeMethod);
+            Check(!earlyReturnedDuringOriginal && early.Read(child, pool, tween, managedEvent) is
+                { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: 1, ObservedBeforeSeek: true } && lookups == 1,
+                "The first diagnostic read did not borrow the exact original startup completion receipt after native drain.");
+            Check(early.Read(child, pool, tween, fake.GameplaySource) is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: null },
+                "The paused reader admitted a different expected event.");
+            borrow(pool, child, borrowMethod);
+            direct(managedEvent, invokeMethod);
+            Check(early.Read(child, pool, tween, managedEvent) is { ReturnedBorrowOrdinal: 2, CompletionReturnBorrowOrdinal: null },
+                "A new borrow or foreign Invoke caller reused the last completion receipt.");
+            borrow(pool, child, borrowMethod);
+            play(managedEvent, invokeMethod);
+            Check(early.Read(child, pool, tween, managedEvent) is { ReturnedBorrowOrdinal: 3, CompletionReturnBorrowOrdinal: 3 } && lookups == 1,
+                "Same-address reborrow did not reuse exactly the rooted sibling identity and obtain an independent exit.");
+            borrow(pool, child, borrowMethod);
+            fake.EnableOwnedRendererCompletion(siblings[0]);
+            execute(managedEvent, invokeMethod);
+            Check(early.Read(child, pool, tween, managedEvent) is { ReturnedBorrowOrdinal: 4, CompletionReturnBorrowOrdinal: null },
+                "A sibling changing its completion role promoted an ambiguous return.");
+        }
+        finally { configureBody(null); GC.KeepAlive(earlyBody); }
+        state.Scene("Select");
+        Check(early.Closed && early.Released && early.Read(child, pool, tween, managedEvent) is null && fake.ActiveRoots == expectedRoots,
+            "A previous run left completion credit or roots after withdrawal.");
     }
 
     private static void CheckStockRendererReturnVariants()
