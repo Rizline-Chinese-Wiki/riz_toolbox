@@ -72,6 +72,35 @@ internal sealed class GameplayClockCodeProfile
         _methodInfo = methodInfo; _getTimeHook = lease;
     }
 
+    internal void AttachStockGetTimeHook(PlaybackSourceGroupLease group, IntPtr methodInfo,
+        NativePlaybackStockCodeProfile stock, NativeRuntime.NativePlaybackStockTargets targets)
+    {
+        if (!ReferenceEquals(_registered, this) || _thread != Environment.CurrentManagedThreadId
+            || methodInfo == IntPtr.Zero || _getTimeHook is not null)
+            throw new InvalidOperationException("The clock code profile needs its owner thread and one exact GetTime attachment.");
+
+        var lease = group.GetTimeLease;
+        var getTime = Bodies[^1];
+        using (var verification = group.BeginSourceVerification())
+        {
+            void VerifyGetTime()
+            {
+                if (!verification.MatchesGetTimeOriginalBody(lease, _module, IntPtr.Add(_module, getTime.Rva),
+                        methodInfo, getTime.Sha256, getTime.Length))
+                    throw new UnsupportedSignatureException("The broker's complete original GetTime body differs from the pinned unit profile.");
+            }
+
+            VerifyGetTime();
+            VerifyReadOnlyBodies();
+            VerifyGetTime();
+            stock.VerifyAttachedBodies(verification, targets, requireFreshSourceProtocol: true);
+        }
+
+        // The exit audit must succeed before publishing either profile.
+        _methodInfo = methodInfo;
+        _getTimeHook = lease;
+    }
+
     internal void VerifyCurrent()
     {
         VerifyModule();

@@ -77,6 +77,13 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
         _code.AttachGetTimeHook(lease, GetTimeMethodInfo);
     }
 
+    internal void AttachStockSourceGroup(PlaybackSourceGroupLease group, NativePlaybackStockCodeProfile stock,
+        NativeRuntime.NativePlaybackStockTargets targets)
+    {
+        VerifyModule();
+        stock.AttachSourceGroup(group, targets, _code, GetTimeMethodInfo);
+    }
+
     internal void VerifyCurrent()
     {
         VerifyModule();

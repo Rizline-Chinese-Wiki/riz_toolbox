@@ -57,6 +57,19 @@ internal sealed partial class ExactHookBroker
                 _traversal.VerifyIssuer(_group);
             }
 
+            internal bool MatchesGetTimeOriginalBody(NativePlaybackGetTimeHookLease lease,
+                IntPtr module, IntPtr address, IntPtr methodInfo, string hash, int length)
+            {
+                VerifyContext();
+                var owner = _group._getTime!;
+                if (!ReferenceEquals(lease, _group.GetTimeLease) || !ReferenceEquals(owner.Group, _group)
+                    || !owner.IsActive || owner.Module != module || owner.TargetAddress != address
+                    || owner.MethodInfo != methodInfo)
+                    throw new UnsupportedSignatureException("The source verification requires its exact current GetTime lease and method.");
+                return length == owner.OriginalBodyLength
+                    && string.Equals(hash, owner.OriginalBodySha256, StringComparison.OrdinalIgnoreCase);
+            }
+
             internal bool MatchesStockOriginalBodies(NativeRuntime.NativePlaybackStockTargets stock,
                 ReadOnlySpan<(IntPtr Address, string Hash, int Length)> bodies)
             {
