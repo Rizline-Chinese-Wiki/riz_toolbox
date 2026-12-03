@@ -48,6 +48,17 @@ bool EqualUnityBackingSample(const UnityBackingSample& left, const UnityBackingS
     return left.Stable && right.Stable && left.SourceNative == right.SourceNative && left.ClipNative == right.ClipNative
         && left.Offset == right.Offset && left.SourceId == right.SourceId && left.ClipId == right.ClipId;
 }
+bool ReadDestinationUnityIdentityLocked(Owner* owner, std::uint64_t object, std::uint64_t cls, DestinationUnityIdentity* identity) {
+    UnityBackingWatch watch{};
+    watch.Source = watch.Clip = object;
+    watch.SourceClass = watch.ClipClass = cls;
+    UnityBackingSample sample{};
+    if (!ReadUnityBackingSample(owner, &watch, &sample) || !sample.Stable
+        || !sample.SourceNative || !sample.SourceId || sample.SourceNative != sample.ClipNative
+        || sample.SourceId != sample.ClipId) return false;
+    *identity = {sample.SourceNative, sample.SourceId};
+    return true;
+}
 std::uint32_t UnityBackingChangeReason(const UnityBackingWatch* watch,
     const UnityBackingSample& first, const UnityBackingSample& second) {
     if (!EqualUnityBackingSample(first, second)) return 5;

@@ -129,6 +129,13 @@ struct Slot {
     volatile LONG PlayObserverBound, PlayObserverFault;
     bool PlayObserverAllowsDormant;
 };
+struct DestinationUnityIdentity {
+    std::uint64_t Native;
+    std::int32_t InstanceId;
+    bool Matches(const DestinationUnityIdentity& other) const {
+        return Native == other.Native && InstanceId == other.InstanceId;
+    }
+};
 struct Scope {
     RtPlaybackSourceFrame Frame;
     Scope* Parent;
@@ -140,6 +147,8 @@ struct Scope {
     bool StockStopSeen;
     Initialization* InitializerValue;
     ProgressWatch* DestinationWatch;
+    std::uint64_t LateDestinationExpectedClip;
+    DestinationUnityIdentity LateDestinationExpectedBacking;
     // Private delegation is scoped to the actual original CALL, never callbacks.
     bool LowerPitchWindow, LowerPitchConsumed, LowerPitchChild, LowerPitchChildExited;
     bool LowerPitchChildReturned, LowerPitchChildAbnormal;
@@ -198,6 +207,9 @@ bool InitializationResourceMatchesLocked(Owner* owner, const Initialization* val
 bool InitializationResourceReadyLocked(Owner* owner, const Initialization* value);
 bool StartInitializerRelevantLocked(Owner*, Slot*, void*, void*, ProgressWatch**);
 bool DestinationResourceRelevantLocked(Owner*, void*);
+ProgressWatch* LateDestinationSetClipWatchLocked(Owner*, void*);
+void SampleLateDestinationClipLocked(Owner*, Scope*);
+bool ReadDestinationUnityIdentityLocked(Owner*, std::uint64_t, std::uint64_t, DestinationUnityIdentity*);
 bool DestinationInitializerGraphMatchesLocked(Owner*, const ProgressWatch*);
 bool DestinationInitializerClipMatchesLocked(Owner*, const ProgressWatch*, std::uint64_t);
 bool DestinationCanCreateInitializerLocked(Owner*, const ProgressWatch*);
@@ -312,6 +324,7 @@ void InitializationEnter(Owner* owner, Scope* scope) {
             && owner->Scheduling == value->Info.scheduling && InitializationResourceMatchesLocked(owner, value);
         if (continuation) {
             value->Info.phase = 3; value->Info.finalSequence = frame.Sequence; value->Info.finalToken = frame.Token;
+            SampleLateDestinationClipLocked(owner, scope);
         } else {
             if (scope->DestinationWatch && (!readable || state != 0 || !DestinationCanCreateInitializerLocked(owner, scope->DestinationWatch))) {
                 InvalidateDestinationInitializerLocked(owner, scope->DestinationWatch, RtDestinationInitializerState);
@@ -424,6 +437,15 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
     // Earlier fixture profiles have no configured watch. The current profile
     // classifies every AudioSource leaf by its exact watched/initializer source.
     const bool legacyAudio = LegacyAudioRole(slot->Role) && (owner->WatchClass || slot->Role == RtSourceLowerSetPitch || slot->Role == RtSourceLowerSetTime);
+    auto* lateSetClip = slot->Role == RtSourceSetClip ? LateDestinationSetClipWatchLocked(owner, self) : nullptr;
+    if (lateSetClip && (!currentScope || currentScope->DestinationWatch != lateSetClip
+        || currentScope->CallbackActive || currentScope->Frame.Stage != RtSourceBefore
+        || currentScope->LateDestinationExpectedClip == 0)) {
+        // The out-of-band original is still forwarded according to its usual
+        // source ownership. Only the unpublished destination is invalidated.
+        InvalidateDestinationInitializerLocked(owner, lateSetClip, RtDestinationInitializerWrongClip);
+        lateSetClip = nullptr;
+    }
     // The MUG wrappers are shared by other retained player instances too.
     // Borrow the exact active/pending player identity from the same watch,
     // before any journal, fence, thread fault or managed observation exists.
@@ -435,7 +457,7 @@ bool Enter(Slot* slot, Scope* scope, void* self, void* method, void* caller, std
     const bool filtered = slot->Role == RtSourcePlayerConstructor || directAudio || legacyAudio || playerControl || progressControl || startControl || enginePitch;
     if ((slot->Role == RtSourcePlayerConstructor && !PlayerWatchRelevantLocked(owner, self))
         || (directAudio && !AudioWatchRelevantLocked(owner, self))
-        || (legacyAudio && !LegacyAudioRelevantLocked(owner, self))
+        || (legacyAudio && !lateSetClip && !LegacyAudioRelevantLocked(owner, self))
         || (playerControl && !PlayerWatchRelevantLocked(owner, self))
         || (progressControl && !ProgressRelevantLocked(owner, self)
             && (slot->Role != RtSourceProgressClip || !DestinationResourceRelevantLocked(owner, self)))

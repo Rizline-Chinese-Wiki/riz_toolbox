@@ -18,10 +18,19 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal delegate int BindDestinationInitializerNative(IntPtr owner, ulong epoch, uint slot, IntPtr method,
         IntPtr progress, IntPtr audioSource, IntPtr resourceReference, IntPtr expectedAudioClip, out IntPtr receipt);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int BindLateDestinationInitializerNative(IntPtr owner, ulong epoch, uint slot, IntPtr method,
+        IntPtr progress, IntPtr audioSource, IntPtr wrapper, IntPtr wrapperClass, IntPtr asset, IntPtr assetClass,
+        out IntPtr receipt);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int BindLateDestinationClipNative(IntPtr owner, IntPtr receipt, ulong finalSequence,
+        ulong finalToken, IntPtr expectedAudioClip);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int ReadDestinationInitializerNative(IntPtr owner, IntPtr receipt, ref DestinationInitializerInformation info);
     private BindDestinationInitializerNative? _bindDestinationInitializer;
+    private BindLateDestinationInitializerNative? _bindLateDestinationInitializer;
+    private BindLateDestinationClipNative? _bindLateDestinationClip;
     private ReadDestinationInitializerNative? _readDestinationInitializer;
-    private bool _destinationInitializerApiProbed;
+    private bool _destinationInitializerApiProbed, _lateDestinationInitializerApiProbed;
     private DestinationInitializerRegistration? _destinationInitializer;
 
     internal bool HasRetainedDestinationInitializer => Volatile.Read(ref _destinationInitializer) is not null;
@@ -45,10 +54,25 @@ internal sealed partial class NativePlaybackStockSourceHub
         return true;
     }
 
+    private bool HasLateDestinationInitializerApi()
+    {
+        if (_lateDestinationInitializerApiProbed) return _bindLateDestinationInitializer is not null;
+        _lateDestinationInitializerApiProbed = true;
+        _image.VerifyOperationModule();
+        if (!NativeLibrary.TryGetExport(_library, "RtPlaybackSourceBindLateDestinationInitializerV1", out var bind)
+            || !NativeLibrary.TryGetExport(_library, "RtPlaybackSourceBindLateDestinationClipV1", out var publish))
+            return false;
+        HookTargetValidation.VerifyExecutable(bind, _library);
+        HookTargetValidation.VerifyExecutable(publish, _library);
+        _bindLateDestinationClip = Marshal.GetDelegateForFunctionPointer<BindLateDestinationClipNative>(publish);
+        _bindLateDestinationInitializer = Marshal.GetDelegateForFunctionPointer<BindLateDestinationInitializerNative>(bind);
+        return true;
+    }
+
     internal bool TryBindDestinationInitializer(ExactHookBroker.PlaybackSourceInstallGroup group,
         NativePlaybackStockSourceBridge channel, VerifiedHookTarget start,
         NativeRuntime api, NativeRuntime.RootHandle rootedProgress, NativeRuntime.RootHandle rootedExpectedResource,
-        NativeRuntime.RootHandle expectedAudioClip,
+        NativeRuntime.RootHandle? expectedAudioClip, NativeRuntime.RootHandle? rootedExpectedAsset,
         Action verifyMember, out DestinationInitializerRegistration? registration, out string? unavailableReason)
     {
         registration = null;
@@ -68,12 +92,24 @@ internal sealed partial class NativePlaybackStockSourceHub
             return false;
         }
 
-        var candidate = new DestinationInitializerRegistration(this, group, api);
+        var late = rootedExpectedAsset is not null;
+        if (late == (expectedAudioClip is not null))
+        {
+            unavailableReason = "Destination initialization requires exactly one rooted clip or loading asset.";
+            return false;
+        }
+        if (late && !HasLateDestinationInitializerApi())
+        {
+            unavailableReason = "The installed playback helper has no usable late destination initialization protocol.";
+            return false;
+        }
+
+        var candidate = new DestinationInitializerRegistration(this, group, api, channel, late);
         Volatile.Write(ref _destinationInitializer, candidate);
         var bound = false;
         try
         {
-            candidate.Retain(rootedProgress, rootedExpectedResource, expectedAudioClip);
+            candidate.Retain(rootedProgress, rootedExpectedResource, expectedAudioClip, rootedExpectedAsset);
             verifyMember();
             bound = candidate.Bind(channel.Slot, start.MethodInfo);
         }
@@ -104,24 +140,30 @@ internal sealed partial class NativePlaybackStockSourceHub
         private readonly NativePlaybackStockSourceHub _owner;
         private readonly ExactHookBroker.PlaybackSourceInstallGroup _group;
         private readonly NativeRuntime _api;
+        private readonly NativePlaybackStockSourceBridge _startChannel;
         private readonly DestinationInitializerRegistration _registered;
-        private NativeRuntime.RootHandle? _progress, _audioSource, _resourceReference, _expectedClip, _enumerator;
-        private NativeExactReadField? _resourceField;
+        private NativeRuntime.RootHandle? _progress, _audioSource, _resourceReference, _asset, _expectedClip, _enumerator;
+        private NativeExactReadField? _resourceField, _assetField;
         private ProgressWatch? _watch;
         private ProgressResourceTicket? _resourceTicket;
+        private DestinationInitializerInformation? _lastStatus;
         private IntPtr _receipt;
         private ulong _finalBeforeSequence;
-        private bool _preparing = true, _nativeMayBorrow, _bindingResource, _retiring, _released, _releaseUnknown;
+        private bool _preparing = true, _nativeMayBorrow, _bindingResource, _lateClipBound, _retiring, _released, _releaseUnknown;
         private bool _retirementRequested;
 
         internal DestinationInitializerRegistration(NativePlaybackStockSourceHub owner,
-            ExactHookBroker.PlaybackSourceInstallGroup group, NativeRuntime api)
-            => (_owner, _group, _api, _registered) = (owner, group, api, this);
+            ExactHookBroker.PlaybackSourceInstallGroup group, NativeRuntime api, NativePlaybackStockSourceBridge startChannel,
+            bool late)
+            => (_owner, _group, _api, _startChannel, IsLate, _registered) = (owner, group, api, startChannel, late, this);
 
+        internal bool IsLate { get; }
+        internal string? BindingFailure { get; private set; }
         internal bool RetirementRequested => Volatile.Read(ref _retirementRequested);
         internal void RequestRetirement() => Volatile.Write(ref _retirementRequested, true);
 
-        internal void Retain(NativeRuntime.RootHandle progress, NativeRuntime.RootHandle expectedResource, NativeRuntime.RootHandle clip)
+        internal void Retain(NativeRuntime.RootHandle progress, NativeRuntime.RootHandle expectedResource,
+            NativeRuntime.RootHandle? clip, NativeRuntime.RootHandle? expectedAsset)
         {
             VerifyPreparing();
             _progress = _api.RetainExactObject(progress.Target, _owner._progressWatchClass);
@@ -136,7 +178,21 @@ internal sealed partial class NativePlaybackStockSourceHub
             if (_resourceReference is null || _resourceReference.Target != expected
                 || !_api.ExactHookReceiverMatches(_resourceReference.Target, _resourceField.FieldClass))
                 throw new UnsupportedSignatureException("Destination initialization requires the caller's exact rooted current clip resource.");
-            _expectedClip = _api.RetainExactObject(clip.Target, _owner._unityBackingClipClass);
+            if (!IsLate)
+            {
+                _expectedClip = _api.RetainExactObject(clip!.Target, _owner._unityBackingClipClass);
+                return;
+            }
+            _assetField = _api.InspectStockAudioAssetField(_resourceReference, _resourceField);
+            if (_assetField.Offset != 0x10)
+                throw new UnsupportedSignatureException("The destination asset field no longer matches the native layout.");
+            var asset = expectedAsset!.Target;
+            _api.PublishExactReferenceField(_resourceReference, _assetField, value =>
+            {
+                if (value == asset) _asset = _api.RetainExactObject(value, _assetField.FieldClass);
+            });
+            if (_asset is null || _asset.Target != asset)
+                throw new UnsupportedSignatureException("Destination initialization requires the caller's exact rooted loading asset.");
         }
 
         internal bool Bind(uint slot, IntPtr method)
@@ -147,10 +203,12 @@ internal sealed partial class NativePlaybackStockSourceHub
             var progress = _progress!.Target;
             var audioSource = _audioSource!.Target;
             var resource = _resourceReference!.Target;
-            var expectedClip = _expectedClip!.Target;
             _nativeMayBorrow = true;
-            var result = _owner._bindDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method,
-                progress, audioSource, resource, expectedClip, out _receipt);
+            var result = IsLate
+                ? _owner._bindLateDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method, progress, audioSource,
+                    resource, _assetField!.DeclaringClass, _asset!.Target, _assetField.FieldClass, out _receipt)
+                : _owner._bindDestinationInitializer!(_owner._owner, _owner.Epoch, slot, method,
+                    progress, audioSource, resource, _expectedClip!.Target, out _receipt);
             if (result == 0 && _receipt == IntPtr.Zero) _nativeMayBorrow = false;
             if (_receipt == IntPtr.Zero) return false;
             _watch = new ProgressWatch(_owner, this, _progress, progress, _owner._progressWatchClass,
@@ -219,8 +277,9 @@ internal sealed partial class NativePlaybackStockSourceHub
                 _resourceTicket.BindOperationInitialization();
                 return true;
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                BindingFailure ??= error.Message;
                 RequestRetirement();
                 return false;
             }
@@ -229,6 +288,52 @@ internal sealed partial class NativePlaybackStockSourceHub
                 try { actualEnumerator?.Dispose(); }
                 finally { _bindingResource = false; }
             }
+        }
+
+        internal bool NeedsLateClipBefore(NativePlaybackSourceObservation observation)
+            => IsLate && !_lateClipBound && observation.Role == NativePlaybackSourceRole.ProgressStartMoveNext
+                && _finalBeforeSequence != 0 && observation.Sequence == _finalBeforeSequence;
+
+        // Only the accepted state-one Before may resolve and root the expected
+        // clip. A SetClip child never supplies the value used for this bind.
+        internal bool TryBindLateClipBefore(NativePlaybackSourceObservation observation, Func<NativeRuntime.RootHandle> capture)
+        {
+            VerifyOwner();
+            if (!NeedsLateClipBefore(observation) || _preparing || _bindingResource || RetirementRequested || _released
+                || _resourceTicket is null || _enumerator is null || _expectedClip is not null)
+                return false;
+            VerifyRegistered();
+            _bindingResource = true;
+            try
+            {
+                if (!VerifyLateBefore(observation)) return false;
+                _expectedClip = _api.RetainExactObject(capture().Target, _owner._unityBackingClipClass);
+                if (RetirementRequested || Volatile.Read(ref _owner._withdrawn) || !VerifyLateBefore(observation))
+                    return false;
+                var frame = observation.ActualOrigin(_startChannel);
+                if (frame.Token == 0 || _owner._bindLateDestinationClip!(_owner._owner, _receipt, frame.Sequence,
+                    frame.Token, _expectedClip.Target) != 1) return false;
+                _lateClipBound = true;
+                VerifyCurrentCore();
+                return true;
+            }
+            catch (Exception error)
+            {
+                BindingFailure ??= error.Message;
+                RequestRetirement();
+                return false;
+            }
+            finally { _bindingResource = false; }
+        }
+
+        private bool VerifyLateBefore(NativePlaybackSourceObservation observation)
+        {
+            if (observation.ParentSequence != 0 || observation.Depth != 1 || observation.Self != _enumerator!.Target)
+                return false;
+            _group.VerifyIssuedOperationBefore(observation);
+            var native = VerifyCurrentCore();
+            return native.Phase == 3 && Marshal.ReadInt32(_enumerator.Target, 0x10) == 1
+                && Marshal.ReadIntPtr(_enumerator.Target, 0x20) == _progress!.Target;
         }
 
         internal DestinationInitializerInformation Read()
@@ -240,7 +345,16 @@ internal sealed partial class NativePlaybackStockSourceHub
                 || value.Version != 1 || value.Size != 72 || value.OwnerEpoch != _owner.Epoch
                 || value.Progress != unchecked((ulong)_progress!.Target.ToInt64()) || value.Phase > 7 || value.Reason > 7)
                 throw new UnsupportedSignatureException("The destination initializer status does not match its retained Progress.");
+            _lastStatus = value;
             return value;
+        }
+
+        internal string DescribeLastStatus()
+        {
+            try { Read(); }
+            catch (Exception) { /* Retirement can have drained the readable native receipt. */ }
+            return _lastStatus is { } status ? $"nativePhase={status.Phase}, nativeReason={status.Reason}"
+                : "nativePhase=unavailable, nativeReason=unavailable";
         }
 
         internal void VerifyCurrent() => VerifyCurrentCore();
@@ -253,7 +367,8 @@ internal sealed partial class NativePlaybackStockSourceHub
             _watch!.VerifyOperation(this, active: false);
             if (native.Phase == 5 || native.Reason != 0
                 || _api.Read<IntPtr>(_progress!.Target, "audioSource") != _audioSource!.Target
-                || _enumerator is { } enumerator && native.Enumerator != unchecked((ulong)enumerator.Target.ToInt64()))
+                || _enumerator is { } enumerator && native.Enumerator != unchecked((ulong)enumerator.Target.ToInt64())
+                || IsLate && native.Clip != (_lateClipBound ? unchecked((ulong)_expectedClip!.Target.ToInt64()) : 0))
                 throw new UnsupportedSignatureException("The registered destination initializer lost its actual graph or native admission.");
             var expectedResource = _resourceReference!.Target;
             _api.PublishExactReferenceField(_progress, _resourceField!, actual =>
@@ -294,11 +409,11 @@ internal sealed partial class NativePlaybackStockSourceHub
         private void ReleaseRoots()
         {
             Exception? failure = null;
-            foreach (var root in new[] { _enumerator, _expectedClip, _resourceReference, _audioSource, _progress })
+            foreach (var root in new[] { _enumerator, _expectedClip, _asset, _resourceReference, _audioSource, _progress })
                 try { root?.Dispose(); }
                 catch (Exception error) { failure ??= error; }
             if (failure is not null) throw failure;
-            _enumerator = _expectedClip = _resourceReference = _audioSource = _progress = null;
+            _enumerator = _expectedClip = _asset = _resourceReference = _audioSource = _progress = null;
         }
 
         private void VerifyOwner()
@@ -329,7 +444,8 @@ internal sealed partial class ExactHookBroker
         internal bool HasRetainedDestinationInitializer => _hub?.HasRetainedDestinationInitializer == true;
 
         internal bool TryBindDestinationInitializer(NativeRuntime api, NativeRuntime.RootHandle rootedProgress,
-            NativeRuntime.RootHandle rootedExpectedResource, NativeRuntime.RootHandle expectedAudioClip,
+            NativeRuntime.RootHandle rootedExpectedResource, NativeRuntime.RootHandle? expectedAudioClip,
+            NativeRuntime.RootHandle? rootedExpectedAsset,
             out NativePlaybackStockSourceHub.DestinationInitializerRegistration? registration,
             out string? unavailableReason)
         {
@@ -344,7 +460,8 @@ internal sealed partial class ExactHookBroker
                     return false;
                 }
                 return _hub!.TryBindDestinationInitializer(this, member.ConfiguredChannel, _targets.ProgressStartMoveNext,
-                    api, rootedProgress, rootedExpectedResource, expectedAudioClip, () => VerifySourceOperationChannel(member),
+                    api, rootedProgress, rootedExpectedResource, expectedAudioClip, rootedExpectedAsset,
+                    () => VerifySourceOperationChannel(member),
                     out registration, out unavailableReason);
             }
         }
@@ -359,12 +476,12 @@ internal sealed partial class PlaybackSourceGroupLease
     }
 
     internal bool TryBindDestinationInitializer(NativeRuntime api, NativeRuntime.RootHandle rootedProgress,
-        NativeRuntime.RootHandle rootedExpectedResource, NativeRuntime.RootHandle expectedAudioClip,
+        NativeRuntime.RootHandle rootedExpectedResource, NativeRuntime.RootHandle? expectedAudioClip,
         out NativePlaybackStockSourceHub.DestinationInitializerRegistration? registration,
-        out string? unavailableReason)
+        out string? unavailableReason, NativeRuntime.RootHandle? rootedExpectedAsset = null)
     {
         VerifyOperationLease();
-        return _owner.TryBindDestinationInitializer(api, rootedProgress, rootedExpectedResource, expectedAudioClip,
+        return _owner.TryBindDestinationInitializer(api, rootedProgress, rootedExpectedResource, expectedAudioClip, rootedExpectedAsset,
             out registration, out unavailableReason);
     }
 }

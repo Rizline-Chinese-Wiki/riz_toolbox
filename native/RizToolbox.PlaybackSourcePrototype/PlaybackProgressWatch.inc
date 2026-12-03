@@ -1,5 +1,9 @@
 // Private ProgressWatch V1. Included after PlayerWatch in the same source TU.
 namespace {
+struct LateDestinationAsset {
+    std::uint64_t WrapperClass, Asset, AssetClass;
+    DestinationUnityIdentity SourceBacking, ClipBacking;
+};
 struct ProgressWatch {
     Owner* Value; ProgressWatch* Next; ProgressWatch* Expected; PlayerWatch* Player;
     std::uint64_t Ordinal, Progress, Class;
@@ -11,6 +15,7 @@ struct ProgressWatch {
     RtPlaybackDestinationInitializerReason DestinationReason;
     Initialization* DestinationRecorded;
     Initialization* DestinationPredecessor;
+    LateDestinationAsset LateAsset;
 };
 ProgressWatch* FindProgressWatchLocked(Owner* owner, void* receipt) {
     for (auto* value = owner->ProgressWatchRecords; value; value = value->Next)
@@ -83,6 +88,12 @@ bool DestinationResourceRelevantLocked(Owner* owner, void* self) {
     if (!watch || watch->Phase != 2 || watch->Progress != reinterpret_cast<std::uint64_t>(self)) return false;
     if (!PlayerClassMatches(watch->Progress, watch->Class)) FaultLocked(owner);
     return true;
+}
+ProgressWatch* LateDestinationSetClipWatchLocked(Owner* owner, void* self) {
+    auto* watch = owner->DestinationInitializerWatch;
+    return watch && watch->Phase == 2 && watch->LateAsset.Asset && watch->DestinationReason == RtDestinationInitializerNoReason
+        && (!watch->DestinationRecorded || watch->DestinationRecorded->Info.phase < 4)
+        && watch->DestinationSource == reinterpret_cast<std::uint64_t>(self) ? watch : nullptr;
 }
 bool StartInitializerRelevantLocked(Owner* owner, Slot* slot, void* self, void* method, ProgressWatch** destination) {
     auto* watch = owner->DestinationInitializerWatch;
@@ -259,20 +270,67 @@ bool ReadProgressReference(const ProgressWatch* watch, std::uint64_t* reference)
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
+bool ReadLateDestinationAsset(const ProgressWatch* watch, std::uint64_t* clip, bool requireLoaded) {
+    const auto wrapper = watch->DestinationReference;
+    const auto& asset = watch->LateAsset;
+    __try {
+        if (!PlayerClassMatches(wrapper, asset.WrapperClass) || !PlayerClassMatches(asset.Asset, asset.AssetClass)
+            || *reinterpret_cast<const std::uint64_t*>(wrapper + 0x10) != asset.Asset
+            || *reinterpret_cast<const std::uint8_t*>(wrapper + 0x18) != 0
+            || *reinterpret_cast<const std::int32_t*>(asset.Asset + 0x18) <= 0
+            || *reinterpret_cast<const std::uint8_t*>(asset.Asset + 0x49) != 0
+            || (requireLoaded && *reinterpret_cast<const std::uint8_t*>(asset.Asset + 0x48) != 1)) return false;
+        *clip = *reinterpret_cast<const std::uint64_t*>(asset.Asset + 0x38);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool LateDestinationGraphMatchesLocked(Owner* owner, const ProgressWatch* watch) {
+    const auto& asset = watch->LateAsset;
+    std::uint64_t clip{};
+    DestinationUnityIdentity sourceBacking{}, clipBacking{};
+    if (!ReadLateDestinationAsset(watch, &clip, watch->DestinationClip != 0)
+        || !ReadDestinationUnityIdentityLocked(owner, watch->DestinationSource,
+            reinterpret_cast<std::uint64_t>(owner->WatchAudioClass), &sourceBacking)
+        || !sourceBacking.Matches(asset.SourceBacking)) return false;
+    return !watch->DestinationClip || (clip == watch->DestinationClip
+        && ReadDestinationUnityIdentityLocked(owner, clip, owner->UnityClipClass, &clipBacking)
+        && clipBacking.Matches(asset.ClipBacking));
+}
 bool DestinationInitializerGraphMatchesLocked(Owner* owner, const ProgressWatch* watch) {
     if (!watch || owner->DestinationInitializerWatch != watch || watch->Phase != 2
         || watch->DestinationReason != RtDestinationInitializerNoReason || !watch->Resource
         || watch->Resource->Revision != watch->DestinationRevision
-        || !PlayerClassMatches(watch->DestinationSource, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass))
-        || !PlayerClassMatches(watch->DestinationClip, owner->UnityClipClass)) return false;
+        || !PlayerClassMatches(watch->DestinationSource, reinterpret_cast<std::uint64_t>(owner->WatchAudioClass))) return false;
     __try {
         std::uint64_t resource{};
         return ReadProgressReference(watch, &resource) && resource == watch->DestinationReference
-            && *reinterpret_cast<const std::uint64_t*>(watch->Progress + 0x28) == watch->DestinationSource;
+            && *reinterpret_cast<const std::uint64_t*>(watch->Progress + 0x28) == watch->DestinationSource
+            && (watch->LateAsset.Asset ? LateDestinationGraphMatchesLocked(owner, watch)
+                : PlayerClassMatches(watch->DestinationClip, owner->UnityClipClass));
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 bool DestinationInitializerClipMatchesLocked(Owner* owner, const ProgressWatch* watch, std::uint64_t clip) {
     return DestinationInitializerGraphMatchesLocked(owner, watch) && clip == watch->DestinationClip;
+}
+void SampleLateDestinationClipLocked(Owner* owner, Scope* scope) {
+    auto* watch = scope->DestinationWatch;
+    if (!watch || !watch->LateAsset.Asset) return;
+    std::uint64_t clip{}, loaded{};
+    DestinationUnityIdentity backing{};
+    if (!DestinationInitializerGraphMatchesLocked(owner, watch) || !ReadLateDestinationAsset(watch, &clip, false)) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerResource);
+    } else if (!clip) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerMissingClip);
+    } else if (!ReadLateDestinationAsset(watch, &loaded, true) || loaded != clip) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerResource);
+    } else if (!ReadDestinationUnityIdentityLocked(owner, clip, owner->UnityClipClass, &backing)) {
+        InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerWrongClip);
+    } else {
+        // This pointer only survives the authenticated Before scope. It cannot
+        // be consumed by the actual child until a separately rooted read agrees.
+        scope->LateDestinationExpectedClip = clip;
+        scope->LateDestinationExpectedBacking = backing;
+    }
 }
 bool AttachProgressResourceLocked(Owner* owner, ProgressWatch* watch) {
     if (!owner->ResourceEnabled) return true; // explicit historical owned profile.
@@ -422,12 +480,13 @@ void ProgressResourceInformationLocked(Owner* owner, const ProgressResourceTicke
 }
 }
 std::uint32_t __cdecl RtPlaybackProgressResourceVersion() { return 1; }
-int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_t epoch, std::uint32_t startSlot,
-    void* expectedStartMethod, void* progress, void* source, void* reference, void* clip, void** receipt) {
+static int BindDestinationInitializer(void* raw, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* progress, void* source, void* reference, void* clip, LateDestinationAsset late, void** receipt) {
     auto* owner = FindOwner(raw);
     if (!receipt) return 0;
     __try { *receipt = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-    if (!owner || startSlot >= SlotCount || !expectedStartMethod || !progress || !source || !reference || !clip) return 0;
+    if (!owner || startSlot >= SlotCount || !expectedStartMethod || !progress || !source || !reference
+        || (!late.Asset && !clip)) return 0;
     AcquireSRWLockExclusive(&owner->Lock);
     const auto& slot = slots[startSlot];
     auto* previous = owner->Initializer;
@@ -435,6 +494,8 @@ int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_
     const auto progressId = reinterpret_cast<std::uint64_t>(progress);
     ProgressWatch candidate{}; candidate.Progress = progressId;
     candidate.Class = reinterpret_cast<std::uint64_t>(owner->WatchProgressClass);
+    candidate.DestinationReference = reinterpret_cast<std::uint64_t>(reference);
+    candidate.LateAsset = late;
     std::uint64_t actualReference{};
     int result = 0;
     if (owner->Epoch == epoch && owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed
@@ -447,10 +508,15 @@ int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_
         && !owner->DestinationInitializerWatch && !owner->PendingProgressWatch && !owner->PendingWatch
         && PreviousInitializationAvailableLocked(owner, previous)
         && PlayerClassMatches(reinterpret_cast<std::uint64_t>(source), reinterpret_cast<std::uint64_t>(owner->WatchAudioClass))
-        && PlayerClassMatches(reinterpret_cast<std::uint64_t>(clip), owner->UnityClipClass)
-        && ReadProgressReference(&candidate, &actualReference) && actualReference == reinterpret_cast<std::uint64_t>(reference)) {
+        && ReadProgressReference(&candidate, &actualReference) && actualReference == candidate.DestinationReference) {
         __try {
-            if (*reinterpret_cast<void* const*>(progressId + 0x28) == source) {
+            std::uint64_t currentClip{};
+            const bool validAsset = late.Asset
+                ? ReadLateDestinationAsset(&candidate, &currentClip, false) && !currentClip
+                    && ReadDestinationUnityIdentityLocked(owner, reinterpret_cast<std::uint64_t>(source),
+                        reinterpret_cast<std::uint64_t>(owner->WatchAudioClass), &late.SourceBacking)
+                : PlayerClassMatches(reinterpret_cast<std::uint64_t>(clip), owner->UnityClipClass);
+            if (validAsset && *reinterpret_cast<void* const*>(progressId + 0x28) == source) {
                 auto* watch = CreateProgressWatchLocked(owner, progressId, nullptr, 2);
                 if (watch) {
                     watch->DestinationMethod = expectedStartMethod; watch->DestinationSlot = startSlot;
@@ -458,11 +524,60 @@ int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_
                     watch->DestinationReference = actualReference; watch->DestinationClip = reinterpret_cast<std::uint64_t>(clip);
                     watch->DestinationRevision = watch->Resource->Revision;
                     watch->DestinationPredecessor = previous;
+                    watch->LateAsset = late;
                     *receipt = watch;
                     owner->DestinationInitializerWatch = watch; result = 1;
                 }
             }
         } __except (EXCEPTION_EXECUTE_HANDLER) { result = 0; }
+    }
+    ReleaseSRWLockExclusive(&owner->Lock); return result;
+}
+int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* raw, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* progress, void* source, void* reference, void* clip, void** receipt) {
+    return BindDestinationInitializer(raw, epoch, startSlot, expectedStartMethod, progress, source, reference, clip, {}, receipt);
+}
+int __cdecl RtPlaybackSourceBindLateDestinationInitializerV1(void* raw, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* progress, void* source, void* wrapper, void* wrapperClass, void* asset, void* assetClass, void** receipt) {
+    const LateDestinationAsset late{reinterpret_cast<std::uint64_t>(wrapperClass),
+        reinterpret_cast<std::uint64_t>(asset), reinterpret_cast<std::uint64_t>(assetClass), {}, {}};
+    return BindDestinationInitializer(raw, epoch, startSlot, expectedStartMethod, progress, source, wrapper, nullptr, late, receipt);
+}
+int __cdecl RtPlaybackSourceBindLateDestinationClipV1(void* raw, void* receipt, std::uint64_t sequence,
+    std::uint64_t token, void* rootedExpectedClip) {
+    auto* owner = FindOwner(raw);
+    if (!owner || owner->Thread != GetCurrentThreadId() || !receipt || !sequence || !token || !rootedExpectedClip) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto* watch = FindProgressWatchLocked(owner, receipt);
+    auto* scope = currentScope;
+    auto* value = owner->Initializer;
+    const auto expected = reinterpret_cast<std::uint64_t>(rootedExpectedClip);
+    int result = 0;
+    if (watch && watch == owner->DestinationInitializerWatch && watch->LateAsset.Asset && !watch->DestinationClip
+        && value && value == watch->DestinationRecorded && value->Info.phase == 3 && value->PhysicalInFlight == 1
+        && scope && scope->CallbackActive && !scope->SuppressObserver && scope->OwnerValue == owner
+        && scope->InitializerValue == value && scope->DestinationWatch == watch && scope->Frame.Stage == RtSourceBefore
+        && scope->Frame.Role == RtSourceProgressStartMoveNext && !scope->Frame.ParentSequence && scope->Frame.Depth == 1
+        && scope->Frame.Sequence == sequence && scope->Frame.Token == token
+        && value->Info.finalSequence == sequence && value->Info.finalToken == token) {
+        auto* ticket = value->ResourceTicket;
+        std::uint64_t currentClip{};
+        DestinationUnityIdentity backing{};
+        if (owner->InFlight != 1 || owner->Writer != value->EntryWriter || owner->Source != value->EntrySource
+            || owner->Scheduling != value->EntryScheduling
+            || !ticket || ticket->Phase != 2 || ticket->Initializer != value || !ResourceTicketCurrentLocked(owner, ticket)
+            || !DestinationInitializerGraphMatchesLocked(owner, watch) || !ReadLateDestinationAsset(watch, &currentClip, true)) {
+            InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerResource);
+        } else if (!scope->LateDestinationExpectedClip || currentClip != expected || scope->LateDestinationExpectedClip != expected
+            || !ReadDestinationUnityIdentityLocked(owner, expected, owner->UnityClipClass, &backing)
+            || !backing.Matches(scope->LateDestinationExpectedBacking)
+            || !ReadLateDestinationAsset(watch, &currentClip, true) || currentClip != expected) {
+            InvalidateDestinationInitializerLocked(owner, watch, RtDestinationInitializerWrongClip);
+        } else {
+            watch->LateAsset.ClipBacking = backing;
+            watch->DestinationClip = expected;
+            result = 1;
+        }
     }
     ReleaseSRWLockExclusive(&owner->Lock); return result;
 }

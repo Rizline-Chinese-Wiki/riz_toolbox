@@ -71,11 +71,17 @@ internal static partial class StartChecks
                     or "unity-backing-successor-negative-dispatch"
                     or "unity-backing-destination-start-watch" or "unity-backing-destination-start-unavailable"
                     or "unity-backing-destination-initializer-unavailable" or "unity-backing-destination-initializer-dirty"
-                    or "unity-backing-destination-initializer-complete",
+                    or "unity-backing-destination-initializer-complete" or "unity-backing-late-destination-initializer-unavailable",
                 "Unity backing validation requires its separately frozen twenty-member owned image and exact mode.");
             using var native = new ConstructorContext(arguments);
             Check(native.Targets.HasUnityBacking && native.Targets.HasProgressResource && native.PhysicalMemberCount == 20,
                 "The Unity-backed profile did not require the source/clip watch and complete physical source group.");
+            if (mode == "unity-backing-late-destination-initializer-unavailable")
+            {
+                CheckLateDestinationInitializerUnavailable(native);
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
+                return 0;
+            }
             if (mode == "unity-backing-destination-initializer-complete")
             {
                 CheckDestinationInitializerComplete(native);
@@ -426,5 +432,22 @@ internal static partial class StartChecks
                 "A mismatched resource or dirty owner retained destination roots.");
         Check(native.Group.GetTimeLease.ReadCurrent().Active && native.Session.Clock.Capture().Phase == NativePlaybackPhase.Paused,
             "A refused destination initializer changed the current Clock.");
+    }
+
+    private static void CheckLateDestinationInitializerUnavailable(ConstructorContext native)
+    {
+        var api = native.Api.GameplayApi;
+        native.Arm();
+        using var progress = api.Root(native.Api.GameplayProgress);
+        using var resource = api.Root(native.Api.ProgressResourceA);
+        using var standIn = api.Root(native.Api.ProgressResourceB);
+        var roots = native.Api.ActiveRoots;
+        Check(!native.Group.TryBindDestinationInitializer(api, progress, resource, null, out var registration,
+                out var reason, rootedExpectedAsset: standIn)
+            && registration is null && reason?.Contains("no usable late destination", StringComparison.Ordinal) == true
+            && !native.Group.HasRetainedDestinationInitializer && native.Api.ActiveRoots == roots,
+            "An early-compatible helper without the late ABI must refuse before touching the proposed loading asset.");
+        Check(native.Group.GetTimeLease.ReadCurrent().Active && native.Session.Clock.Capture().Phase == NativePlaybackPhase.Paused,
+            "Missing late exports changed the armed predecessor Clock.");
     }
 }

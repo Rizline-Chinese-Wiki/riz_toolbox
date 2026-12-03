@@ -79,7 +79,7 @@ internal sealed partial class NativePlaybackStockRateHost
             {
                 if (route.CanRegisterDestinationInitialization(evidence.PriorRun))
                 {
-                    var registered = evidence.TryRegisterDestination(route, out var reason);
+                    var registered = evidence.TryRegisterDestination(route, out var reason, LogDestinationOutcome);
                     _log.TryLog(LogLevel.Info, registered
                         ? "Playback destination initializer registered before LevelControl.Start original."
                         : $"Playback destination initializer unavailable. {reason}");
@@ -119,8 +119,8 @@ internal sealed partial class NativePlaybackStockRateHost
                 _log.TryLog(LogLevel.Info, "Playback destination initializer skipped its returned retry because the exact route cannot register.");
                 return;
             }
-            var registered = evidence.TryRegisterDestination(route, out reason, () =>
-                StillCurrent() && evidence.DestinationRetryWindowOpen(evidence.ReadProgressStart()));
+            var registered = evidence.TryRegisterDestination(route, out reason, LogDestinationOutcome, () =>
+                StillCurrent() && evidence.DestinationRetryWindowOpen(evidence.ReadProgressStart()), allowLoadingObject: true);
             _log.TryLog(LogLevel.Info, registered
                 ? $"Playback destination initializer registered on LevelControl.Start return. entryMissing={missing}."
                 : $"Playback destination initializer unavailable on LevelControl.Start return. entryMissing={missing}. {reason}");
@@ -150,6 +150,8 @@ internal sealed partial class NativePlaybackStockRateHost
                 _log.TryLog(LogLevel.Info, FormattableString.Invariant(
                     $"Playback LevelControl.Start carrier matched run {observed.RunId}. priorRun={evidence.PriorRun.RunId}, beforeTicks={evidence.BeforeTicks}, returnedTicks={evidence.ReturnedTicks}, observedTicks={Stopwatch.GetTimestamp()}, thread={Environment.CurrentManagedThreadId}, counterHz={Stopwatch.Frequency}."));
                 evidence.MatchDestination(observed);
+                if (evidence.DescribeDestination() is { } destination)
+                    _log.TryLog(LogLevel.Info, $"Playback destination initializer at run association {observed.RunId}. {destination}");
                 if (evidence.DescribeProgressStart() is { } timing)
                     _log.TryLog(LogLevel.Info, $"Playback Progress.Start timing for run {observed.RunId}. {timing}");
             }
@@ -159,6 +161,9 @@ internal sealed partial class NativePlaybackStockRateHost
         catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start correlation could not be read.", error); }
         finally { ReleaseLevelStartEvidence(evidence); }
     }
+
+    private void LogDestinationOutcome(string outcome)
+        => _log.TryLog(LogLevel.Info, $"Playback destination initializer outcome. {outcome}");
 
     private void ReleaseLevelStartEvidence()
     {
@@ -239,7 +244,8 @@ internal sealed partial class NativePlaybackStockRateHost
                     Reason: NativePlaybackStockSourceHub.DestinationStartReason.None, Count: 0, Enumerator: 0 }
                 && DestinationGraphOpen();
 
-        internal bool TryRegisterDestination(NativePlaybackStockClockRouter route, out string? reason, Func<bool>? stillBeforeProgressStart = null)
+        internal bool TryRegisterDestination(NativePlaybackStockClockRouter route, out string? reason,
+            Action<string> reportOutcome, Func<bool>? stillBeforeProgressStart = null, bool allowLoadingObject = false)
         {
             var informationClass = _api.ObjectClass(_information.Target);
             _api.RequireInstanceFieldLayout(informationClass, "levelOver", "System.Boolean", 0xC0);
@@ -249,11 +255,11 @@ internal sealed partial class NativePlaybackStockRateHost
                 reason = "The actual destination graph ended before registration.";
                 return false;
             }
-            var clip = NativePlaybackDestinationClip.Capture(_api, _progress);
+            var clip = NativePlaybackDestinationClip.Capture(_api, _progress, allowLoadingObject);
             try
             {
                 _destination = route.RegisterDestinationInitialization(PriorRun, _progress, _information.Target.ToInt64(), clip, out reason,
-                    stillBeforeProgressStart);
+                    stillBeforeProgressStart, reportOutcome);
                 return _destination is not null;
             }
             finally { if (_destination is null) clip.Dispose(); }
@@ -261,6 +267,7 @@ internal sealed partial class NativePlaybackStockRateHost
         internal bool DestinationCancelled() => _destination is not null && !DestinationGraphOpen();
         internal void MatchDestination(GameEventState.PlaybackRunAssociation run)
         { if (_destination is not null && DestinationGraphOpen()) _destination.TryAssociate(run); }
+        internal string? DescribeDestination() => _destination?.Describe();
 
         private bool DestinationGraphOpen() => MatchesRetainedGraph()
             && !_api.Read<bool>(_information.Target, "levelOver") && !_api.Read<bool>(_information.Target, "crashed");
