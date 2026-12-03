@@ -30,6 +30,9 @@ internal sealed partial class NativeJudgementBackend
             });
         }
         catch (Exception error) { window.ExecuteUnavailable = error.Message; }
+        if (NativeSeekRendererBorrowWindow.IsTriggerProbeRequested())
+            try { AttachRendererStartEvents(window, module, _api.Class("Assembly-CSharp.dll", "InLevel", "EasyPoolChild"), invoke, broker); }
+            catch (Exception error) { window.StartEventsUnavailable = error.Message; }
 
         NativeSeekRendererBorrowWindow.CompletionOwner? Resolve(NativeRuntime.RootHandle child)
         {

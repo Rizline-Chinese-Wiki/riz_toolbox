@@ -43,6 +43,18 @@ internal sealed partial class ExactHookBroker
                 { context = typed; identity = new(current, sink, typed); return true; }
             return false;
         }
+        internal static bool IsImmediateParentDuringCapture(Entry entry, Sink sink, IDisposable context, IntPtr receiver)
+        {
+            var top = _nativeVoidPhysicalTop;
+            if (_nativeVoidPhysicalCorrupt || _nativeVoidOverflowDepth != 0 || !sink.Active
+                || top is null || !ReferenceEquals(top.Entry, entry) || top.Stage != NativeVoidPhysicalStage.Capturing
+                || top.ThreadId != Environment.CurrentManagedThreadId || top.ParentPhysical is not { } parent
+                || !ReferenceEquals(parent.Entry, entry) || parent.Stage != NativeVoidPhysicalStage.OriginalWindow
+                || parent.ThreadId != top.ThreadId || parent.Frame.Self != receiver
+                || !entry.NativeVoidInvocations.TryGetValue(parent.Token, out var retained) || !ReferenceEquals(parent, retained))
+                return false;
+            return parent.Contexts.Any(item => ReferenceEquals(item.Sink, sink) && ReferenceEquals(item.Context, context));
+        }
         private static bool MatchesCurrent(ExactHookBroker.Entry entry, Sink sink, IntPtr self, out NativeVoidInvocation? current)
         {
             current = _nativeVoidPhysicalTop;
@@ -66,6 +78,9 @@ internal sealed partial class ExactHookBroker
         internal bool TryGetCurrentNativeVoidContext<T>(IntPtr observedSelf, out T? context,
             out NativeVoidPhysicalIdentity? identity) where T : class, IDisposable
             => NativeVoidPhysicalIdentity.TryGet(_entry, _sink, observedSelf, out context, out identity);
+
+        internal bool IsImmediateNativeVoidParentDuringCapture(IDisposable context, IntPtr receiver)
+            => NativeVoidPhysicalIdentity.IsImmediateParentDuringCapture(_entry, _sink, context, receiver);
     }
 
     private static void MaskUntrackedNativeVoid(Entry entry)

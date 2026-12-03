@@ -35,6 +35,7 @@ internal static partial class StartChecks
             && Hash(path) == NativeSeekRendererProfile.Fingerprint, "Expected the original renderer image as offline input.");
         var module = SeekProgressLoadLibraryEx(path, IntPtr.Zero, 1);
         Check(module != IntPtr.Zero, "Could not map the original image without imports or DllMain.");
+        CheckMappedRendererTriggerCallers(module);
         var address = IntPtr.Add(module, ExactHookBroker.StockRendererChildReturnRva);
         var method = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
         var cls = Marshal.AllocHGlobal(8);
@@ -714,6 +715,8 @@ internal static partial class StartChecks
                 Run(scenario);
         }
         finally { Environment.SetEnvironmentVariable(variable, prior); }
+        CheckInlineRendererStartEvents(module, helper, fake, broker, state, window, completionTarget, callers,
+            pool, child, borrow, borrowMethod, returnChild, returnMethod, invokeMethod, appearTarget, (note, planClass, plans, parent, otherChild));
 
         void Run(string scenario)
         {

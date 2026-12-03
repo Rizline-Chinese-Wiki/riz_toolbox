@@ -91,14 +91,15 @@ internal sealed partial class NativeJudgementBackend
                         if (acquired.Plan != conflict.Plan.Reference || acquired.Parent != conflict.Plan.TargetParent
                             || note is null || note.Array != acquired.RendererArray || (uint)acquired.Slot >= note.Plans.Count
                             || note.Plans[acquired.Slot] != acquired.Plan)
-                            observed = observed with { PlanBorrow = null, ExecuteReturn = null };
+                            observed = observed with { PlanBorrow = null, ExecuteReturn = null, InlineStartEvents = null };
                     }
                     evidence = evidence with
                     {
                         SubsequentChildReturn = observed,
                         TweenCompletionObservationFailure = completionFailure,
                         AppearObservationFailure = sameWindow?.AppearUnavailable,
-                        ExecuteObservationFailure = sameWindow?.ExecuteUnavailable
+                        ExecuteObservationFailure = sameWindow?.ExecuteUnavailable,
+                        StartEventsObservationFailure = sameWindow?.StartEventsUnavailable
                     };
                     if (sameWindow is not null && observed?.ExecuteReturn is { } execution)
                     {
