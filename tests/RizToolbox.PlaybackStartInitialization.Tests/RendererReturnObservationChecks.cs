@@ -383,29 +383,42 @@ internal static partial class StartChecks
         var baselineRoots = fake.ActiveRoots;
         var children = new[] { firstChild, secondChild };
         const string probe = NativeSeekRendererBorrowWindow.AppearProbeVariable;
+        const string argument = NativeSeekRendererBorrowWindow.AppearProbeArgument;
         var prior = Environment.GetEnvironmentVariable(probe);
         try
         {
             Run("unset", null);
             Run("disabled", "0");
+            Run("argument", "0", argument);
+            Run("wrong-case", null, argument.ToUpperInvariant());
+            Run("argument-suffix", null, argument + "=1");
+            Run("prepare-failure", null, argument);
             foreach (var scenario in new[] { "exact", "wrong-parent", "swapped-store", "changed-array", "before-original" })
                 Run(scenario, "1");
         }
         finally { Environment.SetEnvironmentVariable(probe, prior); }
 
-        void Run(string scenario, string? optIn)
+        void Run(string scenario, string? optIn, params string[] arguments)
         {
             Environment.SetEnvironmentVariable(probe, optIn);
             state.Scene("Select");
             for (var slot = 0; slot < plans.Length; ++slot) fake.SetOwnedRendererPlan(plans[slot], IntPtr.Zero, false);
             using var early = window();
             var prepared = 0;
-            early.AttachRequestedAppearObservation(broker, () =>
+            var attachExpected = optIn == "1" || scenario == "argument";
+            var attached = false;
+            try
             {
-                ++prepared;
-                return (target, planClass);
-            });
-            Check(prepared == (optIn == "1" ? 1 : 0), "The environment switch did not gate Appear hook preparation: " + scenario);
+                attached = early.AttachRequestedAppearObservation(broker, () =>
+                {
+                    ++prepared;
+                    if (scenario == "prepare-failure") throw new UnsupportedSignatureException("Owned fixture preparation failed.");
+                    return (target, planClass);
+                }, new[] { "Rizline.exe" }.Concat(arguments).ToArray());
+            }
+            catch (UnsupportedSignatureException) when (scenario == "prepare-failure") { }
+            Check(attached == attachExpected && prepared == (attachExpected || scenario == "prepare-failure" ? 1 : 0),
+                "Probe configuration did not gate preparation and confirm actual attachment: " + scenario);
             ExactHookBroker.InstanceVoid body = (_, _) =>
             {
                 for (var slot = 0; slot < plans.Length; ++slot)
@@ -430,7 +443,7 @@ internal static partial class StartChecks
                     var receipt = early.Read(children[slot], pool);
                     var expected = new SeekRendererPlanBorrow(slot + 1, note.ToInt64(), array.ToInt64(), slot,
                         plans[slot].ToInt64(), parent.ToInt64());
-                    Check(receipt?.ReturnedBorrowOrdinal == slot + 1 && (scenario == "exact"
+                    Check(receipt?.ReturnedBorrowOrdinal == slot + 1 && (scenario is "exact" or "argument"
                         ? receipt.PlanBorrow == expected : receipt.PlanBorrow is null),
                         "Appear ownership did not follow the exact same-pool siblings, original stores and parent: " + scenario);
                 }

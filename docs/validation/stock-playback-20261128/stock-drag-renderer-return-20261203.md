@@ -66,10 +66,16 @@ py -3 docs/validation/stock-playback-20261128/verify-stock-drag-renderer.py (Joi
 
 ## Appear 借用关联测量
 
-默认关闭 `Appear` 探针。对照轮保持变量未设置，测量轮在启动游戏前将 `RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE=1` 放入**游戏进程**的环境。PowerShell 启动直接继承当前环境的进程时可用以下设置。通过已经启动的 Steam 进入游戏时，环境须由实际游戏启动方传递。
+默认关闭 `Appear` 探针。对照轮不传探针参数并将环境变量保持未设置。通过 Steam 启动测量轮时，将以下参数传给游戏，参数区分大小写。
+
+```powershell
+steam.exe -applaunch 2272590 --riztoolbox-probe-renderer-appear
+```
+
+从 PowerShell 直接启动并继承当前环境的游戏进程时，也可以用环境变量启用。
 
 ```powershell
 $env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE = '1'
 ```
 
-测量结束后，在下一次启动前运行 `Remove-Item Env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE -ErrorAction SilentlyContinue`。每局在建立借用观察窗口时读取开关，原有 `GetItem` 和归还观察在两种设置下均运行。启用后，只有已匹配的冲突计划才会在拒绝回执中增加 `rendererPlanBorrowOrdinal`、`rendererBorrowNote` 和 `rendererBorrowPlanSlot`。比较相同谱面、相同操作时点的帧耗时，并核对该序号是否等于这次归还及 Tween 完成的序号。该回执仍保留 `callbackQuiescence=Unknown` 和 Seek 拒绝。
+使用环境变量时，测量结束后在下一次启动前运行 `Remove-Item Env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE -ErrorAction SilentlyContinue`。每局在建立借用观察窗口时读取设置，原有 `GetItem` 和归还观察在两种设置下均运行。用日志 `Renderer Appear observation attached` 确认首次实际挂接成功。只有已匹配的冲突计划才会在拒绝回执中增加 `rendererPlanBorrowOrdinal`、`rendererBorrowNote` 和 `rendererBorrowPlanSlot`。比较相同谱面、相同操作时点的帧耗时，并核对该序号是否等于这次归还及 Tween 完成的序号。该回执仍保留 `callbackQuiescence=Unknown` 和 Seek 拒绝。

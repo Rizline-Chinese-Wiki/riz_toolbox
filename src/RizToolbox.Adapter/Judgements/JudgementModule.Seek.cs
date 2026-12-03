@@ -8,6 +8,7 @@ namespace RizToolbox.Adapter.Judgements;
 internal sealed partial class JudgementModule
 {
     private readonly object _seekBackendIssuer = new();
+    private static int _rendererAppearAttachedLogged;
     internal void MaintainRendererBorrowWindow(GameplayClockNativeProfile? clock)
     {
         if (_backend is not { } backend) return;
@@ -15,7 +16,7 @@ internal sealed partial class JudgementModule
         {
             if (clock is null) { backend.CloseRendererBorrowWindow(); return; }
             if (_state.RunId is not null && _coordinator is not null)
-                backend.TryOpenRendererBorrowWindow(_state.CaptureCurrentPlaybackRun(), clock.ModuleBase);
+                backend.TryOpenRendererBorrowWindow(_state.CaptureCurrentPlaybackRun(), clock.ModuleBase, ReportRendererAppearAttached);
         }
         catch (Exception error)
         {
@@ -23,6 +24,12 @@ internal sealed partial class JudgementModule
             if (backend.TakeRendererBorrowWindowDiagnostic())
                 _log.TryLog(LogLevel.Debug, "Early renderer borrow observation unavailable: " + error.Message);
         }
+    }
+
+    private void ReportRendererAppearAttached()
+    {
+        if (Interlocked.Exchange(ref _rendererAppearAttachedLogged, 1) != 0) return;
+        _log.TryLog(LogLevel.Info, "Renderer Appear observation attached");
     }
 
     internal SeekBackendAccess CaptureSeekBackend(GameEventState.PlaybackRunAssociation run)
