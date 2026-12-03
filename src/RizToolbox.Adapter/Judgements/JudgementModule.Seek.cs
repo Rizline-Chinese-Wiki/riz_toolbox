@@ -1,4 +1,5 @@
 using RizToolbox.Adapter.Gameplay;
+using RizToolbox.Core.Diagnostics;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
@@ -7,6 +8,23 @@ namespace RizToolbox.Adapter.Judgements;
 internal sealed partial class JudgementModule
 {
     private readonly object _seekBackendIssuer = new();
+    internal void MaintainRendererBorrowWindow(GameplayClockNativeProfile? clock)
+    {
+        if (_backend is not { } backend) return;
+        try
+        {
+            if (clock is null) { backend.CloseRendererBorrowWindow(); return; }
+            if (_state.RunId is not null && _coordinator is not null)
+                backend.TryOpenRendererBorrowWindow(_state.CaptureCurrentPlaybackRun(), clock.ModuleBase);
+        }
+        catch (Exception error)
+        {
+            // The optional observer must not delay or withdraw playback control.
+            if (backend.TakeRendererBorrowWindowDiagnostic())
+                _log.TryLog(LogLevel.Debug, "Early renderer borrow observation unavailable: " + error.Message);
+        }
+    }
+
     internal SeekBackendAccess CaptureSeekBackend(GameEventState.PlaybackRunAssociation run)
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(run); run.VerifyHostCurrent();

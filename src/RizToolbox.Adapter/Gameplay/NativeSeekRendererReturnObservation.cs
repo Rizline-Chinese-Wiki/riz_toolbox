@@ -4,7 +4,8 @@ using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.Gameplay;
 
-internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal, long? CompletionReturnBorrowOrdinal);
+internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal,
+    long? CompletionReturnBorrowOrdinal, bool ObservedBeforeSeek = false);
 
 // A selected child and pool stay rooted for the run. Only a subsequent
 // exact GetItem result creates a borrow ordinal that a return can close.

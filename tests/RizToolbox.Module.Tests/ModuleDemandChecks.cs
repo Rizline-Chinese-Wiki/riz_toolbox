@@ -120,8 +120,14 @@ internal static class ModuleDemandChecks
         f.Manager.SetCapabilityDemand(null);
         f.Manager.Tick(.1);
         Check(optional.Probes == 1, "Full diagnostics should explicitly admit optional work.");
-        f.Manager.SetCapabilityDemand(Array.Empty<string>());
+        Check(!f.Manager.HasExplicitPlannedCapability("optional.cap"), "The broad diagnostic profile is not a specific capability request.");
+        f.Manager.SetCapabilityDemand(new[] { "optional.cap" });
         f.Manager.Tick(.2);
+        Check(f.Manager.HasExplicitPlannedCapability("optional.cap") && !f.Manager.HasExplicitPlannedCapability("other.cap"),
+            "An explicit plan did not distinguish its requested capability.");
+        f.Manager.SetCapabilityDemand(Array.Empty<string>());
+        f.Manager.Tick(.3);
+        Check(!f.Manager.HasExplicitPlannedCapability("optional.cap"), "Withdrawal retained explicit capability intent.");
         Check(optional.Releases == 1 && startup.Releases == 0 && shared.Releases == 0, "An empty plan should retain only startup roots and their closure.");
     }
 
