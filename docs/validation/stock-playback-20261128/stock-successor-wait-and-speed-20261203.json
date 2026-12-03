@@ -1,0 +1,120 @@
+{
+  "description": "Slow maintenance entries from Gleam RunStarted through its first observed Paused transition. Durations exclude later Clock preparation. Requests occurred at different times in the two runs.",
+  "before": {
+    "source": "114218fe899f9e49e05273bbde2a5250af5feb11",
+    "windowStart": "2026-12-03T10:32:14.1394082+00:00",
+    "firstObservedPause": "2026-12-03T10:33:56.2378201+00:00",
+    "loggedMaintenance": [
+      {
+        "tick": 1779,
+        "durationMs": 29815.4
+      },
+      {
+        "tick": 1780,
+        "durationMs": 10537.3
+      },
+      {
+        "tick": 1781,
+        "durationMs": 10235.0
+      },
+      {
+        "tick": 1782,
+        "durationMs": 10049.3
+      },
+      {
+        "tick": 1783,
+        "durationMs": 10138.7
+      },
+      {
+        "tick": 1784,
+        "durationMs": 10239.0
+      },
+      {
+        "tick": 1785,
+        "durationMs": 10129.5
+      },
+      {
+        "tick": 1786,
+        "durationMs": 10263.8
+      }
+    ]
+  },
+  "after": {
+    "source": "856e03abaf24365b05876e1cde77d8f4285d19f6",
+    "windowStart": "2026-12-03T11:05:21.0844653+00:00",
+    "firstObservedPause": "2026-12-03T11:05:50.4159200+00:00",
+    "loggedMaintenance": [
+      {
+        "tick": 1814,
+        "durationMs": 25102.3
+      }
+    ]
+  },
+  "songs": [
+    {
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "session": "42bd27285dec417e824c328fe0870ef5",
+      "run": "a567154c591e4109ba40dddc21d4139d",
+      "startedUtc": "2026-12-03T11:02:11.2503951+00:00",
+      "finishedUtc": "2026-12-03T11:05:13.8590858+00:00",
+      "result": "Failed",
+      "skipped": false,
+      "measurements": [
+        {
+          "requestedRate": 0.75,
+          "dspSeconds": 15.082666666666654,
+          "measuredRate": 0.7500000182101891,
+          "mediaStartSeconds": 23.077198028564453,
+          "mediaEndSeconds": 34.389198303222656,
+          "clockRevision": 3,
+          "samples": 6
+        },
+        {
+          "requestedRate": 1.0,
+          "dspSeconds": 5.631999999999948,
+          "measuredRate": 0.9999999945814051,
+          "mediaStartSeconds": 36.813194274902344,
+          "mediaEndSeconds": 42.445194244384766,
+          "clockRevision": 6,
+          "samples": 3
+        }
+      ]
+    },
+    {
+      "chartId": "chart.Gleam.Uske.0.EZ",
+      "session": "42bd27285dec417e824c328fe0870ef5",
+      "run": "fca75a98a03f460598850243af42729d",
+      "startedUtc": "2026-12-03T11:05:21.0844653+00:00",
+      "finishedUtc": "2026-12-03T11:08:28.8829532+00:00",
+      "result": "Failed",
+      "skipped": false,
+      "measurements": [
+        {
+          "requestedRate": 0.75,
+          "dspSeconds": 15.295999999999992,
+          "measuredRate": 0.7500000079805386,
+          "mediaStartSeconds": 34.946441650390625,
+          "mediaEndSeconds": 46.41844177246094,
+          "clockRevision": 9,
+          "samples": 7
+        },
+        {
+          "requestedRate": 1.0,
+          "dspSeconds": 5.183999999999969,
+          "measuredRate": 0.9999996350135392,
+          "mediaStartSeconds": 48.15974044799805,
+          "mediaEndSeconds": 53.3437385559082,
+          "clockRevision": 12,
+          "samples": 3
+        }
+      ]
+    }
+  ],
+  "gleamFirstPauseStagesMs": {
+    "prepare": 11415.1,
+    "arm": 8933.4,
+    "publish": 12211.6
+  },
+  "restoredAtUtc": "2026-12-03T11:09:23.3094629+00:00",
+  "seekExercised": false
+}
