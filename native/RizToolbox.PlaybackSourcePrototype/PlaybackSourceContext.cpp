@@ -92,6 +92,7 @@ struct Owner {
     RtPlaybackDestinationWriterEvidenceV1 DestinationWriters;
     RtPlaybackDestinationCallEvidenceV1 DestinationCalls;
     RtPlaybackDestinationResumeEvidenceV1 DestinationResume;
+    bool DestinationResumeProgressOwned;
     void* volatile DestinationResumeCaller;
     Slot* DestinationResumeSlot;
     RtPlaybackDestinationResumeLeavesV1 DestinationResumeLeaves;
@@ -132,6 +133,7 @@ struct Initialization {
     PlayerWatch* AudioPlayer;
     // Minted only from the actual retained Progress initializer graph.
     bool EnginePitchIdentity;
+    bool ResumeHandoff;
     std::uint64_t EnginePitchSourceNative, EnginePitchClipNative;
     std::int32_t EnginePitchOffset, EnginePitchSourceId, EnginePitchClipId;
 };
@@ -270,6 +272,7 @@ void EndLowerPitchWrapperOriginal(Scope* scope, bool abnormal);
 void LowerPitchPhysicalExitLocked(Scope* scope);
 bool CaptureEnginePitchInitializationLocked(Owner* owner, Initialization* value);
 bool EnginePitchInitializerGraphLocked(Owner* owner, const Initialization* value);
+bool DestinationResumeBaselineLocked(Owner* owner, const Initialization* value);
 bool EnginePitchRelevantLocked(Owner* owner, void* self, Scope* scope);
 bool EnginePitchChildLocked(Owner* owner, Slot* slot, void* self, void* caller, std::uint64_t arg, Scope* child);
 bool BeginEnginePitchLowerOriginal(Scope* scope);
@@ -515,6 +518,7 @@ void BeginDestinationWriterEvidenceLocked(Owner* owner, const Initialization* va
     owner->DestinationCalls = {1, sizeof(owner->DestinationCalls), RtDestinationWriterTracked};
     owner->DestinationCalls.InitializerOrdinal = value->Info.ordinal;
     owner->DestinationResume = {1, sizeof(owner->DestinationResume)};
+    owner->DestinationResumeProgressOwned = false;
     owner->DestinationResumeLeaves = {1, sizeof(owner->DestinationResumeLeaves)};
 }
 std::uint32_t DestinationWriterReceiverLocked(Owner* owner, const Initialization* value, const Scope* scope) {
@@ -1862,6 +1866,8 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceLogicalAc
     for (auto& owner : owners) if (owner.Logical == raw && owner.Logical) { gate = owner.Logical; break; }
     if (!gate || action > 11 || action == 5 || action == 7 || !request) return 1;
     auto* owner = gate->Value; AcquireSRWLockExclusive(&owner->Lock);
+    auto* initializer = gate->Initializer;
+    const bool checksCut = action == 1 || action == 4 || action == 6 || action == 8 || action == 9 || action == 10;
     std::uint32_t result = 0;
     if (owner->Thread != GetCurrentThreadId()) result = 10;
     else if (owner->Flags != RtSourceArmed || owner->Faults) result = 3;
@@ -1875,10 +1881,12 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceLogicalAc
         || gate->Initializer->Info.phase != 6)) result = 8;
     else if (owner->AudioBlocked && (!gate->Initializer || gate->Initializer != owner->Initializer
         || gate->Initializer->Info.phase != 6)) result = 8;
-    else if ((action == 1 || action == 4 || action == 6 || action == 8 || action == 9 || action == 10) && gate->Initializer
-        && (owner->Writer != gate->Initializer->Info.writer || owner->Source != gate->Initializer->Info.sourceFence
-            || owner->Scheduling != gate->Initializer->Info.scheduling || !ReadFinalGraph(gate->Initializer)
-            || !InitializationResourceReadyLocked(owner, gate->Initializer))) result = 8;
+    else if (checksCut && initializer && initializer->ResumeHandoff && !DestinationResumeBaselineLocked(owner, initializer))
+        result = owner->InFlight ? 8u : 6u;
+    else if (checksCut && initializer && !initializer->ResumeHandoff
+        && (owner->Writer != initializer->Info.writer || owner->Source != initializer->Info.sourceFence
+            || owner->Scheduling != initializer->Info.scheduling || !ReadFinalGraph(initializer)
+            || !InitializationResourceReadyLocked(owner, initializer))) result = 8;
     else if ((action == 4 || action == 10) && owner->WatchClass && !PlayerWatchReadyLocked(owner)) result = 8;
     else if ((action == 3 || action == 11) && owner->WatchClass && !PlayerWatchOpenedLocked(owner)) result = 8;
     else if (action == 0 && gate->Closed) result = 2;
@@ -1969,15 +1977,22 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceBeginInit
     auto* value = owner->Initializer; std::uint32_t result = 0;
     if (owner->Flags != RtSourceArmed || owner->Faults || owner->Thread != GetCurrentThreadId()) result = 3;
     else if (gate->Closed || !owner->FreshBlocked || value != candidate || value->Info.phase != 4) result = 2;
-    else if (owner->InFlight || owner->Writer != value->Info.writer || owner->Source != value->Info.sourceFence
-        || owner->Scheduling != value->Info.scheduling || !ReadFinalGraph(value)
-        || !InitializationResourceReadyLocked(owner, value)) result = 8;
     else {
-        const RizLogicalSourceSnapshot snapshot{reinterpret_cast<std::uint64_t>(owner), owner->Epoch,
-            owner->Entered, owner->Exited, owner->InFlight, owner->Writer, owner->Source, owner->Scheduling,
-            reinterpret_cast<std::uint64_t>(value), value->Info.player, value->Info.source, value->Info.clip};
-        result = gate->Commit(gate->Context, gate, 5, &snapshot, request);
-        if (!result) { gate->Initializer = value; gate->Closed = true; value->Info.phase = 6; }
+        const bool ordinary = !owner->InFlight && owner->Writer == value->Info.writer
+            && owner->Source == value->Info.sourceFence && owner->Scheduling == value->Info.scheduling
+            && ReadFinalGraph(value) && InitializationResourceReadyLocked(owner, value);
+        const bool successor = !ordinary && DestinationResumeBaselineLocked(owner, value);
+        if (!ordinary && !successor) result = 8;
+        else {
+            const RizLogicalSourceSnapshot snapshot{reinterpret_cast<std::uint64_t>(owner), owner->Epoch,
+                owner->Entered, owner->Exited, owner->InFlight, owner->Writer, owner->Source, owner->Scheduling,
+                reinterpret_cast<std::uint64_t>(value), value->Info.player, value->Info.source, value->Info.clip};
+            result = gate->Commit(gate->Context, gate, successor ? RizLogicalBeginDestinationResume : 5u, &snapshot, request);
+            if (!result) {
+                value->ResumeHandoff = successor;
+                gate->Initializer = value; gate->Closed = true; value->Info.phase = 6;
+            }
+        }
     }
     ReleaseSRWLockExclusive(&owner->Lock); return result;
 }

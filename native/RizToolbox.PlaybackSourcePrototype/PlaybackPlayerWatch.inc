@@ -165,7 +165,8 @@ int __cdecl RtPlaybackSourceStagePlayerWatch(void* raw, void* player, void* audi
         || (owner->Logical->Initializer->Info.phase == 6
             && owner->Logical->Initializer->Info.player == reinterpret_cast<std::uint64_t>(player)
             && owner->Logical->Initializer->Info.source == reinterpret_cast<std::uint64_t>(audioSource)
-            && ReadFinalGraph(owner->Logical->Initializer));
+            && ReadFinalGraph(owner->Logical->Initializer)
+            && (!owner->Logical->Initializer->ResumeHandoff || DestinationResumeBaselineLocked(owner, owner->Logical->Initializer)));
     PlayerWatch candidate{};
     candidate.Player = reinterpret_cast<std::uint64_t>(player); candidate.Class = reinterpret_cast<std::uint64_t>(owner->WatchClass);
     candidate.AudioSource = reinterpret_cast<std::uint64_t>(audioSource); candidate.AudioClass = reinterpret_cast<std::uint64_t>(owner->WatchAudioClass);

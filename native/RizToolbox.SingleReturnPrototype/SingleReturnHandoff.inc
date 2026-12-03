@@ -11,6 +11,7 @@ struct HandoffReceipt {
     std::uint64_t revision; std::uint32_t phase;
     bool initialization;
     bool crossRunInitialization = false;
+    bool destinationResume = false;
     FreshClockReceipt* freshPredecessor = nullptr;
 };
 std::uint32_t CommitFreshClockPredecessor(State*, HandoffReceipt*, const RizLogicalSourceSnapshot*);
@@ -30,7 +31,9 @@ HandoffReceipt* RegisteredHandoff(void* raw) {
 std::uint32_t __cdecl JointCommit(void* context, void* gate, std::uint32_t action,
     const RizLogicalSourceSnapshot* source, void* raw) {
     auto* state = static_cast<State*>(context); auto* request = static_cast<JointRequest*>(raw);
-    if (action >= 7 && action != 13 && action != 15 && action != 17) return InitialCaptureJointCommit(state, gate, action, source, raw);
+    const bool destinationResume = action == RizLogicalBeginDestinationResume;
+    if (action >= 7 && action != 13 && action != 15 && action != 17 && !destinationResume)
+        return InitialCaptureJointCommit(state, gate, action, source, raw);
     if (!request) return 1;
     auto* receipt = request->receipt;
     // Called only synchronously by the bound helper while both actual entry
@@ -59,18 +62,23 @@ std::uint32_t __cdecl JointCommit(void* context, void* gate, std::uint32_t actio
         receipt->initialization = true; receipt->source = *source; receipt->phase = 1;
         state->handoff = receipt; return 0;
     }
-    if (action == 0 || action == 5) {
+    if (action == 0 || action == 5 || destinationResume) {
         if (state->handoff || state->logical != receipt->oldSession || Published(state) != receipt->oldPolicy) return 5;
-        if (action == 5 && (!source->initializer || !source->initializedPlayer || !source->initializedSource
+        const bool initialization = action == 5 || destinationResume;
+        if (initialization && (!source->initializer || !source->initializedPlayer || !source->initializedSource
             || !source->initializedClip || source->owner != reinterpret_cast<std::uint64_t>(state->freshOwner))) return 6;
+        if (destinationResume && (!receipt->crossRunInitialization || source->inFlight || source->entered != source->exited)) return 6;
         const auto freshResult = CommitFreshClockPredecessor(state, receipt, source);
         if (freshResult) return freshResult;
-        receipt->initialization = action == 5;
+        receipt->initialization = initialization;
+        receipt->destinationResume = destinationResume;
         InterlockedExchange(&state->logicalBlocked, 1); state->handoff = receipt; receipt->phase = 1; receipt->source = *source;
         InterlockedExchange(&state->authorityActive, 0); InterlockedExchange(&state->authorityClosed, 1);
         InterlockedIncrement64(&state->withdrawals); return 0;
     }
     if (state->handoff != receipt || source->inFlight != 0 || Read64(&state->inFlight) != 0) return 8;
+    if (receipt->destinationResume && (action == 1 || action == 4 || action == 6)
+        && std::memcmp(&receipt->source, source, sizeof(*source)) != 0) return 6;
     if (action == 6) {
         if (!receipt->initialization || receipt->phase != 2 || state->logical != receipt->newSession
             || source->initializer != receipt->source.initializer || !Read(&state->logicalBlocked)

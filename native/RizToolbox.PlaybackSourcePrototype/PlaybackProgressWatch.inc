@@ -202,9 +202,12 @@ int __cdecl RtPlaybackSourceStageProgressWatch(void* raw, void* progress, void* 
         && (ResourcePendingProgressReplaceLocked(owner, previousPending, player, candidate.Progress) || backingReplace
             || LowerPitchPendingProgressReplaceLocked(owner, previousPending, player, candidate.Progress)
             || AudioPendingProgressReplaceLocked(owner, previousPending, player, candidate.Progress));
+    const auto* initializer = owner->Logical ? owner->Logical->Initializer : nullptr;
     const bool valid = owner->WatchProgressClass && owner->Thread == GetCurrentThreadId() && owner->Flags == RtSourceArmed
         && !owner->Faults && !owner->InFlight && player && player == owner->PendingWatch && player->Phase == 1
-        && (!previousPending || replacePending) && ProgressGraphMatches(&candidate);
+        && (!previousPending || replacePending) && ProgressGraphMatches(&candidate)
+        && (!initializer || !initializer->ResumeHandoff
+            || (candidate.Progress == initializer->Info.progress && DestinationResumeBaselineLocked(owner, initializer)));
     if (valid) {
         auto* watch = CreateProgressWatchLocked(owner, candidate.Progress, player, 1);
         if (watch) {

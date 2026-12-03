@@ -117,6 +117,8 @@ unsigned writerCalls{};
 bool destinationWriterMode{};
 bool destinationResumeMode{}, resumeWrites{}, resumeThrows{}, resumeChangesGraph{}, resumeReenters{};
 bool destinationResumeLeafMode{}, stopThrows{}, timeObserverWrites{};
+bool destinationResumeHandoffMode{}, allowDestinationResumeHandoff{};
+RizLogicalSourceSnapshot destinationResumeHandoffCut{};
 unsigned stopCalls{}, timeCalls{};
 float actualTime{};
 unsigned resumeCalls{};
@@ -362,6 +364,20 @@ void Observe(void*, const RtPlaybackSourceFrame* frame) {
 std::uint32_t __cdecl Commit(void*, void*, std::uint32_t action, const RizLogicalSourceSnapshot* source, void*) {
     ++commitCalls;
     CHECK(source && !source->inFlight && source->owner == reinterpret_cast<std::uint64_t>(owner));
+    if (destinationResumeHandoffMode) {
+        if (action == RizLogicalBeginDestinationResume) {
+            CHECK(source->initializer && source->initializedPlayer == reinterpret_cast<std::uint64_t>(&destinationPlayer)
+                && source->initializedSource == reinterpret_cast<std::uint64_t>(&destinationAudio)
+                && source->initializedClip == reinterpret_cast<std::uint64_t>(&destinationClip)
+                && source->entered == source->exited);
+            if (!allowDestinationResumeHandoff) return 6;
+            destinationResumeHandoffCut = *source;
+        } else {
+            CHECK((action == 1 || action == 4 || action == 6) && destinationResumeHandoffCut.initializer
+                && std::memcmp(&destinationResumeHandoffCut, source, sizeof(*source)) == 0);
+        }
+        return 0;
+    }
     if (action == 5 || (action >= 7 && action <= 10) || action == 12 || action == 13)
         CHECK(source->initializer && source->initializedPlayer == reinterpret_cast<std::uint64_t>(&player)
         && source->initializedSource == reinterpret_cast<std::uint64_t>(&audio) && source->initializedClip == reinterpret_cast<std::uint64_t>(audio.Clip));
@@ -725,7 +741,8 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
     ResourceResumeProgress = &destination;
     if (afterReturn) pitchEntry(&destinationAudio, 1.0f, nullptr);
     const auto result = read();
-    CHECK(result == (stopThrows ? 0u : 6u) && ((selected != nullptr) == stopThrows));
+    const bool candidate = !wrongSite && !wrongPitch && !callback && !afterReturn && destinationResumeHandoffMode;
+    if (!candidate) CHECK(result == (stopThrows ? 0u : 6u) && ((selected != nullptr) == stopThrows));
     CHECK(leaves.InitializerOrdinal == info.ordinal && stopCalls == 1 && !Health().InFlight
         && Health().Entered == Health().Exited && resume.Outcome == (stopThrows ? RtDestinationWriterAbnormal
             : wrongProgress ? RtDestinationWriterUnknown : RtDestinationWriterReturned));
@@ -762,6 +779,55 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
         && leaves.Rows[7].Caller == reinterpret_cast<std::uint64_t>(&ResourceScheduledEngineReturned));
     CHECK(capture(owner, &foreign, &selected, &reason, &writers, &calls, &resume, &leaves) != 0
         && !selected && !leaves.InitializerOrdinal);
+}
+void DestinationResumeHandoffChecks(const char* mode, void* completed, const RizPlaybackInitializationInfoV2& info) {
+    using ReadCompleted = std::uint32_t(__cdecl*)(void*, void*, void*, std::uint32_t, RizPlaybackInitializationInfoV2*);
+    const auto verifyPhase = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
+    gate = Symbol<BindGate>("RtPlaybackSourceBindLogicalGate")(owner, Commit, &clipB);
+    CHECK(gate && beginCapture(gate, completed, &clipA) == 8 && commitCalls == 0);
+    RizPlaybackInitializationInfoV2 read{2, sizeof(read)};
+    const bool mustRefuse = std::strstr(mode, "wrong-site") || std::strstr(mode, "after-return")
+        || std::strstr(mode, "wrong-pitch") || std::strstr(mode, "callback");
+    if (mustRefuse) {
+        CHECK(beginHandoff(gate, completed, &clipA) == 8 && commitCalls == 0);
+        CHECK(verifyPhase(owner, &destination, completed, 4, &read) == 6);
+        CHECK(Initialization().phase == 4 && Initialization().blocked);
+        return;
+    }
+    CHECK(verifyPhase(owner, &destination, completed, 4, &read) == 0 && read.ordinal == info.ordinal);
+    CHECK(beginHandoff(gate, completed, &clipA) == 6 && commitCalls == 1 && Initialization().phase == 4);
+    allowDestinationResumeHandoff = true;
+    const auto status = beginHandoff(gate, completed, &clipA);
+    CHECK(status == 0 && commitCalls == 2);
+    if (status) return; // This fixture requires the independently proven Progress origin.
+    const auto cut = Health();
+    CHECK(destinationResumeHandoffCut.writer == cut.WriterSequence && destinationResumeHandoffCut.source == cut.SourceSequence
+        && destinationResumeHandoffCut.scheduling == cut.SchedulingSequence && cut.WriterSequence == info.writer + 2
+        && cut.SchedulingSequence == info.scheduling + 2 && cut.SourceSequence == info.sourceFence);
+    CHECK(verifyPhase(owner, &destination, completed, 6, &read) == 0 && read.phase == 6);
+    CHECK(logicalAction(gate, 1, &clipA) == 0 && logicalAction(gate, 6, &clipA) == 0);
+    void* playerWatch{}; void* progressWatch{}; void* backingWatch{};
+    const auto stageBacking = Symbol<decltype(&RtPlaybackSourceStageUnityBackingWatch)>("RtPlaybackSourceStageUnityBackingWatch");
+    CHECK(stagePlayer(owner, &destinationPlayer, &destinationAudio, &playerWatch) == 1 && playerWatch);
+    Progress samePlayer = destination;
+    CHECK(stageProgress(owner, &samePlayer, playerWatch, &progressWatch) == 0 && !progressWatch);
+    CHECK(stageBacking(owner, playerWatch, &otherDestinationClip, &backingWatch) == 0 && !backingWatch);
+    CHECK(stageProgress(owner, &destination, playerWatch, &progressWatch) == 1 && progressWatch);
+    CHECK(stageBacking(owner, playerWatch, &destinationClip, &backingWatch) == 1 && backingWatch);
+    if (std::strstr(mode, "phase-six-write")) {
+        pitchEntry(&destinationAudio, 1.0f, nullptr);
+        CHECK(verifyPhase(owner, &destination, completed, 6, &read) == 6 && logicalAction(gate, 4, &clipA) == 6);
+        CHECK(Initialization().phase == 6 && Initialization().blocked && commitCalls == 4);
+        return;
+    }
+    CHECK(logicalAction(gate, 4, &clipA) == 0 && commitCalls == 5);
+    CHECK(verifyPhase(owner, &destination, completed, 7, &read) == 0 && !read.blocked);
+    CHECK(Ticket(initializationTicket).Phase == 3 && !Ticket(initializationTicket).Current);
+    CHECK(PlayerWatch(playerWatch).Active && ProgressWatch(progressWatch).Active);
+    if (std::strstr(mode, "phase-seven-write")) {
+        pitchEntry(&destinationAudio, 1.0f, nullptr);
+        CHECK(verifyPhase(owner, &destination, completed, 7, &read) == 6 && commitCalls == 5);
+    }
 }
 void LateDestinationChecks(const char* mode) {
     const auto arm = Symbol<decltype(&RtPlaybackSourceBindLateDestinationInitializerV1)>("RtPlaybackSourceBindLateDestinationInitializerV1");
@@ -883,12 +949,15 @@ void LateDestinationChecks(const char* mode) {
         ResourceResumeProgress = &destination;
         if (destinationResumeMode) DestinationResumeChecks(mode, info);
         if (destinationResumeLeafMode) DestinationResumeLeafChecks(mode, info);
+        if (destinationResumeHandoffMode) DestinationResumeHandoffChecks(mode, completed, info);
     }
     CHECK(bindLateClip(owner, destinationReceipt, 1, 1, &destinationClip) == 0);
     DrainJournal();
     CHECK(!Health().InFlight);
     if (wrongPlayer) {
         CHECK(lateBound && setClips == 1 && Health().Faults == 1 && (Health().Flags & RtSourceUnknown));
+        CHECK(retireProgress(owner, destinationReceipt) == 0 && ProgressWatch(destinationReceipt).Phase == 2);
+    } else if (destinationResumeHandoffMode && std::strstr(mode, "phase-six-write") && Initialization().phase == 6) {
         CHECK(retireProgress(owner, destinationReceipt) == 0 && ProgressWatch(destinationReceipt).Phase == 2);
     } else if (!Health().Faults) {
         CHECK(retireProgress(owner, destinationReceipt) == 1 && ProgressWatch(destinationReceipt).Phase == 3);
@@ -1501,6 +1570,7 @@ int main(int argc, char** argv) {
     destinationWriterMode = lateMode && std::strstr(argv[2], "evidence") != nullptr;
     destinationResumeMode = lateMode && std::strstr(argv[2], "resume-observation") != nullptr;
     destinationResumeLeafMode = lateMode && std::strstr(argv[2], "resume-leaves") != nullptr;
+    destinationResumeHandoffMode = destinationResumeLeafMode && std::strstr(argv[2], "handoff") != nullptr;
     destinationEnginePitch = destinationResumeLeafMode || lateMode && std::strstr(argv[2], "engine-") != nullptr;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
