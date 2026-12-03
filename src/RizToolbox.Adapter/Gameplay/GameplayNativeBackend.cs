@@ -492,8 +492,11 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             var readout = reader.ReadPlaybackClock(origin);
             if (readout.State.Binding != binding)
                 throw new GameplayStateException(ErrorCode.TargetExpired, "The playback reader returned another exact source binding.");
+            // Keep the rooted graph current before the service reads its other fields.
+            // The service verifies this provisional sample's full provider authority
+            // after those getters and fences its state again before publication.
+            VerifyPlaybackCapture();
             _playbackReader = reader; _playbackReadout = readout;
-            VerifyPlaybackClock();
             var phase = readout.State.Phase switch
             {
                 NativePlaybackPhase.Paused => GameplayPlaybackPhase.Paused,
