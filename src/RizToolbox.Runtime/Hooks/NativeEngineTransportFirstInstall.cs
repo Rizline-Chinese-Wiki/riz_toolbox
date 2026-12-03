@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -58,6 +59,8 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
     private byte[]? _adoptionActivity;
     private int _verificationDepth;
     [ThreadStatic] private static long _threadFullPublicationVerifies;
+    [ThreadStatic] private static long _threadNativeVerifyTicks;
+    internal static long ReadThreadNativeVerifyTicks() => _threadNativeVerifyTicks;
     internal static long ReadThreadFullPublicationVerifies() => _threadFullPublicationVerifies;
     public bool Unknown => Volatile.Read(ref _unknown) != 0;
     internal bool OwnedPublication => _expectedProfile == 1;
@@ -230,7 +233,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
                 if (!ReadMatchesPublication())
                     throw new UnsupportedSignatureException("V5 native Verify did not confirm the same retained publication.");
                 ++_threadFullPublicationVerifies;
-                if (RetryBusy(() => _verify()) != 0)
+                if (RetryBusy(VerifyNativePublication) != 0)
                     throw new UnsupportedSignatureException("V5 native Verify did not confirm the same retained publication.");
                 if (!ReadMatchesPublication())
                     throw new UnsupportedSignatureException("The full V5 publication changed across native read-only verification.");
@@ -240,6 +243,14 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
             catch { MarkUnknown(); throw; }
         }
     }
+
+    private uint VerifyNativePublication()
+    {
+        var start = Stopwatch.GetTimestamp();
+        try { return _verify(); }
+        finally { _threadNativeVerifyTicks += Stopwatch.GetTimestamp() - start; }
+    }
+
     internal NativeEngineNodeChannelIdentity NodeIdentity(NativeEngineNodeKind kind)
     { VerifyReady(); return NodeIdentityUnchecked(kind); }
     private NativeEngineNodeChannelIdentity NodeIdentityUnchecked(NativeEngineNodeKind kind)

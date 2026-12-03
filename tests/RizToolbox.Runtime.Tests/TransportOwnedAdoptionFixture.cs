@@ -186,11 +186,14 @@ public static class TransportOwnedAdoptionFixture
         // The actual owned V5 publication verifies the same image on both
         // paths. The grouped path shares only the full native file boundary.
         var verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        var nativeTicksStart = NativeEngineTransportFirstInstall.ReadThreadNativeVerifyTicks();
         seal.Verify(); seal.Verify();
         var separateVerifies = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart;
         verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
         owner.VerifyPlaybackImageRead(module, hash, () => { seal.Verify(); seal.Verify(); });
         var sharedVerifies = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart;
+        check(NativeEngineTransportFirstInstall.ReadThreadNativeVerifyTicks() > nativeTicksStart,
+            "The observed native V5 calls did not contribute to their thread's elapsed time.");
         check(separateVerifies >= 4 && sharedVerifies == 2,
             $"The actual V5 image reads must share only their native file brackets: {separateVerifies} -> {sharedVerifies}.");
         ulong covered = 0;

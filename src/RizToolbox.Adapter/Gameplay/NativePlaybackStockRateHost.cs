@@ -476,9 +476,11 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         var end = Stopwatch.GetTimestamp();
         if (end - start < Stopwatch.Frequency / 10) return;
         static double Ms(long from, long to) => (to - from) * 1000d / Stopwatch.Frequency;
+        var publication = timing.DescribePublication();
         _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
             $"Playback startup {phase}: sourceProfileMs={Ms(start, sourceChecked):F1} clockProfileMs={Ms(sourceChecked, clockChecked):F1} drainAndRunMs={Ms(clockChecked, drained):F1} captureOrIssueMs={Ms(drained, sourceFinished):F1} adoptMs={Ms(sourceFinished, end):F1}."));
         _log.TryLog(LogLevel.Info, $"Playback startup detail {phase} (elapsed ms/full image audits): {timing.Describe()}.");
+        _log.TryLog(LogLevel.Info, $"Playback startup V5 {phase}: {publication}.");
     }
 
     private void ReportFirstPauseTiming(string phase, long started)
