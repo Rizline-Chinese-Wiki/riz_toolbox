@@ -132,7 +132,7 @@ tests = tests.Concat(ValueControlChecks.All).Concat(ObservedClockChecks.All)
     .Concat(NativePlaybackOccurrenceProviderChecks.All).Concat(ClockProfileReadinessChecks.All)
     .Concat(NativePlaybackActualSourceLifetimeChecks.All)
     .Concat(NativePlaybackStockHostChecks.All)
-    .Concat(NativePlaybackStockHostChecks.FilePreparationChecks)
+    .Concat(NativePlaybackStockHostChecks.FilePreparationChecks).Concat(DestinationWriterEvidenceChecks.All)
     .Concat(NativePlaybackStockMetadataChecks.DestinationClipChecks).Concat(NativePlaybackSeekClockChecks.All).ToArray();
 var failed = 0;
 foreach (var test in tests)
