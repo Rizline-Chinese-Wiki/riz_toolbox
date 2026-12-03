@@ -361,6 +361,10 @@ internal sealed partial class ExactHookBroker
                 var before = NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address, PrefixLength, module, true, true);
                 captured = before.Bytes;
                 var moved = MatchMovedPrefix(before.Bytes);
+                if (moved is null && entry.Target.Abi == ExactHookAbi.InstanceVoid
+                    && entry.Target.Address == IntPtr.Add(module, StockRendererChildReturnRva)
+                    && RendererChildReturnHashMatches(before.Bytes.AsSpan(0, StockRendererChildReturnLength)))
+                    moved = RendererChildReturnMovedPrefix;
                 if (moved is null)
                 {
                     LogUnavailable(log, entry.Target, module, captured, "Unknown complete relocation prefix"); return null;
@@ -405,6 +409,14 @@ internal sealed partial class ExactHookBroker
             (_installed, _relay) = ProveInstalledBranch(Address, Module, _destination, _before, _movedPrefix.Length);
             VerifyEvidence();
             PublishInstallation(); _committed = true;
+        }
+
+        internal void VerifyPreparedRendererReturn(IntPtr original)
+        {
+            VerifyRegistration(); VerifyMetadata(); _before.Verify(); _detour.Verify();
+            if (!_entry.RendererReturnCommitNotStarted)
+                throw new UnsupportedSignatureException("The optional renderer return no longer owns its prepared entry.");
+            _ = ProveOriginal(Address, original, _destination, _movedPrefix);
         }
 
         // Shared byte proofs grant no membership. The concrete owner must still
@@ -572,7 +584,7 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("A canonical section splits an ordinary branch write.");
             _installed!.Bytes.AsSpan().CopyTo(expected.Slice(checked((int)relative), PatchLength));
         }
-        internal void VerifyOriginalBody(int length, string sha256)
+        internal void VerifyOriginalBody(int length, string sha256, string source = "InLevel.ProgressControl.Update")
         {
             try
             {
@@ -584,7 +596,7 @@ internal sealed partial class ExactHookBroker
                 _before.Bytes.AsSpan(0, PatchLength).CopyTo(original);
                 var digest = Convert.ToHexString(SHA256.HashData(original));
                 if (!digest.Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new UnsupportedSignatureException("The complete original InLevel.ProgressControl.Update body differs from its fixed profile.");
+                    throw new UnsupportedSignatureException("The complete original " + source + " body differs from its fixed profile.");
                 actual.Verify();
                 Verify();
             }

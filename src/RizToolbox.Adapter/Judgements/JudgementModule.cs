@@ -69,6 +69,7 @@ internal sealed partial class JudgementModule : IAdapterModule
                     _log.Log(LogLevel.Info,"Judgement identity sample: " + System.Text.Json.JsonSerializer.Serialize(dto));
             });
         var broker = new ExactHookBroker(_dobby,_main,_log);
+        backend.ConfigureRendererReturnObservation(broker, _main);
         try
         {
             _coordinator = coordinator; _backend = backend; _holdDiagnostics = new(_log);
@@ -152,7 +153,7 @@ internal sealed partial class JudgementModule : IAdapterModule
     {
         if (_coordinator is null) return ModuleProbe.Waiting("Judgement observer is detached.");
         _holdDiagnostics!.Sample(_backend!.HoldLifecycle);
-        _backend.TickHoldLifecycle(); _coordinator.Tick(); return ModuleProbe.Available;
+        _backend.TickHoldLifecycle(); _backend.PumpRendererReturnObservation(); _coordinator.Tick(); return ModuleProbe.Available;
     }
     public void Release()
     {
