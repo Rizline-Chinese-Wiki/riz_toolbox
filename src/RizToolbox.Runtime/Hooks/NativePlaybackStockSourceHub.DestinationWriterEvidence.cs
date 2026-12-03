@@ -52,4 +52,57 @@ internal sealed partial class NativePlaybackStockSourceHub
         public DestinationWriterOutcome Outcome;
         public uint Flags;
     }
+
+    // The companion snapshot records the real return addresses of fence
+    // advances. It adds no call classification or capture authority.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DestinationCallEvidence
+    {
+        public uint Version, Size, Flags, Count;
+        public ulong InitializerOrdinal;
+        public DestinationCallRow First, Second, Third, Fourth, Fifth, Sixth, Seventh, Eighth;
+
+        internal static DestinationCallEvidence Create() => new() { Version = 1, Size = 344 };
+
+        internal string Describe(ulong ordinal)
+        {
+            if (Version != 1 || Size != 344 || Count > 8 || (Flags & 1) == 0
+                || ordinal == 0 || InitializerOrdinal != ordinal) return string.Empty;
+            var text = new StringBuilder($" Destination calls: rows={Count}, overflow={(Flags & 2) != 0}, incomplete={(Flags & 4) != 0}.");
+            foreach (ref readonly var row in MemoryMarshal.CreateReadOnlySpan(ref First, (int)Count))
+            {
+                text.Append($" [seq={row.Sequence}, role={row.Role}, slot={row.Slot}, caller={DescribeCaller(row.Caller)}, outcome={row.Outcome}");
+                if (row.ParentRole != 0) text.Append($", parent={row.ParentRole}@{DescribeCaller(row.ParentCaller)}");
+                text.Append(']');
+            }
+            return text.ToString();
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DestinationCallRow
+    {
+        public ulong Sequence, Caller, ParentCaller;
+        public NativePlaybackSourceRole Role;
+        public uint Slot;
+        public NativePlaybackSourceRole ParentRole;
+        public DestinationWriterOutcome Outcome;
+    }
+
+    private static string DescribeCaller(ulong caller)
+    {
+        if (caller == 0) return "none";
+        if (!GetModuleHandleExForCallDiagnostic(6, unchecked((IntPtr)(long)caller), out var module))
+            return "unmapped";
+        try
+        {
+            var rva = caller - unchecked((ulong)module.ToInt64());
+            return $"{Path.GetFileName(NativePlaybackExecutableSeal.ModulePath(module))}+0x{rva:x}";
+        }
+        catch (UnsupportedSignatureException) { return "unmapped"; }
+    }
+
+    // FROM_ADDRESS | UNCHANGED_REFCOUNT. This is a diagnostic projection only.
+    [DllImport("kernel32", EntryPoint = "GetModuleHandleExW")]
+    private static extern bool GetModuleHandleExForCallDiagnostic(uint flags, IntPtr address, out IntPtr module);
 }

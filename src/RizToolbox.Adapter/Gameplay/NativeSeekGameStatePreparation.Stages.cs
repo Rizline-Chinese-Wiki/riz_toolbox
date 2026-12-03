@@ -37,7 +37,6 @@ internal sealed partial class NativeSeekGameStatePreparation
         queue.BindHoldEpoch(_holdEpoch);
         _flags = Own(_capture.PrepareSeekNoteFlags(_profiles.Clock,
             _target.FlagTargets.Select(row => continuation.Contains(row.Reference) ? row with { Destroyed = false } : row).ToArray()));
-        _renderer = Own(_capture.PrepareSeekRendererCommands(_profiles.Renderer, _target.RendererCommands));
         _renderer.RequireRestorable(); _renderer.RegisterNoteFlags(_flags);
         _canvas = Own(_capture.PrepareSeekCanvasBasis(_profiles.Canvas, _profiles.Position,
             Coordinates.ChartCoordinate, _speed));

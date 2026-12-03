@@ -175,8 +175,27 @@ RtPlaybackDestinationWriterEvidenceV1 ReadDestinationWriterEvidenceLocked(const 
     }
     return evidence;
 }
+RtPlaybackDestinationCallEvidenceV1 ReadDestinationCallEvidenceLocked(const Owner* owner,
+    const RtPlaybackDestinationWriterEvidenceV1& evidence) {
+    const auto& retained = owner->DestinationCalls;
+    if (!(evidence.Flags & RtDestinationWriterTracked) || evidence.InitializerOrdinal != retained.InitializerOrdinal)
+        return {1, sizeof(retained)};
+    auto calls = retained;
+    if (evidence.CurrentWriter < evidence.BaselineWriter || evidence.CurrentScheduling < evidence.BaselineScheduling
+        || evidence.CurrentWriter - evidence.BaselineWriter > calls.Count
+        || evidence.CurrentScheduling - evidence.BaselineScheduling != calls.Count - (evidence.CurrentWriter - evidence.BaselineWriter))
+        calls.Flags |= RtDestinationWriterIncomplete;
+    auto sequence = evidence.FinalSequence;
+    for (std::uint32_t i = 0; i < calls.Count; ++i) {
+        const auto& row = calls.Rows[i];
+        if (row.Sequence <= sequence || row.Outcome == RtDestinationWriterInFlight)
+            calls.Flags |= RtDestinationWriterIncomplete;
+        sequence = row.Sequence;
+    }
+    return calls;
+}
 std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** output, const char** detail,
-    RtPlaybackDestinationWriterEvidenceV1* evidence = nullptr) {
+    RtPlaybackDestinationWriterEvidenceV1* evidence = nullptr, RtPlaybackDestinationCallEvidenceV1* calls = nullptr) {
     auto* owner = FindOwner(raw); if (!owner || !progress || !output) return 1;
     __try { *output = nullptr; if (detail) *detail = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
     AcquireSRWLockExclusive(&owner->Lock);
@@ -185,7 +204,11 @@ std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** outp
     __try {
         if (!result) *output = owner->Initializer;
         if (detail) *detail = reason;
-        if (evidence) *evidence = ReadDestinationWriterEvidenceLocked(owner, progress);
+        if (evidence) {
+            const auto snapshot = ReadDestinationWriterEvidenceLocked(owner, progress);
+            *evidence = snapshot;
+            if (calls) *calls = ReadDestinationCallEvidenceLocked(owner, snapshot);
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) { result = 1; }
     ReleaseSRWLockExclusive(&owner->Lock); return result;
 }
@@ -206,6 +229,16 @@ std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV3(
     __try { if (evidence->Version != 1 || evidence->Size != sizeof(*evidence)) return 1; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
     return CaptureCompletedInitializer(raw, progress, output, detail, evidence);
+}
+std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV4(
+    void* raw, void* progress, void** output, const char** detail, RtPlaybackDestinationWriterEvidenceV1* evidence,
+    RtPlaybackDestinationCallEvidenceV1* calls) {
+    if (!detail || !evidence || !calls) return 1;
+    __try {
+        if (evidence->Version != 1 || evidence->Size != sizeof(*evidence)
+            || calls->Version != 1 || calls->Size != sizeof(*calls)) return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
+    return CaptureCompletedInitializer(raw, progress, output, detail, evidence, calls);
 }
 extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceReadCompletedInitializer(
     void* raw, void* progress, void* receipt, std::uint32_t phase, RizPlaybackInitializationInfoV2* output) {
