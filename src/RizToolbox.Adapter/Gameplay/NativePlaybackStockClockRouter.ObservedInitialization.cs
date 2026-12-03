@@ -6,6 +6,9 @@ namespace RizToolbox.Adapter.Gameplay;
 
 internal sealed partial class NativePlaybackStockClockRouter
 {
+    internal const string MissingObservedStartReason =
+        "No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.";
+
     private ObservedInitialization? _observedInitialization;
     private readonly List<ObservedInitialization> _retainedObservedInitializers = new();
 
@@ -113,8 +116,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                     if (!diagnostic.MatchesPendingProgress(_host.Progress))
                     {
                         _missingMatchingStart = true;
-                        throw new GameplayStateException(ErrorCode.OperationUnsupported,
-                            "No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.");
+                        throw new GameplayStateException(ErrorCode.OperationUnsupported, MissingObservedStartReason);
                     }
                     _completion = _host.TryCaptureCompletedInitializer(_owner._group);
                     if (_completion is null) return false;
