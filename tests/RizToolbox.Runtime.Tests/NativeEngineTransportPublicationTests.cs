@@ -48,9 +48,16 @@ internal static class NativeEngineTransportPublicationTests
     private static void SnapshotComparesAllBytes()
     {
         var raw = Header(); var first = NativeEngineTransportPublication.Decode(raw);
+        Check(first.MatchesBytes(raw), "The exact raw V5 record differs.");
         raw[^1] = 1; var last = NativeEngineTransportPublication.Decode(raw);
-        Check(!first.SameBytes(last), "The final publication byte was omitted from immutable comparison.");
-        Check(first.SameBytes(NativeEngineTransportPublication.Decode(first.CopyBytes())), "An exact owned copy differs.");
+        Check(!first.MatchesBytes(raw) && !first.MatchesBytes(raw.AsSpan(0, raw.Length - 1)),
+            "Raw reread matched a changed or incomplete record.");
+        raw[^1] = 0;
+        raw[0] = 4;
+        Check(!first.MatchesBytes(raw), "Raw reread matched an invalid schema version.");
+        raw[0] = 5;
+        Check(first.MatchesBytes(raw), "Raw comparison retained the previous scratch contents.");
+        Check(first.MatchesBytes(first.CopyBytes()), "An exact owned copy differs.");
         Check(first.IsZeroRange(raw.Length - 1, 1) && !last.IsZeroRange(raw.Length - 1, 1), "Unused tail validation cannot observe nonzero capacity.");
         Throws<UnsupportedSignatureException>(() => NativeEngineTransportPublication.Decode(raw.AsSpan(0, raw.Length - 1)));
     }
