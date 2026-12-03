@@ -49,6 +49,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
     private readonly NodeEntryNative _nodeEntry, _schedulerEntry, _waitEntry;
     private readonly EntryNative _inlineEntry, _rowEntry, _phaseEntry;
     private readonly NativeEngineTransportPublication _publication;
+    private byte[]? _publicationReadScratch;
     private readonly NativeEngineTransportPublicationV5 _wire;
     private readonly List<Function>[] _sourceFunctions = new List<Function>[13];
     private readonly Function[] _originalFunctions = new Function[13];
@@ -135,7 +136,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
         _inlineEntry = Export<EntryNative>(_modules[1], "RizEngineNodeContext_GetInlineEntry");
         _rowEntry = Export<EntryNative>(_modules[1], "RizEngineSchedulerContext_GetDrainRowEntry");
         _phaseEntry = Export<EntryNative>(_modules[1], "RizEngineWaitContext_GetPhaseEntry");
-        VerifyAbi(); _publication = Read(); _wire = _publication.CopyWire(); VerifyShape();
+        VerifyAbi(); _publication = ReadInitialPublication(); _wire = _publication.CopyWire(); VerifyShape();
         for (var i = 0; i < 13; ++i)
         {
             var fact = NativeEngineTransportFixedFacts.Function(i);
@@ -170,9 +171,25 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
             throw new UnsupportedSignatureException("The already-loaded V5 export differs from its independent file-backed EAT.");
         Memory(pointer, 1, module.Handle, 0x20); return Marshal.GetDelegateForFunctionPointer<T>(pointer);
     }
-    private NativeEngineTransportPublication Read()
+    private NativeEngineTransportPublication ReadInitialPublication()
     {
         var bytes = new byte[NativeEngineTransportPublicationLayout.ByteSize];
+        ReadPublicationBytes(bytes);
+        return NativeEngineTransportPublication.Decode(bytes);
+    }
+
+    // The caller holds the publication gate. Only the initial read owns a
+    // decoded record. Subsequent reads must match every byte of that record.
+    private bool ReadMatchesPublication()
+    {
+        var bytes = _publicationReadScratch ??= new byte[NativeEngineTransportPublicationLayout.ByteSize];
+        ReadPublicationBytes(bytes);
+        return _publication.MatchesBytes(bytes);
+    }
+
+    private void ReadPublicationBytes(byte[] bytes)
+    {
+        Array.Clear(bytes, 0, bytes.Length);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes, 5); BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), checked((uint)bytes.Length));
         BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(16), NativeEngineTransportPublicationLayout.Magic);
         var buffer = Marshal.AllocHGlobal(bytes.Length);
@@ -180,7 +197,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
         {
             Marshal.Copy(bytes, 0, buffer, bytes.Length);
             if (RetryBusy(() => _read(buffer)) != 0) throw new UnsupportedSignatureException("The actual V5 publication is invalid, busy or unavailable.");
-            Marshal.Copy(buffer, bytes, 0, bytes.Length); return NativeEngineTransportPublication.Decode(bytes);
+            Marshal.Copy(buffer, bytes, 0, bytes.Length);
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
@@ -208,11 +225,9 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
                     return;
                 }
                 foreach (var module in _modules) module.VerifyCurrent();
-                var before = Read();
-                if (!before.SameBytes(_publication) || RetryBusy(() => _verify()) != 0)
+                if (!ReadMatchesPublication() || RetryBusy(() => _verify()) != 0)
                     throw new UnsupportedSignatureException("V5 native Verify did not confirm the same retained publication.");
-                var after = Read();
-                if (!after.SameBytes(before) || !after.SameBytes(_publication))
+                if (!ReadMatchesPublication())
                     throw new UnsupportedSignatureException("The full V5 publication changed across native read-only verification.");
                 VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage(); VerifySitesAndResources(); VerifyRuntimeFunctions();
                 VerifyFamilies(out _);

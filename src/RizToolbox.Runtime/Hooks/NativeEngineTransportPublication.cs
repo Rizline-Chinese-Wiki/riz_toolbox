@@ -24,8 +24,7 @@ internal sealed class NativeEngineTransportPublication
         finally { Marshal.FreeHGlobal(buffer); }
     }
     internal byte[] CopyBytes() => _bytes.ToArray();
-    internal bool SameBytes(NativeEngineTransportPublication other)
-        => other is not null && _bytes.AsSpan().SequenceEqual(other._bytes);
+    internal bool MatchesBytes(ReadOnlySpan<byte> bytes) => _bytes.AsSpan().SequenceEqual(bytes);
     internal bool IsZeroRange(int offset, int bytes)
     {
         if (offset < 0 || bytes < 0 || offset > _bytes.Length - bytes) return false;

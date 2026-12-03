@@ -100,7 +100,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             VerifyActivityPublication();
             return;
         }
-        if (Unknown || !Read().SameBytes(_publication))
+        if (Unknown || !ReadMatchesPublication())
             throw new UnsupportedSignatureException("The live V5 publication changed inside a verified operation.");
         foreach (var module in _modules) module.VerifyCurrent();
         VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage();
