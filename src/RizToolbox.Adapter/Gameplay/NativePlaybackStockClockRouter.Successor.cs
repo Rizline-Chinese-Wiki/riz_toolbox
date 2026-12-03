@@ -268,6 +268,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                     "The ended source needs a different host-issued run or a completed actual Start before it can be replaced.");
             return current;
         }
+        if (WaitsForFirstReadback(run)) return null;
         return PreparePausedClock(callProfile);
     }
 

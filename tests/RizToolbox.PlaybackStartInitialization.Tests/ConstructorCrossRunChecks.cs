@@ -36,6 +36,7 @@ internal static partial class StartChecks
                 var nextRun = native.State.CapturePlaybackRun(next.Information, next.Controller);
                 Check(native.Api.GameplayPlayer != oldPlayer && native.Api.GameplaySource != oldSource && next.RunId != native.Binding.RunId,
                     "Cross-run did not allocate and associate an independent actual native graph.");
+                Check(!native.Router.WaitsForFirstReadback(nextRun), "An unfinished handoff must stay on the full admission path.");
                 Refuse(() => Copy(handoff).TryAdmit(nextRun, next, native.Api.GameplayPause.ToInt64()), "A copied handoff claimed the successor watch.");
                 Check(handoff.TryAdmit(nextRun, next, native.Api.GameplayPause.ToInt64()), "Actual joint cross-run source-open failed: " + native.Router.LastFailure);
                 var successor = Private<NativePlaybackStockRootedSource>(native.Router, "_source");
@@ -49,7 +50,26 @@ internal static partial class StartChecks
                 Check(oldClock.Capture().Phase == NativePlaybackPhase.Withdrawn && !sdk.Provider.Probe().Supported,
                     "Cross-run source-open revived old Clock or skipped its new Pause baseline.");
                 Refuse(() => native.Router.PreparePausedClock(), "Cross-run admitted a Clock without actual successor Pause.");
+                native.Router.PumpCompleted();
+                var waitingAudits = native.Group.ReadOperationDiagnostics();
+                var waitingDspReads = native.Api.RootedDspReads;
+                var waitingPitchReads = native.Api.RootedPitchReads;
+                for (var tick = 0; tick < 7; ++tick)
+                {
+                    native.Router.PumpCompleted();
+                    Check(native.Router.WaitsForFirstReadback(nextRun),
+                        "The admitted successor without its own Pause should defer first Clock preparation.");
+                }
+                var afterWaiting = native.Group.ReadOperationDiagnostics();
+                Check(afterWaiting.FullAudits == waitingAudits.FullAudits
+                    && afterWaiting.FullImageAudits == waitingAudits.FullImageAudits
+                    && native.Api.RootedDspReads == waitingDspReads && native.Api.RootedPitchReads == waitingPitchReads
+                    && !native.Group.GetTimeLease.ReadCurrent().Active && !sdk.Provider.Probe().Supported,
+                    "Waiting for a successor Pause repeated a full audit or exposed a Clock or control.");
                 Marshal.WriteInt32(native.Api.GameplaySource, 48, 1); native.Stock(NativePlaybackSourceRole.Pause);
+                native.Router.PumpCompleted();
+                Check(!native.Router.WaitsForFirstReadback(nextRun),
+                    "The actual successor Pause must wake the complete first Clock preparation.");
                 native.Session = native.Router.PreparePausedClock(); Check(native.Session.TryArm(), "Successor constructor watch did not arm.");
                 native.Clock = native.Session.Clock;
                 native.SynchronizePausedFixtureProgress();

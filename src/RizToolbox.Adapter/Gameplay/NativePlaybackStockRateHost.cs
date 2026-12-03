@@ -184,8 +184,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     return;
                 }
             }
-            if (_route is not null && _session is null && _logicalHost is null
-                && Stage == NativePlaybackStockHostStage.WaitingForPause)
+            if (_route is not null && Stage == NativePlaybackStockHostStage.WaitingForPause)
             {
                 // Empty initial waiting is dispatch, never source admission.
                 // Keep actual native faults and completion/drain duties moving;
@@ -197,7 +196,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 GameEventState.PlaybackRunAssociation? currentRun;
                 try { currentRun = _state.CaptureCurrentPlaybackRun(); }
                 catch (GameplayStateException error) when (error.Code == ErrorCode.NotReady) { currentRun = null; }
-                if (ReferenceEquals(currentRun, _run) && currentRun is not null && _route.WaitsForFirstReadback(currentRun))
+                if (currentRun is not null && _route.WaitsForFirstReadback(currentRun))
                     return;
             }
             if (_route is { } idleRoute
@@ -328,11 +327,14 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 _run = observed;
                 if (_session is null)
                 {
-                    _transitionError = new(ErrorCode.NotReady, "Preparing the next song's playback source.");
-                    SetStage(NativePlaybackStockHostStage.TransferringSource, _transitionError.Message);
+                    var waiting = _route.WaitsForFirstReadback(observed);
+                    _transitionError = new(ErrorCode.NotReady, waiting
+                        ? "Waiting for the first completed playback clock baseline." : "Preparing the next song's playback source.");
+                    SetStage(waiting ? NativePlaybackStockHostStage.WaitingForPause : NativePlaybackStockHostStage.TransferringSource,
+                        _transitionError.Message);
                     return;
                 }
-                if (_logicalHost is null)
+                if (_logicalHost is null || !_session.ReadyForRateHost(_route))
                 {
                     // Session preparation already verified the exact completed Pause.
                     // The next maintenance call owns the independent native arm.
@@ -342,12 +344,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     _transitionError = new(ErrorCode.NotReady, Detail);
                     ReportFirstPauseTiming("prepare", started);
                     return;
-                }
-                if (!_session.ReadyForRateHost(_route))
-                {
-                    SetStage(NativePlaybackStockHostStage.PreparingClock, "Preparing the paused song's playback clock.");
-                    _transitionError = new(ErrorCode.NotReady, Detail);
-                    if (!_session.TryArm()) return;
                 }
                 PublishFormalRateHost(_route, _session);
             }
