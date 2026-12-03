@@ -453,7 +453,7 @@ var checks = new (string Name, Action Run)[]
         GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); Check(weak.IsAlive); Equal(new IntPtr(1), root.Target); root.Dispose();
     })
 };
-checks = checks.Concat(ArrayWindowRegression.Cases).Concat(ExactConstructionRegression.Cases)
+checks = checks.Concat(PlaybackRangeComparisonChecks.Cases).Concat(ArrayWindowRegression.Cases).Concat(ExactConstructionRegression.Cases)
     .Concat(ExactFieldWriteRegression.Cases).Concat(ArgumentThreadCleanupRegression.Cases).Concat(StaticMetadataRegression.Cases)
     .Concat(SingleArrayPublicationRegression.Cases).Concat(Vector3ArrayPublicationRegression.Cases).Concat(Vector3BufferRegression.Cases).Concat(ListenerMetadataRegression.LineSetPositionsCases).Concat(NativePublicationRegression.Cases).Concat(VoidPublicationRegression.Cases)
     .Concat(GuardedFieldPublicationRegression.Cases)

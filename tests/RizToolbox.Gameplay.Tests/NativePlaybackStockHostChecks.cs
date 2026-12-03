@@ -24,6 +24,7 @@ internal static class NativePlaybackStockHostChecks
         ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals),
         ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason),
         ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence),
+        ("LevelControl.Start retries an unloaded destination only once in the same open graph before Progress.Start", LevelStartDestinationRetry),
         ("Destination completion requires the expected clip and the same actual initializer and SetClip child", DestinationCompletion)
     };
 
@@ -313,6 +314,85 @@ internal static class NativePlaybackStockHostChecks
         }
         finally { capture.Release(); }
         Check(native.ActiveRoots == baselineRoots, "The correlated destination did not release its three roots.");
+    }
+
+    private static void LevelStartDestinationRetry()
+    {
+        using var native = new FakeNative();
+        native.ConfigureGameplay();
+        var (receiver, level, information, progress) = native.CreateLevelStartEvidenceGraph();
+        var state = new GameEventState();
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Scene("Level");
+        state.Controller(11, true, false, "prior-chart", 13);
+        var prior = state.CaptureCurrentPlaybackRun();
+        var ready = new NativePlaybackStockSourceHub.DestinationStartInformation
+        { Status = NativePlaybackStockSourceHub.DestinationStartStatus.Watching };
+        var late = ready;
+        late.Count = 1; // A pending state0 entry is already too late.
+        late.Enumerator = 1;
+        var invalid = ready;
+        invalid.Status = NativePlaybackStockSourceHub.DestinationStartStatus.Invalid;
+        invalid.Reason = NativePlaybackStockSourceHub.DestinationStartReason.Identity;
+        Func<NativePlaybackStockSourceHub.DestinationStartInformation?> noRead
+            = () => throw new InvalidOperationException("A rejected retry read the passive watch.");
+
+        WithCarrier(carrier =>
+        {
+            carrier.RememberUnloadedDestination(NativePlaybackDestinationClip.MissingReference.AudioClipObject);
+            Check(!carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _), "Entry alone allowed a retry.");
+            Check(carrier.TryRetainForObservation(), "The exact returned carrier was not retained.");
+            Check(carrier.TryTakeDestinationRetry(() => true, () => ready, out var missing, out _)
+                && missing == NativePlaybackDestinationClip.MissingReference.AudioClipObject,
+                "The normal return did not admit its one unloaded destination retry.");
+            Check(carrier.DestinationRetryWindowOpen(ready) && !carrier.DestinationRetryWindowOpen(late),
+                "Progress.Start after the first watch read did not close the final registration check.");
+            carrier.RememberUnloadedDestination(NativePlaybackDestinationClip.MissingReference.AudioClipObject);
+            Check(!carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _), "The same carrier admitted a second retry.");
+        });
+        WithCarrier(carrier =>
+        {
+            Check(carrier.TryRetainForObservation()
+                && !carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _), "A non-null failure admitted a retry.");
+        });
+        Refuse("superseded invocation or retired route", () => false, noRead);
+        Refuse("watch has already entered state0", () => true, () => late);
+        Refuse("watch invalid with zero entries", () => true, () => invalid);
+        Refuse("watch missing", () => true, () => null);
+        Refuse("expired graph", () => true, noRead, () => native.SetGameplayField("info.over", true));
+        native.SetGameplayField("info.over", false);
+        Refuse("crashed graph", () => true, noRead, () => native.SetGameplayField("info.crashed", true));
+        native.SetGameplayField("info.crashed", false);
+        Refuse("different graph", () => true, noRead, () => native.SetGameplayField("progress.info", new IntPtr(17)));
+        native.SetGameplayField("progress.info", native.GameplayInformation);
+        WithCarrier(carrier =>
+        {
+            MarkReturned(carrier);
+            Check(!Task.Run(() => carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _)).GetAwaiter().GetResult(),
+                "A foreign thread admitted a retry.");
+            carrier.Release();
+            Check(!carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _), "A disposed carrier admitted a retry.");
+        });
+
+        void Refuse(string mode, Func<bool> current, Func<NativePlaybackStockSourceHub.DestinationStartInformation?> read, Action? afterReturn = null)
+            => WithCarrier(carrier =>
+            {
+                MarkReturned(carrier);
+                afterReturn?.Invoke();
+                Check(!carrier.TryTakeDestinationRetry(current, read, out _, out _), $"Unexpected retry with {mode}.");
+                Check(!carrier.TryTakeDestinationRetry(() => true, noRead, out _, out _), $"Repeated retry with {mode}.");
+            });
+        void WithCarrier(Action<NativePlaybackStockRateHost.LevelStartEvidence> check)
+        {
+            var carrier = NativePlaybackStockRateHost.LevelStartEvidence.Capture(native.GameplayApi, receiver, level, information, progress, prior);
+            try { check(carrier); }
+            finally { carrier.Release(); }
+        }
+        static void MarkReturned(NativePlaybackStockRateHost.LevelStartEvidence carrier)
+        {
+            carrier.RememberUnloadedDestination(NativePlaybackDestinationClip.MissingReference.ProgressClip);
+            Check(carrier.TryRetainForObservation(), "The exact returned carrier was not retained.");
+        }
     }
 
     private static void DestinationCompletion()

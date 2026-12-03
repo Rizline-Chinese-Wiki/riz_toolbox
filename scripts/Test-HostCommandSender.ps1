@@ -23,7 +23,11 @@ function Pass-Scenario([string]$Name) {
 function Write-Snapshot([string]$Path, [hashtable]$Value) {
     $temporary = "$Path.fixture.tmp"
     [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 5 -Compress))
-    [IO.File]::Move($temporary, $Path, $true)
+    if ([IO.File]::Exists($Path)) {
+        [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+    } else {
+        [IO.File]::Move($temporary, $Path)
+    }
 }
 
 function New-Status($Version, $SessionId, [bool]$Stopped = $false) {
@@ -141,6 +145,17 @@ function Assert-BatchReceipt($Result, $Command) {
 
 $active = New-Status 1 $session
 try {
+    $mailbox = New-Mailbox 'snapshot-replace' $active
+    $existing = [IO.File]::Open($mailbox.Status, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
+    $reader = [IO.StreamReader]::new($existing)
+    try {
+        Write-Snapshot $mailbox.Status (New-Status 1 $nextSession)
+        $old = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable
+        $new = Get-Content -LiteralPath $mailbox.Status -Raw | ConvertFrom-Json -AsHashtable
+        Assert-Check ($old.diagnostics.SessionId -ceq $session -and $new.diagnostics.SessionId -ceq $nextSession) 'Replacing a shared snapshot did not preserve both complete versions.'
+    } finally { $reader.Dispose() }
+    Pass-Scenario 'replaced a snapshot while an existing delete-sharing reader retained the old version'
+
     $mailbox = New-Mailbox 'legacy'
     $legacy = & $sender -GameDirectory $mailbox.Game -Action enable -PluginId fixture.chart
     $command = Get-Content -LiteralPath $mailbox.Command -Raw | ConvertFrom-Json -AsHashtable

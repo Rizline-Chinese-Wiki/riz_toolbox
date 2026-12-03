@@ -18,6 +18,7 @@ internal static class CommandMailboxChecks
         ("directed commands ignore older sessions and bind a reused ID to the new session", DirectedSessionReceipts),
         ("language receipts reflect selection, validation and a failing callback", LanguageReceipts),
         ("status and shutdown receipts follow the actual status write and never sign a failed stop", StatusWriteOrdering),
+        ("status and receipt replacement preserve already-open delete-sharing snapshots", ReplaceOpenSnapshots),
         ("a blocked receipt file does not replay an already dispatched command", ReceiptWriteFailure)
     };
 
@@ -304,6 +305,28 @@ internal static class CommandMailboxChecks
         Equal("ordered-stop", ReadFile(files.Result).GetProperty("commandId").GetString());
     }
 
+    private static void ReplaceOpenSnapshots()
+    {
+        using var files = new MailboxFiles();
+        using var host = new CommandHost(files.Activation);
+        files.WriteCommand("before-open-snapshot", "status");
+        var first = host.Result("before-open-snapshot", "status", "succeeded");
+        const FileShare share = FileShare.ReadWrite | FileShare.Delete;
+        using var previousStatus = File.Open(files.Status, FileMode.Open, FileAccess.Read, share);
+        using var previousReceipt = File.Open(files.Result, FileMode.Open, FileAccess.Read, share);
+
+        files.WriteCommand("replace-open-snapshot", "status", expectedSessionId: host.SessionId);
+        var second = host.Result("replace-open-snapshot", "status", "succeeded");
+        CheckPublishedStatus(files.Status, second, host.SessionId, stopped: false);
+        Check(second.GetProperty("statusRevision").GetInt64() > first.GetProperty("statusRevision").GetInt64(),
+            "The status revision did not advance while a sender still held the previous version.");
+        using var oldReceipt = JsonDocument.Parse(previousReceipt);
+        using var oldStatus = JsonDocument.Parse(previousStatus);
+        Equal("before-open-snapshot", oldReceipt.RootElement.GetProperty("commandId").GetString());
+        Check(oldStatus.RootElement.GetProperty("revision").GetInt64() < second.GetProperty("statusRevision").GetInt64(),
+            "Replacing status changed what the existing reader could observe.");
+    }
+
     private static void ReceiptWriteFailure()
     {
         using var files = new MailboxFiles();
@@ -373,8 +396,9 @@ internal static class CommandMailboxChecks
         JsonElement result = default;
         Check(PumpUntil(pump, () =>
         {
-            if (!File.Exists(path)) return false;
-            var current = ReadFile(path);
+            JsonElement current;
+            try { current = ReadFile(path); }
+            catch (FileNotFoundException) { return false; }
             if (current.GetProperty("sessionId").GetString() != session || current.GetProperty("commandId").GetString() != id)
                 return false;
             result = current;
