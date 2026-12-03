@@ -79,8 +79,32 @@ internal static partial class SourceGroupChecks
             Check(measurements.All(value => value.GroupAudits == 3), "Every source needs fresh frame, post-reserve and post-Prepare group audits.");
             Check(measurements.All(value => value.FullImageAudits <= 55),
                 $"The source evidence must reuse each pure image audit. Maximum observed per role: {measurements.Max(value => value.FullImageAudits)}.");
-            PlaybackSourceGroupLease? lease = null;
-            while (lease is null) lease = pending.CommitNext();
+            var nativeRoles = new[] { NativePlaybackSourceRole.LowerSetPitch, NativePlaybackSourceRole.EngineSetPitch,
+                NativePlaybackSourceRole.LowerSetTime };
+            var nativeCommits = new List<SourcePreparationAudit>();
+            PlaybackSourceGroupLease? lease;
+            do
+            {
+                var committedBefore = broker.ReadActualPlaybackDobbyCallCounts().Committed;
+                var before = ReadGeneration();
+                var images = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+                lease = pending.CommitNext();
+                var committedNow = broker.ReadActualPlaybackDobbyCallCounts().Committed;
+                if (lease is null)
+                    Check(committedNow == committedBefore + 1 && !group.IsActive
+                        && !group.SourceOwner(NativePlaybackSourceRole.SetPitch).IsCommitted
+                        && !group.SourceOwner(NativePlaybackSourceRole.SetTime).IsCommitted,
+                        "An intermediate commit must publish exactly one dormant member with both public wrappers pristine.");
+                var nativeIndex = nativeCommits.Count;
+                if (nativeIndex < nativeRoles.Length && group.SourceOwner(nativeRoles[nativeIndex]).IsCommitted)
+                {
+                    Check(lease is null && nativeRoles.Skip(nativeIndex + 1).All(role => !group.SourceOwner(role).IsCommitted),
+                        "Native family members must commit in their original order on separate dormant steps.");
+                    nativeCommits.Add(new(nativeRoles[nativeIndex].ToString(), ReadGeneration() - before,
+                        NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images));
+                }
+            } while (lease is null);
+            Check(nativeCommits.Count == nativeRoles.Length, "Every native-family commit must finish before the final wrapper/arm frame.");
             using (lease)
             {
                 Check(lease.IsActive && lease.GetTimeLease.IsActive && !lease.ProductionAdmission
@@ -89,7 +113,7 @@ internal static partial class SourceGroupChecks
             }
             Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks,
                 sourceSteps = measurements.Count, fullImageAudits = measurements.Sum(value => value.FullImageAudits), measurements,
-                actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
+                nativeCommits, actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
             return 0;
         }
 
