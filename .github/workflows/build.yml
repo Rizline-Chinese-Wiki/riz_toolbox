@@ -35,6 +35,10 @@ jobs:
       - name: Check command-line diagnostics
         run: python -B -m unittest discover -s scripts/diagnostics -p "test_*.py"
 
+      - name: Check retained-file SHA and Windows file-sharing behavior
+        shell: pwsh
+        run: ./scripts/Test-EngineTransportSha256.ps1
+
       - name: Check probe mailbox and first-ready Pause
         run: dotnet run --project tests/RizToolbox.ProbeControl.Tests -c Release
 

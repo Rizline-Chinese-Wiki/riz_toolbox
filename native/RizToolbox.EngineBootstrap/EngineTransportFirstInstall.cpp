@@ -46,6 +46,8 @@ R::Plan relayPlan{};
 K::Request familyRequest{};K::Receipt familyReceipt{};
 W::Receipt writeReceipt{};
 HMODULE modules[5]{};const IMAGE_NT_HEADERS64* headers[5]{};
+struct HeldDigestIdentity { HANDLE handle; FILE_ID_INFO id; };
+HeldDigestIdentity heldDigests[5]{};
 bool pinned[5]{},modulesValidated{},continuationsPrepared{},readyFrozen{};
 wchar_t paths[5][1024]{},checkPath[1024]{};
 U32 actualLookup[44]{},actualIat[44]{},actualExport[44]{};
@@ -211,6 +213,60 @@ bool HashFile(HANDLE file,U64 expected,U8* digest){LARGE_INTEGER begin,size;Zero
     for(;;){DWORD count=0;if(!ReadFile(file,fileReadBuffer,sizeof(fileReadBuffer),&count,nullptr))return false;if(!count)break;
         total+=count;if(total>expected)return false;hash.FeedFile(fileReadBuffer,count,useHardware);}hash.Finish(digest);return total==expected;}
 
+bool IdentifyHeldDigestFile(HANDLE file,HANDLE* exactHandle,FILE_ID_INFO* id)
+{
+    // Only call for the original, continuously held GENERIC_READ / FILE_SHARE_READ
+    // handle. Windows excludes existing writable mappings and write/delete opens,
+    // then excludes subsequent write/delete opens for the lifetime of this handle.
+    if(GetFileType(file)!=FILE_TYPE_DISK)return false;
+    FILE_STANDARD_INFO standard;
+    FILE_ATTRIBUTE_TAG_INFO attributes;
+    if(!GetFileInformationByHandleEx(file,FileStandardInfo,&standard,sizeof(standard))
+        ||standard.Directory||standard.DeletePending
+        ||!GetFileInformationByHandleEx(file,FileAttributeTagInfo,&attributes,sizeof(attributes))
+        ||(attributes.FileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|FILE_ATTRIBUTE_ENCRYPTED
+            |FILE_ATTRIBUTE_RECALL_ON_OPEN|FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)))return false;
+
+    // Ask Windows for the resolved handle's volume, independent of the input
+    // path or its aliases. Network shares have no Windows volume GUID name.
+    wchar_t volumePath[1024];
+    const DWORD length=GetFinalPathNameByHandleW(file,volumePath,1024,VOLUME_NAME_GUID|FILE_NAME_OPENED);
+    constexpr wchar_t volumeRootForm[]=L"\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\";
+    constexpr DWORD volumeRootLength=sizeof(volumeRootForm)/sizeof(wchar_t)-1;
+    if(length<=volumeRootLength||length>=1024||volumePath[volumeRootLength-1]!=L'\\')return false;
+    volumePath[volumeRootLength]=L'\0';
+    wchar_t filesystem[16];
+    if(GetDriveTypeW(volumePath)!=DRIVE_FIXED
+        ||!GetVolumeInformationByHandleW(file,nullptr,0,nullptr,nullptr,nullptr,filesystem,16)
+        ||filesystem[0]!=L'N'||filesystem[1]!=L'T'||filesystem[2]!=L'F'||filesystem[3]!=L'S'||filesystem[4])return false;
+
+    if(!GetFileInformationByHandleEx(file,FileIdInfo,id,sizeof(*id))||!id->VolumeSerialNumber)return false;
+    bool nonzero=false;
+    for(const auto element:id->FileId.Identifier)nonzero|=element!=0;
+    if(!nonzero)return false;
+    *exactHandle=file;
+    return true;
+}
+
+enum class HeldDigestCheck { Hash, Reuse, Changed };
+bool SameHeldDigestId(const FILE_ID_INFO& actual,const FILE_ID_INFO& expected)
+{
+    if(actual.VolumeSerialNumber!=expected.VolumeSerialNumber)return false;
+    for(unsigned i=0;i<sizeof(expected.FileId.Identifier);++i)
+        if(actual.FileId.Identifier[i]!=expected.FileId.Identifier[i])return false;
+    return true;
+}
+HeldDigestCheck CheckHeldDigestFile(HANDLE file,HANDLE opened,HANDLE exactHandle,const FILE_ID_INFO& expected)
+{
+    if(!exactHandle)return HeldDigestCheck::Hash;
+    if(file!=exactHandle)return HeldDigestCheck::Changed;
+    FILE_ID_INFO held,current;
+    if(!GetFileInformationByHandleEx(file,FileIdInfo,&held,sizeof(held))
+        ||!GetFileInformationByHandleEx(opened,FileIdInfo,&current,sizeof(current)))return HeldDigestCheck::Hash;
+    return SameHeldDigestId(held,expected)&&SameHeldDigestId(current,expected)
+        ?HeldDigestCheck::Reuse:HeldDigestCheck::Changed;
+}
+
 const IMAGE_NT_HEADERS64* ImageHeader(HMODULE module){const U64 base=Address(module);
     if(!Memory(base,sizeof(IMAGE_DOS_HEADER),base,MEM_IMAGE))return nullptr;const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
     if(dos->e_magic!=IMAGE_DOS_SIGNATURE||dos->e_lfanew<64||dos->e_lfanew>0x100000)return nullptr;
@@ -259,17 +315,24 @@ bool ValidateModule(U32 index){const auto& expected=P::Images[index];auto& row=i
     row.fileBytes=static_cast<U64>(size.QuadPart);row.fileIndex=(U64(identity.nFileIndexHigh)<<32)|identity.nFileIndexLow;row.volumeSerial=identity.dwVolumeSerialNumber;
     if((!self&&row.fileBytes!=expected.fileBytes)||!DiskHeader(file,index)||!HashFile(file,row.fileBytes,row.sha256)
         ||(!self&&!Equal(row.sha256,expected.sha256,32)))return Reject(RizEngineTransportBadHashV5,RizEngineTransportModuleObjectV5,index);
+    auto& digest=heldDigests[index];
+    (void)IdentifyHeldDigestFile(file,&digest.handle,&digest.id);
     row.flags|=2;if(!self)row.flags|=8;return Record(RizEngineTransportModuleValidatedV5,RizEngineTransportModuleObjectV5,index);
 }
-bool SameFile(U32 index){const auto& row=info.modules[index];BY_HANDLE_FILE_INFORMATION held,current;Zero(&held,sizeof(held));Zero(&current,sizeof(current));
+bool SameFile(U32 index,bool reuseDigest=false){const auto& row=info.modules[index];BY_HANDLE_FILE_INFORMATION held,current;Zero(&held,sizeof(held));Zero(&current,sizeof(current));
     const U32 length=GetModuleFileNameW(modules[index],checkPath,1024);if(!length||length>=1024||!SameWide(checkPath,paths[index]))return false;
     const HANDLE file=reinterpret_cast<HANDLE>(row.heldFile);
     if(!GetFileInformationByHandle(file,&held)||held.dwVolumeSerialNumber!=row.volumeSerial||((U64(held.nFileIndexHigh)<<32)|held.nFileIndexLow)!=row.fileIndex
         ||((U64(held.nFileSizeHigh)<<32)|held.nFileSizeLow)!=row.fileBytes||!DiskHeader(file,index))return false;
     const HANDLE opened=CreateFileW(checkPath,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(opened==INVALID_HANDLE_VALUE)return false;
     const bool same=GetFileInformationByHandle(opened,&current)&&held.dwVolumeSerialNumber==current.dwVolumeSerialNumber&&held.nFileIndexHigh==current.nFileIndexHigh
-        &&held.nFileIndexLow==current.nFileIndexLow&&held.nFileSizeHigh==current.nFileSizeHigh&&held.nFileSizeLow==current.nFileSizeLow;CloseHandle(opened);
-    U8 digest[32];return same&&HashFile(file,row.fileBytes,digest)&&Equal(digest,row.sha256,32);
+        &&held.nFileIndexLow==current.nFileIndexLow&&held.nFileSizeHigh==current.nFileSizeHigh&&held.nFileSizeLow==current.nFileSizeLow;
+    const auto& cached=heldDigests[index];
+    const auto check=same&&reuseDigest?CheckHeldDigestFile(file,opened,cached.handle,cached.id):HeldDigestCheck::Hash;
+    CloseHandle(opened);
+    if(!same||check==HeldDigestCheck::Changed)return false;
+    if(check==HeldDigestCheck::Reuse)return true;
+    U8 digest[32];return HashFile(file,row.fileBytes,digest)&&Equal(digest,row.sha256,32);
 }
 bool Pin(U32 index){HMODULE actual=nullptr;if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
     reinterpret_cast<LPCWSTR>(modules[index]),&actual)||actual!=modules[index])return false;pinned[index]=true;return true;}
@@ -701,7 +764,7 @@ bool VerifyCurrent(bool frozen){if(info.version!=5||info.byteSize!=sizeof(info)|
     if constexpr(P::Production){if(!P::ProductionFirstInstallAuthorized)return false;}
     for(U32 i=0;i<5;++i){const auto* actual=ImageHeader(modules[i]);const auto& record=info.modules[i];
         if(!actual||actual!=headers[i]||record.module!=Address(modules[i])||record.flags!=(i==0?7u:15u)
-            ||record.imageSize!=actual->OptionalHeader.SizeOfImage||record.timeDateStamp!=actual->FileHeader.TimeDateStamp||!SameFile(i)
+            ||record.imageSize!=actual->OptionalHeader.SizeOfImage||record.timeDateStamp!=actual->FileHeader.TimeDateStamp||!SameFile(i,frozen)
             ||(i!=3&&!pinned[i]))return false;}
     if(!Graph(false)||(P::Owned&&!OwnedMarker())||!Bodies(L::AllWindows)||!VerifyNear()||K::Verify(&familyRequest,&familyReceipt)!=K::Success)return false;
     for(U32 i=0;i<13;++i){const auto& row=info.typed[i];const auto& fixed=F::Functions[i];
@@ -927,6 +990,7 @@ void NativeFailure(){
 bool OutputStorage(const void* output){const U64 address=Address(output);if(!Memory(address,sizeof(info),0,0,0,true))return false;
     if(modules[0]&&headers[0]&&Overlap(address,sizeof(info),Address(modules[0]),headers[0]->OptionalHeader.SizeOfImage))return false;
     return !Overlap(address,sizeof(info),Address(&info),sizeof(info))&&!Overlap(address,sizeof(info),Address(&readySnapshot),sizeof(readySnapshot))
+        &&!Overlap(address,sizeof(info),Address(&heldDigests),sizeof(heldDigests))
         &&!Overlap(address,sizeof(info),Address(&relayPlan),sizeof(relayPlan))&&!Overlap(address,sizeof(info),Address(&familyRequest),sizeof(familyRequest))
         &&!Overlap(address,sizeof(info),Address(&familyReceipt),sizeof(familyReceipt))&&!Overlap(address,sizeof(info),Address(&writeReceipt),sizeof(writeReceipt));
 }
@@ -940,7 +1004,7 @@ extern "C" bool __cdecl RizEngineTransportValidateOwnedImage(std::uint64_t targe
     if constexpr(!P::Owned)return false;
     if(!modulesValidated||target!=Address(modules[2])||InterlockedCompareExchange(&gate,0,0)!=1
         ||InterlockedCompareExchange(&stickyUnknown,0,0)||!headers[2])return false;
-    return Memory(target,headers[2]->OptionalHeader.SizeOfHeaders,target,MEM_IMAGE)&&SameFile(2)&&OwnedMarker();
+    return Memory(target,headers[2]->OptionalHeader.SizeOfHeaders,target,MEM_IMAGE)&&SameFile(2,readyFrozen)&&OwnedMarker();
 }
 #endif
 #ifdef RIZ_ENGINE_TRANSPORT_PRODUCTION

@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$CandidateDirectory,[Parameter(Mandatory)][string]$OutputDirectory,[ValidateRange(1,60)][int]$TimeoutSeconds=60)
+param([Parameter(Mandatory)][string]$CandidateDirectory,[Parameter(Mandatory)][string]$OutputDirectory,[ValidateRange(1,60)][int]$TimeoutSeconds=60,[switch]$MappedTamper)
 $ErrorActionPreference='Stop'
 function Absolute([string]$Path){if(-not [IO.Path]::IsPathFullyQualified($Path)){throw 'Absolute paths required.'};[IO.Path]::GetFullPath($Path)}
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -23,6 +23,7 @@ try{
     $child.StartInfo.RedirectStandardOutput=$true;$child.StartInfo.RedirectStandardError=$true
     $jsonPath=Join-Path $output 'child-result.json';$rawPath=Join-Path $output 'publication.raw'
     $child.StartInfo.ArgumentList.Add($jsonPath);$child.StartInfo.ArgumentList.Add($rawPath)
+    if($MappedTamper){$child.StartInfo.ArgumentList.Add('--mapped-tamper')}
     if(-not $child.Start()){throw 'Owned cold process did not start.'};$manifest.started=$true;$manifest.pid=$child.Id
     $outTask=$child.StandardOutput.ReadToEndAsync();$errTask=$child.StandardError.ReadToEndAsync()
     if(-not $child.WaitForExit($TimeoutSeconds*1000)){$manifest.timedOut=$true;$child.Kill();$manifest.killed=$true;$child.WaitForExit()}
@@ -36,6 +37,9 @@ try{
         $value.immutable -ne $true -or $value.lastErrorPreserved -ne $true -or $value.rawPersisted -ne $true -or
         $value.gameExecuted -ne $false -or $value.originalGameCodeExecuted -ne $false -or $value.productionAdmissionVerified -ne $false -or
         (Get-Item -LiteralPath $rawPath).Length -ne 91376){throw 'Actual owned cold receipt has the wrong scope or shape.'}
+    if($MappedTamper -and (-not ($value.reusedDigestMask -band 4) -or $value.mappedTamperAttempted -ne $true -or $value.mappedTamperRejected -ne $true)){
+        throw 'Expected the target to reuse its held-file digest and quarantine a mapped source mutation.'
+    }
     foreach($row in $manifest.inputs){if((Hash $row.path) -ne $row.sha256){throw "Run input changed: $($row.path)"}}
     $manifest.inputHashesUnchanged=$true;$manifest.passed=$true
 }catch{$manifest.failure=$_.Exception.Message;throw}
