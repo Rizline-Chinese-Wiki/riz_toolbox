@@ -11,6 +11,7 @@ internal sealed partial class NativeUiInputBackend
     private const string EventDataType = "UnityEngine.EventSystems.BaseEventData";
     private const string ActionReferenceType = "UnityEngine.InputSystem.InputActionReference";
     private const string ActionType = "UnityEngine.InputSystem.InputAction";
+    private const float StockMinimumPreviewSeconds = 0.1f;
     private OfficialPlaySubmitMetadata? _officialSubmitMetadata;
 
     internal readonly record struct OfficialPlaySubmitRoute(OfficialButtonFocus Focus, OfficialPlayButtonObservation Button,
@@ -53,11 +54,15 @@ internal sealed partial class NativeUiInputBackend
                 throw new UiBackendException(ErrorCode.InternalError,
                     "The original Play submit did not return normally. Verify the game state before trying again. " + error.Message);
             }
+            if (namedChartCommand && !_api.Read<bool>(card.Target, "onPlay"))
+                throw new UiBackendException(ErrorCode.InvalidGameState,
+                    "The original Play submit returned without starting the current card's launch. The command issued Play once.");
         });
 
         OfficialPlaySubmitRoute ReadRoute(bool allowUnselected = false)
         {
             RequireOfficialInputAvailable(loop, card);
+            if (namedChartCommand) VerifyOfficialPlayPreview(card);
 
             using var currentEvents = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem",
                 _eventSystem, unity: true);
@@ -122,6 +127,41 @@ internal sealed partial class NativeUiInputBackend
         if (!namedChartCommand && !focused) throw UnavailableOfficialChart("The game's EventSystem lacks foreground focus.");
         if (!navigation) throw UnavailableOfficialChart("The stock EventSystem has disabled navigation events.");
         if (selecting) throw UnavailableOfficialChart("The stock EventSystem is changing its selection.");
+    }
+
+    private void VerifyOfficialPlayPreview(NativeRuntime.RootHandle card)
+    {
+        var metadata = _officialChartMetadata!;
+        var previewClass = C("Assembly-CSharp.dll", "", "PreviewControl");
+        var playerClass = C("Assembly-CSharp.dll", "", "AddressableAudioPlayer");
+        var musicClass = C("Assembly-CSharp.dll", "", "MusicInfo");
+        _api.RequireInstanceFieldLayout(metadata.Card, "previewControl", "PreviewControl", 0xa8);
+        _api.RequireInstanceFieldLayout(metadata.Level, "musicInfo", "MusicInfo", 0x28);
+        _api.RequireInstanceFieldLayout(previewClass, "nowAudioSource", "AddressableAudioPlayer", 0x20);
+        _api.RequireInstanceFieldLayout(previewClass, "lastMusicInfo", "MusicInfo", 0x38);
+        using var level = HoldOfficialObject(_api.Read<IntPtr>(card.Target, "level"), "selected official level");
+        _api.RequireAssignable(metadata.Level, _api.ObjectClass(level.Target));
+        using var music = HoldOfficialObject(_api.Read<IntPtr>(level.Target, "musicInfo"), "selected official music", musicClass);
+        using var preview = HoldOfficialObject(_api.Read<IntPtr>(card.Target, "previewControl"), "stock preview controller", previewClass, unity: true);
+        if (_api.Read<IntPtr>(preview.Target, "lastMusicInfo") != music.Target)
+            throw UnavailableOfficialChart("The stock preview is still switching to the selected official song.");
+        using var player = HoldOfficialObject(_api.Read<IntPtr>(preview.Target, "nowAudioSource"), "stock preview player", playerClass, unity: true);
+        var getter = StockProbeMethod(playerClass, "get_ClipLength", "System.Single", Array.Empty<string>(), 0x36b440, 0xb0,
+            "2ba84958b55161ae5282b4d5270b02bb68bd1872575985bbe718d6b16cae1fdd");
+        var seconds = _api.InvokeValueWithPublication<float>(getter, player.Target);
+        if (_api.Read<IntPtr>(card.Target, "level") != level.Target || _api.Read<IntPtr>(level.Target, "musicInfo") != music.Target
+            || _api.Read<IntPtr>(card.Target, "previewControl") != preview.Target || _api.Read<IntPtr>(preview.Target, "lastMusicInfo") != music.Target
+            || _api.Read<IntPtr>(preview.Target, "nowAudioSource") != player.Target)
+            throw UnavailableOfficialChart("The stock preview changed while checking the selected official song.");
+        RequireOfficialPlayPreviewLength(seconds);
+    }
+
+    internal static void RequireOfficialPlayPreviewLength(float seconds)
+    {
+        // PlayLevel compares against the stock float at RVA 0x17c4bb4.
+        if (!float.IsFinite(seconds) || seconds < StockMinimumPreviewSeconds)
+            throw UnavailableOfficialChart(FormattableString.Invariant(
+                $"The selected official song's preview is still loading ({seconds:G9} s, stock minimum 0.1 s)."));
     }
 
     private void RequireOfficialInputAvailable(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card)

@@ -15,7 +15,8 @@ internal static class OfficialPlayCliRegression
         ("Official Play waits for a ready stock title and the actual new MainMenu before selecting", StockTitle),
         ("Official Play refuses manual title windows and unrelated scene transitions", TitleManualGate),
         ("Official Play leaves a finished result once and waits for the next actual chart run", FinishedResult),
-        ("Official Play preserves unassociated results and refuses an unrelated successor", ForeignResult)
+        ("Official Play preserves unassociated results and refuses an unrelated successor", ForeignResult),
+        ("Official Play waits for the stock preview and never replays an unaccepted original return", StockPlayPreview)
     };
 
     private static void Normal()
@@ -163,6 +164,31 @@ internal static class OfficialPlayCliRegression
         f.EnterCommand(); f.Tick(); f.SetScene("MainMenu", 8); f.Tick(); f.Tick();
         f.ExpectActions("game.level-over.return-official-level-list");
         Check(f.Status.Stage == "refused", "Unrelated successor was accepted.");
+    }
+
+    private static void StockPlayPreview()
+    {
+        var f = new Fixture();
+        f.SetScene("LevelList", 2); f.Chart = Chart; f.Tick(); f.EnterCommand();
+        var actualSubmits = 0;
+        f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "The stock preview is still switching.", Retryable: true));
+        f.Tick(); f.Tick();
+        Check(f.Status.Stage == "waiting-stock-play" && f.Status.Error!.Contains("preview") && actualSubmits == 0,
+            "The chart arrived before the preview, but the pending reason was lost.");
+        f.Navigation = _ =>
+        {
+            ++actualSubmits;
+            return Result.Fail(new(ErrorCode.InvalidGameState, "The original Play submit returned without starting the current card's launch."));
+        };
+        f.Tick(); f.Tick(); f.Tick();
+        Check(f.Status.Stage == "refused" && actualSubmits == 1 && f.Status.RunId is null,
+            "A declined original Play was repeated or reported as a run.");
+
+        f = new Fixture();
+        f.SetScene("LevelList", 2); f.Chart = Chart; f.Tick(); f.EnterCommand(); f.Tick(); f.Tick(61); f.Tick();
+        f.ExpectActions("game.level-list.play-official-easy/" + Chart);
+        Check(f.Status.Stage == "refused" && f.Status.Error!.Contains("accepted Play"),
+            "A native acceptance without RunStarted was not distinguished from a pre-dispatch wait.");
     }
 
     private static void Check(bool condition, string message)

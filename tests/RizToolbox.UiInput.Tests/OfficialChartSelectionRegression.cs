@@ -17,6 +17,7 @@ internal static class OfficialChartSelectionRegression
         ("Official Play submit requires the one active interactable stock button already selected", SubmitTarget),
         ("Named chart commands can submit in the background when stock navigation is ready", BackgroundNamedSubmit),
         ("Official Play submit calls once only after the route and chart are revalidated", SubmitRevalidation),
+        ("Official Play probe uses the stock 0.1 second preview threshold", PreviewThreshold),
         ("Official Play compares expected chart and card identity and independently requires live focus", SubmitExpectedChart),
         ("Scoped Official Play forwards the exact observed snapshot and keeps legacy navigation", ScopedExpectedSubmit),
         ("Scoped Official Play refuses invalid, stale, worker and blocked calls before dispatch", ScopedExpectedSubmitGuards)
@@ -158,6 +159,14 @@ internal static class OfficialChartSelectionRegression
         foreach (var button in new[] { Button with { Active = false }, Button with { Interactable = false },
             Button with { Button = IntPtr.Zero } })
             Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlaySubmitButton(selected, button, null));
+    }
+
+    private static void PreviewThreshold()
+    {
+        foreach (var seconds in new[] { float.NaN, float.NegativeInfinity, -1f, 0f, MathF.BitDecrement(0.1f), float.PositiveInfinity })
+            Reject(ErrorCode.NavigationUnavailable, () => NativeUiInputBackend.RequireOfficialPlayPreviewLength(seconds));
+        NativeUiInputBackend.RequireOfficialPlayPreviewLength(0.1f);
+        NativeUiInputBackend.RequireOfficialPlayPreviewLength(12.5f);
     }
 
     private static void SubmitRevalidation()

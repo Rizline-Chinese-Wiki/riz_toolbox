@@ -123,8 +123,9 @@ internal sealed class OfficialPlayRun
         var request = _request!;
         if (state.SessionId != request.Session || now >= request.Deadline)
         {
-            Fail(state, _retryReason is null ? "The request expired before the stock run started."
-                : "The request expired. Last stock wait reason was " + _retryReason);
+            Fail(state, _submitted ? "The stock card accepted Play, but no matching RunStarted was observed before the deadline."
+                : _retryReason is not null ? "The request expired. Last stock wait reason was " + _retryReason
+                : "The request expired before the stock run started.");
             return;
         }
         if (_submitted)
