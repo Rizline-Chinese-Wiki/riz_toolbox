@@ -25,6 +25,9 @@ param(
     [ValidateNotNullOrEmpty()]
     [string]$BeforeStatusPath,
 
+    [ValidateNotNullOrEmpty()]
+    [string]$RequestPath,
+
     [double]$Value,
 
     [ValidateSet('game-seconds', 'chart-coordinates')]
@@ -168,6 +171,13 @@ function Write-RequestAtomically {
     }
 }
 
+function Write-NewEvidenceFile {
+    param([string]$Path, [byte[]]$Bytes)
+    $stream = [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    try { $stream.Write($Bytes, 0, $Bytes.Length) }
+    finally { $stream.Dispose() }
+}
+
 $actionName = $Action.ToLowerInvariant()
 $probeIdName = $ProbeId.ToLowerInvariant()
 if ($probeIdName -eq 'probe.r14.official-control' -and [string]::IsNullOrWhiteSpace($ExpectedRunId)) {
@@ -190,9 +200,15 @@ if (-not $game.PSIsContainer) { throw 'GameDirectory must be an existing directo
 $mailboxDirectory = [System.IO.Path]::Combine($game.FullName, 'BepInEx', 'RizToolbox', 'plugin-storage',
     'storage', "plugin-$probeIdName", 'data', 'runtime-module-proof')
 $statusPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-status.json')
-$requestPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-request.json')
+$mailboxRequestPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-request.json')
 $resultPath = [System.IO.Path]::Combine($mailboxDirectory, 'control-result.json')
 $lockPath = [System.IO.Path]::Combine($mailboxDirectory, 'sender.lock')
+foreach ($evidencePath in @($BeforeStatusPath, $RequestPath)) {
+    if ($evidencePath -and [IO.Path]::GetFullPath($evidencePath).StartsWith(
+        $mailboxDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Evidence files must be outside the live probe mailbox. No request was sent.'
+    }
+}
 
 if ($DelaySeconds -gt 0) { Start-Sleep -Seconds $DelaySeconds }
 $statusDeadline = [System.DateTimeOffset]::UtcNow.AddSeconds([Math]::Min($WaitSeconds, 60))
@@ -232,7 +248,7 @@ try {
         throw 'The current probe session, run or controller generation differs from the requested target. No request was sent.'
     }
 
-    $priorRequest = Read-MailboxDocument -Path $requestPath -MaximumBytes 4096
+    $priorRequest = Read-MailboxDocument -Path $mailboxRequestPath -MaximumBytes 4096
     if ($null -ne $priorRequest) {
         $previous = $priorRequest.Object
         if (-not $previous.Contains('sessionId') -or -not $previous.Contains('nonce') -or
@@ -261,12 +277,7 @@ try {
 
     $encoding = [System.Text.UTF8Encoding]::new($false)
     if ($PSBoundParameters.ContainsKey('BeforeStatusPath')) {
-        $before = [IO.FileStream]::new($BeforeStatusPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
-        try {
-            $beforeBytes = $encoding.GetBytes($currentDocument.Json)
-            $before.Write($beforeBytes, 0, $beforeBytes.Length)
-        }
-        finally { $before.Dispose() }
+        Write-NewEvidenceFile -Path $BeforeStatusPath -Bytes ($encoding.GetBytes($currentDocument.Json))
     }
 
     $nonce = [System.Guid]::NewGuid().ToString('N')
@@ -287,7 +298,10 @@ try {
     $requestJson = ConvertTo-Json -InputObject $request -Compress -Depth 5
     $requestBytes = $encoding.GetBytes($requestJson)
     if ($requestBytes.Length -gt 4096) { throw 'Request exceeds 4096 bytes; no request was sent.' }
-    Write-RequestAtomically -Directory $mailboxDirectory -Destination $requestPath -Nonce $nonce -Bytes $requestBytes
+    if ($PSBoundParameters.ContainsKey('RequestPath')) {
+        Write-NewEvidenceFile -Path $RequestPath -Bytes $requestBytes
+    }
+    Write-RequestAtomically -Directory $mailboxDirectory -Destination $mailboxRequestPath -Nonce $nonce -Bytes $requestBytes
 
     $resultDeadline = $publishedAt.AddSeconds($WaitSeconds)
     while ([System.DateTimeOffset]::UtcNow -lt $resultDeadline) {

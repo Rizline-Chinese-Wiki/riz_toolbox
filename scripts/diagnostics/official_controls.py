@@ -186,7 +186,7 @@ def check_dispatch(step, run):
     step.confirmed_value = confirmed
 
 
-def bind_dispatch(step, run, commands, probe):
+def bind_mailbox_result(step, commands, probe):
     candidates = [(row, data) for row, data in commands if data.get("nonce") == step.nonce]
     stock.require(len(candidates) == 1, "The host does not contain one mailbox result for the receipt nonce.")
     row, data = candidates[0]
@@ -198,8 +198,16 @@ def bind_dispatch(step, run, commands, probe):
         "The host mailbox result disagrees with the receipt or its completion time.",
     )
     step.mailbox_sequence = row["sequence"]
+
+
+def check_bound_dispatch(step, run):
     check_dispatch(step, run)
     step.dispatch_verified = True
+
+
+def bind_dispatch(step, run, commands, probe):
+    bind_mailbox_result(step, commands, probe)
+    check_bound_dispatch(step, run)
 
 
 def collect_timeline(args, steps, report, rows):
