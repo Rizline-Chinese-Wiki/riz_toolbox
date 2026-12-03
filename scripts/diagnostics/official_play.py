@@ -65,8 +65,8 @@ def main():
         if status.get("Stage") not in ("idle", "started", "refused"):
             raise ValueError("The probe already has a pending request.")
         scene = status.get("Scene")
-        if scene not in ("GameStart", "MainMenu", "FakeMainMenu", "LevelList"):
-            raise ValueError(f"Observed scene {scene!r}. This command starts from the stock title, main menu or official level list.")
+        if scene not in ("GameStart", "MainMenu", "FakeMainMenu", "LevelList", "LevelOver"):
+            raise ValueError(f"Observed scene {scene!r}. This command starts from the stock title, main menu, official level list or finished result.")
         activation, session = status["Activation"], status["Session"]
         nonce = uuid.uuid4().hex
         deadline = datetime.now(timezone.utc) + timedelta(seconds=args.timeout)
