@@ -115,6 +115,7 @@ internal static partial class StartChecks
     Check(after.FullAudits==before.FullAudits+1,"The ordinary successor probe repeated or skipped the full group audit.");
    }
    CheckOrdinaryBoundary(true);
+   Check(!group.HasKnownFreshBlockForDispatch(),"An open Fresh gate was classified as an interruption.");
    bool CheckUnmatchedStart(long progressIdentity)
    {
     var before=group.ReadOperationDiagnostics();
@@ -142,6 +143,7 @@ internal static partial class StartChecks
     Check(!CheckUnmatchedStart(progress.ToInt64())&&CheckUnmatchedStart(0x1234),
      "An actual matching Start must wake the full path even before the final return.");
     CheckOrdinaryBoundary(false);
+    Check(!group.HasKnownFreshBlockForDispatch(),"A generic Fresh refusal was classified as a known interruption.");
     Check(group.ReadSourceHealth() is{Known:true,Armed:true,InFlight:0},"Fresh hold changed observer Armed/physical health.");
     Reject(group.RequireFreshAdmission,"Zero in-flight yield reopened fresh capture.");
     Check(nativeTime(player,targets.GetTime.MethodInfo)==3,"Native GetTime still applied old policy during yield.");

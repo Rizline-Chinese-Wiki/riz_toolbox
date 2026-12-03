@@ -165,7 +165,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             }
             if (_route is { } idleRoute
                 && (Stage == NativePlaybackStockHostStage.WaitingForSuccessorRun
-                    || Stage == NativePlaybackStockHostStage.TransitionUnavailable && _transitionIdleHint is not null))
+                    || Stage == NativePlaybackStockHostStage.TransitionUnavailable))
             {
                 // Between songs there is no observed run to admit. Drain the
                 // native router even when the previous run had no idle hint.
@@ -196,6 +196,13 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     return;
                 }
                 _transitionIdleRun = null; _transitionIdleHint = null; _transitionIdleError = null;
+                if (idleRoute.CannotDispatchUnmatchedObservedSuccessor(idleObserved))
+                {
+                    ReportLevelStartEvidence(idleObserved);
+                    SetUnavailableTransition(idleObserved, "ordinary-admission-closed",
+                        NativePlaybackStockClockRouter.MissingObservedStartReason);
+                    return;
+                }
             }
             if (Stage == NativePlaybackStockHostStage.ReadyExperimental && _route is { } readyRoute
                 && _session is { } readySession && _logicalHost is not null)

@@ -119,9 +119,8 @@ internal sealed partial class NativePlaybackStockSourceHub
             throw new UnsupportedSignatureException("The running source owner cannot admit a fresh operation.");
         // This is the actual native source initialization/backing gate. Busy declines
         // this command without erasing pending roots or faulting the group.
-        if (Export<EnterFreshNative>("RtPlaybackSourceEnterFresh")(_owner) != 1)
+        if (ProbeFreshAdmission() != 1)
             throw new UnsupportedSignatureException("Initialization is pending; the running writer or Clock operation is unavailable.");
-        Export<LeaveFreshNative>("RtPlaybackSourceLeaveFresh")(_owner);
     }
 
     internal NativePlaybackSourceFrame ReadOperationCurrentActual(NativePlaybackStockSourceBridge channel,

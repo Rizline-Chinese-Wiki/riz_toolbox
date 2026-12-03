@@ -64,9 +64,28 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal void RequireFreshAdmission()
     {
         VerifyThread(); _image.Verify();
-        if (Export<EnterFreshNative>("RtPlaybackSourceEnterFresh")(_owner) != 1)
+        if (ProbeFreshAdmission() != 1)
             throw new UnsupportedSignatureException("Initialization is pending; fresh source capture, writer or Clock publication is unavailable.");
-        Export<LeaveFreshNative>("RtPlaybackSourceLeaveFresh")(_owner);
+    }
+
+    internal bool HasKnownFreshBlockForDispatch()
+    {
+        VerifyThread();
+        _image.VerifyOperationModule();
+        // Native 2 is a recognized backing, lower pitch or audio interruption.
+        // The full path interprets generic refusal and sticky Unknown.
+        var result = ProbeFreshAdmission();
+        _image.VerifyOperationModule();
+        return result == 2;
+    }
+
+    private int ProbeFreshAdmission()
+    {
+        // Resolve both exports before acquiring the native Fresh gate.
+        var leave = Export<LeaveFreshNative>("RtPlaybackSourceLeaveFresh");
+        var result = Export<EnterFreshNative>("RtPlaybackSourceEnterFresh")(_owner);
+        if (result == 1) leave(_owner);
+        return result;
     }
 }
 
@@ -135,6 +154,24 @@ internal sealed partial class ExactHookBroker
 
         internal NativePlaybackStockSourceHub.InitializationInformation ReadInitialization()
         { VerifyCurrent(); return _hub!.ReadInitialization(); }
+
+        internal bool HasKnownFreshBlockForDispatch()
+        {
+            VerifyOperationThread();
+            lock (_verifyGate)
+            lock (Gate)
+            {
+                VerifyOperationGroupOwnership();
+                if (_hub!.ReadOperationHealth().InFlight != 0
+                    || _getTime!.ReadTransportHealth() is not { Known: true, InFlight: 0 })
+                    return false;
+                var blocked = _hub.HasKnownFreshBlockForDispatch();
+                VerifyOperationGroupOwnership();
+                return blocked && _hub.ReadOperationHealth() is { Known: true, InFlight: 0 }
+                    && _getTime.ReadTransportHealth() is { Known: true, InFlight: 0 };
+            }
+        }
+
         internal NativePlaybackStockSourceHub.InitializationInformation ReadInitializationForDispatch()
         {
             VerifyOperationThread();
@@ -152,6 +189,12 @@ internal sealed partial class ExactHookBroker
 
 internal sealed partial class PlaybackSourceGroupLease
 {
+    internal bool HasKnownFreshBlockForDispatch()
+    {
+        VerifyOperationLease();
+        return _owner.HasKnownFreshBlockForDispatch();
+    }
+
     internal bool HasOrdinarySuccessorBoundary()
     {
         VerifyOperationLease();

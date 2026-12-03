@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using RizToolbox.Adapter;
 using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -66,11 +67,19 @@ internal static partial class StartChecks
         {
             Check(arguments.Length == 5 && Hash(arguments[1]) == PlaybackSourceGroupTargets.UnityBackingFixtureSha256
                 && mode is "unity-backing-sdk-stable" or "unity-backing-source-recover" or "unity-backing-clip-recover"
-                    or "unity-backing-source-id-recover" or "unity-backing-clip-id-recover",
+                    or "unity-backing-source-id-recover" or "unity-backing-clip-id-recover"
+                    or "unity-backing-successor-negative-dispatch",
                 "Unity backing validation requires its separately frozen twenty-member owned image and exact mode.");
             using var native = new ConstructorContext(arguments);
             Check(native.Targets.HasUnityBacking && native.Targets.HasProgressResource && native.PhysicalMemberCount == 20,
                 "The Unity-backed profile did not require the source/clip watch and complete physical source group.");
+            if (mode == "unity-backing-successor-negative-dispatch")
+            {
+                CheckUnmatchedSuccessorWithBlockedBacking(native);
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks,
+                    gameExecuted = false, productionAdmission = false }));
+                return 0;
+            }
             long journalRecorded = 0; var journalApplied = 0;
             using (var sdk = new ConstructorSdk(native))
             {
@@ -210,5 +219,49 @@ internal static partial class StartChecks
             Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = false, checks = _checks, failure = error.ToString() }));
             return 1;
         }
+    }
+
+    private static void CheckUnmatchedSuccessorWithBlockedBacking(ConstructorContext native)
+    {
+        native.Arm();
+        native.State.Scene("Menu");
+        native.State.Scene("Level");
+        native.State.SetAvailability(scenes: true, runs: true, pause: true);
+        // Reissue the observed run while the fixture keeps the same physical
+        // Progress watch, so an actual late Start can target that Progress.
+        native.State.Controller(native.Binding.Information, false, false, null, native.Api.GameplayPause.ToInt64());
+        native.State.Controller(native.Binding.Information, true, false, "negative-successor",
+            native.Binding.Controller);
+        native.Session.Withdraw("The fixture predecessor ended.");
+        var successor = native.State.CaptureCurrentPlaybackRun();
+        Check(native.Session.IsWithdrawn && native.Session.SupportsObservedSuccessors
+            && successor.RunId != native.Binding.RunId
+            && Private<GameEventState.PlaybackRunAssociation>(native.Router, "_run").WithdrawalReason is not null,
+            "The fixture did not retain its armed, withdrawn predecessor.");
+        Check(!native.Router.CannotDispatchUnmatchedObservedSuccessor(successor),
+            "An open ordinary gate incorrectly took the negative path.");
+
+        Check(native.Api.MutateUnitySource(2, 441), "The source backing did not change.");
+        Check(native.Group.HasKnownFreshBlockForDispatch(), "The changed backing did not close the exact native Fresh gate.");
+        var before = native.Group.ReadOperationDiagnostics();
+        var roots = native.Api.ActiveRoots;
+        Check(native.Router.CannotDispatchUnmatchedObservedSuccessor(successor)
+            && native.Router.CannotDispatchUnmatchedObservedSuccessor(successor),
+            "An unmatched Start and a known backing block did not defer the successor.");
+        var after = native.Group.ReadOperationDiagnostics();
+        Check(after.FullAudits == before.FullAudits && after.FullImageAudits == before.FullImageAudits
+            && native.Api.ActiveRoots == roots && !native.Router.InitializationPending,
+            "Negative dispatch audited or retained a candidate or roots.");
+
+        var start = native.Targets.ProgressStartMoveNext;
+        var enumerator = Export<CreateStart>(native.Module, "StockFixtureCreateStart")(
+            native.Api.GameplayProgress, native.Api.GameplayClip);
+        native.Api.RegisterUnityEnumerator(enumerator);
+        var invoke = Export<InvokeStart>(native.Module, "StockFixtureInvokeStart");
+        Check(invoke(start.Address, enumerator, start.MethodInfo, out var raw, out var code) == 1
+            && code == 0 && raw == 1 && native.Group.ReadInitialization() is { Phase: 2, Blocked: 1 },
+            "The real matching Start did not yield.");
+        Check(!native.Router.CannotDispatchUnmatchedObservedSuccessor(successor),
+            "A matching Start failed to wake the original full path.");
     }
 }

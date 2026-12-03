@@ -162,6 +162,50 @@ internal sealed partial class NativePlaybackStockClockRouter
         }
     }
 
+    internal bool CannotDispatchUnmatchedObservedSuccessor(GameEventState.PlaybackRunAssociation run)
+    {
+        var predecessor = _session;
+        var group = _group;
+        var previousRun = _run;
+        if (predecessor is not { IsWithdrawn: true, SupportsObservedSuccessors: true } || group is null
+            || previousRun.WithdrawalReason is null || run.RunId == previousRun.RunId || InitializationPending
+            || _handoff is not null || _resourceRetryCandidate is not null)
+            return false;
+        NativeRuntime.RootHandle? information = null;
+        NativeRuntime.RootHandle? progress = null;
+        try
+        {
+            OpenOperation();
+            run.VerifyHostCurrent();
+            information = _api.RetainExactObject(new(run.Information),
+                _api.Class("Assembly-CSharp.dll", "InLevel", "LevelInformation"));
+            progress = _api.RetainExactObject(_api.Read<IntPtr>(information.Target, "progressControl"),
+                _api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl"));
+            var destination = progress.Target;
+            if (group.ReadInitializationForDispatch().MatchesPendingProgress(destination.ToInt64())
+                || !group.HasKnownFreshBlockForDispatch())
+                return false;
+
+            // Keep this decision local to the current pump. No pending
+            // candidate is registered that could mask a later ordinary Fresh.
+            run.VerifyHostCurrent();
+            OpenOperation();
+            return ReferenceEquals(predecessor, _session) && ReferenceEquals(group, _group) && ReferenceEquals(previousRun, _run)
+                && !InitializationPending && _handoff is null && _resourceRetryCandidate is null
+                && _api.Read<IntPtr>(information.Target, "progressControl") == destination && progress.Target == destination
+                && !group.ReadInitializationForDispatch().MatchesPendingProgress(destination.ToInt64());
+        }
+        catch (Exception)
+        {
+            return false; // The complete path handles uncertain identities and diagnostics.
+        }
+        finally
+        {
+            try { progress?.Dispose(); }
+            finally { information?.Dispose(); }
+        }
+    }
+
     internal Session? GetOrPrepareObservedSession(GameEventState.PlaybackRunAssociation run,
         NativePlaybackGetTimeCallProfile? callProfile, out string dispatch)
     {
