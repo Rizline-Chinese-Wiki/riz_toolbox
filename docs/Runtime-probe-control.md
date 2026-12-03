@@ -20,6 +20,8 @@ pwsh -NoProfile -File .\scripts\Send-ProbeControl.ps1 -GameDirectory 'C:\Games\R
 
 When the optional official playback probe is enabled and the observed official song is paused, select its mailbox with `-ProbeId probe.r14.official-control`. Pass the `RunId` from the official Play receipt. `-ExpectedProbeSessionId` and `-ExpectedGeneration` can additionally bind the exact activation and controller generation. `-BeforeStatusPath` saves the status used immediately before publication in a new file.
 
+Build and enable the optional probe before opening the song. [Official control probe setup and event export](../scripts/diagnostics/official-control-probe/README.md)
+
 ```powershell
 $run = (Get-Content ./official-play-receipt.json -Raw | ConvertFrom-Json).RunId
 ./scripts/Send-ProbeControl.ps1 -GameDirectory $game -ProbeId probe.r14.official-control -ExpectedRunId $run `
