@@ -6,11 +6,19 @@
 dotnet build scripts/diagnostics/official-play-probe -c Release
 ```
 
-由测试负责人将产出的 `OfficialPlayProbe.dll` 和 `plugin.json` 作为可选测试包启用。将 `$DataRoot` 指向该运行实例的 RizToolbox 数据目录，其中包含 `config`。
+将 Release 输出的 `OfficialPlayProbe.dll` 和本目录的 `plugin.json` 放入测试实例的 `BepInEx/RizToolbox/mods/probe.stock-official-play/`，启动宿主。新装插件需要单独启用。在仓库根目录用 PowerShell 7 执行以下命令。
+
+```powershell
+$Game = 'D:\SteamLibrary\steamapps\common\Rizline'
+$DataRoot = Join-Path $Game 'BepInEx/RizToolbox'
+./scripts/Send-HostCommand.ps1 -GameDirectory $Game -Action enable -PluginId probe.stock-official-play -WaitSeconds 45
+```
+
+宿主启用后，可查询当前场景并开始测试。
 
 ```powershell
 py -3 scripts/diagnostics/official_play.py $DataRoot
-py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ --timeout 45
+py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochizuki.0.EZ --timeout 80
 ```
 
 第一条读取活跃插件的状态。`Scene` 来自宿主的实际生命周期快照，`CurrentChartId` 是选曲页或当前运行中的实读谱面，`ChartId` 是请求目标。第二条保存一份绑定当次插件激活、游戏会话和 nonce 的请求。工具在标准错误输出阶段变化，在标准输出给出最终回执。退出状态为 `0` 时，宿主实际观察到了指定官方谱面的新 `RunStarted`。`play-returned` 仅表示原版按钮处理函数返回。`2` 表示命令被拒绝、会话发生变化或规定时间内没有收到启动回执。超时后先读状态，CLI 不重发请求。
