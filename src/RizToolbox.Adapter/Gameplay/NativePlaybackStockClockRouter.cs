@@ -353,6 +353,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         if (_thread != Environment.CurrentManagedThreadId) throw new GameplayStateException(ErrorCode.WrongThread, "Dispose must retain roots until the actual owner thread can drain them.");
         VerifyRegisteredOwner();
         if (_disposed) { PumpCompleted(); return; }
+        _exhaustedDestinationStart = null;
         _session?.Withdraw("The logical stock Clock route was disposed.");
         _freshAdoption?.Close(this, "The fresh route was disposed.");
         _destinationInitialization?.RequestRetirement();

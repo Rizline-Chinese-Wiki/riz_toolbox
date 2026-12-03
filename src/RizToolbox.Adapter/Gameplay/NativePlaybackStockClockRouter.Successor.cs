@@ -211,7 +211,13 @@ internal sealed partial class NativePlaybackStockClockRouter
     {
         dispatch = "current-run";
         Open(); _noPredecessorObservedRun = null;
-        run.VerifyHostCurrent(); _group!.VerifyCurrent();
+        run.VerifyHostCurrent();
+        if (ExhaustedDestinationStartReason(run) is { } exhausted)
+        {
+            dispatch = "exhausted-destination-start";
+            throw new GameplayStateException(ErrorCode.OperationUnsupported, exhausted);
+        }
+        _group!.VerifyCurrent();
         if (_observedInitialization is { HasNoNativeReceipt: true } unconsumed && !unconsumed.MatchesRun(run))
         {
             _observedInitialization = null;

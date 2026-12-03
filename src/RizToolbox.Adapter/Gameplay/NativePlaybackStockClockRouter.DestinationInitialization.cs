@@ -132,14 +132,25 @@ internal sealed partial class NativePlaybackStockClockRouter
         internal static bool MatchesCompletion(bool resourceBound, IntPtr progress, IntPtr expectedClip,
             NativePlaybackStockSourceHub.DestinationInitializerInformation native,
             NativePlaybackStockSourceHub.InitializationInformation completed)
+            => completed.Receipt != 0 && MatchesReturnedStart(resourceBound, progress, expectedClip, native, completed);
+
+        private static bool MatchesReturnedStart(bool resourceBound, IntPtr progress, IntPtr expectedClip,
+            NativePlaybackStockSourceHub.DestinationInitializerInformation native,
+            NativePlaybackStockSourceHub.InitializationInformation completed)
             => resourceBound && progress != IntPtr.Zero && expectedClip != IntPtr.Zero && native is { Phase: 4, Reason: 0 }
-                && completed is { Phase: 4, Receipt: not 0, YieldSequence: not 0, FinalSequence: not 0, ChildToken: not 0 }
+                && completed is { Phase: 4, YieldSequence: not 0, FinalSequence: not 0, ChildToken: not 0 }
                 && native.OwnerEpoch == completed.OwnerEpoch && native.Ordinal != 0 && native.Ordinal == completed.Ordinal
                 && native.Progress == unchecked((ulong)progress.ToInt64()) && native.Progress == completed.Progress
                 && native.Enumerator != 0 && native.Enumerator == completed.Enumerator
                 && native.Source != 0 && native.Source == completed.Source
                 && native.Clip == unchecked((ulong)expectedClip.ToInt64()) && native.Clip == completed.Clip
                 && native.ChildSequence != 0 && native.ChildSequence == completed.ChildSequence;
+
+        internal bool MatchesExhaustedStart(GameEventState.PlaybackRunAssociation run,
+            NativePlaybackStockSourceHub.InitializationInformation latest)
+            => MatchesRun(run) && (!_native.IsLate || _lateClipBound)
+                && latest is { Blocked: 1, Receipt: 0 }
+                && MatchesReturnedStart(_resourceBound, _progress, _expected.Clip.Target, _native.Read(), latest);
 
         internal bool RouteBefore(NativePlaybackSourceObservation observation)
         {

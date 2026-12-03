@@ -11,6 +11,43 @@ internal sealed partial class NativePlaybackStockClockRouter
 
     private ObservedInitialization? _observedInitialization;
     private readonly List<ObservedInitialization> _retainedObservedInitializers = new();
+    private (GameEventState.PlaybackRunAssociation Run, ulong OwnerEpoch, ulong Ordinal, string Reason)?
+        _exhaustedDestinationStart;
+
+    private void RememberExhaustedDestinationStart(GameEventState.PlaybackRunAssociation run,
+        DestinationInitialization destination, string reason)
+    {
+        try
+        {
+            var latest = _group!.ReadInitializationForDispatch();
+            if (_exhaustedDestinationStart is { } prior && ReferenceEquals(prior.Run, run)
+                && prior.OwnerEpoch == latest.OwnerEpoch && prior.Ordinal == latest.Ordinal) return;
+            if (destination.MatchesExhaustedStart(run, latest))
+                _exhaustedDestinationStart = (run, latest.OwnerEpoch, latest.Ordinal, reason);
+        }
+        catch (Exception)
+        {
+            // A diagnostic failure cannot replace the original refusal or suppress a retry.
+        }
+    }
+
+    internal string? ExhaustedDestinationStartReason(GameEventState.PlaybackRunAssociation run)
+    {
+        if (_exhaustedDestinationStart is not { } exhausted) return null;
+        OpenOperation();
+        run.VerifyHostCurrent();
+        if (ReferenceEquals(exhausted.Run, run))
+        {
+            var current = _group!.ReadInitializationForDispatch();
+            // The physical owner increments this ordinal only after a real
+            // new Start. Retiring the resource/watch can change phase and
+            // receipt availability without changing the exhausted attempt.
+            if (current.OwnerEpoch != exhausted.OwnerEpoch || current.Ordinal <= exhausted.Ordinal)
+                return exhausted.Reason;
+        }
+        _exhaustedDestinationStart = null;
+        return null;
+    }
 
     private bool TryObservedInitialization(GameEventState.PlaybackRunAssociation run)
     {
@@ -183,11 +220,12 @@ internal sealed partial class NativePlaybackStockClockRouter
             { throw; }
             catch (Exception error) when (_native is null && _destination is not null)
             {
+                var reason = "The destination initializer failed before native handoff: " + error.Message;
+                _owner.RememberExhaustedDestinationStart(_run, _destination, reason);
                 _owner._observedInitialization = null;
                 _owner._retainedObservedInitializers.Add(this);
                 Dispose();
-                throw new GameplayStateException(ErrorCode.OperationUnsupported,
-                    "The destination initializer failed before native handoff: " + error.Message);
+                throw new GameplayStateException(ErrorCode.OperationUnsupported, reason);
             }
             catch (Exception error)
             {
