@@ -30,6 +30,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal string? AppearObservationFailure { get; init; }
     internal string? ExecuteObservationFailure { get; init; }
     internal string? StartEventsObservationFailure { get; init; }
+    internal bool ChildOffsetObservationUnavailable { get; init; }
     internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
     internal StockRendererCallbackInventory? CurrentCallbackInventory { get; init; }
     internal StockRendererCallbackInventoryReason? CallbackInventoryReason { get; init; }
@@ -94,6 +95,8 @@ internal static class SeekRendererTweenQueues
                         $"tweenExecuteCompletionCaller=0x{execute.ExecuteCompletionCaller:x}";
                 if (observedReturn.InlineStartEvents is { } startEvents)
                     detail += $", rendererStartEventsInlineBorrowOrdinal={startEvents.PlanBorrow.Ordinal}";
+                if (observedReturn.InlineStartEvents?.ChildOffsetCoverage is { } offset)
+                    detail += $", rendererStartTriggerNoOffsetBorrowOrdinal={offset.PlanBorrow.Ordinal}";
             }
             if (evidence.ChildReturnObservationFailure is { } returnFailure)
                 detail += ", childReturnObservationUnavailable=" + returnFailure;
@@ -108,6 +111,8 @@ internal static class SeekRendererTweenQueues
                 detail += ", rendererExecuteObservationUnavailable=" + executeFailure;
             if (evidence.StartEventsObservationFailure is not null)
                 detail += ", rendererStartEventsObservationUnavailable=AttachFailed";
+            if (evidence.ChildOffsetObservationUnavailable)
+                detail += ", rendererStartTriggerOffsetObservationUnavailable=ChannelUnavailable";
             if (evidence.CallbackInventoryReason is { } inventoryReason)
             {
                 var status = inventoryReason switch

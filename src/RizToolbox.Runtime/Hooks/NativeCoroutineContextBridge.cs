@@ -108,6 +108,18 @@ internal sealed partial class NativeCoroutineContextBridge : INativeCoroutineCon
         }
         catch (Exception error) { Fault("Coroutine statistics read failed.", error); return new(0, false); }
     }
+    internal ulong? ReadDrainedStartCallCount()
+    {
+        if (!_configured || Kind != NativeCoroutineKind.Start || Volatile.Read(ref _unknown) != 0) return null;
+        try
+        {
+            var value = new Statistics { Version = 1, Size = 0x30 };
+            return _read((uint)Kind, _slot, ref value) == 0 && value.Version == 1 && value.Size == 0x30
+                && value.InFlight == 0 && value.Entered == value.Exited && value.EnterFaults == 0 && value.ExitFaults == 0
+                ? value.Entered : null;
+        }
+        catch (Exception error) { Fault("Coroutine statistics read failed.", error); return null; }
+    }
     private void Fault(string message, Exception error)
     { Interlocked.Exchange(ref _unknown, 1); try { _log.Log(LogLevel.Error, message, error); } catch { } }
 }

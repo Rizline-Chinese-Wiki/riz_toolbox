@@ -37,6 +37,10 @@ internal sealed partial class NativeJudgementBackend
 
         window.AttachStartEventsObservation(callers, () => producer.ReadRendererTriggerCallers(module), Resolve,
             (enter, exit, fault) => broker.BindNativeVoidObservationWithActivity(invoke, enter, exit, fault));
+        if (_rendererCoroutineStart is { } start)
+            try { window.AttachChildOffsetObservation(start, () => NativeSeekRendererProfile.VerifyStockCoroutineStart(start, module)); }
+            catch (Exception) { window.ChildOffsetObservationUnavailable = true; }
+        else window.ChildOffsetObservationUnavailable = true;
 
         NativeSeekRendererBorrowWindow.StartEventRoots? Resolve(NativeRuntime.RootHandle child)
         {

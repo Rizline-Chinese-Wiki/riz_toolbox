@@ -99,7 +99,8 @@ internal sealed partial class NativeJudgementBackend
                         TweenCompletionObservationFailure = completionFailure,
                         AppearObservationFailure = sameWindow?.AppearUnavailable,
                         ExecuteObservationFailure = sameWindow?.ExecuteUnavailable,
-                        StartEventsObservationFailure = sameWindow?.StartEventsUnavailable
+                        StartEventsObservationFailure = sameWindow?.StartEventsUnavailable,
+                        ChildOffsetObservationUnavailable = sameWindow?.ChildOffsetObservationUnavailable == true
                     };
                     if (sameWindow is not null && observed?.ExecuteReturn is { } execution)
                     {

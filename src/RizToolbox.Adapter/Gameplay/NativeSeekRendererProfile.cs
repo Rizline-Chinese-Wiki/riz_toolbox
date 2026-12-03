@@ -41,6 +41,8 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     private readonly string _path;
     private readonly List<NativeMetadataMethod> _methods = new();
     private readonly List<NativeExactReadField> _fields = new();
+    private const int StockCoroutineStartRva = 0x153d380, StockCoroutineStartLength = 272;
+    private const string StockCoroutineStartHash = "e24c0c93ed499166a8e93f9b8cd76b70eb1f7a3f1ad5d9c7f738ba93a3c19be4";
     private int _checking, _faulted;
     public IntPtr ChartClass => _chart.ChartClass;
     public IntPtr ProgressClass => _chart.ProgressClass;
@@ -54,6 +56,8 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     internal IntPtr ChildReturnMethod { get; }
     internal IntPtr PoolBorrowMethod { get; }
     internal IntPtr Module => _module;
+    internal static void VerifyStockCoroutineStart(ExactHookBroker.Binding binding, IntPtr module)
+        => binding.VerifyOriginalBody(module, IntPtr.Add(module, StockCoroutineStartRva), StockCoroutineStartLength, StockCoroutineStartHash);
 
     internal NativeSeekRendererProfile(NativeRuntime api, ISeekChartNativeProfile chartProfile,
         ExactHookBroker.Binding? coroutineStart = null)
@@ -205,11 +209,11 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
                 if (body.Rva == ExactHookBroker.StockRendererAppearRva
                     && ExactHookBroker.TryVerifyRendererAppearBody(_module, AppearMethod, NoteClass))
                     continue;
-                if (body.Rva == 0x153d380 && _coroutineStart is not null)
+                if (body.Rva == StockCoroutineStartRva && _coroutineStart is not null)
                 {
                     // The actual installed Start observer proves its exact live
                     // patch and reconstructs the entire pre-install body hash.
-                    _coroutineStart.VerifyOriginalBody(_module, address, body.Length, body.Sha256);
+                    VerifyStockCoroutineStart(_coroutineStart, _module);
                     continue;
                 }
                 HookTargetValidation.VerifyExecutable(address, _module);
@@ -271,7 +275,7 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
         new("Transform.get_localScale", 0x1561780, 80, "67f3737384dcb03edc6dd36f10e77ac7fd9130187c694af8e73c1b46f45389cb"),
         new("SpriteRenderer.set_color", 0x155c010, 80, "f809f08bd003bfeabd74ab9181ce256b8e202aa1a57263029d4651dc7bd2a780"),
         new("UnityEvent.Invoke", 0x15642e0, 624, "625f2c70ab6f2aee5aef7c8aca789fc925873511c71bb14b683ec9e6e2b4e43c"),
-        new("MonoBehaviour.StartCoroutine(IEnumerator)", 0x153d380, 272, "e24c0c93ed499166a8e93f9b8cd76b70eb1f7a3f1ad5d9c7f738ba93a3c19be4"),
+        new("MonoBehaviour.StartCoroutine(IEnumerator)", StockCoroutineStartRva, StockCoroutineStartLength, StockCoroutineStartHash),
         new("Object.Instantiate(Object,Transform,Boolean)", 0x153faa0, 992, "aa3dea004bd80b799a4f41891ee09b63ec3541b60bf81bda575b0e5873b148b8"),
         new("GetItem.InstantiateSharedThunk", 0x5a92c0, 169, "c2e9723939d4b39ed8e1bf1d22bfd589bd64a671bd547f07a480b012ffbbda74"),
         new("List.ReferenceAdd", 0x33b0, 97, "a89c2219156971b73bd518871bd60d364dbb1db88ee05808942015db34addbb6"),

@@ -104,3 +104,24 @@ __declspec(dllexport) NOINLINE void __cdecl ExecuteTween(void *manager, void *tw
     else ExecuteCompletion(*(void **)(fields + 0x90), execute_invoke_method);
     if (execute_marks_over) fields[0xd8] = 1;
 }
+
+static void *volatile offset_caller;
+static volatile unsigned offset_returns;
+
+__declspec(dllexport) NOINLINE void *__cdecl ObserveStartCoroutine(void *child, void *enumerator, void *method)
+{
+    offset_caller = RETURN_ADDRESS();
+    return enumerator;
+}
+
+__declspec(dllexport) NOINLINE void *__cdecl DispatchChildOffset(void *child, void *enumerator, void *method)
+{
+    void *result = ObserveStartCoroutine(child, enumerator, method);
+    ++offset_returns;
+    return result;
+}
+
+__declspec(dllexport) void *__cdecl LastOffsetCaller(void)
+{
+    return offset_caller;
+}
