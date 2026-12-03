@@ -218,13 +218,10 @@ internal sealed partial class NativePlaybackExecutableSeal
         if (_transport is not null && transportWindows != NativeEngineTransportPublicationLayout.AllWindows)
             throw new UnsupportedSignatureException("Playback executable verification did not cover all 36 retained V5 transport windows.");
     }
-    // This pool stores only cleared scratch arrays, never verified evidence.
-    // Each exact-length lease is removed before the canonical bytes are fully
-    // copied into it. A nested or concurrent Verify therefore gets a distinct
-    // array; composition's byte[] reference identity remains local to one
-    // complete section comparison. A failed composition may leave a section
-    // object holding the array until traversal exit, so that lease is discarded
-    // without touching the old array or lending it to a nested verification.
+    // This seal's scratch arrays contain only executable image bytes. On every
+    // rental the full pinned section overwrites the buffer before composition
+    // sees it. Incomplete comparisons may retain references until traversal
+    // exit, so discard those arrays instead of returning them to the pool.
     internal sealed class ExpectedSectionBufferPool
     {
         private readonly object _gate = new();
@@ -241,7 +238,7 @@ internal sealed partial class NativePlaybackExecutableSeal
                     _idle.Remove(canonical.Length);
                     buffer = idle;
                 }
-                else buffer = new byte[canonical.Length];
+                else buffer = GC.AllocateUninitializedArray<byte>(canonical.Length);
             }
             // The entire exact section is restored before any member sees it.
             canonical.AsSpan().CopyTo(buffer);
@@ -251,7 +248,6 @@ internal sealed partial class NativePlaybackExecutableSeal
         private void Return(byte[] buffer, bool completed)
         {
             if (!completed) return;
-            Array.Clear(buffer, 0, buffer.Length);
             lock (_gate) _idle.TryAdd(buffer.Length, buffer); // one idle array per exact length
         }
 
