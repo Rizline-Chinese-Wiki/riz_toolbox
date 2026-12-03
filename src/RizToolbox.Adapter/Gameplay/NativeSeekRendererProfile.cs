@@ -113,7 +113,7 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
         Field(offset, "<>2__current", "System.Object", 0x18);
         Field(offset, "<>4__this", "InLevel.EasyPoolChild", 0x20);
         Field(offset, "index", "System.Int32", 0x28);
-        AppearMethod = Bind(NoteClass, "Appear", "System.Void", 0x3fcdc0);
+        AppearMethod = Bind(NoteClass, "Appear", "System.Void", ExactHookBroker.StockRendererAppearRva);
         DisappearMethod = Bind(NoteClass, "Disappear", "System.Void", 0x3fceb0);
         SendRendererEventMethod = Bind(NoteClass, "SendRendererEvent", "System.Void", 0x3fcf70, "System.Int32");
         PoolBorrowMethod = Bind(PoolClass, "GetItem", "InLevel.EasyPoolChild", ExactHookBroker.StockRendererPoolBorrowRva, "UnityEngine.Transform");
@@ -202,6 +202,9 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
                 if (body.Rva == ExactHookBroker.StockRendererChildReturnRva
                     && ExactHookBroker.TryVerifyRendererChildReturnBody(_module, ChildReturnMethod, ChildClass))
                     continue;
+                if (body.Rva == ExactHookBroker.StockRendererAppearRva
+                    && ExactHookBroker.TryVerifyRendererAppearBody(_module, AppearMethod, NoteClass))
+                    continue;
                 if (body.Rva == 0x153d380 && _coroutineStart is not null)
                 {
                     // The actual installed Start observer proves its exact live
@@ -239,7 +242,8 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     // generic MethodInfo identity or internal-call target closure is invented.
     internal static IReadOnlyList<Body> Bodies { get; } = Array.AsReadOnly(new Body[]
     {
-        new("NoteInformation.Appear", 0x3fcdc0, 240, "2d81789ec15171d3fe889383dc985f9c9ab23cf828da1e8692394ac2ddfa6334"),
+        new("NoteInformation.Appear", ExactHookBroker.StockRendererAppearRva,
+            ExactHookBroker.StockRendererAppearLength, ExactHookBroker.StockRendererAppearSha256),
         new("NoteInformation.Disappear", 0x3fceb0, 192, "ba8e0a2ed2e06049734477c36523af49be3c77a3d6e9ee0d80a566b70b7e40d1"),
         new("NoteInformation.SendRendererEvent", 0x3fcf70, 160, "a801199c38e7975bc74ab9c30815a74b4d7b1d7febf5ce697c17e9d79be71929"),
         new("EasyPool.GetItem", ExactHookBroker.StockRendererPoolBorrowRva,

@@ -63,3 +63,19 @@ py -3 docs/validation/stock-playback-20261128/verify-stock-drag-renderer.py (Joi
 四个 Tween 的序列化时长均为 1 秒，延迟均为零。只有 162 启用完成事件，归还监听器为 RuntimeOnly、Void。脚本默认仍检查 pool 1，传 `--pool-index 0` 检查此变体。
 
 显式 Seek 拒绝后的诊断会分别读取实际池 prefab 和实例。只有它们各自匹配所属 pool 的同 GameObject 成员、两个零延迟 trigger、按序 Play 和唯一指向自身的完成归还监听器，才选择该实例观察。已安装完成通道时，实际归还还须与当前借用序号和完成调用栈匹配。实机回执记录的是观察接线之前的冲突，三个空队列不能证明这次借用的四个 Tween 及可能的回调都已退出。Seek 继续拒绝，旧计划状态保持原样。
+
+## Appear 借用关联测量
+
+默认关闭 `Appear` 探针。对照轮不传探针参数并将环境变量保持未设置。通过 Steam 启动测量轮时，将以下参数传给游戏，参数区分大小写。
+
+```powershell
+steam.exe -applaunch 2272590 --riztoolbox-probe-renderer-appear
+```
+
+从 PowerShell 直接启动并继承当前环境的游戏进程时，也可以用环境变量启用。
+
+```powershell
+$env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE = '1'
+```
+
+使用环境变量时，测量结束后在下一次启动前运行 `Remove-Item Env:RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE -ErrorAction SilentlyContinue`。每局在建立借用观察窗口时读取设置，原有 `GetItem` 和归还观察在两种设置下均运行。用日志 `Renderer Appear observation attached` 确认首次实际挂接成功。只有已匹配的冲突计划才会在拒绝回执中增加 `rendererPlanBorrowOrdinal`、`rendererBorrowNote` 和 `rendererBorrowPlanSlot`。比较相同谱面、相同操作时点的帧耗时，并核对该序号是否等于这次归还及 Tween 完成的序号。该回执仍保留 `callbackQuiescence=Unknown` 和 Seek 拒绝。

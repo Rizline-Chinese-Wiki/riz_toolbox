@@ -84,26 +84,41 @@ internal static partial class StartChecks
         RejectChangedByte(borrowAddress, () => broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget),
             "An unknown GetItem entry passed fixed-body admission.");
         broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget);
-        using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })))
+        using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })))
         {
             Check(ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls),
                 "GetItem did not verify the complete original body after its real detour.");
-            Reject(() => broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })),
+            Reject(() => broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })),
                 "A second simultaneous primary borrow observer replaced the original.");
-            using var selected = broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { }));
+            using var selected = broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { }));
             Check(selected.Drained && broker.ReadActualPlaybackDobbyCallCounts() == (2, 2),
                 "A later selected child could not share the already observed borrow transport.");
-            Reject(() => broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })),
+            Reject(() => broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })),
                 "A second selected child exceeded the bounded sharing contract.");
             Reject(() => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, poolClass),
                 "A foreign returned class borrowed GetItem evidence.");
         }
         broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget);
-        using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _) => { })))
+        using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })))
             Check(broker.ReadActualPlaybackDobbyCallCounts() == (2, 2), "Rebinding one of the two sites repeated Dobby preparation or commit.");
         RejectChangedByte(IntPtr.Add(borrowAddress, ExactHookBroker.StockRendererPoolBorrowLength - 1),
             () => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls),
             "GetItem suffix mutation escaped complete original-body verification.");
+        var appearAddress = IntPtr.Add(module, ExactHookBroker.StockRendererAppearRva);
+        var appearMethod = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
+        Marshal.StructureToPtr(new HookTargetValidation.MethodInfo2022
+        {
+            MethodPointer = appearAddress, VirtualMethodPointer = appearAddress, Class = cls,
+            Name = Marshal.StringToHGlobalAnsi("Appear"), ReturnType = Marshal.AllocHGlobal(8), Flags = 0x81
+        }, appearMethod, false);
+        var appearTarget = new VerifiedHookTarget("framework.seek.renderer-appear", appearAddress, appearMethod, cls, ExactHookAbi.InstanceVoid);
+        Check(!ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls), "Cold Appear fabricated installed evidence.");
+        broker.EnsureRendererAppearObservationSite(module, appearTarget);
+        Check(ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls)
+            && broker.ReadActualPlaybackDobbyCallCounts() == (3, 3), "Appear did not retain its exact original and complete body.");
+        RejectChangedByte(IntPtr.Add(appearAddress, ExactHookBroker.StockRendererAppearLength - 1),
+            () => ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls),
+            "Appear suffix mutation escaped complete original-body verification.");
         Check(Hash(path) == NativeSeekRendererProfile.Fingerprint, "The stock input changed on disk.");
     }
 
@@ -198,6 +213,12 @@ internal static partial class StartChecks
         entry.Original = engine.Install(target, entry.Replacement);
         var borrow = Marshal.GetDelegateForFunctionPointer<ExactHookBroker.RendererPoolBorrowReference1>(borrowAddress);
         var configure = Export<ConfigureOwnedBorrowBoundary>(module, "ConfigureBorrowBoundary");
+        NativeSeekRendererBorrowWindow EarlyWindow() => new(fake.GameplayApi, main, broker, beginRun(), target, returns,
+            new[] { pool }, probe =>
+            {
+                entry.PoolBorrowProbe = probe;
+                return new ExactHookBroker.RendererPoolBorrowBinding(entry, probe, main);
+            });
         NativeSeekRendererReturnObservation Watch() => new(broker, main, fake.GameplayApi, returns, child, pool, poolClass,
             beginRun(), target, probe =>
             {
@@ -325,6 +346,8 @@ internal static partial class StartChecks
             Check(early.Closed && early.Released && early.Read(child, pool) is null && fake.ActiveRoots == baselineRoots,
                 "Withdrawal failed to retire the early borrow window and its exact roots.");
         }
+        state.Scene("Select");
+        CheckOwnedRendererAppear(module, fake, broker, state, EarlyWindow, pool, child, borrow, borrowMethod, invokeReturn, returnMethod);
         if (voidHelper is not null)
         {
             state.Scene("Select");
@@ -341,6 +364,110 @@ internal static partial class StartChecks
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ConfigureOwnedCompletionBody(ExactHookBroker.InstanceVoid? body);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ConfigureOwnedBorrowResult(IntPtr child);
+
+    private static void CheckOwnedRendererAppear(IntPtr module, FakeNative fake, ExactHookBroker broker, GameEventState state,
+        Func<NativeSeekRendererBorrowWindow> window, IntPtr pool, IntPtr firstChild, ExactHookBroker.RendererPoolBorrowReference1 borrow,
+        IntPtr borrowMethod, ExactHookBroker.InstanceVoid returnChild, IntPtr returnMethod)
+    {
+        var (note, noteClass, planClass, array, plans, parent, secondChild) = fake.PrepareOwnedRendererAppear(pool, firstChild);
+        var address = NativeLibrary.GetExport(module, "AppearOwned");
+        var method = new IntPtr(0x77100);
+        var target = new VerifiedHookTarget("owned.renderer-appear", address, method, noteClass, ExactHookAbi.InstanceVoid);
+        using var held = broker.Bind(target, _ => false, (_, _, _, _) => { });
+        Private<ExactHookBroker.Entry>(held, "_entry").RendererAppearObservation = true;
+        var appear = Export<ExactHookBroker.InstanceVoid>(module, "AppearOwned");
+        var configureBody = Export<ConfigureOwnedCompletionBody>(module, "ConfigureAppearBody");
+        var configureResult = Export<ConfigureOwnedBorrowResult>(module, "ConfigureBorrowResult");
+        var baselineRoots = fake.ActiveRoots;
+        var children = new[] { firstChild, secondChild };
+        const string probe = NativeSeekRendererBorrowWindow.AppearProbeVariable;
+        const string argument = NativeSeekRendererBorrowWindow.AppearProbeArgument;
+        var prior = Environment.GetEnvironmentVariable(probe);
+        try
+        {
+            Run("unset", null);
+            Run("disabled", "0");
+            Run("argument", "0", argument);
+            Run("wrong-case", null, argument.ToUpperInvariant());
+            Run("argument-suffix", null, argument + "=1");
+            Run("prepare-failure", null, argument);
+            foreach (var scenario in new[] { "exact", "wrong-parent", "swapped-store", "changed-array", "before-original" })
+                Run(scenario, "1");
+        }
+        finally { Environment.SetEnvironmentVariable(probe, prior); }
+
+        void Run(string scenario, string? optIn, params string[] arguments)
+        {
+            Environment.SetEnvironmentVariable(probe, optIn);
+            state.Scene("Select");
+            for (var slot = 0; slot < plans.Length; ++slot) fake.SetOwnedRendererPlan(plans[slot], IntPtr.Zero, false);
+            using var early = window();
+            var prepared = 0;
+            var attachExpected = optIn == "1" || scenario == "argument";
+            var attached = false;
+            try
+            {
+                attached = early.AttachRequestedAppearObservation(broker, () =>
+                {
+                    ++prepared;
+                    if (scenario == "prepare-failure") throw new UnsupportedSignatureException("Owned fixture preparation failed.");
+                    return (target, planClass);
+                }, new[] { "Rizline.exe" }.Concat(arguments).ToArray());
+            }
+            catch (UnsupportedSignatureException) when (scenario == "prepare-failure") { }
+            Check(attached == attachExpected && prepared == (attachExpected || scenario == "prepare-failure" ? 1 : 0),
+                "Probe configuration did not gate preparation and confirm actual attachment: " + scenario);
+            ExactHookBroker.InstanceVoid body = (_, _) =>
+            {
+                for (var slot = 0; slot < plans.Length; ++slot)
+                {
+                    configureResult(children[slot]);
+                    var observed = borrow(pool, scenario == "wrong-parent" && slot == 1 ? note : parent, borrowMethod);
+                    fake.SetOwnedRendererPlan(plans[slot], scenario == "swapped-store" ? children[1 - slot] : observed, true);
+                }
+            };
+            using var before = scenario == "before-original" ? broker.Bind(target, _ => true, (phase, _, _, _) =>
+            {
+                if (phase == HookPhase.Before) body(note, method);
+            }) : null;
+            configureBody(before is null ? body : null);
+            try
+            {
+                appear(note, method);
+                foreach (var child in children) returnChild(child, returnMethod);
+                if (scenario == "changed-array") fake.ReverseOwnedRendererPlans(array, plans);
+                for (var slot = 0; slot < plans.Length; ++slot)
+                {
+                    var receipt = early.Read(children[slot], pool);
+                    var expected = new SeekRendererPlanBorrow(slot + 1, note.ToInt64(), array.ToInt64(), slot,
+                        plans[slot].ToInt64(), parent.ToInt64());
+                    Check(receipt?.ReturnedBorrowOrdinal == slot + 1 && (scenario is "exact" or "argument"
+                        ? receipt.PlanBorrow == expected : receipt.PlanBorrow is null),
+                        "Appear ownership did not follow the exact same-pool siblings, original stores and parent: " + scenario);
+                }
+                if (scenario == "exact")
+                {
+                    configureResult(firstChild);
+                    borrow(pool, parent, borrowMethod);
+                    returnChild(firstChild, returnMethod);
+                    Check(early.Read(firstChild, pool) is { ReturnedBorrowOrdinal: 3, PlanBorrow: null }
+                        && early.Read(secondChild, pool)?.PlanBorrow?.Ordinal == 2,
+                        "An out-of-Appear reborrow reused prior plan authority or erased the sibling.");
+                }
+            }
+            finally
+            {
+                if (scenario == "changed-array") fake.ReverseOwnedRendererPlans(array, plans.Reverse().ToArray());
+                configureResult(IntPtr.Zero);
+                configureBody(null);
+                GC.KeepAlive(body);
+            }
+            state.Scene("Select");
+            Check(early.Released && fake.ActiveRoots == baselineRoots, "The Appear receipt leaked roots after run withdrawal.");
+        }
+    }
 
     private static void CheckOwnedRendererTweenCompletion(IntPtr module, string voidHelper, FakeNative fake, ExactHookBroker broker,
         IntPtr child, IntPtr pool, IntPtr returnMethod,
@@ -577,6 +704,74 @@ internal static partial class StartChecks
 
 sealed partial class FakeNative
 {
+    private IntPtr _ownedPlanArrayClass, _ownedPlanElementClass;
+    internal (IntPtr Note, IntPtr NoteClass, IntPtr PlanClass, IntPtr Array, IntPtr[] Plans, IntPtr Parent, IntPtr OtherChild)
+        PrepareOwnedRendererAppear(IntPtr pool, IntPtr firstChild)
+    {
+        const string planName = "InLevel.NoteInformation.NoteRenderer";
+        var noteType = AddType("InLevel.NoteInformation", 18, false, 0x80);
+        var planType = AddType(planName, 18, false, 0x40);
+        var arrayType = AddType(planName + "[]", 29, false, IntPtr.Size);
+        var parentType = AddType("UnityEngine.Transform", 18, false, 0x40);
+        _ownedPlanElementClass = ClassOf(planType);
+        _ownedPlanArrayClass = ClassOf(arrayType);
+        var note = ObjectFor(noteType, 0x80);
+        var parent = ObjectFor(parentType, 0x40);
+        var array = ObjectFor(arrayType, 0x30);
+        var plans = new[] { ObjectFor(planType, 0x40), ObjectFor(planType, 0x40) };
+        var otherChild = ObjectFor(_boxedTypes[firstChild], 0x100);
+        SetGameplayFieldForOwner("owned.return.parentPool", otherChild, pool);
+        Field("owned.appear.array", noteType, "noteRenderers", arrayType, note, array, 0x60);
+        Field("owned.appear.pool", planType, "pool", _boxedTypes[pool], plans[0], pool, 0x18);
+        Field("owned.appear.child", planType, "poolChild", _boxedTypes[firstChild], plans[0], IntPtr.Zero, 0x20);
+        Field("owned.appear.parent", planType, "poolChildTransformPlan", parentType, plans[0], parent, 0x28);
+        Field("owned.appear.active", planType, "active", Boolean, plans[0], false, 0x30);
+        foreach (var plan in plans)
+        {
+            SetGameplayFieldForOwner("owned.appear.pool", plan, pool);
+            SetGameplayFieldForOwner("owned.appear.parent", plan, parent);
+        }
+        ReverseOwnedRendererPlans(array, plans.Reverse().ToArray());
+        Add("il2cpp_class_get_rank", "Flags", nameof(OwnedRendererArrayRank));
+        Add("il2cpp_class_get_element_class", "Ptr1", nameof(OwnedRendererArrayElementClass));
+        Add("il2cpp_array_element_size", "ArrayElementSize", nameof(OwnedRendererArrayElementSize));
+        Add("il2cpp_array_object_header_size", "ReferenceArrayHeaderSize", nameof(OwnedRendererArrayHeaderSize));
+        Add("il2cpp_array_length", "ArraySize", nameof(OwnedRendererArrayLength));
+        Add("il2cpp_array_get_byte_length", "ArraySize", nameof(OwnedRendererArrayBytes));
+        Add("il2cpp_object_get_size", "ArraySize", nameof(OwnedRendererArrayObjectSize));
+        return (note, ClassOf(noteType), ClassOf(planType), array, plans, parent, otherChild);
+
+        IntPtr ObjectFor(IntPtr type, int size)
+        {
+            var value = Box(type, new byte[size]);
+            Marshal.WriteIntPtr(value, ClassOf(type));
+            return value;
+        }
+        void Field(string key, IntPtr ownerType, string name, IntPtr valueType, IntPtr owner, object value, int offset)
+        {
+            GameplayField(key, ownerType, name, valueType, owner, value);
+            _fieldMetadata[_gameplayFields[key].Field] = (name, valueType, offset);
+        }
+    }
+
+    internal void SetOwnedRendererPlan(IntPtr plan, IntPtr child, bool active)
+    {
+        SetGameplayFieldForOwner("owned.appear.child", plan, child);
+        SetGameplayFieldForOwner("owned.appear.active", plan, active);
+    }
+    internal void ReverseOwnedRendererPlans(IntPtr array, IntPtr[] original)
+    {
+        Marshal.WriteIntPtr(array, 0x20, original[1]);
+        Marshal.WriteIntPtr(array, 0x28, original[0]);
+    }
+    private uint OwnedRendererArrayRank(IntPtr cls) => cls == _ownedPlanArrayClass ? 1u : 0u;
+    private IntPtr OwnedRendererArrayElementClass(IntPtr cls) => cls == _ownedPlanArrayClass ? _ownedPlanElementClass : IntPtr.Zero;
+    private int OwnedRendererArrayElementSize(IntPtr _) => IntPtr.Size;
+    private uint OwnedRendererArrayHeaderSize() => 0x20;
+    private uint OwnedRendererArrayLength(IntPtr _) => 2;
+    private uint OwnedRendererArrayBytes(IntPtr _) => 0x10;
+    private uint OwnedRendererArrayObjectSize(IntPtr _) => 0x30;
+
     internal (IntPtr Child, IntPtr Pool, IntPtr ChildClass, IntPtr PoolClass) PrepareOwnedRendererReturnSample()
     {
         var childType = AddType("InLevel.EasyPoolChild", 18, false, 0x40);

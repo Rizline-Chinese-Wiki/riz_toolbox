@@ -18,10 +18,19 @@ internal sealed partial class ExactHookBroker
     // MOV [RSP+0x20], RBX; PUSH R14. This complete prefix is specific to the pinned GetItem entry.
     private static readonly byte[] RendererPoolBorrowMovedPrefix = { 0x48, 0x89, 0x5c, 0x24, 0x20, 0x41, 0x56 };
 
+    internal const int StockRendererAppearRva = 0x3fcdc0, StockRendererAppearLength = 240;
+    internal const string StockRendererAppearSha256 = "2d81789ec15171d3fe889383dc985f9c9ab23cf828da1e8692394ac2ddfa6334";
+    private static readonly byte[] RendererAppearMovedPrefix = { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10 };
+
     internal sealed partial class Entry
     {
         internal bool RendererObservationCommitNotStarted;
+        internal bool RendererAppearObservation;
     }
+    [ThreadStatic] private static Entry? _rendererAppearOriginal;
+    [ThreadStatic] private static int _rendererGetItemDepth;
+    internal static bool RendererAppearOwnsBorrow(VerifiedHookTarget target)
+        => _rendererGetItemDepth == 1 && _rendererAppearOriginal?.Target == target;
 
     private static bool RendererBodyHashMatches(ReadOnlySpan<byte> bytes, string hash)
         => Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase);
@@ -31,12 +40,17 @@ internal sealed partial class ExactHookBroker
         StockRendererChildReturnRva, StockRendererChildReturnLength, StockRendererChildReturnSha256, 0);
     private static readonly RendererObservationSite PoolBorrowSite = new("GetItem", ExactHookAbi.RendererPoolBorrowReference1,
         StockRendererPoolBorrowRva, StockRendererPoolBorrowLength, StockRendererPoolBorrowSha256, 1);
+    private static readonly RendererObservationSite AppearSite = new("Appear", ExactHookAbi.InstanceVoid,
+        StockRendererAppearRva, StockRendererAppearLength, StockRendererAppearSha256, 0);
 
     internal static bool TryVerifyRendererChildReturnBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
         => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, ChildReturnSite);
 
     internal static bool TryVerifyRendererPoolBorrowBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, IntPtr childClass)
         => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, childClass, PoolBorrowSite);
+
+    internal static bool TryVerifyRendererAppearBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
+        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, AppearSite);
 
     private static bool TryVerifyRendererObservationBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass,
         IntPtr returnClass, RendererObservationSite site)
@@ -67,6 +81,9 @@ internal sealed partial class ExactHookBroker
     internal void EnsureRendererPoolBorrowObservationSite(IntPtr module, VerifiedHookTarget target)
         => EnsureRendererObservationSite(module, target, PoolBorrowSite);
 
+    internal void EnsureRendererAppearObservationSite(IntPtr module, VerifiedHookTarget target)
+        => EnsureRendererObservationSite(module, target, AppearSite);
+
     private void EnsureRendererObservationSite(IntPtr module, VerifiedHookTarget target, RendererObservationSite site)
     {
         _main.VerifyAccess();
@@ -83,7 +100,8 @@ internal sealed partial class ExactHookBroker
                 site.Length, module, true, true).Bytes, site.Hash))
                 throw new UnsupportedSignatureException("The original renderer observation body differs from its fixed profile.");
 
-            var entry = new Entry { Target = target, Engine = engine, RendererObservationCommitNotStarted = true };
+            var entry = new Entry { Target = target, Engine = engine, RendererObservationCommitNotStarted = true,
+                RendererAppearObservation = site == AppearSite };
             entry.Replacement = site.Parameters == 0
                 ? new InstanceVoid((receiver, method) => InvokeVoid(entry, receiver, method))
                 : new RendererPoolBorrowReference1((receiver, parent, method) => InvokeRendererPoolBorrow(entry, receiver, parent, method));
@@ -128,7 +146,7 @@ internal sealed partial class ExactHookBroker
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate IntPtr RendererPoolBorrowReference1(IntPtr pool, IntPtr parent, IntPtr method);
 
-    internal sealed record RendererPoolBorrowProbe(Action<IntPtr, IntPtr> Enter, Action<IntPtr, IntPtr, bool> Exit);
+    internal sealed record RendererPoolBorrowProbe(Action<IntPtr, IntPtr> Enter, Action<IntPtr, IntPtr, IntPtr, bool> Exit);
 
     internal sealed partial class Entry
     {
@@ -183,6 +201,7 @@ internal sealed partial class ExactHookBroker
     {
         if (Original(entry) is not RendererPoolBorrowReference1 original) return IntPtr.Zero;
         Interlocked.Increment(ref entry.PoolBorrowInFlight);
+        ++_rendererGetItemDepth;
         var probe = Volatile.Read(ref entry.PoolBorrowProbe);
         var selected = Volatile.Read(ref entry.SelectedPoolBorrowProbe);
         var returned = false;
@@ -201,12 +220,12 @@ internal sealed partial class ExactHookBroker
         {
             try
             {
-                try { selected?.Exit(pool, child, returned); }
+                try { selected?.Exit(pool, parent, child, returned); }
                 catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
-                try { probe?.Exit(pool, child, returned); }
+                try { probe?.Exit(pool, parent, child, returned); }
                 catch { Interlocked.Exchange(ref entry.ProbeFault, 1); }
             }
-            finally { Interlocked.Decrement(ref entry.PoolBorrowInFlight); }
+            finally { --_rendererGetItemDepth; Interlocked.Decrement(ref entry.PoolBorrowInFlight); }
         }
     }
 
