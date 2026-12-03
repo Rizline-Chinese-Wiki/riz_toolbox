@@ -1,5 +1,5 @@
-// Owned Source-helper checks only. Stock/Dobby and managed Clock publication
-// have separate acceptance; this executable loads no game image or game code.
+// Owned native helper checks, optionally with the actual SingleReturn helper.
+// This executable loads no game image or game code.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cstddef>
@@ -9,6 +9,7 @@
 #include "PlaybackSourceContext.h"
 #include "../PlaybackInitialization.h"
 #include "../PlaybackLogicalHandoff.h"
+#include "../RizToolbox.SingleReturnPrototype/SingleReturnContext.h"
 extern "C" {
 void __cdecl ResourceClipLeaf(void*, void*, void*);
 void __cdecl ResourceSetClipTarget(void*, void*, void*);
@@ -105,7 +106,7 @@ using LogicalAction = std::uint32_t(__cdecl*)(void*, std::uint32_t, void*);
 using ConfigureInitialization = int(__cdecl*)(void*, void*);
 using ReadInitialization = int(__cdecl*)(void*, RizPlaybackInitializationInfoV2*);
 using BeginCapture = std::uint32_t(__cdecl*)(void*, void*, void*);
-HMODULE library{};
+HMODULE library{}, singleLibrary{};
 void* owner{}; void* gate{}; void* progressReceipt{}; void* hostReceipt{}; void* playerReceipt{};
 void* futureTicket{}; void* initializationTicket{};
 RefEntry clipEntry{}; BoolEntry playEntry{}; StartEntry startEntry{}; PitchEntry pitchEntry{};
@@ -198,8 +199,8 @@ bool Same(const RtPlaybackSourceInfo& a, const RtPlaybackSourceInfo& b) {
     return FencesSame(a, b) && a.Entered == b.Entered && a.Exited == b.Exited && a.InFlight == b.InFlight
         && a.Faults == b.Faults && a.Flags == b.Flags;
 }
-template<class T> T Symbol(const char* name) {
-    const auto value = GetProcAddress(library, name); CHECK(value != nullptr); return reinterpret_cast<T>(value);
+template<class T> T Symbol(const char* name, HMODULE module = library) {
+    const auto value = GetProcAddress(module, name); CHECK(value != nullptr); return reinterpret_cast<T>(value);
 }
 bool CallClipCatch(Progress* self, void* value, void* method) {
     __try { clipEntry(self, value, method); return false; }
@@ -781,6 +782,37 @@ void DestinationResumeLeafChecks(const char* mode, const RizPlaybackInitializati
     CHECK(capture(owner, &foreign, &selected, &reason, &writers, &calls, &resume, &leaves) != 0
         && !selected && !leaves.InitializerOrdinal);
 }
+struct SuccessorWatches { void* Player; void* Progress; void* Backing; };
+SuccessorWatches StageDestinationResumeWatches() {
+    SuccessorWatches watches{};
+    const auto stageBacking = Symbol<decltype(&RtPlaybackSourceStageUnityBackingWatch)>("RtPlaybackSourceStageUnityBackingWatch");
+    CHECK(stagePlayer(owner, &destinationPlayer, &destinationAudio, &watches.Player) == 1 && watches.Player);
+    Progress samePlayer = destination;
+    CHECK(stageProgress(owner, &samePlayer, watches.Player, &watches.Progress) == 0 && !watches.Progress);
+    CHECK(stageBacking(owner, watches.Player, &otherDestinationClip, &watches.Backing) == 0 && !watches.Backing);
+    CHECK(stageProgress(owner, &destination, watches.Player, &watches.Progress) == 1 && watches.Progress);
+    CHECK(stageBacking(owner, watches.Player, &destinationClip, &watches.Backing) == 1 && watches.Backing);
+    return watches;
+}
+void WriteClosedDestinationPitchAndDrain() {
+    DrainJournal();
+    pitchEntry(&destinationAudio, 1.0f, nullptr);
+    CHECK(frameCount == 3);
+    const unsigned writeRoles[] = {RtSourceSetPitch, RtSourceLowerSetPitch, RtSourceEngineSetPitch};
+    for (unsigned i = 0; i < frameCount; ++i) {
+        const auto& frame = frames[i];
+        CHECK(i < 3 && frame.Role == writeRoles[i]);
+        // The closed pitch wrappers only notify. The engine scope owes its
+        // physical journal exit under the same original-call boundary.
+        const bool physical = frame.Role == RtSourceEngineSetPitch;
+        RtPlaybackSourceFrame receipt{};
+        CHECK(readReceipt(owner, frame.Sequence, frame.Token, &receipt) == (physical ? 1 : 0));
+        if (physical) CHECK(receipt.Flags & RtSourcePhysicalExitedFlag);
+        CHECK(releaseReceipt(owner, frame.Sequence, frame.Token) == (physical ? 1 : 0));
+    }
+    frameCount = 0;
+    CHECK(!Health().InFlight && Health().Entered == Health().Exited);
+}
 void DestinationResumeHandoffChecks(const char* mode, void* completed, const RizPlaybackInitializationInfoV2& info) {
     using ReadCompleted = std::uint32_t(__cdecl*)(void*, void*, void*, std::uint32_t, RizPlaybackInitializationInfoV2*);
     const auto verifyPhase = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
@@ -808,31 +840,9 @@ void DestinationResumeHandoffChecks(const char* mode, void* completed, const Riz
         && cut.SchedulingSequence == info.scheduling + 2 && cut.SourceSequence == info.sourceFence);
     CHECK(verifyPhase(owner, &destination, completed, 6, &read) == 0 && read.phase == 6);
     CHECK(logicalAction(gate, 1, &clipA) == 0 && logicalAction(gate, 6, &clipA) == 0);
-    void* playerWatch{}; void* progressWatch{}; void* backingWatch{};
-    const auto stageBacking = Symbol<decltype(&RtPlaybackSourceStageUnityBackingWatch)>("RtPlaybackSourceStageUnityBackingWatch");
-    CHECK(stagePlayer(owner, &destinationPlayer, &destinationAudio, &playerWatch) == 1 && playerWatch);
-    Progress samePlayer = destination;
-    CHECK(stageProgress(owner, &samePlayer, playerWatch, &progressWatch) == 0 && !progressWatch);
-    CHECK(stageBacking(owner, playerWatch, &otherDestinationClip, &backingWatch) == 0 && !backingWatch);
-    CHECK(stageProgress(owner, &destination, playerWatch, &progressWatch) == 1 && progressWatch);
-    CHECK(stageBacking(owner, playerWatch, &destinationClip, &backingWatch) == 1 && backingWatch);
+    const auto watches = StageDestinationResumeWatches();
     if (std::strstr(mode, "phase-six-write")) {
-        DrainJournal();
-        pitchEntry(&destinationAudio, 1.0f, nullptr);
-        CHECK(frameCount == 3);
-        const unsigned writeRoles[] = {RtSourceSetPitch, RtSourceLowerSetPitch, RtSourceEngineSetPitch};
-        for (unsigned i = 0; i < frameCount; ++i) {
-            const auto& frame = frames[i];
-            CHECK(i < 3 && frame.Role == writeRoles[i]);
-            // While the logical gate is closed the pitch wrappers only notify.
-            // The engine observer still owns a physical journal receipt.
-            const bool physical = frame.Role == RtSourceEngineSetPitch;
-            RtPlaybackSourceFrame receipt{};
-            CHECK(readReceipt(owner, frame.Sequence, frame.Token, &receipt) == (physical ? 1 : 0));
-            if (physical) CHECK(receipt.Flags & RtSourcePhysicalExitedFlag);
-            CHECK(releaseReceipt(owner, frame.Sequence, frame.Token) == (physical ? 1 : 0));
-        }
-        frameCount = 0;
+        WriteClosedDestinationPitchAndDrain();
         CHECK(verifyPhase(owner, &destination, completed, 6, &read) == 6 && logicalAction(gate, 4, &clipA) == 6);
         CHECK(Initialization().phase == 6 && Initialization().blocked && commitCalls == 4);
         return;
@@ -840,11 +850,92 @@ void DestinationResumeHandoffChecks(const char* mode, void* completed, const Riz
     CHECK(logicalAction(gate, 4, &clipA) == 0 && commitCalls == 5);
     CHECK(verifyPhase(owner, &destination, completed, 7, &read) == 0 && !read.blocked);
     CHECK(Ticket(initializationTicket).Phase == 3 && !Ticket(initializationTicket).Current);
-    CHECK(PlayerWatch(playerWatch).Active && ProgressWatch(progressWatch).Active);
+    CHECK(PlayerWatch(watches.Player).Active && ProgressWatch(watches.Progress).Active);
     if (std::strstr(mode, "phase-seven-write")) {
         pitchEntry(&destinationAudio, 1.0f, nullptr);
         CHECK(verifyPhase(owner, &destination, completed, 7, &read) == 6 && commitCalls == 5);
     }
+}
+RizMusicClockPolicyV1 predecessorPolicy{};
+int getTimeMethod{};
+float __cdecl PredecessorGetTime(void*, const void*) { return 9.0f; }
+std::uintptr_t __cdecl PredecessorClockEnter(const RizSingleFrameV1*, void*) { return 1; }
+void __cdecl PredecessorClockExit(const RizSingleFrameV1*, const RizSingleCompletionV1*, void*) {}
+std::uint32_t __cdecl ReadPredecessorClock(RizMusicClockSampleV1* sample, void* context) {
+    const auto& p = *static_cast<const RizMusicClockPolicyV1*>(context);
+    *sample = {1, sizeof(*sample), p.self, p.method, p.runHigh, p.runLow, p.controllerGeneration,
+        p.policyGeneration, p.phase, 0, 11.0};
+    return 0;
+}
+void BindPredecessorClock() {
+    using SourceBind = std::uint32_t(__cdecl*)(std::uint32_t, void*, void*);
+    const RizSingleConfigV1 config{1, sizeof(config), PredecessorGetTime, PredecessorClockEnter, PredecessorClockExit, nullptr};
+    CHECK(Symbol<decltype(&RizSingleReturnPrototype_Configure)>("RizSingleReturnPrototype_Configure", singleLibrary)(0, &config) == 0);
+    CHECK(Symbol<SourceBind>("RizSingleReturnPrototype_BindFreshSource", singleLibrary)(0, library, owner) == 0);
+    predecessorPolicy = {1, sizeof(predecessorPolicy), &player, &getTimeMethod, 17, 19, 7, 1, RizClockPlaying, 0,
+        10.0, 1.0, 1.0, 10.0, 100.0, ReadPredecessorClock, &predecessorPolicy, nullptr};
+    void* receipt{};
+    CHECK(Symbol<decltype(&RizSingleReturnPrototype_PrepareDormantMusicClock)>(
+        "RizSingleReturnPrototype_PrepareDormantMusicClock", singleLibrary)(0, 0, &predecessorPolicy, &receipt) == 0 && receipt);
+    CHECK(Symbol<decltype(&RizSingleReturnPrototype_ArmDormantMusicClock)>(
+        "RizSingleReturnPrototype_ArmDormantMusicClock", singleLibrary)(receipt) == 0);
+    const auto entry = Symbol<decltype(&RizSingleReturnPrototype_GetEntry)>("RizSingleReturnPrototype_GetEntry", singleLibrary)(0);
+    CHECK(reinterpret_cast<RizSingleOriginal>(entry)(&player, &getTimeMethod) == 2.0f);
+    CHECK(Symbol<SourceBind>("RizSingleReturnPrototype_BindLogicalSource", singleLibrary)(0, library, owner) == 0);
+}
+void DestinationResumeJointHandoffChecks(const char* mode, void* completed, const RizPlaybackInitializationInfoV2& info) {
+    using Begin = std::uint32_t(__cdecl*)(std::uint32_t, std::uint64_t, void*, void**);
+    using Act = std::uint32_t(__cdecl*)(void*);
+    using Read = std::uint32_t(__cdecl*)(void*, RizLogicalHandoffInfoV1*);
+    using Verify = std::uint32_t(__cdecl*)(void*, void*, std::uint64_t, std::uint64_t, std::uint64_t);
+    using ReadCompleted = std::uint32_t(__cdecl*)(void*, void*, void*, std::uint32_t, RizPlaybackInitializationInfoV2*);
+    const auto verifyPhase = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
+    const auto beginSame = Symbol<Begin>("RizSingleReturnPrototype_BeginInitializationHandoff", singleLibrary);
+    const auto beginCross = Symbol<Begin>("RizSingleReturnPrototype_BeginCrossRunInitializationHandoff", singleLibrary);
+    const auto admit = Symbol<Act>("RizSingleReturnPrototype_AdmitLogicalHandoff", singleLibrary);
+    const auto verify = Symbol<Verify>("RizSingleReturnPrototype_VerifyInitializationCapture", singleLibrary);
+    const auto open = Symbol<Act>("RizSingleReturnPrototype_OpenTransferredSource", singleLibrary);
+    const auto readHandoff = Symbol<Read>("RizSingleReturnPrototype_ReadLogicalHandoff", singleLibrary);
+    void* handoff{};
+    if (std::strcmp(mode, "destination-late-resume-leaves-handoff-wrong-site") == 0) {
+        CHECK(beginSame(0, 1, completed, &handoff) == 8 && !handoff);
+        CHECK(beginCross(0, 1, completed, &handoff) == 8 && !handoff);
+        CHECK(Initialization().phase == 4 && Initialization().blocked);
+        return;
+    }
+    CHECK(beginSame(0, 1, completed, &handoff) == 6 && !handoff && Initialization().phase == 4);
+    RizPlaybackInitializationInfoV2 init{2, sizeof(init)};
+    CHECK(verifyPhase(owner, &destination, completed, 4, &init) == 0 && init.ordinal == info.ordinal);
+    CHECK(beginCross(0, 1, completed, &handoff) == 0 && handoff);
+    if (!handoff) return;
+    const auto cut = Health();
+    RizLogicalHandoffInfoV1 read{1, sizeof(read)};
+    CHECK(readHandoff(handoff, &read) == 0 && read.phase == 1
+        && read.sourceWriter == cut.WriterSequence && read.sourceScheduling == cut.SchedulingSequence
+        && read.sourceGeneration == cut.SourceSequence && cut.SourceSequence == info.sourceFence
+        && cut.WriterSequence == info.writer + 2 && cut.SchedulingSequence == info.scheduling + 2);
+    CHECK(admit(handoff) == 0 && readHandoff(handoff, &read) == 0 && read.phase == 2
+        && read.newEpoch > read.oldEpoch && read.initialRevision == 2);
+    CHECK(verifyPhase(owner, &destination, completed, 6, &init) == 0);
+    const auto address = [](void* pointer) { return reinterpret_cast<std::uint64_t>(pointer); };
+    CHECK(verify(handoff, owner, address(&destinationPlayer), address(&destinationAudio), address(&destinationClip)) == 0);
+    CHECK(verify(handoff, owner, address(&player), address(&destinationAudio), address(&destinationClip)) == 6);
+    const auto watches = StageDestinationResumeWatches();
+    if (std::strcmp(mode, "destination-late-resume-leaves-handoff-phase-six-write") == 0) {
+        WriteClosedDestinationPitchAndDrain();
+        CHECK(open(handoff) == 6 && Initialization().phase == 6 && Initialization().blocked);
+        CHECK(readHandoff(handoff, &read) == 0 && read.phase == 2);
+        return;
+    }
+    CHECK(open(handoff) == 0 && readHandoff(handoff, &read) == 0 && read.phase == 3);
+    CHECK(verifyPhase(owner, &destination, completed, 7, &init) == 0 && init.phase == 7 && !init.blocked);
+    CHECK(read.sourceWriter == cut.WriterSequence && read.sourceGeneration == cut.SourceSequence
+        && read.sourceScheduling == cut.SchedulingSequence);
+    CHECK(PlayerWatch(watches.Player).Active && ProgressWatch(watches.Progress).Active && Ticket(initializationTicket).Phase == 3);
+    RizMusicClockPolicyV1 policy{1, sizeof(policy)};
+    std::uint32_t active = 1;
+    const auto readPolicy = Symbol<decltype(&RizSingleReturnPrototype_ReadClockPolicy)>("RizSingleReturnPrototype_ReadClockPolicy", singleLibrary);
+    CHECK(readPolicy(0, &policy, &active) == 0 && !active && policy.self == &player && policy.policyGeneration == 1);
 }
 void LateDestinationChecks(const char* mode) {
     const auto arm = Symbol<decltype(&RtPlaybackSourceBindLateDestinationInitializerV1)>("RtPlaybackSourceBindLateDestinationInitializerV1");
@@ -966,7 +1057,10 @@ void LateDestinationChecks(const char* mode) {
         ResourceResumeProgress = &destination;
         if (destinationResumeMode) DestinationResumeChecks(mode, info);
         if (destinationResumeLeafMode) DestinationResumeLeafChecks(mode, info);
-        if (destinationResumeHandoffMode) DestinationResumeHandoffChecks(mode, completed, info);
+        if (destinationResumeHandoffMode) {
+            if (singleLibrary) DestinationResumeJointHandoffChecks(mode, completed, info);
+            else DestinationResumeHandoffChecks(mode, completed, info);
+        }
     }
     CHECK(bindLateClip(owner, destinationReceipt, 1, 1, &destinationClip) == 0);
     DrainJournal();
@@ -1580,8 +1674,15 @@ extern "C" void* __cdecl ResourceResolveReference(void* raw) {
     ++reference->Calls; return reference->Clip;
 }
 int main(int argc, char** argv) {
-    if (argc != 3) return 2;
+    if (argc != 3 && argc != 4) return 2;
+    if (argc == 4 && std::strcmp(argv[2], "destination-late-resume-leaves-handoff") != 0
+        && std::strcmp(argv[2], "destination-late-resume-leaves-handoff-phase-six-write") != 0
+        && std::strcmp(argv[2], "destination-late-resume-leaves-handoff-wrong-site") != 0) return 2;
     library = LoadLibraryA(argv[1]); if (!library) return 3;
+    if (argc == 4) {
+        singleLibrary = LoadLibraryA(argv[3]);
+        if (!singleLibrary) return 3;
+    }
     destinationMode = std::strncmp(argv[2], "destination-", 12) == 0;
     lateMode = std::strncmp(argv[2], "destination-late-", 17) == 0;
     destinationWriterMode = lateMode && std::strstr(argv[2], "evidence") != nullptr;
@@ -1591,6 +1692,7 @@ int main(int argc, char** argv) {
     destinationEnginePitch = destinationResumeLeafMode || lateMode && std::strstr(argv[2], "engine-") != nullptr;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
+    if (singleLibrary) BindPredecessorClock();
     if (lateMode) LateDestinationChecks(argv[2]);
     else if (destinationMode && std::strncmp(argv[2], "destination-observe-", 20) == 0) DestinationClipObservationChecks(argv[2]);
     else if (destinationMode) DestinationChecks(argv[2]);
@@ -1618,8 +1720,8 @@ int main(int argc, char** argv) {
         CHECK(Health().Flags & RtSourceUnknown); CHECK(barriers == 1 && observed == 1 && Ticket(futureTicket).Current == 0);
         CHECK(retireResource(owner, futureTicket) == 0); DrainJournal();
     } else return 4;
-    std::printf("{\"kind\":\"owned-progress-resource-source-helper\",\"mode\":\"%s\",\"passed\":%s,\"checks\":%u,\"failures\":%u,\"barriers\":%u,\"resourceBefore\":%u,\"actualSetClip\":%u,\"actualResolveA\":%u,\"actualResolveB\":%u,\"retryAttempts\":%u,\"retryAccepted\":%u,\"staleRejections\":%u,\"pendingReplacements\":%u,\"unknownRootRefusals\":%u,\"inFlightRetryRejections\":%u,\"withdrawRetired\":%u,\"withdrawInFlightRejections\":%u,\"priorOrdinal\":%llu,\"freshOrdinal\":%llu,\"sourceWireBytes\":%zu,\"resourceWireBytes\":%zu,\"responsibilityBefore\":%u,\"responsibilityReturned\":%u,\"responsibilityReceipts\":%u,\"responsibilityNoJournal\":%u,\"responsibilityTlsChecks\":%u,\"responsibilityWorkerReceipts\":%u,\"responsibilityAllocationFailures\":%u,\"gameExecuted\":false}\n",
-        argv[2], failures ? "false" : "true", checks, failures, barriers, resourceCallbacks, setClips, referenceA.Calls, referenceB.Calls,
+    std::printf("{\"kind\":\"owned-progress-resource-source-helper\",\"mode\":\"%s\",\"singleReturnCoordinator\":%s,\"passed\":%s,\"checks\":%u,\"failures\":%u,\"barriers\":%u,\"resourceBefore\":%u,\"actualSetClip\":%u,\"actualResolveA\":%u,\"actualResolveB\":%u,\"retryAttempts\":%u,\"retryAccepted\":%u,\"staleRejections\":%u,\"pendingReplacements\":%u,\"unknownRootRefusals\":%u,\"inFlightRetryRejections\":%u,\"withdrawRetired\":%u,\"withdrawInFlightRejections\":%u,\"priorOrdinal\":%llu,\"freshOrdinal\":%llu,\"sourceWireBytes\":%zu,\"resourceWireBytes\":%zu,\"responsibilityBefore\":%u,\"responsibilityReturned\":%u,\"responsibilityReceipts\":%u,\"responsibilityNoJournal\":%u,\"responsibilityTlsChecks\":%u,\"responsibilityWorkerReceipts\":%u,\"responsibilityAllocationFailures\":%u,\"gameExecuted\":false}\n",
+        argv[2], singleLibrary ? "true" : "false", failures ? "false" : "true", checks, failures, barriers, resourceCallbacks, setClips, referenceA.Calls, referenceB.Calls,
         retryAttempts, retryAccepted, staleRejections, pendingReplacements, unknownRootRefusals, inFlightRetryRejections,
         withdrawRetired, withdrawInFlightRejections, priorOrdinal, freshOrdinal,
         sizeof(RtPlaybackSourceFrame), sizeof(RtPlaybackProgressResourceInfoV1), responsibilityBefore, responsibilityReturned,

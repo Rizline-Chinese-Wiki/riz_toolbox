@@ -70,7 +70,7 @@ jobs:
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release
           dotnet run --project tests/RizToolbox.AudioContent.Tests -c Release -- --isolated-case 'LOCAL selection module retirement closes old play requests and preserves accepted result observations'
 
-      - name: Test second-song audio with the packaged Runtime DLL
+      - name: Test second-song audio with the packaged Runtime DLLs
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -90,6 +90,7 @@ jobs:
           foreach ($mode in $modes) {
             & (Join-Path $fixture 'ProgressResourceNativeFixture.exe') $helper $mode
           }
+          ./native/RizToolbox.PlaybackSourcePrototype/Test-DestinationResumeHandoff.ps1 -FixtureDirectory $fixture
 
       - name: Package and verify installable Runtime and Basic previews
         shell: pwsh
