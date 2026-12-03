@@ -33,4 +33,6 @@ py -3 scripts/diagnostics/official_play.py $DataRoot chart.PastelLines.RekuMochi
 
 ## Steam 实测
 
-同一进程用两条命令先后开局《Pastel Lines》EASY 和《Gleam》EASY。第一条从标题发起，第二条从第一局结算页发起。两次均收到与目标谱面相符的游戏开局事件，RunId 各自独立。首曲测得约 0.75 倍，恢复后约 1 倍。第二首两档倍率写入与读回成功，但游戏恢复后又暂停，未取得连续播放样本。本次未测试跳转。[同会话验收记录](../../../docs/validation/stock-playback-20261128/official-cli-two-runs-20261203.json)
+同一 Steam 进程用两条命令先后开局《Pastel Lines》EASY 和《Gleam》EASY。第一条从标题发起，第二条从第一局结算页发起。两次均收到与目标谱面相符的游戏开局事件和结算事件，RunId 各自独立。
+
+在候选 `856e03ab` 上，两首均通过独立的播放控制探针验证了 0.75 倍和恢复 1 倍。倍率按同一时钟版本中的媒体时间增量除以 DSP 时间增量计算。本次没有执行 Seek。Gleam 等待首次暂停时的连续慢帧已消失，换曲时仍有一次约 25 秒的维护。[双曲速率与慢帧对照](../../../docs/validation/stock-playback-20261128/stock-successor-wait-and-speed-20261203.json)
