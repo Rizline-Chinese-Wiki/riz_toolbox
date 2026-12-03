@@ -1,0 +1,150 @@
+using RizToolbox.Diagnostics;
+using RizToolbox.Sdk;
+
+internal static class OfficialPlayCliRegression
+{
+    private const string Chart = "chart.PastelLines.RekuMochizuki.0.EZ";
+    private const string Another = "chart.Gleam.Composer.0.EZ";
+    internal static readonly (string Name, Action Run)[] Cases =
+    {
+        ("Official Play command waits through stock menu and chart changes for matching RunStarted", Normal),
+        ("Official Play rejects stale session request and never replays a consumed nonce", StaleRequest),
+        ("Official Play refuses replaced card, unknown stock focus and foreign actual run", ForeignRoute),
+        ("Official Play waits for durable request acknowledgement before mutating the game", DurableAcknowledgement),
+        ("Official Play publishes observed scene and chart and refuses a stock title request", ActualStatus)
+    };
+
+    private static void Normal()
+    {
+        var f = new Fixture();
+        f.EnterCommand();
+        f.Tick(); f.Tick();
+        f.ExpectActions("game.main-menu.open-official-level-list");
+        f.SetScene("LevelList", 2); f.Tick(); f.Tick();
+        f.ExpectActions("game.main-menu.open-official-level-list", "game.level-list.select-official-easy/" + Chart);
+        f.Chart = "chart.PastelLines.RekuMochizuki.1.HD"; f.Tick();
+        f.Chart = Chart; f.Tick(); f.Tick();
+        f.ExpectActions("game.main-menu.open-official-level-list", "game.level-list.select-official-easy/" + Chart,
+            "game.level-list.select-official-easy/" + Chart, "game.level-list.play-official-easy/" + Chart);
+        Check(f.Status.Stage == "play-returned" && f.Status.RunId is null, "The native submission was mistaken for game startup.");
+        f.Start(Chart); f.Tick(); f.Tick();
+        Check(f.Status.Stage == "started" && f.Status.RunId == "actual-new-run", "The exact actual run was never reported.");
+    }
+
+    private static void StaleRequest()
+    {
+        var f = new Fixture();
+        f.EnterCommand();
+        f.Configuration.Input = f.Configuration.Input! with { Activation = "different" };
+        f.Tick();
+        f.Configuration.Input = f.Configuration.Input! with { Activation = f.Status.Activation, Session = "old-session" };
+        f.Tick();
+        Check(f.Actions.Count == 0, "A foreign activation or host session navigated.");
+        f.Configuration.Input = f.Configuration.Input! with { Session = f.State.SessionId };
+        f.SetScene("LevelList", 1); f.Chart = Chart;
+        f.Tick(); f.Start(Chart); f.Tick(); f.Tick();
+        f.SetScene("LevelList", 7); f.Tick(2);
+        f.ExpectActions("game.level-list.play-official-easy/" + Chart);
+    }
+
+    private static void ForeignRoute()
+    {
+        var f = new Fixture();
+        f.SetScene("LevelList", 1); f.EnterCommand(); f.Tick();
+        ++f.Card; f.Chart = Chart; f.Tick(); f.Tick();
+        f.ExpectActions("game.level-list.select-official-easy/" + Chart);
+        Check(f.Status.Stage == "refused", "A replaced official card was admitted.");
+
+        f = new Fixture();
+        f.SetScene("LevelList", 1); f.Chart = Chart; f.EnterCommand();
+        f.Navigation = _ => Result.Fail(new(ErrorCode.NavigationUnavailable, "Unrelated focus", Retryable: true));
+        f.Tick(); f.Tick(61); f.Tick();
+        Check(f.Status.Stage == "refused" && f.Actions.Count == 1, "The unavailable native route did not expire safely.");
+
+        f = new Fixture();
+        f.SetScene("LevelList", 1); f.Chart = Chart; f.EnterCommand(); f.Tick();
+        f.Start(Another); f.Tick(); f.Tick();
+        Check(f.Status.Stage == "refused" && f.Status.RunId is null, "A foreign original RunStarted was credited.");
+    }
+
+    private static void DurableAcknowledgement()
+    {
+        var f = new Fixture();
+        f.EnterCommand();
+        f.Configuration.BlockSave = true;
+        f.Tick(); f.Tick();
+        Check(f.Actions.Count == 0, "The probe accepted unknown command persistence and dispatched anyway.");
+        f.Configuration.BlockSave = false;
+        f.Tick(); f.Tick();
+        f.ExpectActions("game.main-menu.open-official-level-list");
+    }
+
+    private static void ActualStatus()
+    {
+        var f = new Fixture();
+        f.SetScene("Title", 2); f.Tick();
+        Check(f.Status.Scene == "Title" && f.Status.CurrentChartId is null, "Title was not reported without a selected chart.");
+        f.EnterCommand(); f.Tick(); f.Tick();
+        Check(f.Status.Stage == "refused" && f.Actions.Count == 0, "Title allowed stock navigation.");
+        f.SetScene("LevelList", 3); f.Tick();
+        Check(f.Status.CurrentChartId == Another && f.Status.ChartId == Chart,
+            "The requested chart replaced the actual selected chart in status.");
+        f.Chart = Chart; f.Tick(2);
+        Check(f.Status.CurrentChartId == Chart, "Idle chart observations did not update.");
+    }
+
+    private static void Check(bool condition, string message)
+    { if (!condition) throw new InvalidOperationException(message); }
+
+    private sealed class Fixture : IGameLifecycleService, IGameNavigationService, IOfficialChartSelectionService
+    {
+        private DateTimeOffset _now = DateTimeOffset.UtcNow;
+        private readonly OfficialPlayRun _probe;
+        internal Config Configuration { get; } = new();
+        internal GameLifecycleSnapshot State = new("host-session", 1, 1, "MainMenu", null, null,
+            RunLifecyclePhase.Unknown, null, true, true, true, Array.Empty<OperationError>());
+        internal string Chart = Another;
+        internal int Card = 20;
+        internal List<string> Actions { get; } = new();
+        internal Func<string, Result> Navigation = _ => Result.Ok();
+        internal OfficialPlayRun.Status Status => Configuration.Output!;
+        internal Fixture()
+        {
+            _probe = new(Configuration, this, this, this, () => _now);
+            _probe.Tick();
+        }
+        internal void EnterCommand() => Configuration.Input = new(1, Status.Activation, State.SessionId, Guid.NewGuid().ToString("N"), ChartId: OfficialPlayCliRegression.Chart,
+            Deadline: _now.AddSeconds(60));
+        internal void Tick(double seconds = .25) { _now = _now.AddSeconds(seconds); _probe.Tick(); }
+        internal void SetScene(string name, long id) => State = State with { Scene = name, SceneGeneration = id, Revision = State.Revision + 1 };
+        internal void Start(string chart)
+        {
+            SetScene("Level", State.SceneGeneration + 1);
+            State = State with { Phase = RunLifecyclePhase.Playing, RunId = "actual-new-run", ChartId = chart };
+            _probe.Observe(new(GameLifecycleChangeKind.RunStarted, RunLifecyclePhase.Loading, State,
+                new(_now, LifecycleObservationSource.SampledGameState, 250, "Controlled actual lifecycle publication.")));
+        }
+        internal void ExpectActions(params string[] expected) =>
+            Check(Actions.SequenceEqual(expected), "Native command sequence changed: " + string.Join(",", Actions));
+        public Result<GameLifecycleSnapshot> GetSnapshot() => Result<GameLifecycleSnapshot>.Ok(State);
+        public Result<IGameLifecycleSubscription> Subscribe(Action<GameLifecycleChange> handler) => throw new NotSupportedException();
+        public IReadOnlyList<GameNavigationTarget> GetTargets() => Array.Empty<GameNavigationTarget>();
+        public Result Navigate(string targetId) { Actions.Add(targetId); return Navigation(targetId); }
+        public Result<OfficialChartSelectionSnapshot> ReadCurrent() => Result<OfficialChartSelectionSnapshot>.Ok(new(Chart, 101, 10, Card, null));
+    }
+
+    internal sealed class Config : IPluginConfiguration
+    {
+        internal OfficialPlayRun.Request? Input;
+        internal OfficialPlayRun.Status? Output;
+        internal bool BlockSave;
+        public OperationResult<T> Load<T>(string name, Func<T> defaults)
+            => OperationResult<T>.Ok(Input is T value ? value : defaults());
+        public OperationResult Save<T>(string name, T value)
+        {
+            if (BlockSave) return OperationResult.Fail(ErrorCode.ResourceLoadFailed, "Simulated sharing violation.");
+            Output = value as OfficialPlayRun.Status;
+            return OperationResult.Ok();
+        }
+    }
+}

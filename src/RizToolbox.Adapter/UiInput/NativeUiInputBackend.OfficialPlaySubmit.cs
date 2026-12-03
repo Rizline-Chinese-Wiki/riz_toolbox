@@ -17,10 +17,25 @@ internal sealed partial class NativeUiInputBackend
         IntPtr InputModule, IntPtr ActionReference, IntPtr SubmitAction, IntPtr ClickEvent);
 
     private void UseOfficialPlaySubmit(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card,
-        Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart, bool submit)
+        Func<string, OfficialPlayButtonObservation?> readButton, Action verifyChart, bool submit, bool focusUnselected = false)
     {
         var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
-        var captured = ReadRoute();
+        var captured = ReadRoute(focusUnselected);
+        if (focusUnselected && captured.Focus.SelectedGameObject == IntPtr.Zero)
+        {
+            using var eventsForFocus = HoldOfficialObject(captured.Focus.EventSystem, "current EventSystem", _eventSystem, unity: true);
+            using var stockButton = HoldOfficialObject(captured.Button.GameObject, "stock Play object", metadata.GameObject, unity: true);
+            using var focusData = _api.NewExact(metadata.EventData, new[] { EventSystemType }, A.Ref(eventsForFocus.Target));
+            var setter = _api.Method(_eventSystem, "SetSelectedGameObject", 2, false, new[] { "UnityEngine.GameObject", EventDataType });
+            if (_api.DescribeReturnType(setter) != "System.Void" || ReadRoute(allowUnselected: true) != captured)
+                throw new UiBackendException(ErrorCode.TargetExpired, "The exact stock focus route changed before dispatch.");
+            verifyChart();
+            _api.Invoke(setter, eventsForFocus.Target, A.Ref(stockButton.Target), A.Ref(focusData.Target));
+            var focused = ReadRoute();
+            if (focused != captured with { Focus = captured.Focus with { SelectedGameObject = captured.Button.GameObject } })
+                throw new UiBackendException(ErrorCode.TargetExpired, "The stock Play route changed while acquiring empty EventSystem focus.");
+            captured = focused;
+        }
         if (!submit)
         {
             verifyChart();
@@ -30,7 +45,7 @@ internal sealed partial class NativeUiInputBackend
         using var events = HoldOfficialObject(captured.Focus.EventSystem, "current EventSystem", _eventSystem, unity: true);
         using var button = HoldOfficialObject(captured.Button.Button, "selected stock Button", metadata.Button, unity: true);
         using var data = _api.NewExact(metadata.EventData, new[] { EventSystemType }, A.Ref(events.Target));
-        CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
+        CompleteOfficialPlaySubmit(captured, () => ReadRoute(), verifyChart, () =>
         {
             try { _api.Invoke(metadata.OnSubmit, button.Target, A.Ref(data.Target)); }
             catch (Exception error)
@@ -40,22 +55,9 @@ internal sealed partial class NativeUiInputBackend
             }
         });
 
-        OfficialPlaySubmitRoute ReadRoute()
+        OfficialPlaySubmitRoute ReadRoute(bool allowUnselected = false)
         {
-            if (_disposed) throw new UiBackendException(ErrorCode.ScopeExpired, "The native UI backend has expired.");
-            if (_focusSource().Any(x => x.Modal || x.TextEditing)
-                || _api.Unbox<bool>(_api.CallStatic(metadata.TouchBlocker, "get_Blocked"))
-                || _api.Unbox<bool>(_api.CallStatic(metadata.Window, "get_HasActiveWindow"))
-                || _api.Read<bool>(card.Target, "onPlay")
-                || _api.Unbox<bool>(_api.Call(loop.Target, "get_Dragging")))
-                throw UnavailableOfficialChart("Game or framework input is blocked, or the current card is busy.");
-
-            using var manager = HoldOfficialObject(_api.ReadStatic<IntPtr>(metadata.GameManager, "Instance"), "game manager",
-                metadata.GameManager, unity: true);
-            using var transition = HoldOfficialObject(_api.Read<IntPtr>(manager.Target, "sceneManager"), "game scene manager",
-                metadata.SceneManager, unity: true);
-            if (_api.Read<bool>(transition.Target, "_lock"))
-                throw UnavailableOfficialChart("The game scene transition lock is held.");
+            RequireOfficialInputAvailable(loop, card);
 
             using var currentEvents = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem",
                 _eventSystem, unity: true);
@@ -78,7 +80,11 @@ internal sealed partial class NativeUiInputBackend
                 throw UnavailableOfficialChart("The game's Submit action is disabled.");
 
             var focus = new OfficialButtonFocus(currentEvents.Target, _api.Call(currentEvents.Target, "get_currentSelectedGameObject"));
-            var selected = RequireOfficialPlaySubmitButton(focus, readButton(NormalPlayPath), readButton(DiscOPlayPath));
+            var normal = readButton(NormalPlayPath);
+            var discO = readButton(DiscOPlayPath);
+            var submitFocus = allowUnselected && focus.SelectedGameObject == IntPtr.Zero
+                ? focus with { SelectedGameObject = (normal ?? discO)?.GameObject ?? IntPtr.Zero } : focus;
+            var selected = RequireOfficialPlaySubmitButton(submitFocus, normal, discO);
             using var selectedButton = HoldOfficialObject(selected.Button, "selected stock Button", metadata.Button, unity: true);
             using var buttonObject = HoldOfficialObject(selected.GameObject, "selected stock Play object", metadata.GameObject, unity: true);
             // The public GetComponents(Type) overload is stripped from this player.
@@ -100,12 +106,29 @@ internal sealed partial class NativeUiInputBackend
 
             if (_api.CallStatic(_eventSystem, "get_current") != currentEvents.Target
                 || _api.Call(currentEvents.Target, "get_currentInputModule") != module.Target
-                || _api.Call(currentEvents.Target, "get_currentSelectedGameObject") != selected.GameObject
+                || _api.Call(currentEvents.Target, "get_currentSelectedGameObject") != focus.SelectedGameObject
                 || _api.Call(module.Target, "get_submit") != submitReference.Target
                 || _api.Call(submitReference.Target, "get_action") != action.Target)
                 throw new UiBackendException(ErrorCode.TargetExpired, "The current stock Submit route changed during verification.");
             return new(focus, selected, module.Target, submitReference.Target, action.Target, click.Target);
         }
+    }
+
+    private void RequireOfficialInputAvailable(NativeRuntime.RootHandle loop, NativeRuntime.RootHandle card)
+    {
+        var metadata = _officialSubmitMetadata ??= new OfficialPlaySubmitMetadata(this);
+        if (_disposed) throw new UiBackendException(ErrorCode.ScopeExpired, "The native UI backend has expired.");
+        if (_focusSource().Any(x => x.Modal || x.TextEditing)
+            || _api.Unbox<bool>(_api.CallStatic(metadata.TouchBlocker, "get_Blocked"))
+            || _api.Unbox<bool>(_api.CallStatic(metadata.Window, "get_HasActiveWindow"))
+            || _api.Read<bool>(card.Target, "onPlay") || _api.Unbox<bool>(_api.Call(loop.Target, "get_Dragging")))
+            throw UnavailableOfficialChart("Game or framework input is blocked, or the current card is busy.");
+        using var manager = HoldOfficialObject(_api.ReadStatic<IntPtr>(metadata.GameManager, "Instance"), "game manager",
+            metadata.GameManager, unity: true);
+        using var transition = HoldOfficialObject(_api.Read<IntPtr>(manager.Target, "sceneManager"), "game scene manager",
+            metadata.SceneManager, unity: true);
+        if (_api.Read<bool>(transition.Target, "_lock"))
+            throw UnavailableOfficialChart("The game scene transition lock is held.");
     }
 
     internal static OfficialPlayButtonObservation RequireOfficialPlaySubmitButton(OfficialButtonFocus focus,
