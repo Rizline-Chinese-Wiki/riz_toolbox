@@ -168,12 +168,15 @@ internal sealed partial class NativeJudgementBackend
         _rendererBorrowDiagnostic = false;
         try
         {
-            var noteClass = _api.Class("Assembly-CSharp.dll", "InLevel", "NoteInformation");
-            var planClass = _api.NestedClass(noteClass, "NoteRenderer");
-            var appear = _api.ResolveExactHook("framework.seek.renderer-appear", module, noteClass, "Appear",
-                Array.Empty<string>(), ExactHookBroker.StockRendererAppearRva, ExactHookAbi.InstanceVoid);
-            broker.EnsureRendererAppearObservationSite(module, appear);
-            window.AttachAppearObservation(broker, appear, planClass);
+            window.AttachRequestedAppearObservation(broker, () =>
+            {
+                var noteClass = _api.Class("Assembly-CSharp.dll", "InLevel", "NoteInformation");
+                var planClass = _api.NestedClass(noteClass, "NoteRenderer");
+                var appear = _api.ResolveExactHook("framework.seek.renderer-appear", module, noteClass, "Appear",
+                    Array.Empty<string>(), ExactHookBroker.StockRendererAppearRva, ExactHookAbi.InstanceVoid);
+                broker.EnsureRendererAppearObservationSite(module, appear);
+                return (appear, planClass);
+            });
         }
         catch (Exception error) { window.AppearUnavailable = error.Message; }
         try { AttachEarlyRendererCompletion(window, module, broker); }
