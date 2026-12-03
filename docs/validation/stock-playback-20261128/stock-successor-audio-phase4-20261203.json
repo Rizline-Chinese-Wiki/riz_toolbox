@@ -1,0 +1,161 @@
+{
+  "source": "60e7e61350879baae8696e754dc4730cc783ed74",
+  "process": 13296,
+  "steamExitCode": 0,
+  "title": {
+    "secondsToData": 112.491938,
+    "secondsToWaitingForSong": 173.495868,
+    "reportedPlaybackPhaseCount": 12,
+    "reportedPlaybackTotalMs": 42834.9,
+    "reportedPlaybackMaxMs": 10845.3
+  },
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "6748360f6544497691dd8dc8cec1bcd1",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:01:44.5451137+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T06:02:23.7920548+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:02:24.9996631+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:02:54.4958937+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T06:03:00.7975197+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:03:01.9920776+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:03:08.2562136+00:00"
+        },
+        {
+          "action": "seek",
+          "success": false,
+          "utc": "2026-12-03T06:04:16.9944524+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:04:18.1856131+00:00"
+        }
+      ],
+      "firstPauseMs": {
+        "prepare": 15434.9,
+        "arm": 7741.8,
+        "publish": 5941.7
+      },
+      "secondsFromPauseReceiptToSpeedSupport": 29.359724,
+      "speed": {
+        "dspSeconds": 19.626666666666665,
+        "measuredRate": 0.749999965014665,
+        "samples": 8
+      },
+      "seek": {
+        "requestedGameSeconds": 37.361,
+        "errorCode": 28,
+        "error": "An active child has contradictory renderer ownership or available/dirty membership.",
+        "poolIndex": 1,
+        "membership": "available",
+        "siblingTweens": 2,
+        "callbackQuiescence": "Unknown",
+        "before": {
+          "loggedUtc": "2026-12-03T06:03:08.6744992+00:00",
+          "paused": true,
+          "playing": false,
+          "progressSeconds": 42.361240569502115,
+          "mediaSeconds": 42.532562255859375,
+          "sourceDspSeconds": 341.056,
+          "clockRevision": 7,
+          "controlGeneration": 2
+        },
+        "afterRefusal": {
+          "loggedUtc": "2026-12-03T06:04:17.3702154+00:00",
+          "paused": true,
+          "playing": false,
+          "progressSeconds": 42.361240569502115,
+          "mediaSeconds": 42.532562255859375,
+          "sourceDspSeconds": 409.728,
+          "clockRevision": 7,
+          "controlGeneration": 2
+        },
+        "afterResume": {
+          "loggedUtc": "2026-12-03T06:04:22.7742988+00:00",
+          "paused": false,
+          "playing": true,
+          "progressSeconds": 43.52122897282243,
+          "mediaSeconds": 43.756561279296875,
+          "sourceDspSeconds": 415.04,
+          "clockRevision": 8,
+          "controlGeneration": 2
+        }
+      }
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "cd74353053354238952147bf2460d057",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T06:07:26.3169413+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T06:07:28.3475327+00:00"
+        }
+      ],
+      "initializer": [
+        "2026-12-03T06:06:37.9244024+00:00 [Info] Playback destination initializer registered on LevelControl.Start return. entryMissing=ProgressClip.",
+        "2026-12-03T06:06:44.2236580+00:00 [Info] Playback destination initializer at run association cd74353053354238952147bf2460d057. mode=late, state0ResourceBound=True, state1ClipBound=True, nativePhase=4, nativeReason=0, failure=none",
+        "2026-12-03T06:06:55.9792952+00:00 [Info] Playback destination initializer outcome. initializerCompleted=False, run=cd74353053354238952147bf2460d057. mode=late, state0ResourceBound=True, state1ClipBound=True, nativePhase=4, nativeReason=0, failure=none"
+      ],
+      "timing": {
+        "counterHz": 10000000,
+        "levelStartReturnToState0BeforeMs": 20.5819,
+        "state0ReturnToState1BeforeMs": 175.407,
+        "fixedSetClipWithinState1": true
+      },
+      "transition": "2026-12-03T06:06:55.8751282+00:00 [Warning] Playback transition unavailable for run cd74353053354238952147bf2460d057. dispatch=ordinary-admission-closed, reason=The destination initializer failed before native handoff: UnsupportedSignature: The actual completed initializer did not bind this rooted Progress: 6., priorRun=6748360f6544497691dd8dc8cec1bcd1, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=True, latestInitializerOrdinal=1, latestInitializerPhase=4, initializationBlocked=1, latestInitializerCompletedForDestination=True, latestInitializerReceiptAvailable=False.",
+      "availability": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "reason": "UnsupportedSignature: The actual completed initializer did not bind this rooted Progress: 9."
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "reason": "UnsupportedSignature: The actual completed initializer did not bind this rooted Progress: 9."
+        }
+      ]
+    }
+  ],
+  "restoredFiles": 8,
+  "testProbeActiveAfterExit": false
+}

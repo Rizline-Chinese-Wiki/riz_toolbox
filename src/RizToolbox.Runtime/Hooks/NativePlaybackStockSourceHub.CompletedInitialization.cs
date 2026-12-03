@@ -5,7 +5,7 @@ namespace RizToolbox.Runtime.Hooks;
 internal sealed partial class NativePlaybackStockSourceHub
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint CaptureCompletedInitializerNative(
-        IntPtr owner, IntPtr progress, out IntPtr receipt);
+        IntPtr owner, IntPtr progress, out IntPtr receipt, out IntPtr reason);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint VerifyCompletedInitializerNative(
         IntPtr owner, IntPtr progress, IntPtr receipt);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadCompletedInitializerNative(
@@ -22,10 +22,13 @@ internal sealed partial class NativePlaybackStockSourceHub
         if (Export<VersionNative>("RtPlaybackCompletedInitializerVersion")() != 1)
             throw new UnsupportedSignatureException("The native completed-initializer capture protocol is unavailable.");
         var target = progress.Target;
-        var result = Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializer")(_owner, target, out var pointer);
+        var result = Export<CaptureCompletedInitializerNative>("RtPlaybackSourceCaptureCompletedInitializerV2")(_owner, target, out var pointer, out var reason);
         if (result == 8 && pointer == IntPtr.Zero && progress.Target == target) return null;
         if (result != 0 || pointer == IntPtr.Zero || progress.Target != target)
-            throw new UnsupportedSignatureException($"The actual completed initializer did not bind this rooted Progress: {result}.");
+        {
+            var detail = reason == IntPtr.Zero ? string.Empty : $" ({Marshal.PtrToStringAnsi(reason)})";
+            throw new UnsupportedSignatureException($"The actual completed initializer did not bind this rooted Progress: {result}{detail}.");
+        }
         if (_completedInitializers.TryGetValue(pointer, out var existing))
         {
             existing.VerifyRoot(progress); return existing;

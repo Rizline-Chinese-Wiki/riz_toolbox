@@ -406,6 +406,8 @@ void LateDestinationChecks(const char* mode) {
     using Capture = std::uint32_t(__cdecl*)(void*, void*, void**);
     using ReadCompleted = std::uint32_t(__cdecl*)(void*, void*, void*, std::uint32_t, RizPlaybackInitializationInfoV2*);
     const auto capture = Symbol<Capture>("RtPlaybackSourceCaptureCompletedInitializer");
+    using CaptureWithReason = std::uint32_t(__cdecl*)(void*, void*, void**, const char**);
+    const auto captureWithReason = Symbol<CaptureWithReason>("RtPlaybackSourceCaptureCompletedInitializerV2");
     const auto readCompleted = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
     const auto epoch = Health().OwnerEpoch;
     const auto initial = Health();
@@ -491,6 +493,21 @@ void LateDestinationChecks(const char* mode) {
             && status.Clip == reinterpret_cast<std::uint64_t>(&destinationClip) && destinationAudio.Clip == &destinationClip);
         CHECK(!Health().Faults);
         CHECK(capture(owner, &destination, &completed) == 0 && completed);
+        void* selected = nullptr;
+        const char* reason = nullptr;
+        CHECK(captureWithReason(owner, &destination, &selected, &reason) == 0 && selected == completed && !reason);
+
+        auto* originalSource = destinationPlayer.Source;
+        destinationPlayer.Source = nullptr;
+        CHECK(captureWithReason(owner, &destination, &selected, &reason) == 6 && !selected
+            && reason && std::strcmp(reason, "final-player-source") == 0);
+        destinationPlayer.Source = originalSource;
+
+        lateWrapper.Released = 1;
+        CHECK(captureWithReason(owner, &destination, &selected, &reason) == 6 && !selected
+            && reason && std::strcmp(reason, "destination-resource-graph") == 0);
+        lateWrapper.Released = 0;
+        CHECK(captureWithReason(owner, &destination, &selected, &reason) == 0 && selected == completed && !reason);
         RizPlaybackInitializationInfoV2 info{2, sizeof(info)};
         CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
             && info.yieldSequence < info.finalSequence && info.finalSequence < info.childSequence);

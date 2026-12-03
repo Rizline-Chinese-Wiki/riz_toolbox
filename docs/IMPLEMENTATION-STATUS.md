@@ -1,5 +1,7 @@
 # 底层实现与验收状态
 
+**2026-12-03，Windows Steam 官方谱实测。** 同一进程先后游玩《Pastel Lines》EASY 与《Gleam》EASY，两局都可以暂停和恢复。第一局已测得 0.75 倍速，第二局的变速仍不可用。两局的跳转均未通过实机验收。首次暂停到第一局报告变速可用仍需约 29 秒。[当前实测](validation/stock-playback-20261128/stock-successor-audio-phase4-20261203.json)
+
 **2026-11-23，Windows Steam 候选为 r18。** 玩家可选纯底层 Runtime 或自带成绩面板、主题和快捷面板的 Basic 版。六份部署 DLL 的 11 套离线回归共通过 2,105 项。自制谱结算和官方成绩隔离、官方谱变速与跳转仍需当前包的 Steam 实测。[下载和验收记录](../.docs/CURRENT-CHECKPOINT.md)
 
 2026-10-30 核对了当时的 Single V7 冻结，正式采集、2,233 项托管回归、32 项验包和 26 项合成安装恢复均通过。[当期进度](../.docs/PROGRESS.md) · [冻结记录](validation/foundation-single-v7-20261029/README.md)
