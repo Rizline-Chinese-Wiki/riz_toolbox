@@ -31,6 +31,8 @@ steam.exe -applaunch 2272590 --riztoolbox-pause-first-ready=chart.PastelLines.Re
 
 插件等待本次激活后的首个真实开局。曲目吻合后 60 秒内，第一次收到同局 Pause 已就绪的 SDK 通知时，会核对控制租约并请求一次原版暂停。换局、过期、代际不符或已暂停都会结束此次意图。日志 `FIRST PAUSE RESULT` 保留请求结果，实际暂停可以用宿主 Paused 事件核对。
 
+1.1.4 起，探针在本局时钟就绪、控制器更换、暂停或恢复、以及收到命令结果后各采两次时钟。稳定播放期间会停采，避免在游戏线程上周期性核对原生时钟。需要测量较长时间内的媒体与 DSP 倍率时，在该次游戏启动参数中加 `--riztoolbox-probe-continuous-clock`，即可每五秒再采一对。慢读取后会延后下一次采样。
+
 用 `Send-ProbeControl.ps1 -ProbeId probe.r14.official-control -ExpectedRunId $run` 向该局发送一条命令。测试 Seek 时先暂停，再按请求指南保存命令前状态、实际发布的请求和原 SDK 回执。保持暂停直到宿主记下 `N2StockPlayback SAMPLE`，再导出当次宿主会话。正在刷新时可稍后重新导出到新的目录。 [发送与验证 Seek](../../../docs/Runtime-probe-control.md#issue-and-verify-one-official-seek)
 
 ```powershell

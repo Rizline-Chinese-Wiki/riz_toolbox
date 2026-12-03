@@ -24,20 +24,19 @@ public sealed class StockPlaybackProbe : IRizPlugin
         var storage = storageLookup.Service ?? throw new InvalidOperationException(storageLookup.Error?.Message ?? "Plugin storage is unavailable.");
         var lifetime = ((IScopedPluginContext)context).Lifetime;
         var mailbox = context.Own(new ModuleControlMailbox(storage, () => controls, lifetime, Log));
-        var firstPause = FirstReadyPause.FromArguments(Environment.GetCommandLineArgs(), Log);
+        var arguments = Environment.GetCommandLineArgs();
+        var firstPause = FirstReadyPause.FromArguments(arguments, Log);
+        var sampling = new ClockSampleWindow(arguments.Contains("--riztoolbox-probe-continuous-clock", StringComparer.Ordinal));
 
         RunStarted? run = null;
-        long? lastRevision = null;
         double nextPoll = 0;
-        double nextClockPair = 0;
         double recoverySeconds = 0;
         double clockAllowedAt = 0;
-        int remainingSamples = 0;
 
         context.Events.Subscribe<RunStarted>(started =>
         {
             run = started;
-            lastRevision = null;
+            sampling.NewRun();
             nextPoll = 0;
             firstPause?.OnStart(started, DateTimeOffset.UtcNow);
         });
@@ -67,9 +66,10 @@ public sealed class StockPlaybackProbe : IRizPlugin
             mailbox.Tick(new GameplayControlObservationSnapshot(state?.ObservationRevision ?? 0, state,
                 state?.Operations ?? Array.Empty<GameplayControlAvailability>(), controlResult.Error));
             // Any new command makes the pre-command observation unsuitable for a readback.
-            if (mailbox.CompletedCommandCount == commandsBeforePoll && frame.ElapsedSeconds >= clockAllowedAt
+            if (mailbox.CompletedCommandCount != commandsBeforePoll) sampling.AfterCommand();
+            else if (frame.ElapsedSeconds >= clockAllowedAt
                 && run is { } observed && state is not null && state.ObservedRunId == observed.RunId
-                && !state.LevelOver && !state.Crashed) Sample(frame, observed, state);
+                && !state.LevelOver && !state.Crashed && sampling.ShouldRead(frame.ElapsedSeconds, state)) Sample(frame, observed, state);
         });
         var subscription = controls.Subscribe(ObserveOperations, lifetime);
         if (!subscription.Success || subscription.Value is null)
@@ -99,23 +99,11 @@ public sealed class StockPlaybackProbe : IRizPlugin
 
         void Sample(FrameUpdate frame, RunStarted observed, GameplayControlSnapshot state)
         {
-            // Media time can move while the available controls and their revision stay the same.
-            // Record two neighbouring seconds every five seconds, and immediately on a state change.
-            if (lastRevision != state.ObservationRevision || frame.ElapsedSeconds >= nextClockPair)
-            {
-                lastRevision = state.ObservationRevision;
-                remainingSamples = 2;
-                nextClockPair = frame.ElapsedSeconds + 5;
-            }
-            if (remainingSamples == 0) return;
-            remainingSamples--;
-
             var timer = Stopwatch.StartNew();
             var read = clock.Read(lifetime);
             timer.Stop();
             if (timer.Elapsed.TotalMilliseconds >= 500)
             {
-                remainingSamples = 0;
                 recoverySeconds = Math.Max(5, 4 * timer.Elapsed.TotalSeconds);
             }
             var snapshot = read.Value;

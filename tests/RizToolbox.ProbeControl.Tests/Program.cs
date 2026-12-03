@@ -38,7 +38,8 @@ var checks = new (string Name, Action Run)[]
     ("32 commands are the activation limit", CommandBudget),
     ("validation failures also consume the 32-command budget", ValidationBudget),
     ("SDK exception becomes an effects-unknown result and never replays", ExecuteException),
-    ("optional first Pause binds one real ready observation and never replays", FirstReadyPauseChecks.Run)
+    ("optional first Pause binds one real ready observation and never replays", FirstReadyPauseChecks.Run),
+    ("clock samples follow gameplay transitions and commands with optional sustained sampling", ClockSampling)
 };
 
 var failed = 0;
@@ -49,6 +50,29 @@ foreach (var (name, run) in checks)
 }
 Console.WriteLine($"{checks.Length - failed}/{checks.Length} mailbox checks passed.");
 return failed == 0 ? 0 : 1;
+
+static void ClockSampling()
+{
+    var sampler = new LiveN2.ClockSampleWindow(continuous: false);
+    var playing = new GameplayControlSnapshot(1, "A", true, true, true, true, false, false, false, true,
+        Array.Empty<GameplayControlAvailability>(), Array.Empty<GameplayModification>());
+    var paused = playing with { Paused = true, Playing = false };
+    Check(!sampler.ShouldRead(0, playing with { TimeReady = false }), "Unready clock was sampled.");
+    Check(sampler.ShouldRead(1, playing) && sampler.ShouldRead(2, playing), "Newly ready run lost its clock pair.");
+    for (var time = 3; time < 95; time++)
+        Check(!sampler.ShouldRead(time, playing with { ObservationRevision = time }), "Stable playback rearmed a diagnostic read.");
+    Check(sampler.ShouldRead(95, paused) && sampler.ShouldRead(96, paused) && !sampler.ShouldRead(97, paused), "Pause window was not bounded.");
+    sampler.AfterCommand();
+    Check(sampler.ShouldRead(98, paused) && sampler.ShouldRead(99, paused) && !sampler.ShouldRead(100, paused),
+        "An unchanged position after a command still needs post-command evidence.");
+    Check(sampler.ShouldRead(101, playing) && sampler.ShouldRead(102, playing) && !sampler.ShouldRead(103, playing), "Resume window was not bounded.");
+    Check(sampler.ShouldRead(104, playing with { ControllerGeneration = 2 }), "A replacement controller lost its first sample.");
+    sampler.NewRun();
+    Check(sampler.ShouldRead(105, playing), "Restart did not arm a fresh pair.");
+    var sustained = new LiveN2.ClockSampleWindow(continuous: true);
+    var sampled = Enumerable.Range(0, 11).Where(time => sustained.ShouldRead(time, playing)).ToArray();
+    Check(sampled.SequenceEqual(new[] { 0, 1, 5, 6, 10 }), "Opt-in continuous sampling lost its paired cadence.");
+}
 
 static void ConstructorAndStatus()
 {
