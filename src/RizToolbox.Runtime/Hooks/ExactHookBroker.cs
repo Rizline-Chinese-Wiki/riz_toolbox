@@ -56,6 +56,9 @@ internal sealed partial class DobbyDetourEngine : INativeDetourEngine, IPrepared
         if (result != 0) throw new InvalidOperationException($"ExactHookCommitFailed: Dobby returned {result}.");
         Interlocked.Increment(ref _actualCommittedCalls);
     }
+
+    internal bool SharesRegistration(DobbyDetourEngine other)
+        => _library == other._library && StringComparer.OrdinalIgnoreCase.Equals(_path, other._path);
 }
 
 /// <summary>One native patch per process address. Releasing a binding removes logical delivery; safe native trampolines stay rooted.</summary>
@@ -285,7 +288,7 @@ internal sealed partial class ExactHookBroker
                 if (localResultPolicy is not null)
                     throw new InvalidOperationException("Progress.Update around isolation cannot share a LOCAL replacement policy.");
             }
-            if (entry.LocalInitializationPolicy is not null)
+            if (entry.LocalInitializationPolicy is not null || entry.StockLevelStart)
             {
                 RequireProgressTargetIdentity(entry, target);
                 if (localResultPolicy is not null)

@@ -1,0 +1,37 @@
+{
+  "pid": 52548,
+  "commit": "16c9a656",
+  "session": "67f4bec740e440eea56aa08fa313e354",
+  "charts": [
+    "Pastel Lines EASY",
+    "Gleam feat. ふわまろ EASY"
+  ],
+  "observerAttached": "2026-12-03T02:20:11.2542891+00:00 [Info] Playback LevelControl.Start observer attached.",
+  "entered": [
+    "2026-12-03T02:23:53.3677942+00:00 [Info] Playback LevelControl.Start entered. beforeTicks=974134014364, priorRun=, retainedGraph=False.",
+    "2026-12-03T02:30:22.5314926+00:00 [Info] Playback LevelControl.Start entered. beforeTicks=978025676750, priorRun=912329e006d0479c88afe2a1d832fd70, retainedGraph=True."
+  ],
+  "returned": [
+    "2026-12-03T02:23:53.3932039+00:00 [Info] Playback LevelControl.Start returned. beforeTicks=974134014364, returnedTicks=974134268572.",
+    "2026-12-03T02:30:22.5495971+00:00 [Info] Playback LevelControl.Start returned. beforeTicks=978025676750, returnedTicks=978025869156."
+  ],
+  "destinationGraphMatched": "2026-12-03T02:30:29.0185767+00:00 [Info] Playback LevelControl.Start carrier matched run 70c4137d55384caebfbb9e91e8a7dd0e. priorRun=912329e006d0479c88afe2a1d832fd70, beforeTicks=978025682655, returnedTicks=978025872109, observedTicks=978090558243, thread=1, counterHz=10000000.",
+  "secondEntryToHostRunSeconds": 1.906165,
+  "gameRunStarts": [
+    "2026-12-03T02:23:55.1075344+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = 912329e006d0479c88afe2a1d832fd70, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, SessionId = 67f4bec740e440eea56aa08fa313e354, Revision = 11, SceneGeneration = 4 }",
+    "2026-12-03T02:30:24.4376577+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = 70c4137d55384caebfbb9e91e8a7dd0e, ChartId = chart.Gleam.Uske.0.EZ, SessionId = 67f4bec740e440eea56aa08fa313e354, Revision = 24, SceneGeneration = 7 }"
+  ],
+  "gameRunEnds": [
+    "2026-12-03T02:26:59.7005304+00:00 [Info] Observed lifecycle RunEnded: session=67f4bec740e440eea56aa08fa313e354; revision=19; sceneGeneration=5; phase=Finished; run=912329e006d0479c88afe2a1d832fd70; evidence=Actual InsideLevelResult matched its rooted ControllerOver entry origin; capturedRevision=17; sourceGeneration=1.",
+    "2026-12-03T02:32:30.6190002+00:00 [Info] Observed lifecycle RunEnded: session=67f4bec740e440eea56aa08fa313e354; revision=28; sceneGeneration=8; phase=Finished; run=70c4137d55384caebfbb9e91e8a7dd0e; evidence=Actual InsideLevelResult matched its rooted ControllerOver entry origin; capturedRevision=26; sourceGeneration=1."
+  ],
+  "firstRunSpeed": {
+    "dspSeconds": 17.706666666666706,
+    "measuredRate": 0.7500001464981614,
+    "samples": 8
+  },
+  "secondMaintenance": [
+    "2026-12-03T02:30:36.2166771+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=19670 elapsedMs=11776.5 allocatedBytes=28805072 outcome=completed."
+  ],
+  "secondControlRefusal": "2026-12-03T02:30:36.2151334+00:00 [Warning] Playback transition unavailable for run 70c4137d55384caebfbb9e91e8a7dd0e. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=912329e006d0479c88afe2a1d832fd70, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False."
+}

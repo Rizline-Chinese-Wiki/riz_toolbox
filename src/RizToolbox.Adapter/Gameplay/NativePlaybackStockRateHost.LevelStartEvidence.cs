@@ -23,22 +23,43 @@ internal sealed partial class NativePlaybackStockRateHost
             _api.RequireInstanceFieldLayout(progress, "levelInformation", "InLevel.LevelInformation", 0x20);
             var target = _api.ResolveExactHook("local.initialization.start", module, level,
                 "Start", Array.Empty<string>(), 0x3ea580, ExactHookAbi.InstanceVoid);
-            _levelStartObserver = broker.TryObserveInstalledLevelStart(target,
-                self => !_stopped && _route is not null && _run is not null && _api.ObjectClass(self) == level,
-                self => LevelStartEvidence.Capture(_api, self, level, information, progress, _run!),
-                ObserveLevelStartReturned);
-            if (_levelStartObserver is null)
-                _log.TryLog(LogLevel.Debug, "No installed typed LevelControl.Start was available for playback observation.");
+            _levelStartObserver = broker.ObserveLevelStart(target,
+                self => !_stopped && _api.ObjectClass(self) == level,
+                self => CaptureLevelStart(self, level, information, progress), ObserveLevelStartReturned);
+            _log.TryLog(LogLevel.Info, "Playback LevelControl.Start observer attached.");
         }
         catch (Exception error)
         {
-            _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start observation could not attach.", error);
+            _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start observation could not attach.", error);
         }
     }
 
-    private void ObserveLevelStartReturned(LevelStartEvidence evidence)
+    private sealed record LevelStartInvocation(long BeforeTicks, LevelStartEvidence? Evidence) : IDisposable
     {
-        if (_stopped || !ReferenceEquals(_run, evidence.PriorRun)) return;
+        public void Dispose() => Evidence?.Dispose();
+    }
+
+    private LevelStartInvocation CaptureLevelStart(IntPtr self, IntPtr level, IntPtr information, IntPtr progress)
+    {
+        var before = Stopwatch.GetTimestamp();
+        LevelStartEvidence? evidence = null;
+        var prior = _run;
+        // Only a successor has a predecessor graph to correlate. Keep the normal
+        // return observable even for the first song or an incomplete graph.
+        if (_route is not null && prior is not null)
+        {
+            try { evidence = LevelStartEvidence.Capture(_api, self, level, information, progress, prior); }
+            catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start destination graph unavailable on entry.", error); }
+        }
+        _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start entered. beforeTicks={before}, priorRun={prior?.RunId}, retainedGraph={evidence is not null}.");
+        return new(before, evidence);
+    }
+
+    private void ObserveLevelStartReturned(LevelStartInvocation invocation)
+    {
+        var evidence = invocation.Evidence;
+        _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start returned. beforeTicks={invocation.BeforeTicks}, returnedTicks={Stopwatch.GetTimestamp()}.");
+        if (_stopped || evidence is null || !ReferenceEquals(_run, evidence.PriorRun)) return;
         if (!evidence.TryRetainForObservation()) return;
         var previous = _levelStartEvidence;
         _levelStartEvidence = evidence;
@@ -52,10 +73,12 @@ internal sealed partial class NativePlaybackStockRateHost
         try
         {
             if (ReferenceEquals(_run, evidence.PriorRun) && evidence.Matches(observed))
-                _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
+                _log.TryLog(LogLevel.Info, FormattableString.Invariant(
                     $"Playback LevelControl.Start carrier matched run {observed.RunId}. priorRun={evidence.PriorRun.RunId}, beforeTicks={evidence.BeforeTicks}, returnedTicks={evidence.ReturnedTicks}, observedTicks={Stopwatch.GetTimestamp()}, thread={Environment.CurrentManagedThreadId}, counterHz={Stopwatch.Frequency}."));
+            else
+                _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start graph did not match run {observed.RunId}. priorRun={evidence.PriorRun.RunId}.");
         }
-        catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start correlation could not be read.", error); }
+        catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start correlation could not be read.", error); }
         finally { ReleaseLevelStartEvidence(evidence); }
     }
 
