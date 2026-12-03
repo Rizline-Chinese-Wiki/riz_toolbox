@@ -27,13 +27,21 @@ internal sealed partial class NativePlaybackStockClockRouter
         if (_thread != Environment.CurrentManagedThreadId)
             throw new GameplayStateException(ErrorCode.WrongThread, "Playback scheduling belongs to the route owner thread.");
         run.VerifyHostCurrent();
-        if (!ReferenceEquals(run, _run) || _disposed || _physicalFailure is not null || _transferFailure is not null
-            || _freshCapture is null || _freshAdoption is null || _freshHostEnded || _source is null
-            || _sourceRoute is null || _group is not { IsActive: true } || _session is not null || _rateHost is not null
-            || _initialHost is not null || _handoff is not null || _admitted is not null || InitializationPending
+        if (!ReferenceEquals(run, _run) || _disposed || _physicalFailure is not null || !_physicalFaults.IsEmpty
+            || _transferFailure is not null || _source is null || _sourceRoute is null || _group is not { IsActive: true }
+            || _session is not null || _handoff is not null || InitializationPending || _destinationInitialization is not null
             || _resourceRetryCandidate is not null || _initializationRetryKind != InitializationRetryKind.None
-            || _freshInitializer is not null || _freshInitializationRoots is not null || _formalSuccessor is not null
-            || _directPitchCalls.Count != 0 || _retiredFreshAdoptions.Count != 0 || _retainedSources.Count != 0
+            || _directPitchCalls.Count != 0)
+            return false;
+
+        // A completed handoff owns a new source. The old provider facade can
+        // still exist, but the new Clock cannot be prepared until this source
+        // receives its own Pause. The caller continues draining on every poll.
+        if (_admitted is not null) return !_source.HasFirstPausedReadbackCandidate;
+
+        if (_freshCapture is null || _freshAdoption is null || _freshHostEnded || _rateHost is not null
+            || _initialHost is not null || _freshInitializer is not null || _freshInitializationRoots is not null
+            || _formalSuccessor is not null || _retiredFreshAdoptions.Count != 0 || _retainedSources.Count != 0
             || _retainedInitializers.Count != 0 || _retainedObservedInitializers.Count != 0
             || _retainedInitializationAdmissions.Count != 0 || _unreleasedObservedGraphs.Count != 0)
             return false;
