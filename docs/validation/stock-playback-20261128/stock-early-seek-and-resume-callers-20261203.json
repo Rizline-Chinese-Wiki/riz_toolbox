@@ -1,0 +1,185 @@
+{
+  "source": "9c121d63b238f3fe49a82f457812d84ddb563801",
+  "pid": 34112,
+  "fileSha256": {
+    "GameAssembly.dll": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    "UnityPlayer.dll": "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1"
+  },
+  "title": {
+    "secondsToWaitingForSong": 174.121705,
+    "reportedPlaybackPhaseCount": 12,
+    "reportedPlaybackTotalMs": 42328.1,
+    "reportedPlaybackMaxMs": 10196.6
+  },
+  "pastel": {
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "runId": "8675a38523c04de0bdadae0519b9a083",
+    "receipts": [
+      {
+        "action": "pause",
+        "utc": "2026-12-03T07:54:36.9797523+00:00",
+        "success": true,
+        "confirmedValue": null
+      },
+      {
+        "action": "seek",
+        "utc": "2026-12-03T07:56:07.4788502+00:00",
+        "success": false,
+        "confirmedValue": null
+      },
+      {
+        "action": "set-speed",
+        "utc": "2026-12-03T07:56:13.4320074+00:00",
+        "success": true,
+        "confirmedValue": 0.75
+      },
+      {
+        "action": "resume",
+        "utc": "2026-12-03T07:56:14.6105673+00:00",
+        "success": true,
+        "confirmedValue": null
+      },
+      {
+        "action": "pause",
+        "utc": "2026-12-03T07:56:40.9060354+00:00",
+        "success": true,
+        "confirmedValue": null
+      },
+      {
+        "action": "set-speed",
+        "utc": "2026-12-03T07:56:46.9440379+00:00",
+        "success": true,
+        "confirmedValue": 1
+      },
+      {
+        "action": "resume",
+        "utc": "2026-12-03T07:56:48.1183256+00:00",
+        "success": true,
+        "confirmedValue": null
+      }
+    ],
+    "result": "Failed",
+    "firstPauseToSpeedSeconds": 28.00116,
+    "speedMeasurement": {
+      "dspSeconds": 17.706666666666706,
+      "measuredRate": 0.7499999310596863,
+      "samples": 7
+    },
+    "requestedSeconds": 22.545,
+    "seekErrorCode": 28,
+    "ownership": {
+      "poolIndex": "0",
+      "memberListKind": "available",
+      "siblingTweens": "4",
+      "playingMatches": "0",
+      "scheduledMatches": "0",
+      "readyMatches": "0",
+      "subsequentChildReturnCalls": "0",
+      "callbackQuiescence": "Unknown"
+    },
+    "positionBefore": {
+      "progressSeconds": 20.544733230024576,
+      "mediaSeconds": 20.620906829833984,
+      "sourceDspSeconds": 268.65066666666667
+    },
+    "positionAfter": {
+      "progressSeconds": 20.544733230024576,
+      "mediaSeconds": 20.620906829833984,
+      "sourceDspSeconds": 329.55733333333336
+    },
+    "lastPausedSampleBeforeDispatchToReceiptSeconds": 60.568625,
+    "dispatchRequestedToReceiptCompletedSeconds": 60.224909,
+    "comparisonSameMetricSeconds": 74.513093,
+    "differenceSeconds": -13.944468,
+    "comparisonSource": "9c5dbe91890d26bf5108c9db331ef2eb4141842c"
+  },
+  "gleam": {
+    "chart": "chart.Gleam.Uske.0.EZ",
+    "runId": "7edd9e16bb8d410caeb32fce332911ce",
+    "receipts": [
+      {
+        "action": "pause",
+        "utc": "2026-12-03T07:59:38.0689556+00:00",
+        "success": true,
+        "confirmedValue": null
+      },
+      {
+        "action": "resume",
+        "utc": "2026-12-03T07:59:40.0936137+00:00",
+        "success": true,
+        "confirmedValue": null
+      }
+    ],
+    "result": "Failed",
+    "availability": {
+      "SetSpeed": false,
+      "Seek": false
+    },
+    "destinationCalls": {
+      "count": 4,
+      "overflow": false,
+      "incomplete": false,
+      "rows": [
+        {
+          "sequence": "37",
+          "role": "SetTime",
+          "slot": "12",
+          "caller": "GameAssembly.dll+0x3fc19d",
+          "outcome": "Returned",
+          "parent_role": null,
+          "parent_caller": null
+        },
+        {
+          "sequence": "39",
+          "role": "SetPitch",
+          "slot": "3",
+          "caller": "GameAssembly.dll+0x3fc203",
+          "outcome": "Returned",
+          "parent_role": null,
+          "parent_caller": null
+        },
+        {
+          "sequence": "42",
+          "role": "PlayScheduled",
+          "slot": "7",
+          "caller": "GameAssembly.dll+0x3fc22a",
+          "outcome": "Returned",
+          "parent_role": null,
+          "parent_caller": null
+        },
+        {
+          "sequence": "43",
+          "role": "EngineSetPitch",
+          "slot": "1",
+          "caller": "UnityPlayer.dll+0xbb6f4e",
+          "outcome": "Returned",
+          "parent_role": "PlayScheduled",
+          "parent_caller": "GameAssembly.dll+0x3fc22a"
+        }
+      ]
+    },
+    "pauseDispatchToReceiptSeconds": 4.004897,
+    "refusal": "writer-fence",
+    "outerResumeEntryVerified": false
+  },
+  "restoration": {
+    "verifiedAtUtc": "2026-12-03T08:02:11.789613+00:00",
+    "restoredFiles": [
+      "BepInEx/plugins/RizToolbox/RizToolbox.Adapter.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Runtime.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Core.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Hosting.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Sdk.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll",
+      "BepInEx/RizToolbox/installation.json"
+    ],
+    "testProbeActive": false,
+    "gameRunning": false
+  },
+  "sourceRecordDigests": {
+    "early-seek-and-callers.json": "33347c2ec9a2232afcef93f2b411b4b6d32bd5667a4395057124f223d2a53116",
+    "full-session.log": "95fc9f602b51956c7fabd561fb8985344e881038790c6d98a90947f0ead257ba",
+    "restored.json": "93ede05c73d2232fa3a257408ab376aa4e2fa2dce60a412ec66312353271966f"
+  }
+}
