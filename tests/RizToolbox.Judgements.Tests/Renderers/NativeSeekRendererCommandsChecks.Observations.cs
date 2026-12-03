@@ -20,7 +20,14 @@ internal static partial class NativeSeekRendererCommandsChecks
         }
         using (var f = new Fixture(FakeNative.RendererShape.Active, 0, n => n.RendererAliasActiveChild(1, 0)))
         {
-            Expect<InvalidDataException>(() => f.Prepare()); Check(f.Native.RendererCalls.Count == 0, "Contradictory active-child ownership entered native code.");
+            var failure = Expect<InvalidDataException>(() => f.Prepare());
+            var owners = f.Native.RendererPlans.Take(2).Select(plan => plan.ToInt64()).ToHashSet();
+            Check(failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict
+                { OtherActivePlan: { } other, Membership: null } conflict
+                && owners.SetEquals(new[] { conflict.Plan.Reference, other.Reference })
+                && conflict.Plan.Child == other.Child && conflict.Plan.Child != 0
+                && failure.Message.Contains($"otherActivePlan=0x{other.Reference:x}")
+                && f.Native.RendererCalls.Count == 0, "Duplicate active plans lost exact ownership evidence or entered native code.");
         }
         foreach (var backing in new[] { false, true })
         {
@@ -42,6 +49,55 @@ internal static partial class NativeSeekRendererCommandsChecks
             Check(f.Native.RendererInstantiations == 5, "A harmless shared empty backing was rejected or used as positive inventory.");
         }
     }
+    private static void ActiveOwnershipRefusal()
+    {
+        foreach (var missingChild in new[] { true, false })
+        {
+            using var f = new Fixture(FakeNative.RendererShape.Active, 0, n =>
+            {
+                var plan = n.RendererPlans[0];
+                var child = n.RendererReference(plan, "poolChild");
+                if (missingChild) n.RendererSet(plan, "poolChild", IntPtr.Zero);
+                else n.RendererSet(child, "parentPool", IntPtr.Zero);
+            });
+            var failure = Expect<InvalidDataException>(() => f.Prepare());
+            Check(failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict
+                { OtherActivePlan: null, Membership: null } conflict
+                && conflict.Plan.Reference == f.Native.RendererPlans[0].ToInt64()
+                && (missingChild ? conflict.Plan.Child == 0 && conflict.Child is null : conflict.Child is { ParentPool: 0 })
+                && failure.Message.Contains(missingChild ? "missingChild" : "parentPool=0x0")
+                && f.Native.RendererCalls.Count == 0, "Missing active child or parent pool lost exact evidence or entered native code.");
+        }
+        foreach (var dirty in new[] { false, true })
+        {
+            var field = dirty ? "_dirtyChildList" : "_childList";
+            var kind = dirty ? "dirty" : "available";
+            var slot = dirty ? 0 : 1;
+            using var f = new Fixture(FakeNative.RendererShape.Active, 2, n =>
+            {
+                var child = n.RendererReference(n.RendererPlans[0], "poolChild");
+                var list = n.RendererReference(n.RendererPools[0], field);
+                if (dirty)
+                {
+                    n.RendererSet(child, "dirty", true);
+                    n.RendererReplaceBacking(list, 1);
+                    n.RendererSet(list, "_size", 1);
+                }
+                n.RendererSetSlot(n.RendererReference(list, "_items"), slot, child);
+            });
+            var failure = Expect<InvalidDataException>(() => f.Prepare());
+            var pool = f.Native.RendererPools[0];
+            var list = f.Native.RendererList(f.Native.RendererReference(pool, field));
+            Check(failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict { OtherActivePlan: null } conflict
+                && conflict.Plan.Reference == f.Native.RendererPlans[0].ToInt64() && conflict.Plan.Pool == pool.ToInt64()
+                && conflict.Child is { } child && child.Reference == conflict.Plan.Child && child.ParentPool == pool.ToInt64()
+                && conflict.Membership == new SeekRendererActiveMembership(pool.ToInt64(), kind, list.Reference.ToInt64(),
+                    list.Backing.ToInt64(), slot, list.Size, list.Version)
+                && failure.Message.Contains($"memberListKind={kind}") && failure.Message.Contains($"memberSlot={slot}")
+                && f.Native.RendererCalls.Count == 0, "Active pool List membership lost its exact evidence or entered native code.");
+        }
+    }
+
     private static void FullArrays()
     {
         using var f = new Fixture(FakeNative.RendererShape.Inactive, 1, n =>

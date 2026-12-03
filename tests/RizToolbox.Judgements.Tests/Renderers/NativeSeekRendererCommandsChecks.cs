@@ -19,6 +19,7 @@ internal static partial class NativeSeekRendererCommandsChecks
         ("Renderer commands zero-inventory continuous growth roots fresh visible children", Growth),
         ("Renderer commands Disappear closes and uses the actual child parentPool", ParentPool),
         ("Renderer commands preserve shared plans and reject contradictory child or list aliases", Aliases),
+        ("Renderer commands report exact contradictory active child and pool List membership before dispatch", ActiveOwnershipRefusal),
         ("Renderer commands read complete large arrays tails nulls duplicates and signed versions", FullArrays),
         ("Renderer commands reject exact metadata and malformed complete command coverage", Rejections),
         ("Renderer commands retain native before after and internal-partial failures without retry", NativeFailures),
