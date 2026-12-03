@@ -1,9 +1,24 @@
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.Gameplay;
 
 internal sealed partial class NativePlaybackStockClockRouter
 {
+    // Scheduling only. Arm and publication independently validate their
+    // live paused receipt, native Clock gate and source authority.
+    internal bool CanAdvanceFirstPausedClock(Session session, GameEventState.PlaybackRunAssociation run,
+        PlaybackSourceGroupLease group)
+    {
+        VerifyRegisteredOwner();
+        if (_thread != Environment.CurrentManagedThreadId)
+            throw new GameplayStateException(ErrorCode.WrongThread, "Playback scheduling belongs to the route owner thread.");
+        return !_disposed && _physicalFailure is null && _physicalFaults.IsEmpty && _transferFailure is null
+            && ReferenceEquals(_group, group) && group.IsActive && ReferenceEquals(_run, run)
+            && run.WithdrawalReason is null && ReferenceEquals(_session, session) && !session.IsWithdrawn
+            && !InitializationPending && _handoff is null;
+    }
+
     // No accepted validation is retained here. This only avoids requesting a
     // first Clock when no native completion has produced a paused candidate.
     internal bool WaitsForFirstReadback(GameEventState.PlaybackRunAssociation run)

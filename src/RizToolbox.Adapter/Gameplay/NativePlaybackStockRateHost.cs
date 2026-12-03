@@ -50,6 +50,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private NativePlaybackStockClockRouter? _route;
     private NativePlaybackStockClockRouter.Session? _session;
     private NativePlaybackStockClockRouter.RateProviderHost? _logicalHost;
+    private FirstPausedClockPreparation? _firstPausedClock;
     private bool _missingPlaybackComponents;
     private bool _installAttempted, _captureAttempted, _stopped, _disposed, _pumping, _groupReleased;
     private long _nextInstallProbe;
@@ -122,6 +123,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private void Pump(bool prepareSource)
     {
         VerifyOwner();
+        if (!prepareSource) _firstPausedClock = null;
         if (_pumping) return;
         _pumping = true;
         try
@@ -155,6 +157,11 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 // a new capture, handoff, or Clock publication from this pump.
                 if (_route is { } existing) existing.PumpCompleted();
                 else _group.PumpCompleted();
+                return;
+            }
+            if (_firstPausedClock is { } firstPause)
+            {
+                AdvanceFirstPausedClock(firstPause);
                 return;
             }
             if (_route is null && _run is null)
@@ -302,11 +309,23 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 // the consumer bodies before allowing that same-tick admission.
                 if (preparingFreshSource) _clockProfile!.VerifyCurrent();
                 _session = _route.GetOrPrepareObservedSession(observed, _callProfile, out dispatch);
+                if (_stopped || _disposed) return;
                 _run = observed;
                 if (_session is null)
                 {
                     _transitionError = new(ErrorCode.NotReady, "Preparing the next song's playback source.");
                     SetStage(NativePlaybackStockHostStage.TransferringSource, _transitionError.Message);
+                    return;
+                }
+                if (_logicalHost is null)
+                {
+                    // Session preparation already verified the exact completed Pause.
+                    // The next maintenance call owns the independent native arm.
+                    _firstPausedClock = new(_route, _session, observed, _group);
+                    _nextProgressPump = 0;
+                    SetStage(NativePlaybackStockHostStage.PreparingClock, "Preparing the paused song's playback clock.");
+                    _transitionError = new(ErrorCode.NotReady, Detail);
+                    ReportFirstPauseTiming("prepare", started);
                     return;
                 }
                 if (!_session.ReadyForRateHost(_route))
@@ -315,19 +334,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     _transitionError = new(ErrorCode.NotReady, Detail);
                     if (!_session.TryArm()) return;
                 }
-                // The facade stays registered while concrete session/provider
-                // identities change; old readouts still fail exact ownership.
-                _logicalHost ??= _route.AdoptFormalRateHost();
-                // Descriptor observation returns immutable identity data. A
-                // concrete value provider is still acquired and physically
-                // verified by Capture/Execute, not by frame maintenance.
-                _ = _logicalHost.ObserveSourceDescriptor()
-                    ?? throw new GameplayStateException(ErrorCode.NotReady, "The prepared session has no current observed source identity.");
-                _session.VerifyFormalRateAuthority();
-                _transitionError = null;
-                _lastTransitionDiagnostic = null;
-                SetStage(NativePlaybackStockHostStage.ReadyExperimental,
-                    "The playback clock and experimental paused playback-rate control are ready.");
+                PublishFormalRateHost(_route, _session);
             }
             catch (GameplayStateException error) when (error.Code == ErrorCode.NotReady)
             {
@@ -348,6 +355,87 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             _log.Log(LogLevel.Warning, "Optional playback support stopped; ordinary gameplay observation remains available.", error);
         }
         finally { _pumping = false; }
+    }
+
+    internal sealed record FirstPausedClockPreparation(NativePlaybackStockClockRouter Route,
+        NativePlaybackStockClockRouter.Session Session, GameEventState.PlaybackRunAssociation Run, PlaybackSourceGroupLease Group)
+    {
+        internal bool Matches(NativePlaybackStockClockRouter? route, NativePlaybackStockClockRouter.Session? session,
+            GameEventState.PlaybackRunAssociation? run, PlaybackSourceGroupLease? group)
+            => ReferenceEquals(Route, route) && ReferenceEquals(Session, session) && ReferenceEquals(Run, run) && ReferenceEquals(Group, group);
+
+        // A successful arm can never spend the same maintenance slice on publication.
+        internal bool Advance(Func<bool> stillCurrent, Action arm, Action publish)
+        {
+            if (!stillCurrent()) return false;
+            if (Session.ReadyForRateHost(Route)) { publish(); return false; }
+            arm();
+            return stillCurrent();
+        }
+    }
+
+    private void AdvanceFirstPausedClock(FirstPausedClockPreparation preparation)
+    {
+        preparation.Route.PumpCompleted();
+        PumpFaults();
+        if (_stopped) { Drain(); return; }
+        try
+        {
+            if (!preparation.Advance(StillCurrent,
+                () => RunStep("arm", () =>
+                {
+                    if (preparation.Session.TryArm()) _nextProgressPump = 0;
+                }),
+                () => RunStep("publish", () => PublishFormalRateHost(preparation.Route, preparation.Session, StillCurrent))))
+                _firstPausedClock = null;
+        }
+        catch (GameplayStateException error) when (error.Code is ErrorCode.TargetExpired or ErrorCode.NotReady or ErrorCode.OperationUnsupported)
+        {
+            var current = StillCurrent();
+            _firstPausedClock = null;
+            if (!current) return;
+            if (error.Code == ErrorCode.TargetExpired) throw;
+            if (error.Code == ErrorCode.OperationUnsupported)
+            {
+                SetUnavailableTransition(preparation.Run, "first-pause-publication", error.Message);
+                return;
+            }
+            _transitionError = new(error.Code, error.Message);
+            SetStage(NativePlaybackStockHostStage.WaitingForPause, _transitionError.Message);
+        }
+
+        bool StillCurrentRun()
+        {
+            try { return ReferenceEquals(_state.CaptureCurrentPlaybackRun(), preparation.Run); }
+            catch (GameplayStateException error) when (error.Code == ErrorCode.NotReady) { return false; }
+        }
+        bool StillCurrent() => !_stopped && !_disposed && _failure is null && _faults.IsEmpty
+            && ReferenceEquals(_firstPausedClock, preparation) && preparation.Matches(_route, _session, _run, _group) && StillCurrentRun()
+            && preparation.Route.CanAdvanceFirstPausedClock(preparation.Session, preparation.Run, preparation.Group);
+
+        void RunStep(string phase, Action work)
+        {
+            var started = Stopwatch.GetTimestamp();
+            try { work(); }
+            finally { ReportFirstPauseTiming(phase, started); }
+        }
+    }
+
+    private void PublishFormalRateHost(NativePlaybackStockClockRouter route, NativePlaybackStockClockRouter.Session session,
+        Func<bool>? stillCurrent = null)
+    {
+        // The facade stays private until the descriptor and formal authority
+        // are verified. Later sessions reuse the same facade.
+        var host = _logicalHost ?? route.GetOrAdoptFormalRateHost();
+        _ = host.ObserveSourceDescriptor()
+            ?? throw new GameplayStateException(ErrorCode.NotReady, "The prepared session has no current observed source identity.");
+        session.VerifyFormalRateAuthority();
+        if (stillCurrent is not null && !stillCurrent()) return;
+        _logicalHost = host;
+        _transitionError = null;
+        _lastTransitionDiagnostic = null;
+        SetStage(NativePlaybackStockHostStage.ReadyExperimental,
+            "The playback clock and experimental paused playback-rate control are ready.");
     }
 
     private void SetUnavailableTransition(GameEventState.PlaybackRunAssociation observed, string dispatch, string reason)
@@ -374,6 +462,14 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         static double Ms(long from, long to) => (to - from) * 1000d / Stopwatch.Frequency;
         _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
             $"Playback startup {phase}: sourceProfileMs={Ms(start, sourceChecked):F1} clockProfileMs={Ms(sourceChecked, clockChecked):F1} drainAndRunMs={Ms(clockChecked, drained):F1} captureOrIssueMs={Ms(drained, sourceFinished):F1} adoptMs={Ms(sourceFinished, end):F1}."));
+    }
+
+    private void ReportFirstPauseTiming(string phase, long started)
+    {
+        var elapsed = (Stopwatch.GetTimestamp() - started) * 1000d / Stopwatch.Frequency;
+        if (elapsed < 100) return;
+        _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
+            $"Playback first Pause {phase}: elapsedMs={elapsed:F1}."));
     }
 
     private void PreparePhysical()
@@ -710,6 +806,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private void Stop(string reason)
     {
         VerifyOwner(); _stopped = true; _failure ??= reason;
+        _firstPausedClock = null;
         ReleaseLevelStartEvidence();
         CancelFilePreparation();
         if (!PendingDrain.Contains(this)) PendingDrain.Add(this);

@@ -21,6 +21,7 @@ internal static class NativePlaybackStockHostChecks
         ("an active clock-only module does not prepare advanced playback", ClockOnlyMaintenance),
         ("later control demand re-enters the unchanged physical preparation checks", LaterControlDemand),
         ("unrequested playback maintenance still consumes native faults and retires ownership", DormantFaultDrain),
+        ("lost playback demand or shutdown cancels staged first-Pause publication before the next pump", CancelFirstPausePublication),
         ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals),
         ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason),
         ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence),
@@ -178,6 +179,39 @@ internal static class NativePlaybackStockHostChecks
             && Field<string>(host, "_failure") == "retained-native-fault" && Field<long>(host, "_nextInstallProbe") == 0,
             "No-demand dispatch skipped retained fault/retirement responsibility or started a new bind.");
         NativePlaybackStockRateHost.PumpRetired();
+    }
+
+    private static void CancelFirstPausePublication()
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var main = new MainThreadDispatcher();
+        var state = new GameEventState();
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Scene("Level");
+        state.Controller(11, true, false, "paused-chart", 13);
+        var run = state.CaptureCurrentPlaybackRun();
+        var binding = new NativePlaybackBinding(run.RunId, run.SceneGeneration, run.Epoch, 5, 13, 11, 17, 19, 23, 29, 31);
+        var origin = new NativePlaybackRateOrigin(run.RunId, run.Epoch, 13, 11, 17, 37);
+        using var router = new NativePlaybackStockClockRouter(null!, binding, origin, run);
+        using var host = new NativePlaybackStockRateHost(null!, main, new Logger(), state, null!, "unused");
+        var clock = new NativePlaybackClock(binding, 10, 2, .75, 90);
+        var session = (NativePlaybackStockClockRouter.Session)typeof(NativePlaybackStockClockRouter.Session)
+            .GetConstructors(fields).Single().Invoke(new object?[] { router, null, clock.Capture() });
+        var pending = typeof(NativePlaybackStockRateHost).GetField("_firstPausedClock", fields)!;
+        pending.SetValue(host, new NativePlaybackStockRateHost.FirstPausedClockPreparation(router, session, run, null!));
+        host.PumpInstallationAndRetirement();
+        Check(pending.GetValue(host) is null && !host.FrameworkReady && host.PublishedObservationSource is null,
+            "Demand withdrawal left a scheduled publication or exposed its Clock.");
+        pending.SetValue(host, new NativePlaybackStockRateHost.FirstPausedClockPreparation(router, session, run, null!));
+        var pumping = typeof(NativePlaybackStockRateHost).GetField("_pumping", fields)!;
+        pumping.SetValue(host, true);
+        try { host.PumpInstallationAndRetirement(); }
+        finally { pumping.SetValue(host, false); }
+        Check(pending.GetValue(host) is null, "Reentrant demand withdrawal left a publication armed for a later pump.");
+        pending.SetValue(host, new NativePlaybackStockRateHost.FirstPausedClockPreparation(router, session, run, null!));
+        host.Dispose();
+        Check(pending.GetValue(host) is null && host.Probe().Error?.KnownCode == ErrorCode.TargetExpired,
+            "Shutdown left a scheduled publication or exposed its Clock.");
     }
 
     private static void PublishedRefusals()

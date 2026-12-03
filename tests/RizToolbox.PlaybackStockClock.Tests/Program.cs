@@ -113,6 +113,50 @@ internal static class StockClockChecks
             Check(getTime(api.GameplayPlayer,targets.GetTime.MethodInfo)==3&&readerCalls==0&&api.RootedDspReads==dspReads,
                 "Dormant native entry called an unassigned Clock/source reader.");
             Reject(()=>Clone(session).TryArm(),"A copied session armed a native publication.");
+            if (mode is "staged-first-pause" or "staged-first-pause-run-loss")
+            {
+                var preparation = new NativePlaybackStockRateHost.FirstPausedClockPreparation(router, session, run, group);
+                NativePlaybackStockClockRouter.RateProviderHost? published = null;
+                bool StillCurrent()
+                {
+                    try
+                    {
+                        var current = state.CaptureCurrentPlaybackRun();
+                        return preparation.Matches(router, session, current, group)
+                            && router.CanAdvanceFirstPausedClock(session, current, group);
+                    }
+                    catch (GameplayStateException error) when (error.Code == ErrorCode.NotReady) { return false; }
+                }
+                bool Advance() => preparation.Advance(StillCurrent,
+                    () => Check(session.TryArm(), "The exact paused baseline did not arm."),
+                    () => published = router.AdoptControlledRateHost());
+                router.PumpCompleted();
+                Check(Advance() && published is null && group.GetTimeLease.ReadHealth().AuthorityActive,
+                    "A successful arm published the facade in the same maintenance slice.");
+                Check(getTime(api.GameplayPlayer, targets.GetTime.MethodInfo) == 3 && readerCalls == 1,
+                    "Engine GetTime could not use the independently verified Clock before facade publication.");
+                if (mode == "staged-first-pause-run-loss")
+                {
+                    state.ControllerUnavailable();
+                    state.Controller(binding.Information, true, false, "next-chart", binding.Controller);
+                    Check(!ReferenceEquals(run, state.CaptureCurrentPlaybackRun()), "The fixture did not replace its run.");
+                }
+                router.PumpCompleted();
+                Check(!Advance(), "The next maintenance slice did not finish or reject publication.");
+                if (mode == "staged-first-pause")
+                    Check(published?.ObserveSourceDescriptor()?.Binding == binding,
+                        "The later slice did not publish the exact armed session.");
+                else
+                    Check(published is null && !group.GetTimeLease.ReadHealth().AuthorityActive,
+                        "A withdrawn run retained active policy or published a previous session.");
+                published?.Dispose();
+                router.Dispose();
+                router.PumpCompleted();
+                Check(router.RootsReleased && api.ActiveRoots == 0, "Staged preparation did not return its owned roots.");
+                group.Dispose();
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false, productionAdmission = false }));
+                return 0;
+            }
             if(mode=="cancelled-dormant")
             {
                 Check(router.CaptureUnavailableTransitionIdleHint(run) is null, "An armable session skipped admission.");
