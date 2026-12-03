@@ -1,0 +1,148 @@
+{
+  "source": "91f6383ff7a0dc4efdc885d9ea0093a7017a49c1",
+  "process": 47388,
+  "steamExitCode": 0,
+  "title": {
+    "secondsToData": 110.178448,
+    "secondsToWaitingForSong": 167.000625,
+    "reportedPlaybackPhaseCount": 12,
+    "reportedPlaybackTotalMs": 33286.6,
+    "reportedPlaybackMaxMs": 5556.8
+  },
+  "songs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "27e7f7995ff44c859f1fa4a93e0240f3",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T05:40:41.8822402+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T05:41:20.3043809+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T05:41:21.481253+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T05:41:49.8162445+00:00"
+        },
+        {
+          "action": "set-speed",
+          "success": true,
+          "utc": "2026-12-03T05:41:55.6917913+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T05:41:56.8504857+00:00"
+        },
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T05:42:02.906943+00:00"
+        },
+        {
+          "action": "seek",
+          "success": false,
+          "utc": "2026-12-03T05:42:41.3712807+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T05:42:42.5378931+00:00"
+        }
+      ],
+      "firstPauseMs": {
+        "prepare": 16218.3,
+        "arm": 6860.5,
+        "publish": 5781.1
+      },
+      "secondsFromPauseReceiptToSpeedSupport": 29.058493,
+      "speed": {
+        "dspSeconds": 19.47733333333332,
+        "measuredRate": 0.7500000877422158,
+        "samples": 7
+      },
+      "seek": {
+        "requestedGameSeconds": 35.043,
+        "error": "UnsupportedSignature: A complete target-state source body changed: LevelControl.Start",
+        "before": {
+          "loggedUtc": "2026-12-03T05:42:03.3616075+00:00",
+          "paused": true,
+          "playing": false,
+          "progressSeconds": 40.043220702558756,
+          "mediaSeconds": 40.214534759521484,
+          "sourceDspSeconds": 302.144,
+          "clockRevision": 7,
+          "controlGeneration": 2
+        },
+        "afterRefusal": {
+          "loggedUtc": "2026-12-03T05:42:41.7132563+00:00",
+          "paused": true,
+          "playing": false,
+          "progressSeconds": 40.043220702558756,
+          "mediaSeconds": 40.214534759521484,
+          "sourceDspSeconds": 340.48,
+          "clockRevision": 7,
+          "controlGeneration": 2
+        },
+        "afterResume": {
+          "loggedUtc": "2026-12-03T05:42:47.0667825+00:00",
+          "paused": false,
+          "playing": true,
+          "progressSeconds": 41.18186968937516,
+          "mediaSeconds": 41.39586639404297,
+          "sourceDspSeconds": 345.7493333333333,
+          "clockRevision": 8,
+          "controlGeneration": 2
+        }
+      }
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "1d7be6c826b9494196eb1884eb517bd6",
+      "result": "Failed",
+      "score": 0,
+      "receipts": [
+        {
+          "action": "pause",
+          "success": true,
+          "utc": "2026-12-03T05:45:28.2048899+00:00"
+        },
+        {
+          "action": "resume",
+          "success": true,
+          "utc": "2026-12-03T05:45:30.2242538+00:00"
+        }
+      ],
+      "initializer": [
+        "2026-12-03T05:45:21.4200869+00:00 [Info] Playback destination initializer registered on LevelControl.Start return. entryMissing=ProgressClip.",
+        "2026-12-03T05:45:21.6633046+00:00 [Info] Playback destination initializer outcome. initializerCompleted=False, run=. mode=late, state0ResourceBound=True, state1ClipBound=True, nativePhase=5, nativeReason=7, failure=none"
+      ],
+      "availability": [
+        {
+          "action": "SetSpeed",
+          "supported": false,
+          "reason": "The running native source owner reported sticky Unknown or a source callback fault."
+        },
+        {
+          "action": "Seek",
+          "supported": false,
+          "reason": "The running native source owner reported sticky Unknown or a source callback fault."
+        }
+      ]
+    }
+  ],
+  "restoredFiles": 8,
+  "testProbeActiveAfterExit": false
+}

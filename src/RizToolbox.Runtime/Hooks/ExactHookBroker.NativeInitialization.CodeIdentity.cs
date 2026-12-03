@@ -7,13 +7,38 @@ namespace RizToolbox.Runtime.Hooks;
 
 internal sealed partial class ExactHookBroker
 {
+    internal const int LevelStartBodyRva = 0x3ea580, LevelStartBodyLength = 10656;
+    internal const string LevelStartBodySha256 = "5d707459325a512d56a5fbca0f9ca20f5755ee253b9dc75945b903ec5508bc80";
+
+    // No callback authority is issued. An installed Start may supply its exact
+    // captured original bytes only after verifying the permanent broker owner.
+    internal static bool TryVerifyLevelStartOriginalBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
+    {
+        if (module == IntPtr.Zero || methodInfo == IntPtr.Zero || declaringClass == IntPtr.Zero)
+            throw new UnsupportedSignatureException("LevelControl.Start body verification requires its exact module and method metadata.");
+        var address = IntPtr.Add(module, LevelStartBodyRva);
+        lock (Gate)
+        {
+            if (!Entries.TryGetValue(address, out var entry) && !ReferenceCodeInstallations.ContainsKey(address))
+                return false;
+            if (entry is null || entry.Target.Abi != ExactHookAbi.InstanceVoid || entry.Target.MethodInfo != methodInfo
+                || entry.Target.DeclaringClass != declaringClass || Volatile.Read(ref entry.StockLevelStartUnknown) != 0
+                || entry.LocalInitializationPolicy is { InstallationUnknown: true }
+                || !ReferenceCodeInstallations.TryGetValue(address, out var installed)
+                || installed is not NativeInitializationCodeIdentity code || code.Module != module || !code.Owns(entry))
+                throw new UnsupportedSignatureException("LevelControl.Start has no exact committed initialization detour and original code owner.");
+            code.VerifyStartOriginalBody();
+            return true;
+        }
+    }
+
     // One permanent member is issued by the actual broker Prepare/Configure/
     // Commit path and its concrete native publication. Logical policies may
     // leave or rebind without conferring new native authority.
     private sealed class NativeInitializationCodeIdentity : ReferenceImageMember
     {
         private const int PreimageLength = 64;
-        private static readonly Site Start = new(0x3ea580, "Start", 0, ExactHookAbi.InstanceVoid,
+        private static readonly Site Start = new(LevelStartBodyRva, "Start", 0, ExactHookAbi.InstanceVoid,
             new byte[] { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x48, 0x08 },
             "91b194a3295a8d13f96239afe34184f4029962dae2e7973ed3a527ef8ccf42be");
         private static readonly Site Getter = new(0x3bedf0, "GetInsideLevelParams", 1, ExactHookAbi.LocalInitializationReference1,
@@ -184,6 +209,21 @@ internal sealed partial class ExactHookBroker
                     throw;
                 }
             }
+        }
+
+        internal void VerifyStartOriginalBody()
+        {
+            if (_kind != NativeInitializationKind.Start)
+                throw new UnsupportedSignatureException("The registered initialization detour is not LevelControl.Start.");
+            var verifiedImages = new HashSet<NativePlaybackExecutableSeal>(ReferenceEqualityComparer.Instance);
+            Verify(verifiedImages);
+            var live = NativePlaybackExecutableSeal.RangeSeal.Capture(Address, LevelStartBodyLength, Module, true, true);
+            var original = (byte[])live.Bytes.Clone();
+            _before.Bytes.AsSpan(0, PatchLength).CopyTo(original);
+            if (!Convert.ToHexString(SHA256.HashData(original)).Equals(LevelStartBodySha256, StringComparison.OrdinalIgnoreCase))
+                throw new UnsupportedSignatureException("A complete target-state source body changed: LevelControl.Start");
+            live.Verify();
+            Verify(verifiedImages);
         }
 
         internal override void VerifyCanonicalPreimage(uint sectionRva, ReadOnlySpan<byte> expected)

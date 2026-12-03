@@ -12,8 +12,11 @@
 extern "C" {
 void __cdecl ResourceClipLeaf(void*, void*, void*);
 void __cdecl ResourceSetClipTarget(void*, void*, void*);
+void __cdecl ResourceLowerPitchTarget(void*, float);
+void __cdecl ResourceEnginePitchTarget(void*, float);
 std::uint8_t __cdecl ResourceStartOriginal(void*, void*);
 extern const unsigned char ResourceClipReturned;
+extern const unsigned char ResourceEnginePitchReturned;
 void* ResourceSetClipEntry{};
 std::uint32_t ResourceClipMode{};
 }
@@ -48,6 +51,7 @@ Progress destination{&progressClass, nullptr, {}, &destinationAudio, &destinatio
 Start destinationStart{&startClass, nullptr, 0, 0, nullptr, &destination};
 void* destinationReceipt{};
 bool destinationMode{}, destinationReentry{}, destinationWithoutTicket{};
+bool destinationEnginePitch{};
 bool replaceDestinationSource{}, throwDestinationClip{};
 int lateWrapperClass{}, lateAssetClass{};
 struct LateAsset {
@@ -174,6 +178,8 @@ void __cdecl OriginalSetClip(void* self, void* value, void* method) {
     static_cast<Audio*>(self)->Clip = value;
 }
 void __cdecl OriginalPitch(void* self, float value, void*) { ++pitches; static_cast<Audio*>(self)->Pitch = value; }
+void __cdecl OriginalLowerPitch(void* self, float value) { static_cast<Audio*>(self)->Pitch = value; }
+void __cdecl OriginalEnginePitch(void* self, float value) { *static_cast<float*>(self) = value; }
 void __cdecl OriginalPlay(void*, unsigned char, void*) {
     if (!nestedPlay) return;
     const auto previous = Health();
@@ -343,6 +349,15 @@ void Setup(bool host) {
     startEntry = reinterpret_cast<StartEntry>(entry(RtSourceBooleanReturn0, 3));
     pitchEntry = reinterpret_cast<PitchEntry>(entry(RtSourceSingle1, 6));
     ResourceSetClipEntry = entry(RtSourceRef1, 5);
+    if (destinationEnginePitch) {
+        CHECK(configure(owner, RtSourceIcallSingle1, 7, RtSourceLowerSetPitch,
+            reinterpret_cast<void*>(&ResourceLowerPitchTarget), reinterpret_cast<void*>(&OriginalLowerPitch)) == 1);
+        CHECK(configure(owner, RtSourceIcallSingle1, 8, RtSourceEngineSetPitch,
+            reinterpret_cast<void*>(&ResourceEnginePitchTarget), reinterpret_cast<void*>(&OriginalEnginePitch)) == 1);
+        CHECK(Symbol<decltype(&RtPlaybackSourceConfigureLowerPitch)>("RtPlaybackSourceConfigureLowerPitch")(owner, 6, 7) == 1);
+        CHECK(Symbol<decltype(&RtPlaybackSourceConfigureEnginePitch)>("RtPlaybackSourceConfigureEnginePitch")(
+            owner, 7, 8, const_cast<unsigned char*>(&ResourceEnginePitchReturned)) == 1);
+    }
     CHECK(setArmed(owner, Health().OwnerEpoch, 1) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigurePlayerWatch)>("RtPlaybackSourceConfigurePlayerWatch")(owner, &playerClass, &audioClass) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigureProgressWatch)>("RtPlaybackSourceConfigureProgressWatch")(owner, &progressClass, &startClass) == 1);
@@ -417,6 +432,7 @@ void LateDestinationChecks(const char* mode) {
     const bool release = std::strstr(mode, "released") != nullptr;
     const bool fail = std::strstr(mode, "failed") != nullptr;
     const bool noReferences = std::strstr(mode, "no-refcount") != nullptr;
+    const bool wrongPlayer = std::strstr(mode, "wrong-player") != nullptr;
     const bool wrongThread = std::strstr(mode, "worker") != nullptr;
     const bool reentry = std::strstr(mode, "reentry") != nullptr;
     const bool changeAsset = std::strstr(mode, "asset-change") != nullptr;
@@ -453,21 +469,27 @@ void LateDestinationChecks(const char* mode) {
     if (fail) lateAsset.Failed = 1;
     if (noReferences) lateAsset.RefCount = 0;
     if (changeAsset) lateWrapper.Asset = &otherLateAsset;
+    if (wrongPlayer) destinationPlayer.Class = &otherClass;
     if (wrongCaller) ResourceClipMode = 2;
     if (noChild) ResourceClipMode = 1;
     if (!reentry) CHECK(CallDestinationStateOneCatch() == throwDestinationClip);
     CHECK(readDestination(owner, destinationReceipt, &status) == 1);
+    if (destinationEnginePitch)
+        std::printf("EnginePitch destination completion phase=%u reason=%u faults=%llu\n", status.Phase, status.Reason,
+            static_cast<unsigned long long>(Health().Faults));
     const bool badAsset = release || fail || noReferences || changeAsset || resourceAba || doneFalse || destinationWithoutTicket;
     const bool badClip = earlySource || wrongCaller || skipLateBind || wrongLateClip || replaceBeforeLateBind || replaceClipInOriginal
         || changeClipBackingInOriginal || releaseLateInOriginal || throwDestinationClip;
-    if (badAsset || badClip || notLoaded || noChild || wrongThread || reentry) {
+    if (badAsset || badClip || notLoaded || noChild || wrongThread || reentry || wrongPlayer) {
         const auto expected = badAsset ? RtDestinationInitializerResource : badClip ? RtDestinationInitializerWrongClip
-            : wrongThread ? RtDestinationInitializerThread : reentry ? RtDestinationInitializerState : RtDestinationInitializerMissingClip;
+            : wrongThread ? RtDestinationInitializerThread : reentry ? RtDestinationInitializerState
+            : wrongPlayer ? RtDestinationInitializerReturn : RtDestinationInitializerMissingClip;
         CHECK(status.Phase == (earlySource || wrongThread ? 0u : 5u) && status.Reason == expected);
         CHECK(capture(owner, &destination, &completed) != 0 && !completed);
     } else {
         CHECK(lateBound && status.Phase == 4 && !status.Reason && status.ChildSequence && setClips == 1
             && status.Clip == reinterpret_cast<std::uint64_t>(&destinationClip) && destinationAudio.Clip == &destinationClip);
+        CHECK(!Health().Faults);
         CHECK(capture(owner, &destination, &completed) == 0 && completed);
         RizPlaybackInitializationInfoV2 info{2, sizeof(info)};
         CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
@@ -475,7 +497,13 @@ void LateDestinationChecks(const char* mode) {
     }
     CHECK(bindLateClip(owner, destinationReceipt, 1, 1, &destinationClip) == 0);
     DrainJournal();
-    CHECK(retireProgress(owner, destinationReceipt) == 1 && ProgressWatch(destinationReceipt).Phase == 3 && !Health().InFlight);
+    CHECK(!Health().InFlight);
+    if (wrongPlayer) {
+        CHECK(lateBound && setClips == 1 && Health().Faults == 1 && (Health().Flags & RtSourceUnknown));
+        CHECK(retireProgress(owner, destinationReceipt) == 0 && ProgressWatch(destinationReceipt).Phase == 2);
+    } else {
+        CHECK(retireProgress(owner, destinationReceipt) == 1 && ProgressWatch(destinationReceipt).Phase == 3);
+    }
 }
 void DestinationClipObservationChecks(const char* mode) {
     const auto arm = Symbol<decltype(&RtPlaybackSourceArmDestinationStartV1)>("RtPlaybackSourceArmDestinationStartV1");
@@ -1078,6 +1106,7 @@ int main(int argc, char** argv) {
     library = LoadLibraryA(argv[1]); if (!library) return 3;
     destinationMode = std::strncmp(argv[2], "destination-", 12) == 0;
     lateMode = std::strncmp(argv[2], "destination-late-", 17) == 0;
+    destinationEnginePitch = lateMode && std::strstr(argv[2], "engine-") != nullptr;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
     if (lateMode) LateDestinationChecks(argv[2]);
