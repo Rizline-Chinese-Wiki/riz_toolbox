@@ -1,0 +1,123 @@
+{
+  "source": "a172f8007c38fe2a0e2e230590d69f1450eaa103",
+  "pid": 59496,
+  "title": {
+    "reachedMainMenuUtc": "2026-12-03T04:52:11.7098516+00:00",
+    "loggedMaintenanceMs": [
+      5454.1,
+      4809.6,
+      3603.6,
+      4312.4,
+      3519.3,
+      3973.6,
+      3567.6,
+      4754.3,
+      3671.5,
+      3941.2,
+      1846.7,
+      1902.9,
+      1988.1,
+      2741.7,
+      12629.1
+    ],
+    "sumMs": 62715.7,
+    "peakMs": 12629.1
+  },
+  "runs": [
+    {
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "b1a34096cffa4bbb8137f09536549c6c",
+      "started": "2026-12-03T04:52:48.8352197+00:00",
+      "finished": "2026-12-03T04:55:57.9735564+00:00",
+      "endReason": "Failed",
+      "receipts": [
+        {
+          "receipt": "pause-reset",
+          "action": "pause",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        },
+        {
+          "receipt": "pause",
+          "action": "pause",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        },
+        {
+          "receipt": "rate-075",
+          "action": "set-speed",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        },
+        {
+          "receipt": "rate-100",
+          "action": "set-speed",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        },
+        {
+          "receipt": "resume-reset",
+          "action": "resume",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        },
+        {
+          "receipt": "resume",
+          "action": "resume",
+          "runId": "b1a34096cffa4bbb8137f09536549c6c"
+        }
+      ]
+    },
+    {
+      "chart": "chart.Gleam.Uske.0.EZ",
+      "runId": "8e0b7b1d5ac640db959f43fa84d35549",
+      "started": "2026-12-03T04:56:37.9650876+00:00",
+      "finished": "2026-12-03T04:58:49.1677567+00:00",
+      "endReason": "Failed",
+      "receipts": [
+        {
+          "receipt": "pause",
+          "action": "pause",
+          "runId": "8e0b7b1d5ac640db959f43fa84d35549"
+        },
+        {
+          "receipt": "resume",
+          "action": "resume",
+          "runId": "8e0b7b1d5ac640db959f43fa84d35549"
+        }
+      ]
+    }
+  ],
+  "dsp": {
+    "dspSeconds": 18.98666666666668,
+    "measuredRate": 0.7499999879451276,
+    "samples": 5
+  },
+  "slowMaintenance": [
+    "2026-12-03T04:52:57.5061817+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=6466 elapsedMs=8543.3 allocatedBytes=19789360 outcome=completed.",
+    "2026-12-03T04:53:10.9010273+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=6467 elapsedMs=13307.7 allocatedBytes=33423672 outcome=completed.",
+    "2026-12-03T04:53:47.9325300+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=6695 elapsedMs=32522.4 allocatedBytes=109337080 outcome=completed.",
+    "2026-12-03T04:55:56.2769124+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=7396 elapsedMs=4881.5 allocatedBytes=10872400 outcome=completed.",
+    "2026-12-03T04:56:50.5644307+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=9744 elapsedMs=12598.6 allocatedBytes=28791864 outcome=completed."
+  ],
+  "sourceEvidence": [
+    "2026-12-03T04:52:57.5061567+00:00 [Warning] Playback startup capture: sourceProfileMs=1854.0 clockProfileMs=1.9 drainAndRunMs=0.4 captureOrIssueMs=6686.3 adoptMs=0.4.",
+    "2026-12-03T04:53:10.8910391+00:00 [Warning] Playback startup adopt: sourceProfileMs=2292.0 clockProfileMs=1.9 drainAndRunMs=0.0 captureOrIssueMs=3588.4 adoptMs=7415.3.",
+    "2026-12-03T04:56:35.9914441+00:00 [Info] Playback destination audio is not loaded on LevelControl.Start entry. Progress.<Clip> is null.",
+    "2026-12-03T04:56:36.0141034+00:00 [Info] Playback destination audio is still not loaded on LevelControl.Start return. Progress.<Clip>.assetRef.obj is null.",
+    "2026-12-03T04:56:42.8289813+00:00 [Info] Playback Progress.Start timing for run 8e0b7b1d5ac640db959f43fa84d35549. status=Complete, reason=None, count=2, armedTicks=1065763191340, first=(state=0, outcome=Returned, rawAl=1, beforeTicks=1065763494121, exitTicks=1065763494204), second=(state=1, outcome=Returned, rawAl=0, beforeTicks=1065764991033, exitTicks=1065764991111)",
+    "2026-12-03T04:56:50.5643794+00:00 [Warning] Playback transition unavailable for run 8e0b7b1d5ac640db959f43fa84d35549. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=b1a34096cffa4bbb8137f09536549c6c, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False."
+  ],
+  "secondSong": {
+    "pauseResume": true,
+    "speed": false,
+    "seek": false
+  },
+  "restored": [
+    "BepInEx/plugins/RizToolbox/RizToolbox.Adapter.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.Runtime.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.Core.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.Hosting.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.Sdk.dll",
+    "BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll",
+    "BepInEx/RizToolbox/installation.json"
+  ],
+  "testProbeActiveAfterExit": false,
+  "scope": "Times cover logged maintenance calls. The capture does not record every rendered frame. The first song measured rate; neither song measured a successful Seek."
+}
