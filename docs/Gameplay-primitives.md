@@ -1,6 +1,8 @@
 # 游戏时钟与实验控制
 
-**实机已验证同一首官方谱的暂停和恢复。变速和跳转仍待实机验收。** r12 在《Pastel Lines》EASY 开始后，将 `SetSpeed` 和 `Seek` 的状态从等待开局更新为等待一次新的暂停。开场倒计时未结束时，暂停请求会返回 `InvalidGameState`。插件应读取当前动作的 `Supported`、支持单位及错误，等状态改变后再决定是否发出请求。[暂停与恢复实测](../work/b11-r11-stock-check-20261123/live/20261123T025755853Z-f350e869e0ce413880c0e006e8f3446d/result.json) · [r12 同局状态与回执](../work/b11-r12-stock-check-20261123/live/20261123T041248273Z-59ab7e59fbcc47ea9d6bf5ba17487d93/song-first-read.json)
+**《Pastel Lines》EASY 已实测暂停、恢复和 0.75 倍速。** 在 60e7e613 的 Steam 实测中，按音频时钟计时 19.63 秒，测得倍率为 0.750000，随后恢复到 1 倍。暂停时请求从 42.361 秒跳至 37.361 秒，渲染对象的归属检查拒绝了请求，媒体位置保持原值。同一进程接着游玩《Gleam》EASY，暂停和恢复成功，变速与跳转仍不可用。[两首歌的操作回执和时间读数](validation/stock-playback-20261128/stock-successor-audio-phase4-20261203.json)
+
+插件可以用 `GetPlaybackPreparation()` 显示开局前的加载进度。进入歌曲后，用 `GetState()` 返回的 `Operations` 决定哪些按钮可以启用。点击按钮后再检查 `Execute` 的结果。使用 `Submit` 排队时，等 `command.Snapshot.State` 到达终态再更新界面。若跳转失败，按最新游戏时钟显示进度，避免把请求的位置当成已经到达的位置。开场倒计时期间，暂停可能返回 `InvalidGameState`。[选曲时的准备状态](SDK.md#在选曲时查看播放控制准备状态)
 
 SDK 能表达有限速度值、定位值、单位及目标 `RunId` 和 `ControllerGeneration`。离线验证覆盖了音频、进度、调度及判定游标的准备、提交、读回和失败恢复。
 

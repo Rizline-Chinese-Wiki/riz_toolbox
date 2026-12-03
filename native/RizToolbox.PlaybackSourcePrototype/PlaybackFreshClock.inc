@@ -100,11 +100,17 @@ extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceEnterFres
 }
 
 namespace {
-std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* expected, std::uint32_t phase = 4) {
+// Capture may expose the first failed predicate from this same locked read.
+std::uint32_t CompletedMismatch(const char** reason, const char* name) {
+    if (reason) *reason = name;
+    return 6;
+}
+std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* expected, std::uint32_t phase = 4,
+    const char** reason = nullptr) {
     if (owner->Thread != GetCurrentThreadId()) return 10;
     if (owner->Flags != RtSourceArmed || owner->Faults) return 3;
     if (!owner->WatchProgressClass || !PlayerClassMatches(reinterpret_cast<std::uint64_t>(progress),
-        reinterpret_cast<std::uint64_t>(owner->WatchProgressClass))) return 6;
+        reinterpret_cast<std::uint64_t>(owner->WatchProgressClass))) return CompletedMismatch(reason, "progress-class");
     if (owner->InFlight) return 8;
     auto* value = owner->Initializer;
     // Capture may run at post-Poll before this rooted Progress has completed
@@ -118,34 +124,56 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
     // The existing initializer state machine alone recorded the actual normal
     // yield, clip child, final AL0 and physical exits. This entry selects that
     // completed record; it does not replay or recreate any execution evidence.
-    if ((phase != 4 && phase != 6 && phase != 7) || !value || value->Info.phase != phase || value->PhysicalInFlight
-        || (phase == 7 ? owner->FreshBlocked : !owner->FreshBlocked)
-        || expected && expected != value || value->Info.progress != reinterpret_cast<std::uint64_t>(progress)
-        || !value->Info.yieldSequence || !value->Info.yieldToken || !value->Info.finalSequence || !value->Info.finalToken
+    if ((phase != 4 && phase != 6 && phase != 7) || !value || value->Info.phase != phase || value->PhysicalInFlight)
+        return CompletedMismatch(reason, "initializer-phase");
+    if (phase == 7 ? owner->FreshBlocked : !owner->FreshBlocked)
+        return CompletedMismatch(reason, "fresh-block");
+    if ((expected && expected != value) || value->Info.progress != reinterpret_cast<std::uint64_t>(progress))
+        return CompletedMismatch(reason, "initializer-identity");
+    if (!value->Info.yieldSequence || !value->Info.yieldToken || !value->Info.finalSequence || !value->Info.finalToken
         || !value->Info.childSequence || !value->Info.childToken || !value->ChildNormal || value->Children != 1
-        || value->Info.yieldSequence >= value->Info.finalSequence || value->Info.finalSequence >= value->Info.childSequence
-        || owner->Source != value->Info.sourceFence || !ReadFinalGraph(value)
-        || (phase != 7 && (owner->Writer != value->Info.writer || owner->Scheduling != value->Info.scheduling
-            || (value->DestinationWatch && !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
-            || !InitializationResourceReadyLocked(owner, value)))
-        || (phase == 6 && (!owner->Logical || !owner->Logical->Closed || owner->Logical->Initializer != value))
-        || (phase == 7 && (!owner->Logical || owner->Logical->Closed || !PlayerWatchOpenedLocked(owner)
-            || owner->Watch->Player != value->Info.player || owner->Watch->AudioSource != value->Info.source))
-        || !owner->WatchProgressClass || !PlayerClassMatches(value->Info.progress, reinterpret_cast<std::uint64_t>(owner->WatchProgressClass))) return 6;
+        || value->Info.yieldSequence >= value->Info.finalSequence || value->Info.finalSequence >= value->Info.childSequence)
+        return CompletedMismatch(reason, "callback-history");
+    if (owner->Source != value->Info.sourceFence) return CompletedMismatch(reason, "source-fence");
+    if (!ReadFinalGraph(value)) return CompletedMismatch(reason, "final-player-source");
+    if (phase != 7) {
+        if (owner->Writer != value->Info.writer) return CompletedMismatch(reason, "writer-fence");
+        if (owner->Scheduling != value->Info.scheduling) return CompletedMismatch(reason, "scheduling-fence");
+        if (value->DestinationWatch && !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
+            return CompletedMismatch(reason, "destination-resource-graph");
+        if (!InitializationResourceReadyLocked(owner, value)) return CompletedMismatch(reason, "resource-ticket");
+    }
+    if (phase == 6 && (!owner->Logical || !owner->Logical->Closed || owner->Logical->Initializer != value))
+        return CompletedMismatch(reason, "logical-closed");
+    if (phase == 7 && (!owner->Logical || owner->Logical->Closed || !PlayerWatchOpenedLocked(owner)
+        || owner->Watch->Player != value->Info.player || owner->Watch->AudioSource != value->Info.source))
+        return CompletedMismatch(reason, "logical-open");
+    if (!owner->WatchProgressClass || !PlayerClassMatches(value->Info.progress, reinterpret_cast<std::uint64_t>(owner->WatchProgressClass)))
+        return CompletedMismatch(reason, "recorded-progress-class");
     return 0;
+}
+std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** output, const char** detail) {
+    auto* owner = FindOwner(raw); if (!owner || !progress || !output) return 1;
+    __try { *output = nullptr; if (detail) *detail = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
+    AcquireSRWLockExclusive(&owner->Lock);
+    const char* reason = nullptr;
+    auto result = CompletedInitializerLocked(owner, progress, nullptr, 4, &reason);
+    __try {
+        if (!result) *output = owner->Initializer;
+        if (detail) *detail = reason;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { result = 1; }
+    ReleaseSRWLockExclusive(&owner->Lock); return result;
 }
 }
 extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackCompletedInitializerVersion() { return 1; }
 extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializer(
     void* raw, void* progress, void** output) {
-    auto* owner = FindOwner(raw); if (!owner || !progress || !output) return 1;
-    __try { *output = nullptr; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; }
-    AcquireSRWLockExclusive(&owner->Lock);
-    auto result = CompletedInitializerLocked(owner, progress, nullptr);
-    if (!result) {
-        __try { *output = owner->Initializer; } __except (EXCEPTION_EXECUTE_HANDLER) { result = 1; }
-    }
-    ReleaseSRWLockExclusive(&owner->Lock); return result;
+    return CaptureCompletedInitializer(raw, progress, output, nullptr);
+}
+extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceCaptureCompletedInitializerV2(
+    void* raw, void* progress, void** output, const char** detail) {
+    if (!detail) return 1;
+    return CaptureCompletedInitializer(raw, progress, output, detail);
 }
 extern "C" __declspec(dllexport) std::uint32_t __cdecl RtPlaybackSourceReadCompletedInitializer(
     void* raw, void* progress, void* receipt, std::uint32_t phase, RizPlaybackInitializationInfoV2* output) {
