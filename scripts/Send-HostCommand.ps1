@@ -40,6 +40,11 @@ function Read-MailboxJson([string]$Path) {
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
     } catch [IO.FileNotFoundException] { return $null }
+    catch [IO.IOException] {
+        # Windows can briefly deny a read while replacing the snapshot.
+        if ($IsWindows -and $_.Exception.GetBaseException().HResult -eq 0x80070020) { return $null }
+        throw
+    }
     try {
         $reader = [IO.StreamReader]::new($stream)
         try { return ($reader.ReadToEnd() | ConvertFrom-Json -AsHashtable -ErrorAction Stop) }
