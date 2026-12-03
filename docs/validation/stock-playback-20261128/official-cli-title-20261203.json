@@ -1,0 +1,33 @@
+{
+  "candidate": "d3266c39fcb2f19ba55f3468bfd858a8672c3de1",
+  "pid": 59668,
+  "interface": "CLI",
+  "request": {
+    "dispatchUtc": "2026-12-03T09:43:19.4684072+00:00",
+    "completedUtc": "2026-12-03T09:43:20.4847533+00:00",
+    "exit": 2,
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "launchPid": 59668
+  },
+  "receipt": {
+    "Schema": 1,
+    "Activation": "0dcfd2398ab14da0ace9d28b632a2d1c",
+    "Session": "eb5b924b4f0e4f9380483561bfe2f3df",
+    "Scene": "GameStart",
+    "SceneGeneration": 1,
+    "Nonce": "5cfddc4e446f41e5a4614a55b5ece001",
+    "Stage": "refused",
+    "ChartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "CurrentChartId": null,
+    "RunId": null,
+    "Error": "UnsupportedSignature: The complete stock navigation body changed: Invoke",
+    "UpdatedAt": "2026-12-03T09:43:20.0620144+00:00"
+  },
+  "title": {
+    "secondsUntilPlaybackReady": 176.63289,
+    "slowPlaybackMaintenanceCount": 12,
+    "slowPlaybackMaintenanceTotalMs": 41433.8,
+    "slowPlaybackMaintenanceMaxMs": 10067.3
+  },
+  "installRestoredUtc": "2026-12-03T09:46:57.6122475+00:00"
+}
