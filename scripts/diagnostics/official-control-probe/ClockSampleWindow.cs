@@ -7,7 +7,7 @@ namespace LiveN2;
 internal sealed class ClockSampleWindow
 {
     private readonly bool _continuous;
-    private (long Generation, bool Playing, bool Paused)? _last;
+    private (long Generation, bool Playing, bool Paused, bool HasRateProvider)? _last;
     private double _nextPair;
     private int _remaining;
 
@@ -29,7 +29,12 @@ internal sealed class ClockSampleWindow
             _last = null;
             return false;
         }
-        var key = (state.ControllerGeneration, state.Playing, state.Paused);
+        // The first completed Pause can publish the rate provider several ticks
+        // after the ordinary game clock became readable. Its publication merits
+        // a fresh pair, even if the song is still paused in the same generation.
+        var hasRateProvider = state.Operations.Any(operation =>
+            operation.Action == GameplayControlAction.SetSpeed && operation.Supported);
+        var key = (state.ControllerGeneration, state.Playing, state.Paused, hasRateProvider);
         if (_last != key || (_continuous && now >= _nextPair))
         {
             _last = key;
