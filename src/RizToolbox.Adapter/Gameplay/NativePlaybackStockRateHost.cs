@@ -40,6 +40,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private PendingGroupBind? _pendingBind;
     private bool _advancingPreparation;
     private PlaybackSourceGroupLease? _group;
+    private bool _profilesAttached;
     private NativeRuntime.NativePlaybackStockTargets? _stock;
     private GameplayClockNativeProfile? _clockProfile;
     private NativePlaybackStockCodeProfile? _sourceProfile;
@@ -71,8 +72,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         {
             VerifyOwner();
             if (_stopped || _disposed || _missingPlaybackComponents) return GameplayPlaybackPreparationStage.Unavailable;
-            if (_group is not null && Stage != NativePlaybackStockHostStage.WaitingForInstallation)
-                return GameplayPlaybackPreparationStage.Ready;
+            if (_profilesAttached) return GameplayPlaybackPreparationStage.Ready;
             if (_group is not null || _pendingBind is not null || _nativePreparation is not null || _advancingPreparation)
                 return GameplayPlaybackPreparationStage.PreparingRuntime;
             return _filePreparation is null ? GameplayPlaybackPreparationStage.Pending : GameplayPlaybackPreparationStage.CheckingFiles;
@@ -136,7 +136,14 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             {
                 if (!prepareSource) { CancelFilePreparation(); return; }
                 PreparePhysical();
-                if (_group is null || _stopped) return;
+                return;
+            }
+            if (prepareSource && !_profilesAttached)
+            {
+                // Arm has already published the physical group. Run the full
+                // joint profile audit on a later maintenance call before capture.
+                AttachPhysicalProfiles();
+                return;
             }
             var now = Stopwatch.GetTimestamp();
             if (_faults.IsEmpty && now < _nextProgressPump) return;
@@ -471,11 +478,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             }
             _group = group;
             ReleasePhysicalPreparation();
-            if (_stopped) return;
-            _log.Log(LogLevel.Debug, "Playback installation: physical group complete; attaching source profiles.");
-            if (_stopped) return;
-            _clockProfile!.AttachStockSourceGroup(_group, _sourceProfile!, _stock!);
-            SetStage(NativePlaybackStockHostStage.WaitingForRun, "Playback support is waiting for a song to start.");
         }
         finally
         {
@@ -486,6 +488,16 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 finally { Drain(); }
             }
         }
+    }
+
+    private void AttachPhysicalProfiles()
+    {
+        _log.Log(LogLevel.Debug, "Playback installation: physical group complete; attaching source profiles.");
+        if (_stopped) return;
+        _clockProfile!.AttachStockSourceGroup(_group!, _sourceProfile!, _stock!);
+        if (_stopped) return;
+        _profilesAttached = true;
+        SetStage(NativePlaybackStockHostStage.WaitingForRun, "Playback support is waiting for a song to start.");
     }
 
     private void ReleasePhysicalPreparation()
@@ -646,7 +658,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     {
         VerifyOwner();
         if (_disposed || _stopped) throw new GameplayStateException(ErrorCode.TargetExpired, _failure ?? "Playback support ended.");
-        if (_advancingPreparation || _group is not { } group || _clockProfile is not { } profile
+        if (!_profilesAttached || _group is not { } group || _clockProfile is not { } profile
             || _sourceProfile is not { } source || _stock is not { } targets)
             throw new GameplayStateException(ErrorCode.NotReady, Detail);
         if (!ReferenceEquals(_api, api) || profile.InformationClass != information)
@@ -685,7 +697,8 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         // evidence, so retain its complete preparation audit.
         PumpFaults();
         if (_stopped) throw new GameplayStateException(ErrorCode.TargetExpired, _failure!);
-        var group = _group ?? throw new GameplayStateException(ErrorCode.NotReady, Detail);
+        if (!_profilesAttached || _group is not { } group)
+            throw new GameplayStateException(ErrorCode.NotReady, Detail);
         group.VerifyCurrent(_stock!); _sourceProfile!.VerifyCurrent(); _clockProfile!.VerifyCurrent();
         var hook = group.GetTimeLease;
         if (!hook.IsActive || !hook.ReadHealth().Known)

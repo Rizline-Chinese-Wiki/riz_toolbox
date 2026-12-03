@@ -1,7 +1,12 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using RizToolbox.Adapter;
+using RizToolbox.Adapter.Gameplay;
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
+using RizToolbox.Sdk;
 
 internal static partial class SourceGroupChecks
 {
@@ -110,6 +115,7 @@ internal static partial class SourceGroupChecks
                 Check(lease.IsActive && lease.GetTimeLease.IsActive && !lease.ProductionAdmission
                     && broker.ReadActualPlaybackDobbyCallCounts() == (23, 23), "The actual complete group must still commit and arm once.");
                 lease.VerifyCurrent();
+                CheckPendingProfileRetirement(lease);
             }
             Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks,
                 sourceSteps = measurements.Count, fullImageAudits = measurements.Sum(value => value.FullImageAudits), measurements,
@@ -153,6 +159,57 @@ internal static partial class SourceGroupChecks
             actualDobbyPrepareCount = total.Prepared, actualDobbyCommitCount = total.Committed,
             gameCodeExecuted = false, productionAdmission = false }));
         return 0;
+    }
+
+    private static void CheckPendingProfileRetirement(PlaybackSourceGroupLease lease)
+    {
+        var logger = new AttachmentLogger();
+        using var host = new NativePlaybackStockRateHost(null!, new Main(), logger, new GameEventState(), null!, "unused");
+        var type = typeof(NativePlaybackStockRateHost);
+        // The owned fixture has completed the physical commit. Its profile
+        // placeholders only make premature entry past the pending guard fail.
+        PreparationField(type, "_group").SetValue(host, lease);
+        PreparationField(type, "_clockProfile").SetValue(host, RuntimeHelpers.GetUninitializedObject(typeof(GameplayClockNativeProfile)));
+        PreparationField(type, "_sourceProfile").SetValue(host, RuntimeHelpers.GetUninitializedObject(typeof(NativePlaybackStockCodeProfile)));
+        PreparationField(type, "_stock").SetValue(host, RuntimeHelpers.GetUninitializedObject(typeof(NativeRuntime.NativePlaybackStockTargets)));
+
+        void Refused(Action read, ErrorCode expected)
+        {
+            try { read(); }
+            catch (GameplayStateException error) when (error.Code == expected) { return; }
+            throw new InvalidOperationException("The pre-run playback reader did not report " + expected + ".");
+        }
+
+        Check(host.PlaybackPreparation == GameplayPlaybackPreparationStage.PreparingRuntime,
+            "Public preparation was Ready before the live attachment audit.");
+        Refused(() => host.CaptureGetTimeHook(), ErrorCode.NotReady);
+        Refused(() => host.CaptureReadClockProfile(null!, IntPtr.Zero), ErrorCode.NotReady);
+        host.PumpInstallationAndRetirement();
+        Check(logger.Starts == 0 && lease.IsActive && host.Stage == NativePlaybackStockHostStage.WaitingForInstallation,
+            "Retirement-only maintenance attached the pending profiles or lost physical ownership.");
+        logger.BeforeAttach = host.Dispose;
+        host.PumpCompleted();
+        Check(logger.Starts == 1 && !lease.IsActive && host.Stage == NativePlaybackStockHostStage.Withdrawn,
+            "Disposal before the deferred audit did not cancel attachment and retire the actual armed group.");
+        host.PumpCompleted();
+        Check(logger.Starts == 1 && !host.FrameworkReady
+            && host.PlaybackPreparation == GameplayPlaybackPreparationStage.Unavailable,
+            "A later pump revived the cancelled attachment or published readiness.");
+        Refused(() => host.CaptureGetTimeHook(), ErrorCode.TargetExpired);
+        Refused(() => host.CaptureReadClockProfile(null!, IntPtr.Zero), ErrorCode.TargetExpired);
+    }
+
+    private sealed class AttachmentLogger : ILogger
+    {
+        internal int Starts;
+        internal Action? BeforeAttach;
+
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (message != "Playback installation: physical group complete; attaching source profiles.") return;
+            ++Starts;
+            BeforeAttach?.Invoke();
+        }
     }
 
     private sealed class SourcePreparationMutation

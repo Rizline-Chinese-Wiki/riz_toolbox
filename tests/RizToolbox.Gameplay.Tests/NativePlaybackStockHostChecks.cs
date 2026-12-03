@@ -447,9 +447,13 @@ internal static class NativePlaybackStockHostChecks
         WaitForWorker(withdrawn);
         var pending = typeof(NativePlaybackStockRateHost).GetField("_filePreparation", BindingFlags.Instance | BindingFlags.NonPublic)!;
         pending.SetValue(host, withdrawn);
+        Check(host.PlaybackPreparation == GameplayPlaybackPreparationStage.CheckingFiles
+            && ReferenceEquals(pending.GetValue(host), withdrawn),
+            "Reading loading progress consumed the file preparation before the host could use it.");
         host.PumpInstallationAndRetirement();
 
-        Check(pending.GetValue(host) is null && !Field<bool>(host, "_installAttempted")
+        Check(host.PlaybackPreparation == GameplayPlaybackPreparationStage.Pending
+            && pending.GetValue(host) is null && !Field<bool>(host, "_installAttempted")
             && host.Stage == NativePlaybackStockHostStage.WaitingForInstallation,
             "Demand withdrawal retained prepared files or began a physical installation.");
         FilePreparationRefused<ObjectDisposedException>(() => withdrawn.TryTake(out _));
