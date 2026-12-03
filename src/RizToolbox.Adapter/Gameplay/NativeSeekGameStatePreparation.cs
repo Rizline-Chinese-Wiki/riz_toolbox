@@ -167,6 +167,9 @@ internal sealed partial class NativeSeekGameStatePreparation : IGameplayValuePar
             throw new GameplayStateException(ErrorCode.NotReady, "The complete target contains chart notes without actual retained runtime instances.");
         if (_target.RequiredWork.Any(row => row.Kind == SeekTargetRequiredWorkKind.RuntimeTimeMismatch))
             throw new GameplayStateException(ErrorCode.NotReady, "Runtime note timing differs from the native chart conversion before target queue projection.");
+        // Renderer preparation can reject the actual pool graph before the
+        // independent chart, Hold epoch, and value baselines are captured.
+        _renderer = Own(_capture.PrepareSeekRendererCommands(_profiles.Renderer, _target.RendererCommands));
         _chart = Own(_capture.CaptureSeekPlan(new(Coordinates.ProgressSeconds), _profiles.Clock));
         _holdEpoch = Own(_prepareEpoch(_capture, _target, _profiles.Target)
             ?? throw new InvalidOperationException("The original backend epoch preparation is absent."));

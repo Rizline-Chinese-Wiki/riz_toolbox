@@ -23,7 +23,8 @@ internal static partial class HoldLifecycleChecks
         ("Seek five-participant scalar store failure restores the attempted prefix and original epoch", GameStateScalarFailure),
         ("Seek five-participant Canvas scalar before-store failure restores the original paused graph", GameStateBeforeCanvasFailure),
         ("Seek five-participant partial target Start failure reverses reconstruction before resuming predecessors", GameStatePartialTargetFailure),
-        ("Seek five-participant abnormal native Start retains unknown responsibility without predecessor restart", GameStateUnknownTarget)
+        ("Seek five-participant abnormal native Start retains unknown responsibility without predecessor restart", GameStateUnknownTarget),
+        ("Seek rejects contradictory renderer ownership before independent game-state baselines", GameStateRendererRefusal)
     };
 
     private sealed class GameStateImage : IDisposable
@@ -39,7 +40,7 @@ internal static partial class HoldLifecycleChecks
         public void Dispose() => _inner.Dispose();
     }
 
-    private static NativeSeekGameStatePreparation GameState(EpochFixture f, SeekTargetCoordinates coordinates)
+    private static NativeSeekGameStatePreparation GameState(EpochFixture f, SeekTargetCoordinates coordinates, Action? epochRequested = null)
     {
         var n = f.Native;
         var profiles = new NativeSeekGameStatePreparation.Profiles(n.GameplayApi, n.SeekProfile, f.StartBinding, f.MoveBinding,
@@ -49,6 +50,7 @@ internal static partial class HoldLifecycleChecks
         return NativeSeekGameStatePreparation.Prepare(n.GameplayApi, f.State, association, coordinates, f.Access,
             profiles, (capture, target, profile) =>
             {
+                epochRequested?.Invoke();
                 Check(capture.Run.SameGeneration(f.Run.Run) && target.Coordinates == f.TargetPlan.Coordinates
                     && ReferenceEquals(profile, n.TargetProfile), "The same actual epoch was handed to another graph or target.");
                 return f.Epoch;
@@ -68,6 +70,41 @@ internal static partial class HoldLifecycleChecks
             "Preparation mutated an actual source or failed its complete baseline readback.");
         Console.WriteLine(JsonSerializer.Serialize(new { scenario = "actual-game-state-prepare", fullGameStatePrepared = true,
             fullTransactionExecuted = false, fixedOriginalBodyVerified = false, productionAdmission = false }));
+    }
+
+    private static void GameStateRendererRefusal()
+    {
+        using var image = new GameStateImage();
+        using var f = new EpochFixture(compositionImage: image.Address);
+        var n = f.Native;
+        var pool = n.RendererPools[0];
+        var available = n.RendererList(n.RendererReference(pool, "_childList"));
+        var child = available.Capacity[0];
+        var plan = n.RendererPlans[0];
+        n.RendererSet(plan, "poolChild", child);
+        n.RendererSet(plan, "active", true);
+        n.RendererSetTrs(n.RendererChildTransform(child),
+            new(n.RendererChildTransform(pool), new(0, 0, 0), new(0, 0, 0, 1), new(0, 0, 0)));
+        var roots = n.ActiveRoots;
+        var epochRequests = 0;
+        var counterReads = 0;
+        var readPool = false;
+        n.AfterTargetFieldRead = (name, owner) =>
+        {
+            if (owner == n.GameplayController && name == "_perfect") ++counterReads;
+            if (owner == pool && name == "_childList") readPool = true;
+        };
+        InvalidDataException failure;
+        try { failure = Expect<InvalidDataException>(() => GameState(f, f.TargetPlan.Coordinates, () => ++epochRequests)); }
+        finally { n.AfterTargetFieldRead = null; }
+        Check(readPool && failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict
+            { Child.Reference: var actualChild, Membership.ListKind: "available", Membership.Slot: 0 }
+            && actualChild == child.ToInt64(), "The actual renderer ownership rejection or identity evidence was lost.");
+        Check(epochRequests == 0 && counterReads == 0 && n.GameStateScalarStores.Count == 0 && n.GameStateTimeStores.Count == 0
+            && n.FingerWrites.Count == 0 && n.FlagWrites.Count == 0 && n.JudgeQueueWrites.Count == 0
+            && n.HoldStateWrites.Count == 0 && n.RendererCalls.Count == 0 && n.ActiveRoots == roots,
+            "The refusal entered an independent preparation, wrote state or left retained roots.");
+        f.Drained();
     }
 
     private static void GameStateTransaction()
