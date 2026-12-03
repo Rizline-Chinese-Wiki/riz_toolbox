@@ -1,6 +1,6 @@
 # 游戏时钟与实验控制
 
-**《Pastel Lines》EASY 已实测暂停、恢复和 0.75 倍速。** 在 60e7e613 的 Steam 实测中，按音频时钟计时 19.63 秒，测得倍率为 0.750000，随后恢复到 1 倍。暂停时请求从 42.361 秒跳至 37.361 秒，渲染对象的归属检查拒绝了请求，媒体位置保持原值。同一进程接着游玩《Gleam》EASY，暂停和恢复成功，变速与跳转仍不可用。[两首歌的操作回执和时间读数](validation/stock-playback-20261128/stock-successor-audio-phase4-20261203.json)
+**《Pastel Lines》EASY 已实测暂停、恢复和 0.75 倍速。** Steam 候选 9c5dbe91 在 19.54 秒的音频时钟窗口内测得 0.750000 倍，随后恢复 1 倍。首次暂停到变速可用仍需 29.26 秒。暂停时从 20.890 秒向前跳 2 秒，等待 74.51 秒后请求被拒绝，游戏和媒体时间均保持原值。同一进程的第二首《Gleam》EASY 可以暂停、恢复并进入结算，变速和跳转仍不可用。[两首歌的实测记录](validation/stock-playback-20261128/stock-successor-writer-history-20261203.json)
 
 插件可以用 `GetPlaybackPreparation()` 显示开局前的加载进度。进入歌曲后，用 `GetState()` 返回的 `Operations` 决定哪些按钮可以启用。点击按钮后再检查 `Execute` 的结果。使用 `Submit` 排队时，等 `command.Snapshot.State` 到达终态再更新界面。若跳转失败，按最新游戏时钟显示进度，避免把请求的位置当成已经到达的位置。开场倒计时期间，暂停可能返回 `InvalidGameState`。[选曲时的准备状态](SDK.md#在选曲时查看播放控制准备状态)
 
