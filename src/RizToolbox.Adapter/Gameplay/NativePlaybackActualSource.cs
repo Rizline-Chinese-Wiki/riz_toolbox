@@ -27,14 +27,16 @@ internal sealed class NativePlaybackActualSource : IDisposable
 
     internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackBinding binding, long pause, IntPtr stockModule = default)
         : this(api, binding, pause, null, null, stockModule) { }
-    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source, IntPtr stockModule)
-        : this(api, adoption.ReadConstructionIdentity(source, api), adoption, source, stockModule) { }
+    internal NativePlaybackActualSource(NativeRuntime api, NativePlaybackFreshSourceCapture.Adoption adoption,
+        NativePlaybackStockRootedSource source, IntPtr stockModule, FreshSourceStartupTiming timing)
+        : this(api, adoption.ReadConstructionIdentity(source, api), adoption, source, stockModule, timing) { }
     private NativePlaybackActualSource(NativeRuntime api,
         (NativePlaybackBinding Binding, NativePlaybackRateOrigin Origin) identity,
-        NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source, IntPtr stockModule)
-        : this(api, identity.Binding, identity.Origin.Pause, adoption, source, stockModule) { }
+        NativePlaybackFreshSourceCapture.Adoption adoption, NativePlaybackStockRootedSource source, IntPtr stockModule, FreshSourceStartupTiming timing)
+        : this(api, identity.Binding, identity.Origin.Pause, adoption, source, stockModule, timing) { }
     private NativePlaybackActualSource(NativeRuntime api, NativePlaybackBinding binding, long pause,
-        NativePlaybackFreshSourceCapture.Adoption? adoption, NativePlaybackStockRootedSource? source, IntPtr stockModule)
+        NativePlaybackFreshSourceCapture.Adoption? adoption, NativePlaybackStockRootedSource? source, IntPtr stockModule,
+        FreshSourceStartupTiming? timing = null)
     {
         ArgumentNullException.ThrowIfNull(api);
         if (!binding.Valid || pause == 0) throw new GameplayStateException(ErrorCode.InvalidArgument,
@@ -56,6 +58,7 @@ internal sealed class NativePlaybackActualSource : IDisposable
                 (binding.Progress, _progressClass), (pause, _pauseClass), (binding.Player, _playerClass),
                 (binding.AudioSource, _sourceClass), (binding.Clip, _clipClass) })
                 _roots.Add(api.RetainExactObject(new(row.Item1), row.Item2));
+            timing?.Complete("borrowRoots");
             RequireField(_controllerClass, "LevelInformation", "InLevel.LevelInformation");
             RequireField(_controllerClass, "pauseUIControl", "PauseUIControl");
             RequireField(_informationClass, "progressControl", "InLevel.ProgressControl");

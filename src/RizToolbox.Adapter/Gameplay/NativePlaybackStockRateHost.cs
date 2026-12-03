@@ -268,29 +268,33 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             var preparingFreshSource = _route is null;
             if (preparingFreshSource)
             {
+                var timing = new FreshSourceStartupTiming();
                 _sourceProfile!.VerifyAttachedGroup(_group);
                 var sourceChecked = Stopwatch.GetTimestamp();
+                timing.Complete("attachedProfile");
                 // Fresh source capture checks its own code, roots and native ticket.
                 // It needs the live GetTime channel but consumes no Clock session yet.
                 _clockProfile!.VerifyOperation();
                 var clockChecked = Stopwatch.GetTimestamp();
+                timing.Complete("clockOperation");
                 _group.PumpCompleted();
                 _run!.VerifyHostCurrent();
                 var drained = Stopwatch.GetTimestamp();
+                timing.Complete("drainAndRun");
                 if (_capture is null)
                 {
                     if (_captureAttempted) throw new GameplayStateException(ErrorCode.TargetExpired, "The first playback source capture already ended.");
                     _captureAttempted = true;
                     SetStage(NativePlaybackStockHostStage.CapturingSource, "Preparing the current song's playback source.");
-                    _capture = NativePlaybackFreshSourceCapture.Capture(_api, _run, _stock!, _group);
-                    ReportSourceTiming("capture", started, sourceChecked, clockChecked, drained, Stopwatch.GetTimestamp());
+                    _capture = NativePlaybackFreshSourceCapture.Capture(_api, _run, _stock!, _group, timing);
+                    ReportSourceTiming("capture", started, sourceChecked, clockChecked, drained, Stopwatch.GetTimestamp(), timing);
                     return;
                 }
-                var issued = _capture.TryIssue();
+                var issued = _capture.TryIssue(timing);
                 var issueFinished = Stopwatch.GetTimestamp();
                 if (issued)
-                    _route = NativePlaybackStockClockRouter.AdoptFresh(_api, _capture, _run, _group);
-                ReportSourceTiming(issued ? "adopt" : "waiting", started, sourceChecked, clockChecked, drained, issueFinished);
+                    _route = NativePlaybackStockClockRouter.AdoptFresh(_api, _capture, _run, _group, timing);
+                ReportSourceTiming(issued ? "adopt" : "waiting", started, sourceChecked, clockChecked, drained, issueFinished, timing);
                 if (!issued) return;
             }
             else _clockProfile!.VerifyWithSourceGroup(_group, _sourceProfile!);
@@ -466,13 +470,15 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback transition diagnostics could not be read.", error); }
     }
 
-    private void ReportSourceTiming(string phase, long start, long sourceChecked, long clockChecked, long drained, long sourceFinished)
+    private void ReportSourceTiming(string phase, long start, long sourceChecked, long clockChecked, long drained, long sourceFinished,
+        FreshSourceStartupTiming timing)
     {
         var end = Stopwatch.GetTimestamp();
         if (end - start < Stopwatch.Frequency / 10) return;
         static double Ms(long from, long to) => (to - from) * 1000d / Stopwatch.Frequency;
         _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
             $"Playback startup {phase}: sourceProfileMs={Ms(start, sourceChecked):F1} clockProfileMs={Ms(sourceChecked, clockChecked):F1} drainAndRunMs={Ms(clockChecked, drained):F1} captureOrIssueMs={Ms(drained, sourceFinished):F1} adoptMs={Ms(sourceFinished, end):F1}."));
+        _log.TryLog(LogLevel.Info, $"Playback startup detail {phase} (elapsed ms/full image audits): {timing.Describe()}.");
     }
 
     private void ReportFirstPauseTiming(string phase, long started)
