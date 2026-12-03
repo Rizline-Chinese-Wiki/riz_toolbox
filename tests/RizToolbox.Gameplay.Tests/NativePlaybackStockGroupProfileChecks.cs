@@ -70,6 +70,8 @@ internal static partial class NativePlaybackStockMetadataChecks
             RetainedGroupEvidence.Add(api); RetainedGroupEvidence.Add(targets);
             var stockAttached = new NativePlaybackStockCodeProfile(module);
             var clockAttached = new GameplayClockCodeProfile(module);
+            var jointStock = stockAttachment ? new NativePlaybackStockCodeProfile(module) : null;
+            var rejectedStock = stockAttachment ? new NativePlaybackStockCodeProfile(module) : null;
             var retainedClock = mode == "foundation-clock-read"
                 ? new GameplayClockNativeProfile(api, fixture.ClockInformationClass) : null;
             var preparationProfile = mode == "clock-preparation"
@@ -99,9 +101,10 @@ internal static partial class NativePlaybackStockMetadataChecks
                     var tail = IntPtr.Add(targets.ReplayScheduled.Address, 32);
                     var saved = Marshal.ReadByte(tail);
                     Write(tail, (byte)(saved ^ 1));
-                    try { Refuse(Attach); }
+                    try { Refuse(() => jointStock!.AttachSourceGroup(group, targets, clockAttached, targets.GetTime.MethodInfo)); }
                     finally { Write(tail, saved); }
-                    Refuse(stockAttached.VerifyCurrent);
+                    Refuse(() => clockAttached.VerifyOperation(group.GetTimeLease));
+                    Refuse(jointStock!.VerifyCurrent);
                     Refuse(group.VerifyCurrent);
                 }
                 else
@@ -122,6 +125,17 @@ internal static partial class NativePlaybackStockMetadataChecks
                         && afterVerify.FullImageAudits > afterAttach.FullImageAudits,
                         "A later stock check must run its own complete entry and exit audits.");
 
+                    Refuse(() => rejectedStock!.AttachSourceGroup(group, targets, clockAttached, targets.ProgressPlay.MethodInfo));
+                    Refuse(() => clockAttached.VerifyOperation(group.GetTimeLease));
+                    Refuse(rejectedStock!.VerifyCurrent);
+                    var beforeJoint = group.ReadOperationDiagnostics();
+                    jointStock!.AttachSourceGroup(group, targets, clockAttached, targets.GetTime.MethodInfo);
+                    var afterJoint = group.ReadOperationDiagnostics();
+                    Assert(afterJoint.FullAudits - beforeJoint.FullAudits == 2,
+                        "Joint attachment must use one complete entry audit and one complete exit audit.");
+                    clockAttached.VerifyOperation(group.GetTimeLease);
+                    jointStock.VerifyReadOnlyBodies(group, targets);
+
                     var pins = NativePlaybackStockCodeProfile.HookBodies.Select(body =>
                         (Address: IntPtr.Add(module, body.Rva), Hash: body.Sha256, body.Length)).ToArray();
                     var anotherReceipt = api.ResolvePlaybackStockTargets(module);
@@ -129,6 +143,18 @@ internal static partial class NativePlaybackStockMetadataChecks
                     using (verification)
                     {
                         Assert(verification.MatchesStockOriginalBodies(targets, pins), "The scope refused the actual twenty fixed originals.");
+                        var getTimePin = pins.Single(pin => pin.Address == targets.GetTime.Address);
+                        Assert(verification.MatchesGetTimeOriginalBody(group.GetTimeLease, module,
+                            getTimePin.Address, targets.GetTime.MethodInfo, getTimePin.Hash, getTimePin.Length),
+                            "The scope refused the exact GetTime lease and fixed original.");
+                        Assert(!verification.MatchesGetTimeOriginalBody(group.GetTimeLease, module,
+                            getTimePin.Address, targets.GetTime.MethodInfo, new string('0', 64), getTimePin.Length),
+                            "The scope accepted an incorrect GetTime pin.");
+                        var anotherGetTimeLease = NativePlaybackGetTimeHookLease.Issue(getTimeTransport);
+                        Refuse(() => verification.MatchesGetTimeOriginalBody(anotherGetTimeLease, module,
+                            getTimePin.Address, targets.GetTime.MethodInfo, getTimePin.Hash, getTimePin.Length));
+                        Refuse(() => verification.MatchesGetTimeOriginalBody(group.GetTimeLease, module,
+                            targets.GetTime.Address, targets.ProgressPlay.MethodInfo, group.GetTimeLease.OriginalBodySha256, 640));
                         Refuse(() => verification.MatchesStockOriginalBodies(anotherReceipt, pins));
                         Assert(!verification.MatchesStockOriginalBodies(targets, pins.AsSpan(1)), "The scope accepted an omitted original body.");
                         var wrong = pins.ToArray();

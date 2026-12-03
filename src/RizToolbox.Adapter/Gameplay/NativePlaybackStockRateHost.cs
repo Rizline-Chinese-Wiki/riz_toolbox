@@ -433,8 +433,7 @@ internal sealed class NativePlaybackStockRateHost : INativePlaybackRateProvider,
             if (_stopped) return;
             _log.Log(LogLevel.Debug, "Playback installation: physical group complete; attaching source profiles.");
             if (_stopped) return;
-            _clockProfile!.AttachGetTimeHook(_group.GetTimeLease);
-            _sourceProfile!.AttachSourceGroup(_group, _stock!, requireFreshSourceProtocol: true);
+            _clockProfile!.AttachStockSourceGroup(_group, _sourceProfile!, _stock!);
             SetStage(NativePlaybackStockHostStage.WaitingForRun, "Playback support is waiting for a song to start.");
         }
         finally

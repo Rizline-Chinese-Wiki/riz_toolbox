@@ -81,6 +81,14 @@ internal sealed class NativePlaybackStockCodeProfile
     /// Caller spans, copied member records and alias arrays are not accepted.</summary>
     internal void AttachSourceGroup(PlaybackSourceGroupLease group, NativeRuntime.NativePlaybackStockTargets targets,
         bool requireFreshSourceProtocol = false)
+        => AttachSourceGroup(group, targets, requireFreshSourceProtocol, clock: null, methodInfo: IntPtr.Zero);
+
+    internal void AttachSourceGroup(PlaybackSourceGroupLease group, NativeRuntime.NativePlaybackStockTargets targets,
+        GameplayClockCodeProfile clock, IntPtr methodInfo)
+        => AttachSourceGroup(group, targets, requireFreshSourceProtocol: true, clock, methodInfo);
+
+    private void AttachSourceGroup(PlaybackSourceGroupLease group, NativeRuntime.NativePlaybackStockTargets targets,
+        bool requireFreshSourceProtocol, GameplayClockCodeProfile? clock, IntPtr methodInfo)
     {
         ArgumentNullException.ThrowIfNull(group); ArgumentNullException.ThrowIfNull(targets);
         if (_group is not null || targets.Module != _module || Volatile.Read(ref _faulted) != 0)
@@ -88,7 +96,8 @@ internal sealed class NativePlaybackStockCodeProfile
         try
         {
             VerifyModule();
-            VerifyAttachedBodies(group, targets, requireFreshSourceProtocol);
+            if (clock is null) VerifyAttachedBodies(group, targets, requireFreshSourceProtocol);
+            else clock.AttachStockGetTimeHook(group, methodInfo, this, targets);
             _targets = targets; _group = group;
         }
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
@@ -137,6 +146,12 @@ internal sealed class NativePlaybackStockCodeProfile
         bool requireFreshSourceProtocol = false)
     {
         using var verification = group.BeginSourceVerification();
+        VerifyAttachedBodies(verification, targets, requireFreshSourceProtocol);
+    }
+
+    internal void VerifyAttachedBodies(ExactHookBroker.PlaybackSourceInstallGroup.SourceVerificationScope verification,
+        NativeRuntime.NativePlaybackStockTargets targets, bool requireFreshSourceProtocol)
+    {
         var bodies = HookBodies.Select(body => (Address: IntPtr.Add(_module, body.Rva), Hash: body.Sha256, body.Length)).ToArray();
         if (!verification.MatchesStockOriginalBodies(targets, bodies))
             throw new UnsupportedSignatureException("A source group original body differs from the fixed stock profile.");
