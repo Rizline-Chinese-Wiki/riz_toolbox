@@ -126,7 +126,7 @@ internal static partial class NativePlaybackStockMetadataChecks
                     var helper = NativeLibrary.Load(Path.GetFullPath(sourceHelper));
                     // This export is not invoked in a source verification. Its
                     // text still belongs to the complete source helper image.
-                    var address = NativeLibrary.GetExport(helper, "RtPlaybackSourceBindLateDestinationInitializerV1");
+                    var address = NativeLibrary.GetExport(helper, "RtPlaybackSourceConfigure");
                     var original = Marshal.ReadByte(address);
                     var verification = group.BeginSourceVerification();
                     Write(address, (byte)(original ^ 1));
