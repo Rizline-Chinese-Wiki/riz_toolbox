@@ -1,0 +1,90 @@
+{
+  "steamProcess": 4224,
+  "sourceCommit": "bbf392687ad036584f1d802dbc02f87a2b0b885e",
+  "mergedMain": "ecc1a6d837243e1c8fb88efde4273ba937efeffe",
+  "installed": {
+    "RizToolbox.Adapter.dll": "e568fa0f6029ef8d5f63c1f6ae1985a22e749ae3adcf977d60c4db112b3a147d",
+    "RizToolbox.Runtime.dll": "24ed42e32d23f44584b8ebf019005c035491d78376f07531f993ca87b3f895dc",
+    "RizToolbox.PlaybackSourcePrototype.dll": "e47647888512e7314067b56d00de95591e23303fde0d0d02560213e0ed7a5a10",
+    "installation.json": "ba7bc0bc279b272716ca77e9c1230c90dca2184ebb2da1432c390e2e7c054148"
+  },
+  "session": "a1df0100d1cd4587851bdd447452e123",
+  "starts": [
+    "2026-12-03T03:01:26.3255350+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = e1fb0be267194b20be940eca11a1ab4b, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, SessionId = a1df0100d1cd4587851bdd447452e123, Revision = 11, SceneGeneration = 4 }",
+    "2026-12-03T03:07:09.1690064+00:00 [Info] Observed game event game.run.started: RunStarted { RunId = bd1ae26432b64fc394a292cb57cebcae, ChartId = chart.Gleam.Uske.0.EZ, SessionId = a1df0100d1cd4587851bdd447452e123, Revision = 24, SceneGeneration = 7 }"
+  ],
+  "results": [
+    "2026-12-03T03:04:30.1954227+00:00 [Info] Observed game event game.run.finished: RunFinished { RunId = e1fb0be267194b20be940eca11a1ab4b, ChartId = chart.PastelLines.RekuMochizuki.0.EZ, Score = 0, RawCompletion = 0, Perfect = 0, MaxPerfect = 0, Bad = 0, Miss = 100, Crashed = True, Skipped = False, SessionId = a1df0100d1cd4587851bdd447452e123, Revision = 19, SceneGeneration = 5, AssociatedWithObservedStart = True, EndReason = Failed }",
+    "2026-12-03T03:09:15.4102256+00:00 [Info] Observed game event game.run.finished: RunFinished { RunId = bd1ae26432b64fc394a292cb57cebcae, ChartId = chart.Gleam.Uske.0.EZ, Score = 0, RawCompletion = 0, Perfect = 0, MaxPerfect = 0, Bad = 0, Miss = 178, Crashed = True, Skipped = False, SessionId = a1df0100d1cd4587851bdd447452e123, Revision = 28, SceneGeneration = 8, AssociatedWithObservedStart = True, EndReason = Failed }"
+  ],
+  "levelStart": [
+    "2026-12-03T02:57:14.8318226+00:00 [Info] Playback LevelControl.Start observer attached.",
+    "2026-12-03T03:01:24.3844830+00:00 [Info] Playback LevelControl.Start entered. beforeTicks=996644991610, priorRun=, retainedGraph=False.",
+    "2026-12-03T03:01:24.4090529+00:00 [Info] Playback LevelControl.Start returned. beforeTicks=996644991610, returnedTicks=996645237566.",
+    "2026-12-03T03:07:07.2298586+00:00 [Info] Playback LevelControl.Start entered. beforeTicks=1000073543196, priorRun=e1fb0be267194b20be940eca11a1ab4b, retainedGraph=True.",
+    "2026-12-03T03:07:07.2549646+00:00 [Info] Playback LevelControl.Start returned. beforeTicks=1000073543196, returnedTicks=1000073848927.",
+    "2026-12-03T03:07:13.6967401+00:00 [Info] Playback LevelControl.Start carrier matched run bd1ae26432b64fc394a292cb57cebcae. priorRun=e1fb0be267194b20be940eca11a1ab4b, beforeTicks=1000073548907, returnedTicks=1000073851332, observedTicks=1000138268784, thread=1, counterHz=10000000."
+  ],
+  "destinationTiming": [
+    "2026-12-03T03:07:13.7001331+00:00 [Info] Playback Progress.Start timing for run bd1ae26432b64fc394a292cb57cebcae. status=Complete, reason=None, count=2, armedTicks=1000073597610, first=(state=0, outcome=Returned, rawAl=1, beforeTicks=1000073852290, exitTicks=1000073852377), second=(state=1, outcome=Returned, rawAl=0, beforeTicks=1000075464080, exitTicks=1000075464149)"
+  ],
+  "firstRunCommands": {
+    "pause": {
+      "action": "pause",
+      "value": null,
+      "success": true,
+      "completedUtc": "2026-12-03T03:01:51.018186+00:00"
+    },
+    "rate-075": {
+      "action": "set-speed",
+      "value": 0.75,
+      "success": true,
+      "completedUtc": "2026-12-03T03:02:30.8425133+00:00"
+    },
+    "resume": {
+      "action": "resume",
+      "value": null,
+      "success": true,
+      "completedUtc": "2026-12-03T03:02:32.0235537+00:00"
+    },
+    "pause-reset": {
+      "action": "pause",
+      "value": null,
+      "success": true,
+      "completedUtc": "2026-12-03T03:02:57.5347425+00:00"
+    },
+    "rate-100": {
+      "action": "set-speed",
+      "value": 1,
+      "success": true,
+      "completedUtc": "2026-12-03T03:03:03.6764406+00:00"
+    },
+    "resume-reset": {
+      "action": "resume",
+      "value": null,
+      "success": true,
+      "completedUtc": "2026-12-03T03:03:04.8488861+00:00"
+    }
+  },
+  "firstRunSpeed": {
+    "dspSeconds": 18.154666666666685,
+    "measuredRate": 0.7499999571350843,
+    "samples": 8
+  },
+  "secondTransition": [
+    "2026-12-03T03:07:20.8470241+00:00 [Warning] Playback transition unavailable for run bd1ae26432b64fc394a292cb57cebcae. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=e1fb0be267194b20be940eca11a1ab4b, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False."
+  ],
+  "secondSlowPlaybackMaintenance": [
+    "2026-12-03T03:07:20.8470718+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=17851 elapsedMs=11677.5 allocatedBytes=28815992 outcome=completed."
+  ],
+  "secondOperationReports": [
+    "2026-12-03T03:07:20.8475087+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":\"bd1ae26432b64fc394a292cb57cebcae\",\"generation\":3,\"Revision\":24,\"action\":\"SetSpeed\",\"Supported\":false,\"units\":[],\"errorCode\":\"OperationUnsupported\",\"error\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\",\"evidence\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\"}",
+    "2026-12-03T03:07:20.8475214+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":\"bd1ae26432b64fc394a292cb57cebcae\",\"generation\":3,\"Revision\":24,\"action\":\"Seek\",\"Supported\":false,\"units\":[],\"errorCode\":\"OperationUnsupported\",\"error\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\",\"evidence\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\"}",
+    "2026-12-03T03:07:23.4683500+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":\"bd1ae26432b64fc394a292cb57cebcae\",\"generation\":3,\"Revision\":25,\"action\":\"SetSpeed\",\"Supported\":false,\"units\":[],\"errorCode\":\"OperationUnsupported\",\"error\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\",\"evidence\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\"}",
+    "2026-12-03T03:07:23.4683620+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":\"bd1ae26432b64fc394a292cb57cebcae\",\"generation\":3,\"Revision\":25,\"action\":\"Seek\",\"Supported\":false,\"units\":[],\"errorCode\":\"OperationUnsupported\",\"error\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\",\"evidence\":\"No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt.\"}",
+    "2026-12-03T03:09:13.0690008+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":null,\"generation\":null,\"Revision\":26,\"action\":\"SetSpeed\",\"Supported\":false,\"units\":[],\"errorCode\":\"NotReady\",\"error\":\"Playback support is waiting for the next song to start.\",\"evidence\":\"Playback support is waiting for the next song to start.\"}",
+    "2026-12-03T03:09:13.0690131+00:00 [Info] [probe.r14.official-control] N2StockPlayback OPERATION {\"runId\":null,\"generation\":null,\"Revision\":26,\"action\":\"Seek\",\"Supported\":false,\"units\":[],\"errorCode\":\"NotReady\",\"error\":\"Playback support is waiting for the next song to start.\",\"evidence\":\"Playback support is waiting for the next song to start.\"}"
+  ],
+  "secondSamples": 46,
+  "sessionLogSha256": "85e76f46f110bc218a41e3475730555cd7533304cd02b3a0757e309ff336d81e"
+}
