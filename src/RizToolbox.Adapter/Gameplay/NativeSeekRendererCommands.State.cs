@@ -2,6 +2,10 @@ using RizToolbox.Adapter.UiInput;
 
 namespace RizToolbox.Adapter.Gameplay;
 
+internal sealed record SeekRendererActiveMembership(long Pool, string ListKind, long List, long Backing, int Slot, int Size, int Version);
+internal sealed record SeekRendererOwnershipConflict(SeekRendererPlanState Plan, SeekRendererChildState? Child,
+    SeekRendererPlanState? OtherActivePlan, SeekRendererActiveMembership? Membership);
+
 internal static partial class SeekRendererState
 {
     internal static bool Float(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
@@ -137,7 +141,18 @@ internal static partial class SeekRendererState
                 throw new InvalidDataException("An actual renderer plan lost its complete pool/child/target-parent closure.");
             if (plan.Active && (plan.Child == 0 || children[plan.Child].ParentPool == 0 || members.ContainsKey(plan.Child)
                 || !activeOwners.TryAdd(plan.Child, plan.Reference)))
-                throw new InvalidDataException("An active child has contradictory renderer ownership or available/dirty membership.");
+            {
+                var child = children.GetValueOrDefault(plan.Child);
+                var other = plans.GetValueOrDefault(activeOwners.GetValueOrDefault(plan.Child));
+                SeekRendererActiveMembership? membership = null;
+                if (members.TryGetValue(plan.Child, out var memberPool))
+                {
+                    var pool = pools[memberPool];
+                    membership = FindActiveMembership(pool.Reference, "available", pool.Available, plan.Child)
+                        ?? FindActiveMembership(pool.Reference, "dirty", pool.Dirty, plan.Child);
+                }
+                throw OwnershipError(new(plan, child, other, membership));
+            }
         }
         foreach (var child in children.Values)
             if (!transforms.ContainsKey(child.Transform) || child.ParentPool != 0 && !pools.ContainsKey(child.ParentPool)
@@ -151,5 +166,31 @@ internal static partial class SeekRendererState
                 throw new InvalidDataException("A renderer Transform contains nonfinite native components.");
         if (capacity > NativeSeekRendererCommands.MaximumTotalCapacity)
             throw new NotSupportedException("The complete renderer graph exceeds its aggregate capacity budget.");
+    }
+
+    private static SeekRendererActiveMembership? FindActiveMembership(long pool, string kind, SeekRendererPoolListState list, long child)
+    {
+        for (var slot = 0; slot < list.Size; ++slot)
+            if (list.CapacitySlots[slot] == child)
+                return new(pool, kind, list.Reference, list.Backing, slot, list.Size, list.Version);
+        return null;
+    }
+
+    private static InvalidDataException OwnershipError(SeekRendererOwnershipConflict conflict)
+    {
+        var plan = conflict.Plan;
+        var detail = $"plan=0x{plan.Reference:x}, planPool=0x{plan.Pool:x}, poolIndex={plan.PoolIndex}, child=0x{plan.Child:x}";
+        if (conflict.Child is { } child)
+            detail += $", parentPool=0x{child.ParentPool:x}, childDirty={child.Dirty}";
+        else
+            detail += ", missingChild";
+        if (conflict.OtherActivePlan is { } other)
+            detail += $", otherActivePlan=0x{other.Reference:x}, otherPlanPool=0x{other.Pool:x}";
+        if (conflict.Membership is { } member)
+            detail += $", memberPool=0x{member.Pool:x}, memberListKind={member.ListKind}, memberList=0x{member.List:x}, "
+                + $"memberBacking=0x{member.Backing:x}, memberSlot={member.Slot}, memberSize={member.Size}, memberVersion={member.Version}";
+        var error = new InvalidDataException($"An active child has contradictory renderer ownership or available/dirty membership. {detail}");
+        error.Data[nameof(SeekRendererOwnershipConflict)] = conflict;
+        return error;
     }
 }

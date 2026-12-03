@@ -367,7 +367,9 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         private readonly NativePlaybackClockState _initial;
         private NativePlaybackClockPublication? _publication;
         private NativePlaybackClock? _finalClock;
-        private bool _armed, _withdrawn;
+        private bool _armed;
+        internal string? WithdrawalReason { get; private set; }
+        internal bool IsWithdrawn => WithdrawalReason is not null;
         internal bool ProductionAdmission => false;
         private Session(NativePlaybackStockClockRouter owner, NativePlaybackStockRootedSource.ReadbackReceipt baseline, NativePlaybackClockState initial)
             => (_owner, _baseline, _initial) = (owner, baseline, initial);
@@ -380,7 +382,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         internal void Registered()
         {
             _owner.OpenOperation();
-            if (!ReferenceEquals(_owner._session, this) || _withdrawn)
+            if (!ReferenceEquals(_owner._session, this) || IsWithdrawn)
                 throw new GameplayStateException(ErrorCode.TargetExpired, "A copied, withdrawn, or superseded Clock session is not registered.");
         }
         internal void Prepare(NativePlaybackGetTimeHookLease hook, IntPtr caller, Action verifySource)
@@ -446,7 +448,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             return _finalClock?.Capture() ?? throw new GameplayStateException(ErrorCode.NotReady, "No final Clock exists; native gate must still be dormant.");
         }
         internal NativePlaybackClockState? ArmedPausedState()
-            => _armed && !_withdrawn && _finalClock?.Capture() is { Phase: NativePlaybackPhase.Paused } state ? state : null;
+            => _armed && !IsWithdrawn && _finalClock?.Capture() is { Phase: NativePlaybackPhase.Paused } state ? state : null;
         internal void Observe(NativePlaybackStockRootedSource.ReadbackReceipt receipt)
         {
             Registered();
@@ -468,7 +470,10 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             if (_owner._thread != Environment.CurrentManagedThreadId)
                 throw new GameplayStateException(ErrorCode.WrongThread, "Clock withdrawal must run on its owner thread; physical callbacks enqueue their exact fault.");
             if (!ReferenceEquals(_owner._session, this)) return; // Stale copied cleanup owns no successor.
-            if (_withdrawn) return; _withdrawn = true;
+            if (IsWithdrawn) return;
+            // The final Clock can already have withdrawn on its callback path.
+            // Capture that first reason before publication cleanup can reenter.
+            WithdrawalReason = _finalClock?.Capture().WithdrawalReason ?? reason;
             if (_finalClock is not null) _finalClock.Withdraw(reason);
             else _publication?.Withdraw(reason);
         }

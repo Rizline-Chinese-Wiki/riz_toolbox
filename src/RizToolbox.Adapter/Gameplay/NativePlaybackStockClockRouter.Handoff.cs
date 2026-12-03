@@ -26,7 +26,7 @@ internal sealed partial class NativePlaybackStockClockRouter
             // A shallow copy retains the real publication object but does not
             // own this exact route registration. A legitimately withdrawn run
             // may still transfer its exact inactive retained publication, so
-            // this gate deliberately does not require !_withdrawn.
+            // this gate deliberately does not require !IsWithdrawn.
             if (!ReferenceEquals(_owner._session, this) || !_armed || _finalClock is null
                 || _publication is null || _owner._handoff is not null || _owner.InitializationPending)
                 throw new GameplayStateException(ErrorCode.TargetExpired, "Only this registered formerly armed session owns its retained publication handoff.");

@@ -180,7 +180,7 @@ internal sealed partial class NativePlaybackStockClockRouter
     {
         private RateProviderHost? _providerHost;
         internal bool ReadyForRateHost(NativePlaybackStockClockRouter owner)
-            => ReferenceEquals(_owner, owner) && ReferenceEquals(owner._session, this) && _armed && !_withdrawn;
+            => ReferenceEquals(_owner, owner) && ReferenceEquals(owner._session, this) && _armed && !IsWithdrawn;
         internal NativePlaybackRateSourceDescriptor? ObserveSourceDescriptor(RateProviderHost host)
         {
             Registered();

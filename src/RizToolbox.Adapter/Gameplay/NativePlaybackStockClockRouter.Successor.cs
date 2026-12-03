@@ -250,6 +250,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         return $"Playback transition unavailable for run {run.RunId}. dispatch={dispatch}, reason={reason}, "
             + $"priorRun={_run.RunId}, priorClock={clock}, priorClockWithdrawn={_session?.IsWithdrawn}, "
             + $"priorClockCanTransfer={_session?.SupportsObservedSuccessors}, priorSourceEpoch={_binding?.SourceGeneration}, "
+            + $"priorClockWithdrawalReason={_session?.WithdrawalReason}, "
             + $"freshAdoptionRegistered={_freshAdoption is not null}, freshHostEnded={_freshHostEnded}, "
             + $"freshRootsReleased={_freshCapture?.RootsReleased}, retiredFreshAdoptions={_retiredFreshAdoptions.Count}, "
             + $"destinationProgressRead={progress.HasValue}, sameProgress={sameProgress}, initializerRead={initializer.HasValue}, "
@@ -301,7 +302,6 @@ internal sealed partial class NativePlaybackStockClockRouter
 
     internal sealed partial class Session
     {
-        internal bool IsWithdrawn => _withdrawn;
         internal bool WasArmed => _armed;
         internal bool SupportsObservedSuccessors => ReferenceEquals(_owner._session, this) && _armed
             && _publication is { SupportsObservedSuccessors: true };

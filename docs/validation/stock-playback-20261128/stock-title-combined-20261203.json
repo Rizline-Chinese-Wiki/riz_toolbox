@@ -1,0 +1,161 @@
+{
+  "phase": "startup slow playback-maintenance through host tick 48",
+  "runs": [
+    {
+      "processId": 28228,
+      "slowPlaybackMaintenanceTicks": [
+        {
+          "utc": "2026-12-03T00:20:31.6261620+00:00",
+          "hostTick": 2,
+          "elapsedMs": 4699.5,
+          "allocatedBytes": 142242640
+        },
+        {
+          "utc": "2026-12-03T00:20:43.2127073+00:00",
+          "hostTick": 5,
+          "elapsedMs": 3014.7,
+          "allocatedBytes": 78592640
+        },
+        {
+          "utc": "2026-12-03T00:20:54.0870307+00:00",
+          "hostTick": 8,
+          "elapsedMs": 5919.9,
+          "allocatedBytes": 36629368
+        },
+        {
+          "utc": "2026-12-03T00:21:06.9287826+00:00",
+          "hostTick": 12,
+          "elapsedMs": 3215.9,
+          "allocatedBytes": 25353832
+        },
+        {
+          "utc": "2026-12-03T00:21:19.6581149+00:00",
+          "hostTick": 16,
+          "elapsedMs": 3085.4,
+          "allocatedBytes": 25355000
+        },
+        {
+          "utc": "2026-12-03T00:21:32.4716222+00:00",
+          "hostTick": 20,
+          "elapsedMs": 3149.4,
+          "allocatedBytes": 25363904
+        },
+        {
+          "utc": "2026-12-03T00:21:45.3470659+00:00",
+          "hostTick": 24,
+          "elapsedMs": 3264.2,
+          "allocatedBytes": 25370520
+        },
+        {
+          "utc": "2026-12-03T00:21:55.7312560+00:00",
+          "hostTick": 28,
+          "elapsedMs": 837.7,
+          "allocatedBytes": 7095016
+        },
+        {
+          "utc": "2026-12-03T00:22:05.9489107+00:00",
+          "hostTick": 34,
+          "elapsedMs": 1623.6,
+          "allocatedBytes": 14047880
+        },
+        {
+          "utc": "2026-12-03T00:22:15.9706944+00:00",
+          "hostTick": 40,
+          "elapsedMs": 1639.6,
+          "allocatedBytes": 14024872
+        },
+        {
+          "utc": "2026-12-03T00:22:26.0846625+00:00",
+          "hostTick": 46,
+          "elapsedMs": 1629.0,
+          "allocatedBytes": 14048656
+        },
+        {
+          "utc": "2026-12-03T00:22:49.9093051+00:00",
+          "hostTick": 48,
+          "elapsedMs": 16047.4,
+          "allocatedBytes": 98069424
+        }
+      ],
+      "sumMilliseconds": 48126.3
+    },
+    {
+      "processId": 16168,
+      "slowPlaybackMaintenanceTicks": [
+        {
+          "utc": "2026-12-03T00:52:03.1704293+00:00",
+          "hostTick": 2,
+          "elapsedMs": 4477.6,
+          "allocatedBytes": 142244480
+        },
+        {
+          "utc": "2026-12-03T00:52:14.5852646+00:00",
+          "hostTick": 5,
+          "elapsedMs": 3109.1,
+          "allocatedBytes": 78593632
+        },
+        {
+          "utc": "2026-12-03T00:52:25.5387326+00:00",
+          "hostTick": 8,
+          "elapsedMs": 5948.1,
+          "allocatedBytes": 36630424
+        },
+        {
+          "utc": "2026-12-03T00:52:38.7718115+00:00",
+          "hostTick": 12,
+          "elapsedMs": 3259.1,
+          "allocatedBytes": 25353832
+        },
+        {
+          "utc": "2026-12-03T00:52:51.8810833+00:00",
+          "hostTick": 16,
+          "elapsedMs": 3288.8,
+          "allocatedBytes": 25355000
+        },
+        {
+          "utc": "2026-12-03T00:53:04.8901519+00:00",
+          "hostTick": 20,
+          "elapsedMs": 3151.6,
+          "allocatedBytes": 25363904
+        },
+        {
+          "utc": "2026-12-03T00:53:17.4602971+00:00",
+          "hostTick": 24,
+          "elapsedMs": 3122.4,
+          "allocatedBytes": 25370520
+        },
+        {
+          "utc": "2026-12-03T00:53:28.1468406+00:00",
+          "hostTick": 28,
+          "elapsedMs": 895.3,
+          "allocatedBytes": 7095016
+        },
+        {
+          "utc": "2026-12-03T00:53:38.3268429+00:00",
+          "hostTick": 34,
+          "elapsedMs": 1660.7,
+          "allocatedBytes": 14046240
+        },
+        {
+          "utc": "2026-12-03T00:53:48.4484918+00:00",
+          "hostTick": 40,
+          "elapsedMs": 1675.6,
+          "allocatedBytes": 14024872
+        },
+        {
+          "utc": "2026-12-03T00:54:05.8766451+00:00",
+          "hostTick": 47,
+          "elapsedMs": 7529.3,
+          "allocatedBytes": 58568816
+        },
+        {
+          "utc": "2026-12-03T00:54:20.2752914+00:00",
+          "hostTick": 48,
+          "elapsedMs": 14348.0,
+          "allocatedBytes": 84650904
+        }
+      ],
+      "sumMilliseconds": 52465.6
+    }
+  ]
+}
