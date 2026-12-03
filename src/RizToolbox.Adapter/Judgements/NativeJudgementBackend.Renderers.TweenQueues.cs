@@ -54,7 +54,11 @@ internal sealed partial class NativeJudgementBackend
                 if (conflict.Plan.PoolIndex == 1 && conflict.Plan.Pool == member.Pool && second.Siblings.Length == 2
                     && conflict.Child is { Dirty: false, TargetComponent: 0 } pooled && pooled.ParentPool == member.Pool
                     && conflict.PooledChild is { MatchesPooledTransform: true, Prefab.TargetComponent: 0 })
-                    evidence = evidence with { SubsequentChildReturn = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool) };
+                {
+                    var observed = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool,
+                        (watch, broker) => AttachCompletion(watch, broker, second.Siblings), out var completionFailure);
+                    evidence = evidence with { SubsequentChildReturn = observed, TweenCompletionObservationFailure = completionFailure };
+                }
             }
             catch (Exception error) { evidence = evidence with { ChildReturnObservationFailure = error.Message }; }
             return evidence;
@@ -85,6 +89,56 @@ internal sealed partial class NativeJudgementBackend
             long[] ReadArray(NativeRuntime.RootHandle array, IntPtr arrayClass, IntPtr elementClass, int limit)
                 => Native(() => api.ReadRootedReferenceArrayWithPublication(array, arrayClass, elementClass, limit,
                     (_, pointer) => { if (pointer != IntPtr.Zero) Adopt(pointer); })).Items.Select(value => value.ToInt64()).ToArray();
+            void AttachCompletion(NativeSeekRendererReturnObservation watch, ExactHookBroker broker, long[] siblings)
+            {
+                // Adopt the existing caller-aware helper only. A missing
+                // publication leaves the independent GetItem/Return watch live.
+                var source = NativeFirstInstall.RequireReady().RequireTweenSourceReady();
+                var callers = source.ReadRendererCompletionCallers(stock.Module);
+                var useComplete = Native(() => api.InspectExactDeclaredReadField(metadata.TweenClass,
+                    "useOnComplete", "System.Boolean", false, 0x46));
+                var enabled = siblings.Where(value => Native(() => api.ReadExactField<bool>(Root(value), useComplete))).ToArray();
+                if (enabled.Length != 1 || siblings[0] == siblings[1])
+                    throw new UnsupportedSignatureException("Renderer completion requires precisely one enabled sibling.");
+                var completing = enabled[0];
+                var other = siblings.Single(value => value != completing);
+                var eventRoot = ReadReference(Root(completing), metadata.OnComplete)
+                    ?? throw new UnsupportedSignatureException("Renderer completion has no actual event.");
+                VerifyPersistentReturn(eventRoot);
+                var invoke = Native(() => api.ResolveObservedInstanceVoid0(stock.Module, metadata.OnComplete.FieldClass, "Invoke", 0x15642e0));
+                watch.AttachTweenCompletion(broker, metadata, new(completing), new(other), Target(eventRoot), invoke, callers, () => source.ReadRendererCompletionCallers(stock.Module));
+            }
+            void VerifyPersistentReturn(NativeRuntime.RootHandle eventRoot)
+            {
+                IntPtr UnityClass(string name) => Native(() => api.Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", name));
+                NativeExactReadField Field(IntPtr cls, string name, string typeName, int offset)
+                    => Native(() => api.InspectExactDeclaredReadField(cls, name, typeName, false, offset));
+                NativeRuntime.RootHandle Required(NativeRuntime.RootHandle owner, NativeExactReadField field)
+                    => ReadReference(owner, field) ?? throw new UnsupportedSignatureException("Renderer completion lost " + field.Name + ".");
+
+                var group = Required(eventRoot, Field(UnityClass("UnityEventBase"), "m_PersistentCalls", "UnityEngine.Events.PersistentCallGroup", 0x18));
+                var calls = Required(group, Field(UnityClass("PersistentCallGroup"), "m_Calls", "System.Collections.Generic.List<UnityEngine.Events.PersistentCall>", 0x10));
+                var listClass = ClassOf(calls);
+                var itemsField = Field(listClass, "_items", "UnityEngine.Events.PersistentCall[]", 0x10);
+                var size = Field(listClass, "_size", "System.Int32", 0x18);
+                var version = Field(listClass, "_version", "System.Int32", 0x1c);
+                var initialVersion = Native(() => api.ReadExactField<int>(calls, version));
+                var items = Required(calls, itemsField);
+                var callClass = UnityClass("PersistentCall");
+                var rows = ReadArray(items, itemsField.FieldClass, callClass, 64);
+                if (Native(() => api.ReadExactField<int>(calls, size)) != 1 || rows.Length == 0 || rows[0] == 0
+                    || Native(() => api.ReadExactField<int>(calls, version)) != initialVersion)
+                    throw new UnsupportedSignatureException("Renderer completion does not have its exact single persistent return listener.");
+                var row = Root(rows[0]);
+                var receiver = Required(row, Field(callClass, "m_Target", "UnityEngine.Object", 0x10));
+                var method = Required(row, Field(callClass, "m_MethodName", "System.String", 0x20));
+                var mode = Field(callClass, "m_Mode", "UnityEngine.Events.PersistentListenerMode", 0x28);
+                var state = Field(callClass, "m_CallState", "UnityEngine.Events.UnityEventCallState", 0x38);
+                if (Target(receiver).ToInt64() != child || Native(() => api.TextWithPublication(Target(method))) != "ReturnToPool"
+                    || (int)Native(() => api.ReadExactField<UnityEngine.Events.PersistentListenerMode>(row, mode)) != 1
+                    || (int)Native(() => api.ReadExactField<UnityEngine.Events.UnityEventCallState>(row, state)) != 2)
+                    throw new UnsupportedSignatureException("Renderer completion listener is not the runtime-only void return on this child.");
+            }
             SeekRendererTweenQueue ReadQueue(NativeRuntime.RootHandle manager, NativeExactReadField field,
                 NativeTweenQueueLayout layout, SeekRendererTweenQueueKind kind)
             {

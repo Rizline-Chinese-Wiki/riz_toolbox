@@ -56,6 +56,26 @@ internal sealed partial class NativeFirstInstall
         internal void VerifyReady() => _producer.VerifyReady();
         internal bool IsIssuedBy(NativeFirstInstall producer) => ReferenceEquals(_producer, producer);
 
+        internal (IntPtr Play, IntPtr Execute) ReadRendererCompletionCallers(IntPtr module)
+        {
+            VerifyReady();
+            if (module != Module || _producer._tweenSourceIdentity is not { } packet)
+                throw new UnsupportedSignatureException("Renderer completion requires its already-published Tween source owner.");
+            IntPtr ReplayReturn(NativeTweenSourceSite site)
+            {
+                var row = _producer.VerifyTweenSourceSiteMemory(packet, (uint)site);
+                // The five-byte original CALL sits after the five-byte Before
+                // relay call. Its return is the beginning of the After relay.
+                var replay = IntPtr.Add(row.PreRelay, 5);
+                HookTargetValidation.VerifyReadable(replay, 5);
+                if (row.Width != 5 || row.PostRelay != IntPtr.Add(replay, 5)
+                    || !RelativeBranch(replay, 0xe8, _producer.UnityTarget))
+                    throw new UnsupportedSignatureException("Renderer completion lost the exact replayed UnityEvent call.");
+                return row.PostRelay;
+            }
+            return (ReplayReturn(NativeTweenSourceSite.PlayOnComplete), ReplayReturn(NativeTweenSourceSite.ExecuteOnComplete));
+        }
+
         internal void VerifyRecordBinding(NativeTweenSourceRecord record)
         {
             VerifyReady(); var packet = _producer._tweenSourceIdentity

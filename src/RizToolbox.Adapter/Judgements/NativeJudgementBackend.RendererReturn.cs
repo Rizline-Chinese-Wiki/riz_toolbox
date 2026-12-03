@@ -16,8 +16,11 @@ internal sealed partial class NativeJudgementBackend
         => (_rendererReturnBroker, _rendererReturnMain) = (broker, main);
 
     private SeekRendererReturnOccurrence? ObserveRendererChildReturn(NativeSeekRendererProfile profile,
-        ObservedJudgementRun judgementRun, long child, long pool)
+        ObservedJudgementRun judgementRun, long child, long pool,
+        Action<NativeSeekRendererReturnObservation, ExactHookBroker> configureCompletion,
+        out string? completionFailure)
     {
+        completionFailure = null;
         if (_rendererReturnBroker is not { } broker || _rendererReturnMain is not { } main)
             return null;
         main.VerifyAccess();
@@ -26,8 +29,11 @@ internal sealed partial class NativeJudgementBackend
             return null;
         PumpRendererReturnObservation();
         if (_rendererReturn is { } existing)
-            return !existing.Closed && ReferenceEquals(existing.Run, run) && existing.Names(new(child), new(pool))
-                ? existing.Read() : null;
+        {
+            if (existing.Closed || !ReferenceEquals(existing.Run, run) || !existing.Names(new(child), new(pool))) return null;
+            completionFailure = existing.TweenCompletionObservationFailure;
+            return existing.Read();
+        }
         if (_preparingRendererReturn) return null;
 
         _preparingRendererReturn = true;
@@ -47,6 +53,8 @@ internal sealed partial class NativeJudgementBackend
             broker.EnsureRendererPoolBorrowObservationSite(profile.Module, borrow);
             watch = new NativeSeekRendererReturnObservation(broker, main, _api, target,
                 new(child), new(pool), profile.PoolClass, run, borrow);
+            try { configureCompletion(watch, broker); }
+            catch (Exception error) { completionFailure = watch.TweenCompletionObservationFailure = error.Message; }
             run.VerifyHostCurrent();
             var observation = watch.Read();
             _rendererReturn = watch;

@@ -23,6 +23,14 @@ internal sealed partial class ExactHookBroker
             (context, frame, identity) => mid((T)context, frame, identity), new(probeEnter, probeExit));
         return (result.Binding, result.Probe!);
     }
+    internal (Binding Binding, BoundaryProbeBinding Probe) BindNativeVoidObservationWithActivity<T>(VerifiedHookTarget target,
+        Func<NativeVoidFrame, T?> capture, Action<T, NativeVoidFrame> after, Action<NativeVoidFrame, string> fault) where T : class, IDisposable
+    {
+        var result = BindBootstrappedNativeVoidObservation(target, capture, after, fault, null,
+            new((_, _, _) => { }, (_, _, _, _) => { }));
+        return (result.Binding, result.Probe!);
+    }
+
     private (Binding Binding, BoundaryProbeBinding? Probe) BindBootstrappedNativeVoidObservation<T>(VerifiedHookTarget target,
         Func<NativeVoidFrame, T?> capture, Action<T, NativeVoidFrame> after, Action<NativeVoidFrame, string> fault,
         Action<IDisposable, NativeEventMidFrame, NativeVoidPhysicalIdentity>? mid, BoundaryProbe? probe,
