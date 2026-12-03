@@ -198,7 +198,7 @@ internal sealed partial class NativePlaybackStockRateHost
         internal bool TryObserveProgressStart(PlaybackSourceGroupLease group, out string? unavailableReason)
             => group.TryArmDestinationStartWatch(_api, _progress, null, out _progressStartWatch, out unavailableReason);
 
-        internal string? DescribeProgressStart() => _progressStartWatch?.Read().DescribeTiming();
+        internal string? DescribeProgressStart() => _progressStartWatch?.DescribeWithClipObservation();
         internal NativePlaybackStockSourceHub.DestinationStartInformation? ReadProgressStart()
             => _progressStartWatch is { DisarmRequested: false } watch ? watch.Read() : null;
 

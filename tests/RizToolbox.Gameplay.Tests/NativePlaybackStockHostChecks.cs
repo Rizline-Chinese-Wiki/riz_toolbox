@@ -25,6 +25,7 @@ internal static class NativePlaybackStockHostChecks
         ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason),
         ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence),
         ("LevelControl.Start retries an unloaded destination only once in the same open graph before Progress.Start", LevelStartDestinationRetry),
+        ("Passive destination SetClip evidence matches only its exact state-one timing registration", DestinationClipObservation),
         ("Destination completion requires the expected clip and the same actual initializer and SetClip child", DestinationCompletion)
     };
 
@@ -393,6 +394,41 @@ internal static class NativePlaybackStockHostChecks
             carrier.RememberUnloadedDestination(NativePlaybackDestinationClip.MissingReference.ProgressClip);
             Check(carrier.TryRetainForObservation(), "The exact returned carrier was not retained.");
         }
+    }
+
+    private static void DestinationClipObservation()
+    {
+        var timing = new NativePlaybackStockSourceHub.DestinationStartInformation
+        {
+            OwnerEpoch = 1, Registration = 7, Count = 2,
+            First = new() { State = 0, Outcome = NativePlaybackStockSourceHub.DestinationStartOutcome.Returned, RawAl = 1, ExitTick = 10 },
+            Second = new() { State = 1, Outcome = NativePlaybackStockSourceHub.DestinationStartOutcome.Returned, BeforeTick = 12, ExitTick = 20 }
+        };
+        var observed = new NativePlaybackStockSourceHub.DestinationClipObservation
+        {
+            Version = 1, Size = 56, OwnerEpoch = 1, Registration = 7,
+            Resource = NativePlaybackStockSourceHub.DestinationClipResource.Present, ChildCount = 1,
+            ChildFlags = NativePlaybackStockSourceHub.DestinationClipChildFlags.SourceMatches
+                | NativePlaybackStockSourceHub.DestinationClipChildFlags.MethodMatches
+                | NativePlaybackStockSourceHub.DestinationClipChildFlags.ClipClassMatches,
+            ChildOutcome = NativePlaybackStockSourceHub.DestinationStartOutcome.Returned,
+            ChildBeforeTick = 15, ChildExitTick = 16
+        };
+        Check(observed.Matches(timing), "The valid passive child was rejected.");
+        var invalid = observed;
+        invalid.Registration++;
+        Check(!invalid.Matches(timing), "Another watch's observations were accepted.");
+        invalid = observed;
+        invalid.ChildBeforeTick = 11;
+        Check(!invalid.Matches(timing), "A SetClip before the real state-one entry was accepted.");
+        invalid = observed;
+        invalid.ChildExitTick = 21;
+        Check(!invalid.Matches(timing), "A SetClip ending after state-one return was accepted.");
+        invalid = observed;
+        invalid.ChildCount = 0;
+        Check(!invalid.Matches(timing), "A report with no child retained a child receipt.");
+        timing.First.RawAl = 0;
+        Check(!observed.Matches(timing), "A state zero that did not yield was accepted.");
     }
 
     private static void DestinationCompletion()

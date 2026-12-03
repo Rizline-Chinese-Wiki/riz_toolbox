@@ -39,12 +39,14 @@ int destinationClipClass{};
 struct FixtureClip { void* Class; };
 FixtureClip destinationClip{&destinationClipClass}, otherDestinationClip{&destinationClipClass};
 Audio destinationAudio{&audioClass, nullptr, 1.0f};
+Audio replacementDestinationAudio{&audioClass, nullptr, 1.0f};
 Player destinationPlayer{&playerClass, nullptr, &destinationAudio};
 Reference destinationReference{&destinationClip, 0};
 Progress destination{&progressClass, nullptr, {}, &destinationAudio, &destinationReference, &destinationPlayer};
 Start destinationStart{&startClass, nullptr, 0, 0, nullptr, &destination};
 void* destinationReceipt{};
 bool destinationMode{}, destinationReentry{}, destinationWithoutTicket{};
+bool replaceDestinationSource{}, throwDestinationClip{};
 using RefEntry = void(__cdecl*)(void*, void*, void*);
 using BoolEntry = void(__cdecl*)(void*, unsigned char, void*);
 using StartEntry = std::uint8_t(__cdecl*)(void*, void*);
@@ -143,7 +145,9 @@ bool CallClipCatch(Progress* self, void* value, void* method) {
 void __cdecl OriginalConstructor(void* self, void* value, void*) { static_cast<Player*>(self)->Source = static_cast<Audio*>(value); }
 void __cdecl OriginalMusicPlayer(void* self, void* value, void*) { static_cast<Progress*>(self)->MusicPlayer = static_cast<Player*>(value); }
 void __cdecl OriginalSetClip(void* self, void* value, void* method) {
-    ++setClips; CHECK((self == &audio || (destinationMode && self == &destinationAudio)) && method == nullptr);
+    ++setClips; CHECK((self == &audio || (destinationMode && (self == &destinationAudio
+        || (replaceDestinationSource && self == &replacementDestinationAudio)))) && method == nullptr);
+    if (throwDestinationClip) RaiseException(0xe0423021u, 0, 0, nullptr);
     static_cast<Audio*>(self)->Clip = value;
 }
 void __cdecl OriginalPitch(void* self, float value, void*) { ++pitches; static_cast<Audio*>(self)->Pitch = value; }
@@ -339,6 +343,65 @@ void RunWorker(LPTHREAD_START_ROUTINE work) {
 DWORD WINAPI DestinationWorker(void*) {
     CHECK(startEntry(&destinationStart, &startClass) == 1);
     return 0;
+}
+bool CallDestinationStateOneCatch() {
+    __try { CHECK(startEntry(&destinationStart, &startClass) == 0); return false; }
+    __except (GetExceptionCode() == 0xe0423021u ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return true; }
+}
+void DestinationClipObservationChecks(const char* mode) {
+    const auto arm = Symbol<decltype(&RtPlaybackSourceArmDestinationStartV1)>("RtPlaybackSourceArmDestinationStartV1");
+    const auto readStart = Symbol<decltype(&RtPlaybackSourceReadDestinationStartV1)>("RtPlaybackSourceReadDestinationStartV1");
+    const auto readClip = Symbol<decltype(&RtPlaybackSourceReadDestinationClipObservationV1)>("RtPlaybackSourceReadDestinationClipObservationV1");
+    const auto disarm = Symbol<decltype(&RtPlaybackSourceDisarmDestinationStartV1)>("RtPlaybackSourceDisarmDestinationStartV1");
+    using Capture = std::uint32_t(__cdecl*)(void*, void*, void**);
+    const auto capture = Symbol<Capture>("RtPlaybackSourceCaptureCompletedInitializer");
+    const auto health = Health();
+    std::uint64_t registration{};
+    CHECK(arm(owner, health.OwnerEpoch, 3, &targets[3], &startClass, &destination, nullptr, &registration) == 1 && registration);
+    RtPlaybackDestinationClipObservationV1 clip{1, sizeof(clip)};
+    CHECK(readClip(owner, health.OwnerEpoch + 1, registration, &clip) == 0
+        && readClip(owner, health.OwnerEpoch, registration + 1, &clip) == 0);
+    destinationReference.Clip = nullptr;
+    CHECK(startEntry(&destinationStart, &startClass) == 1);
+    CHECK(readClip(owner, health.OwnerEpoch, registration, &clip) == 1
+        && clip.Resource == RtDestinationClipResourceNotObserved && !clip.ChildCount);
+
+    // Loading after state zero does not give the passive observer any formal receipt.
+    destinationReference.Clip = &destinationClip;
+    const bool missing = std::strstr(mode, "no-child") != nullptr;
+    const bool nullResource = std::strstr(mode, "null-resource") != nullptr;
+    const bool wrongCaller = std::strstr(mode, "wrong-caller") != nullptr;
+    const bool wrongClipClass = std::strstr(mode, "wrong-class") != nullptr;
+    replaceDestinationSource = std::strstr(mode, "source-change") != nullptr;
+    throwDestinationClip = std::strstr(mode, "abnormal") != nullptr;
+    if (wrongClipClass) destinationClip.Class = &otherClass;
+    if (nullResource) destination.Clip = nullptr;
+    if (missing || nullResource) ResourceClipMode = 1;
+    if (wrongCaller) ResourceClipMode = 2;
+    CHECK(CallDestinationStateOneCatch() == throwDestinationClip);
+
+    RtPlaybackDestinationStartInfoV1 timing{1, sizeof(timing)};
+    CHECK(readStart(owner, health.OwnerEpoch, registration, &timing) == 1 && timing.Count == 2
+        && timing.Events[0].State == 0 && timing.Events[0].Outcome == RtDestinationStartReturned && timing.Events[0].RawAl == 1
+        && timing.Events[1].State == 1 && timing.Events[1].RawAl == 0
+        && timing.Events[1].Outcome == (throwDestinationClip ? RtDestinationStartAbnormal : RtDestinationStartReturned));
+    CHECK(readClip(owner, health.OwnerEpoch, registration, &clip) == 1 && clip.Registration == registration
+        && clip.Resource == (nullResource ? RtDestinationClipResourceNull : RtDestinationClipResourcePresent));
+    if (missing || nullResource || wrongCaller) {
+        CHECK(!clip.ChildCount && !clip.ChildFlags && !clip.ChildBeforeTick && !clip.ChildExitTick);
+        CHECK(setClips == (wrongCaller ? 1u : 0u));
+    } else {
+        const auto flags = RtDestinationClipMethodMatches | (replaceDestinationSource ? 0u : RtDestinationClipSourceMatches)
+            | (wrongClipClass ? 0u : RtDestinationClipClassMatches);
+        CHECK(clip.ChildCount == 1 && clip.ChildFlags == flags && setClips == 1
+            && clip.ChildBeforeTick >= timing.Events[1].BeforeTick
+            && clip.ChildExitTick >= clip.ChildBeforeTick && clip.ChildExitTick <= timing.Events[1].ExitTick
+            && clip.ChildOutcome == (throwDestinationClip ? RtDestinationStartAbnormal : RtDestinationStartReturned));
+    }
+    void* receipt{};
+    CHECK(capture(owner, &destination, &receipt) != 0 && !receipt && Same(health, Health()));
+    CHECK(disarm(owner, health.OwnerEpoch, registration) == 1
+        && readClip(owner, health.OwnerEpoch, registration, &clip) == 0);
 }
 void DestinationChecks(const char* mode) {
     const auto bind = Symbol<decltype(&RtPlaybackSourceBindDestinationInitializerV1)>("RtPlaybackSourceBindDestinationInitializerV1");
@@ -871,7 +934,9 @@ extern "C" void __cdecl ResourceBarrierOriginal(void* field, void* value, void* 
 }
 extern "C" void* __cdecl ResourceResolveReference(void* raw) {
     auto* reference = static_cast<Reference*>(raw); CHECK(reference && (reference == progress.Clip || (destinationMode && reference == destination.Clip)));
-    if (!reference) return nullptr; ++reference->Calls; return reference->Clip;
+    if (!reference) return nullptr;
+    if (replaceDestinationSource && reference == &destinationReference) destination.Source = &replacementDestinationAudio;
+    ++reference->Calls; return reference->Clip;
 }
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
@@ -879,7 +944,8 @@ int main(int argc, char** argv) {
     destinationMode = std::strncmp(argv[2], "destination-", 12) == 0;
     const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
-    if (destinationMode) DestinationChecks(argv[2]);
+    if (destinationMode && std::strncmp(argv[2], "destination-observe-", 20) == 0) DestinationClipObservationChecks(argv[2]);
+    else if (destinationMode) DestinationChecks(argv[2]);
     else if (std::strstr(argv[2], "responsibility")) ResponsibilityChecks(argv[2]);
     else if (std::strstr(argv[2], "pending-unknown")) PendingUnknownChecks(argv[2]);
     else if (std::strstr(argv[2], "withdraw")) WithdrawChecks(argv[2]);

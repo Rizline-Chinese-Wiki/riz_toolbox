@@ -271,6 +271,24 @@ RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationStartV1(void* owner, s
     std::uint64_t registration, RtPlaybackDestinationStartInfoV1* info);
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceDisarmDestinationStartV1(void* owner, std::uint64_t epoch, std::uint64_t registration);
 
+// Describes samples at the actual state-one original and at its fixed SetClip
+// call site. These are point observations, with no resource or playback authority.
+enum RtPlaybackDestinationClipResource : std::uint32_t {
+    RtDestinationClipResourceNotObserved = 0, RtDestinationClipResourceNull = 1,
+    RtDestinationClipResourcePresent = 2, RtDestinationClipResourceUnreadable = 3
+};
+enum RtPlaybackDestinationClipChildFlags : std::uint32_t {
+    RtDestinationClipSourceMatches = 1, RtDestinationClipMethodMatches = 2, RtDestinationClipClassMatches = 4
+};
+struct RtPlaybackDestinationClipObservationV1 {
+    std::uint32_t Version, Size, Resource, ChildCount, ChildFlags, ChildOutcome;
+    std::uint64_t OwnerEpoch, Registration, ChildBeforeTick, ChildExitTick;
+};
+static_assert(sizeof(RtPlaybackDestinationClipObservationV1) == 56
+    && offsetof(RtPlaybackDestinationClipObservationV1, OwnerEpoch) == 24, "Destination clip observation V1 wire layout");
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationClipObservationV1(void* owner, std::uint64_t epoch,
+    std::uint64_t registration, RtPlaybackDestinationClipObservationV1* info);
+
 enum RtPlaybackDestinationInitializerReason : std::uint32_t {
     RtDestinationInitializerNoReason = 0, RtDestinationInitializerIdentity = 1, RtDestinationInitializerState = 2,
     RtDestinationInitializerThread = 3, RtDestinationInitializerResource = 4, RtDestinationInitializerMissingClip = 5,
