@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Fixtures/**/*.cs" />
+    <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
     <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
     <ProjectReference Include="Fixtures/PluginV1/PluginV1.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures/PluginV2/PluginV2.csproj" ReferenceOutputAssembly="false" />
