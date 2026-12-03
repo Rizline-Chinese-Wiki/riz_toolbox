@@ -16,7 +16,7 @@ internal static partial class StartChecks
             Check(args.Length == 3 || (!mapped && args.Length is 4 or 5),
                 "Expected mode, exact owned or copied pinned image, inspected Dobby, optional compiled RendererBorrowFixture.c, and optional native void context helper.");
             var path = Path.GetFullPath(args[1]);
-            if (mapped) CheckMappedRendererReturn(path, args[2]);
+            if (mapped) { CheckMappedRendererReturn(path, args[2]); CheckStockRendererReturnVariants(); }
             else CheckOwnedRendererReturn(path, args[2], args.Length >= 4 ? Path.GetFullPath(args[3]) : null,
                 args.Length == 5 ? Path.GetFullPath(args[4]) : null);
             Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
@@ -294,7 +294,7 @@ internal static partial class StartChecks
         ExactHookBroker.RendererPoolBorrowReference1 borrow, IntPtr borrowMethod, ExactHookBroker.InstanceVoid returnChild,
         Func<NativeSeekRendererReturnObservation> watchForRun, GameEventState state)
     {
-        var (metadata, tween, sibling, managedEvent) = fake.PrepareOwnedRendererTweenSample();
+        var (metadata, tween, siblings, managedEvent) = fake.PrepareOwnedRendererTweenSample();
         var invokeAddress = NativeLibrary.GetExport(module, "InvokeCompletion");
         var invokeMethod = Marshal.AllocHGlobal(8);
         var target = new VerifiedHookTarget("owned.renderer-tween-complete", invokeAddress, invokeMethod, metadata.OnComplete.FieldClass,
@@ -309,10 +309,11 @@ internal static partial class StartChecks
         Check(playCaller != IntPtr.Zero && executeCaller != IntPtr.Zero && playCaller != executeCaller,
             "The native fixture did not generate two distinct completion return PCs.");
         var verifiedCallers = (playCaller, executeCaller);
-        NativeSeekRendererReturnObservation Watch()
+        NativeSeekRendererReturnObservation Watch(IntPtr completing = default, IntPtr[]? others = null, IntPtr completion = default)
         {
+            if (completing == IntPtr.Zero) (completing, others, completion) = (tween, siblings, managedEvent);
             var watch = watchForRun();
-            watch.AttachTweenCompletion(broker, metadata, tween, sibling, managedEvent, target, (playCaller, executeCaller),
+            watch.AttachTweenCompletion(broker, metadata, completing, others!, completion, target, (playCaller, executeCaller),
                 () => verifiedCallers, bind: (capture, after, fault) =>
                 {
                     var binding = broker.BindNativeVoidObservation(target, () => new NativeVoidContextBridge(voidHelper, new Logger()),
@@ -408,6 +409,63 @@ internal static partial class StartChecks
             }
             finally { configureBody(null); GC.KeepAlive(body); }
         }
+        state.Scene("Select");
+        verifiedCallers = (playCaller, executeCaller);
+        var poolZero = fake.PrepareOwnedRendererTweenSample(extraSiblings: true);
+        using (var watch = Watch(poolZero.Tween, poolZero.Siblings, poolZero.Event))
+        {
+            ExactHookBroker.InstanceVoid body = (_, _) => returnChild(child, returnMethod);
+            configureBody(body);
+            try
+            {
+                borrow(pool, child, borrowMethod);
+                execute(poolZero.Event, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 1, CompletionReturnBorrowOrdinal: 1 },
+                    "The four-member renderer could not pair the actual sole completion and return.");
+                borrow(pool, child, borrowMethod);
+                fake.EnableOwnedRendererCompletion(poolZero.Siblings[2]);
+                execute(poolZero.Event, invokeMethod);
+                Check(watch.Read() is { ReturnedBorrowOrdinal: 2, CompletionReturnBorrowOrdinal: null },
+                    "An enable mutation of a third sibling still produced a completion receipt.");
+            }
+            finally { configureBody(null); GC.KeepAlive(body); }
+        }
+    }
+
+    private static void CheckStockRendererReturnVariants()
+    {
+        static StockRendererReturnGraph Graph(long start, int count)
+        {
+            var tweens = Enumerable.Range(0, count).Select(index => new StockRendererTweenMember(start + 10 + index,
+                start + 20 + index, index == 0 ? 3 : 7, 2, 1, 0, false, false, index == count - 1,
+                index == count - 1 ? new[] { new StockRendererPersistentCall(start, "ReturnToPool", true) }
+                    : Array.Empty<StockRendererPersistentCall>())).ToArray();
+            return new(start, start + 1, 0, 0,
+                new[] { new StockRendererPersistentCall(start + 1, "StartEvents", true), new StockRendererPersistentCall(start, "SetDirty", true) },
+                tweens.Select(tween => new StockRendererPersistentCall(tween.Reference, "Play", true)).ToArray(), tweens);
+        }
+        var prefab = Graph(100, 4);
+        var clone = Graph(200, 4);
+        Check(StockRendererReturnVariant.Verify(0, prefab, clone with { Tweens = clone.Tweens.Reverse().ToArray() }).Reference == 213,
+            "Pool zero did not select the actual fourth Play target by event identity.");
+        Check(StockRendererReturnVariant.Verify(1, Graph(300, 2), Graph(400, 2)).Reference == 411, "Pool one regressed.");
+        Reject(() => StockRendererReturnVariant.Verify(1, prefab, clone), "A four-member graph borrowed the pool one declaration.");
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { PlayCalls = clone.PlayCalls.Reverse().ToArray() }),
+            "Reordered Play listeners were accepted.");
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { TriggerOffset = 0.01f }), "A delayed Trigger was accepted.");
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { ChildCalls = prefab.ChildCalls }),
+            "An instance triggered its prefab rather than its independently identified members.");
+        var tweens = clone.Tweens.ToArray();
+        tweens[3] = tweens[3] with { CompletionCalls = prefab.Tweens[3].CompletionCalls };
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { Tweens = tweens }),
+            "Four siblings with a completion on the wrong child were accepted.");
+        tweens[3] = clone.Tweens[3] with { CompletionEvent = clone.Tweens[0].CompletionEvent };
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { Tweens = tweens }),
+            "An aliased callback event had a unique renderer owner.");
+        tweens[3] = clone.Tweens[3];
+        tweens[1] = clone.Tweens[1] with { UseOnComplete = true };
+        Reject(() => StockRendererReturnVariant.Verify(0, prefab, clone with { Tweens = tweens }),
+            "A second enabled completion still matched the stock variant.");
     }
 
 }
@@ -431,28 +489,41 @@ sealed partial class FakeNative
         return (child, pool, ClassOf(childType), ClassOf(poolType));
     }
 
-    internal (NativeTweenSourceMetadata Metadata, IntPtr Tween, IntPtr Sibling, IntPtr Event) PrepareOwnedRendererTweenSample()
+    internal (NativeTweenSourceMetadata Metadata, IntPtr Tween, IntPtr[] Siblings, IntPtr Event) PrepareOwnedRendererTweenSample(bool extraSiblings = false)
     {
-        var tweenType = AddType("TweenInfo", 18, false, 0xa0);
-        var eventType = AddType("UnityEngine.Events.UnityEvent", 18, false, 0x40);
+        var tweenType = extraSiblings ? _ownedRendererTweenType : AddType("TweenInfo", 18, false, 0xa0);
+        var eventType = extraSiblings ? _ownedRendererEventType : AddType("UnityEngine.Events.UnityEvent", 18, false, 0x40);
+        (_ownedRendererTweenType, _ownedRendererEventType) = (tweenType, eventType);
         var tween = GameplayAllocate(0xa0);
-        var sibling = GameplayAllocate(0xa0);
+        var siblings = Enumerable.Range(0, extraSiblings ? 3 : 1).Select(_ => GameplayAllocate(0xa0)).ToArray();
         var callbackEvent = GameplayAllocate(0x40);
-        foreach (var row in new[] { (tween, tweenType), (sibling, tweenType), (callbackEvent, eventType) })
+        foreach (var row in siblings.Select(value => (value, tweenType)).Append((tween, tweenType)).Append((callbackEvent, eventType)))
         {
             _boxedTypes[row.Item1] = row.Item2;
             Marshal.WriteIntPtr(row.Item1, ClassOf(row.Item2));
         }
-        GameplayField("owned.completion.enabled", tweenType, "useOnComplete", Boolean, tween, true);
-        SetGameplayFieldForOwner("owned.completion.enabled", sibling, false);
-        GameplayField("owned.completion.event", tweenType, "onComplete", eventType, tween, callbackEvent);
-        SetGameplayFieldForOwner("owned.completion.event", sibling, IntPtr.Zero);
+        if (!extraSiblings)
+        {
+            GameplayField("owned.completion.enabled", tweenType, "useOnComplete", Boolean, tween, true);
+            GameplayField("owned.completion.event", tweenType, "onComplete", eventType, tween, callbackEvent);
+        }
+        SetGameplayFieldForOwner("owned.completion.enabled", tween, true);
+        SetGameplayFieldForOwner("owned.completion.event", tween, callbackEvent);
+        foreach (var sibling in siblings)
+        {
+            SetGameplayFieldForOwner("owned.completion.enabled", sibling, false);
+            SetGameplayFieldForOwner("owned.completion.event", sibling, IntPtr.Zero);
+        }
         _fieldMetadata[_gameplayFields["owned.completion.enabled"].Field] = ("useOnComplete", Boolean, 0x46);
         _fieldMetadata[_gameplayFields["owned.completion.event"].Field] = ("onComplete", eventType, 0x90);
         var complete = GameplayApi.InspectExactDeclaredReadField(ClassOf(tweenType), "onComplete", "UnityEngine.Events.UnityEvent", false, 0x90);
         var metadata = new NativeTweenSourceMetadata(ClassOf(tweenType), IntPtr.Zero, null!, null!, null!, null!, complete, null!);
-        return (metadata, tween, sibling, callbackEvent);
+        return (metadata, tween, siblings, callbackEvent);
     }
+
+    private IntPtr _ownedRendererTweenType, _ownedRendererEventType;
+
+    internal void EnableOwnedRendererCompletion(IntPtr sibling) => SetGameplayFieldForOwner("owned.completion.enabled", sibling, true);
 
     private void SetGameplayFieldForOwner(string key, IntPtr owner, object value)
     {

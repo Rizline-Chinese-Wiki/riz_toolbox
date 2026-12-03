@@ -9,7 +9,7 @@ internal sealed partial class NativeSeekRendererReturnObservation
     internal string? TweenCompletionObservationFailure { get; set; }
 
     internal void AttachTweenCompletion(ExactHookBroker broker, NativeTweenSourceMetadata metadata,
-        IntPtr tween, IntPtr sibling, IntPtr completionEvent, VerifiedHookTarget invoke,
+        IntPtr tween, IReadOnlyList<IntPtr> siblings, IntPtr completionEvent, VerifiedHookTarget invoke,
         (IntPtr Play, IntPtr Execute) callers,
         Func<(IntPtr Play, IntPtr Execute)>? verifyCallers = null,
         Func<Func<NativeVoidFrame, TweenCompletionScope?>, Action<TweenCompletionScope, NativeVoidFrame>,
@@ -17,9 +17,10 @@ internal sealed partial class NativeSeekRendererReturnObservation
     {
         _main.VerifyAccess(); Run.VerifyHostCurrent();
         if (Closed || _completion is not null || callers.Play == IntPtr.Zero || callers.Execute == IntPtr.Zero
-            || callers.Play == callers.Execute || tween == sibling || metadata.OnComplete.FieldClass != invoke.DeclaringClass)
+            || callers.Play == callers.Execute || siblings.Count is not (1 or 3) || siblings.Contains(tween)
+            || siblings.Distinct().Count() != siblings.Count || metadata.OnComplete.FieldClass != invoke.DeclaringClass)
             throw new UnsupportedSignatureException("Renderer Tween completion requires its unique live event and two exact source callers.");
-        var observation = new TweenCompletionObservation(this, metadata, tween, sibling, completionEvent, callers, verifyCallers,
+        var observation = new TweenCompletionObservation(this, metadata, tween, siblings, completionEvent, callers, verifyCallers,
             bind ?? ((capture, after, fault) => broker.BindNativeVoidObservationWithActivity(invoke, capture, after, fault)));
         if (Closed)
         {
@@ -41,8 +42,9 @@ internal sealed partial class NativeSeekRendererReturnObservation
     {
         private readonly NativeSeekRendererReturnObservation _watch;
         private readonly NativeExactReadField _onComplete, _useOnComplete;
-        private readonly NativeRuntime.RootHandle _tween, _sibling, _event;
-        private readonly IntPtr _tweenAddress, _siblingAddress, _eventAddress;
+        private readonly NativeRuntime.RootHandle _tween, _event;
+        private readonly List<(IntPtr Address, NativeRuntime.RootHandle Root)> _siblings = new();
+        private readonly IntPtr _tweenAddress, _eventAddress;
         private readonly IntPtr _play, _execute;
         private readonly Func<(IntPtr Play, IntPtr Execute)>? _verifyCallers;
         private readonly ExactHookBroker.Binding _binding;
@@ -53,22 +55,26 @@ internal sealed partial class NativeSeekRendererReturnObservation
         private bool _closed;
 
         internal TweenCompletionObservation(NativeSeekRendererReturnObservation watch, NativeTweenSourceMetadata metadata,
-            IntPtr tween, IntPtr sibling, IntPtr completionEvent, (IntPtr Play, IntPtr Execute) callers,
+            IntPtr tween, IReadOnlyList<IntPtr> siblings, IntPtr completionEvent, (IntPtr Play, IntPtr Execute) callers,
             Func<(IntPtr Play, IntPtr Execute)>? verifyCallers,
             Func<Func<NativeVoidFrame, TweenCompletionScope?>, Action<TweenCompletionScope, NativeVoidFrame>,
                 Action<NativeVoidFrame, string>, (ExactHookBroker.Binding, ExactHookBroker.BoundaryProbeBinding)> bind)
         {
-            (_watch, _onComplete, _tweenAddress, _siblingAddress, _eventAddress, _play, _execute)
-                = (watch, metadata.OnComplete, tween, sibling, completionEvent, callers.Play, callers.Execute);
+            (_watch, _onComplete, _tweenAddress, _eventAddress, _play, _execute)
+                = (watch, metadata.OnComplete, tween, completionEvent, callers.Play, callers.Execute);
             _verifyCallers = verifyCallers;
             var api = watch._api;
             _useOnComplete = api.InspectExactDeclaredReadField(metadata.TweenClass, "useOnComplete", "System.Boolean", false, 0x46);
             _tween = api.RetainExactObject(tween, metadata.TweenClass);
-            try { _sibling = api.RetainExactObject(sibling, metadata.TweenClass); }
-            catch { _tween.Dispose(); throw; }
             try { _event = api.RetainExactObject(completionEvent, metadata.OnComplete.FieldClass); }
-            catch { try { _sibling.Dispose(); } finally { _tween.Dispose(); } throw; }
-            try { VerifyGraph(); (_binding, _probe) = bind(Enter, Exit, Fault); }
+            catch { _tween.Dispose(); throw; }
+            try
+            {
+                _siblings.EnsureCapacity(siblings.Count);
+                foreach (var sibling in siblings) _siblings.Add((sibling, api.RetainExactObject(sibling, metadata.TweenClass)));
+                VerifyGraph();
+                (_binding, _probe) = bind(Enter, Exit, Fault);
+            }
             catch { ReleaseRoots(); throw; }
         }
 
@@ -147,17 +153,21 @@ internal sealed partial class NativeSeekRendererReturnObservation
             {
                 _watch.Run.VerifyHostCurrent();
                 var api = _watch._api;
-                if (_event.Target != _eventAddress || _tween.Target != _tweenAddress || _sibling.Target != _siblingAddress
-                    || !api.ReadExactField<bool>(_tween, _useOnComplete) || api.ReadExactField<bool>(_sibling, _useOnComplete))
+                if (_event.Target != _eventAddress || _tween.Target != _tweenAddress || !api.ReadExactField<bool>(_tween, _useOnComplete))
                     throw new UnsupportedSignatureException("Renderer completion lost its unique enabled sibling or retained identity.");
                 api.PublishExactReferenceField(_tween, _onComplete, actual =>
                 {
                     if (actual != _eventAddress) throw new UnsupportedSignatureException("Renderer completion event changed.");
                 });
-                api.PublishExactReferenceField(_sibling, _onComplete, actual =>
+                foreach (var sibling in _siblings)
                 {
-                    if (actual == _eventAddress) throw new UnsupportedSignatureException("Renderer completion event has another sibling owner.");
-                });
+                    if (sibling.Root.Target != sibling.Address || api.ReadExactField<bool>(sibling.Root, _useOnComplete))
+                        throw new UnsupportedSignatureException("Another renderer sibling changed identity or enabled completion.");
+                    api.PublishExactReferenceField(sibling.Root, _onComplete, actual =>
+                    {
+                        if (actual == _eventAddress) throw new UnsupportedSignatureException("Renderer completion event has another sibling owner.");
+                    });
+                }
             }
             finally { --_reads; if (_closed) ReleaseRoots(); }
         }
@@ -172,8 +182,12 @@ internal sealed partial class NativeSeekRendererReturnObservation
 
         private void ReleaseRoots()
         {
-            try { _event.Dispose(); }
-            finally { try { _sibling.Dispose(); } finally { _tween.Dispose(); } }
+            Exception? failure = null;
+            foreach (var sibling in _siblings)
+                try { sibling.Root.Dispose(); } catch (Exception error) { failure ??= error; }
+            try { _event.Dispose(); } catch (Exception error) { failure ??= error; }
+            try { _tween.Dispose(); } catch (Exception error) { failure ??= error; }
+            if (failure is not null) throw failure;
         }
     }
 }

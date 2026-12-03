@@ -51,12 +51,24 @@ internal sealed partial class NativeJudgementBackend
                 Array.AsReadOnly(second.Managers), second.Queues);
             try
             {
-                if (conflict.Plan.PoolIndex == 1 && conflict.Plan.Pool == member.Pool && second.Siblings.Length == 2
+                if (StockRendererReturnVariant.TweenCount(conflict.Plan.PoolIndex) == second.Siblings.Length && second.Siblings.Length != 0
+                    && conflict.Plan.Pool == member.Pool && member.ListKind == "available"
                     && conflict.Child is { Dirty: false, TargetComponent: 0 } pooled && pooled.ParentPool == member.Pool
-                    && conflict.PooledChild is { MatchesPooledTransform: true, Prefab.TargetComponent: 0 })
+                    && conflict.PooledChild is { MatchesPooledTransform: true, Prefab.TargetComponent: 0 } pooledEvidence)
                 {
+                    var pool = ReadRendererPool(member.Pool);
+                    if (pool.PoolSize != 40 || pool.Prefab != pooledEvidence.Prefab.Reference
+                        || ReadRendererChild(pool.Prefab) != pooledEvidence.Prefab)
+                        throw new UnsupportedSignatureException("Renderer return no longer names its exact pool prefab.");
+                    var prefabGameObject = GameObjectOf(pool.Prefab);
+                    if (prefabGameObject == second.GameObject)
+                        throw new UnsupportedSignatureException("Renderer conflict names its prefab GameObject as an instance.");
+                    var prefab = ReadReturnGraph(pool.Prefab, prefabGameObject, ReadSiblings(prefabGameObject));
+                    var instance = ReadReturnGraph(child, second.GameObject, second.Siblings);
+                    var completionTween = StockRendererReturnVariant.Verify(conflict.Plan.PoolIndex, prefab, instance);
+                    VerifyConflict();
                     var observed = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool,
-                        (watch, broker) => AttachCompletion(watch, broker, second.Siblings), out var completionFailure);
+                        (watch, broker) => AttachCompletion(watch, broker, completionTween, second.Siblings), out var completionFailure);
                     evidence = evidence with { SubsequentChildReturn = observed, TweenCompletionObservationFailure = completionFailure };
                 }
             }
@@ -89,55 +101,108 @@ internal sealed partial class NativeJudgementBackend
             long[] ReadArray(NativeRuntime.RootHandle array, IntPtr arrayClass, IntPtr elementClass, int limit)
                 => Native(() => api.ReadRootedReferenceArrayWithPublication(array, arrayClass, elementClass, limit,
                     (_, pointer) => { if (pointer != IntPtr.Zero) Adopt(pointer); })).Items.Select(value => value.ToInt64()).ToArray();
-            void AttachCompletion(NativeSeekRendererReturnObservation watch, ExactHookBroker broker, long[] siblings)
+            void AttachCompletion(NativeSeekRendererReturnObservation watch, ExactHookBroker broker,
+                StockRendererTweenMember completing, long[] siblings)
             {
                 // Adopt the existing caller-aware helper only. A missing
                 // publication leaves the independent GetItem/Return watch live.
                 var source = NativeFirstInstall.RequireReady().RequireTweenSourceReady();
                 var callers = source.ReadRendererCompletionCallers(stock.Module);
-                var useComplete = Native(() => api.InspectExactDeclaredReadField(metadata.TweenClass,
-                    "useOnComplete", "System.Boolean", false, 0x46));
-                var enabled = siblings.Where(value => Native(() => api.ReadExactField<bool>(Root(value), useComplete))).ToArray();
-                if (enabled.Length != 1 || siblings[0] == siblings[1])
-                    throw new UnsupportedSignatureException("Renderer completion requires precisely one enabled sibling.");
-                var completing = enabled[0];
-                var other = siblings.Single(value => value != completing);
-                var eventRoot = ReadReference(Root(completing), metadata.OnComplete)
-                    ?? throw new UnsupportedSignatureException("Renderer completion has no actual event.");
-                VerifyPersistentReturn(eventRoot);
                 var invoke = Native(() => api.ResolveObservedInstanceVoid0(stock.Module, metadata.OnComplete.FieldClass, "Invoke", 0x15642e0));
-                watch.AttachTweenCompletion(broker, metadata, new(completing), new(other), Target(eventRoot), invoke, callers, () => source.ReadRendererCompletionCallers(stock.Module));
+                var otherSiblings = siblings.Where(value => value != completing.Reference).Select(value => new IntPtr(value)).ToArray();
+                watch.AttachTweenCompletion(broker, metadata, new(completing.Reference), otherSiblings, new(completing.CompletionEvent),
+                    invoke, callers, () => source.ReadRendererCompletionCallers(stock.Module));
             }
-            void VerifyPersistentReturn(NativeRuntime.RootHandle eventRoot)
-            {
-                IntPtr UnityClass(string name) => Native(() => api.Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", name));
-                NativeExactReadField Field(IntPtr cls, string name, string typeName, int offset)
-                    => Native(() => api.InspectExactDeclaredReadField(cls, name, typeName, false, offset));
-                NativeRuntime.RootHandle Required(NativeRuntime.RootHandle owner, NativeExactReadField field)
-                    => ReadReference(owner, field) ?? throw new UnsupportedSignatureException("Renderer completion lost " + field.Name + ".");
+            IntPtr UnityClass(string name) => Native(() => api.Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", name));
+            NativeExactReadField Field(IntPtr cls, string name, string typeName, int offset)
+                => Native(() => api.InspectExactDeclaredReadField(cls, name, typeName, false, offset));
+            NativeRuntime.RootHandle Required(NativeRuntime.RootHandle owner, NativeExactReadField field)
+                => ReadReference(owner, field) ?? throw new UnsupportedSignatureException("Renderer trigger graph lost " + field.Name + ".");
 
-                var group = Required(eventRoot, Field(UnityClass("UnityEventBase"), "m_PersistentCalls", "UnityEngine.Events.PersistentCallGroup", 0x18));
-                var calls = Required(group, Field(UnityClass("PersistentCallGroup"), "m_Calls", "System.Collections.Generic.List<UnityEngine.Events.PersistentCall>", 0x10));
-                var listClass = ClassOf(calls);
-                var itemsField = Field(listClass, "_items", "UnityEngine.Events.PersistentCall[]", 0x10);
+            long[] ReadList(NativeRuntime.RootHandle list, IntPtr itemClass, string itemName, int max)
+            {
+                var listClass = ClassOf(list);
+                var itemsField = Field(listClass, "_items", itemName + "[]", 0x10);
                 var size = Field(listClass, "_size", "System.Int32", 0x18);
                 var version = Field(listClass, "_version", "System.Int32", 0x1c);
-                var initialVersion = Native(() => api.ReadExactField<int>(calls, version));
-                var items = Required(calls, itemsField);
+                var count = Native(() => api.ReadExactField<int>(list, size));
+                var initialVersion = Native(() => api.ReadExactField<int>(list, version));
+                if (count < 0 || count > max) throw new UnsupportedSignatureException("Renderer trigger list exceeded its stock bounds.");
+                var items = Required(list, itemsField);
+                var rows = ReadArray(items, itemsField.FieldClass, itemClass, 64);
+                if (count > rows.Length || rows.Take(count).Any(value => value == 0)
+                    || Native(() => api.ReadExactField<int>(list, size)) != count
+                    || Native(() => api.ReadExactField<int>(list, version)) != initialVersion
+                    || Target(Required(list, itemsField)) != Target(items))
+                    throw new UnsupportedSignatureException("Renderer trigger list changed its exact storage or members.");
+                return rows[..count];
+            }
+            StockRendererPersistentCall[] ReadPersistentCalls(NativeRuntime.RootHandle eventRoot)
+            {
+                if (ClassOf(eventRoot) != metadata.OnComplete.FieldClass)
+                    throw new UnsupportedSignatureException("Renderer trigger changed its actual UnityEvent class.");
+                var group = Required(eventRoot, Field(UnityClass("UnityEventBase"), "m_PersistentCalls", "UnityEngine.Events.PersistentCallGroup", 0x18));
+                var calls = Required(group, Field(UnityClass("PersistentCallGroup"), "m_Calls", "System.Collections.Generic.List<UnityEngine.Events.PersistentCall>", 0x10));
                 var callClass = UnityClass("PersistentCall");
-                var rows = ReadArray(items, itemsField.FieldClass, callClass, 64);
-                if (Native(() => api.ReadExactField<int>(calls, size)) != 1 || rows.Length == 0 || rows[0] == 0
-                    || Native(() => api.ReadExactField<int>(calls, version)) != initialVersion)
-                    throw new UnsupportedSignatureException("Renderer completion does not have its exact single persistent return listener.");
-                var row = Root(rows[0]);
-                var receiver = Required(row, Field(callClass, "m_Target", "UnityEngine.Object", 0x10));
-                var method = Required(row, Field(callClass, "m_MethodName", "System.String", 0x20));
+                var receiver = Field(callClass, "m_Target", "UnityEngine.Object", 0x10);
+                var method = Field(callClass, "m_MethodName", "System.String", 0x20);
                 var mode = Field(callClass, "m_Mode", "UnityEngine.Events.PersistentListenerMode", 0x28);
                 var state = Field(callClass, "m_CallState", "UnityEngine.Events.UnityEventCallState", 0x38);
-                if (Target(receiver).ToInt64() != child || Native(() => api.TextWithPublication(Target(method))) != "ReturnToPool"
-                    || (int)Native(() => api.ReadExactField<UnityEngine.Events.PersistentListenerMode>(row, mode)) != 1
-                    || (int)Native(() => api.ReadExactField<UnityEngine.Events.UnityEventCallState>(row, state)) != 2)
-                    throw new UnsupportedSignatureException("Renderer completion listener is not the runtime-only void return on this child.");
+                return ReadList(calls, callClass, "UnityEngine.Events.PersistentCall", 4).Select(ReadRow).ToArray();
+
+                StockRendererPersistentCall ReadRow(long pointer)
+                {
+                    var row = Root(pointer);
+                    var target = Target(Required(row, receiver)).ToInt64();
+                    var methodName = Target(Required(row, method));
+                    return new(target, Native(() => api.TextWithPublication(methodName)),
+                        (int)Native(() => api.ReadExactField<UnityEngine.Events.PersistentListenerMode>(row, mode)) == 1
+                        && (int)Native(() => api.ReadExactField<UnityEngine.Events.UnityEventCallState>(row, state)) == 2);
+                }
+            }
+            StockRendererReturnGraph ReadReturnGraph(long renderer, long gameObject, IReadOnlyList<long> siblings)
+            {
+                var triggerClass = Native(() => api.Class("Assembly-CSharp.dll", "", "EventTrigger"));
+                var (childOffset, childCalls) = ReadTrigger(renderer, stock.ChildClass, "InLevel.EasyPoolChild.Trigger", 0x30);
+                if (childCalls.Length != 2 || childCalls[0].Method != "StartEvents" || ClassOf(Root(childCalls[0].Target)) != triggerClass
+                    || GameObjectOf(childCalls[0].Target) != gameObject)
+                    throw new UnsupportedSignatureException("Renderer child trigger does not target its own exact EventTrigger.");
+                var trigger = childCalls[0].Target;
+                var (triggerOffset, playCalls) = ReadTrigger(trigger, triggerClass, "EventTrigger.Trigger", 0x28);
+                var tweenClass = metadata.TweenClass;
+                var tweenKind = Field(tweenClass, "tweenType", "TweenInfo.TweenType", 0x40);
+                var ease = Field(tweenClass, "easeType", "TweenInfo.EaseType", 0x30);
+                var duration = Field(tweenClass, "duration", "System.Single", 0x28);
+                var delay = Field(tweenClass, "delay", "System.Single", 0x2c);
+                var autoPlay = Field(tweenClass, "autoPlay", "System.Boolean", 0xa0);
+                var useStart = Field(tweenClass, "useOnStart", "System.Boolean", 0x45);
+                var useComplete = Field(tweenClass, "useOnComplete", "System.Boolean", 0x46);
+                var tweens = new List<StockRendererTweenMember>(siblings.Count);
+                foreach (var sibling in siblings)
+                {
+                    var root = Root(sibling);
+                    var end = ReadReference(root, metadata.OnComplete);
+                    if (ReadReference(root, metadata.OnStart) is { } start && ReadPersistentCalls(start).Length != 0)
+                        throw new UnsupportedSignatureException("Renderer Tween has a foreign start listener.");
+                    tweens.Add(new(sibling, end is null ? 0 : Target(end).ToInt64(), Native(() => api.ReadTweenInt32EnumField(root, tweenKind)),
+                        Native(() => api.ReadTweenInt32EnumField(root, ease)), Native(() => api.ReadExactField<float>(root, duration)),
+                        Native(() => api.ReadExactField<float>(root, delay)), Native(() => api.ReadExactField<bool>(root, autoPlay)),
+                        Native(() => api.ReadExactField<bool>(root, useStart)), Native(() => api.ReadExactField<bool>(root, useComplete)),
+                        end is null ? Array.Empty<StockRendererPersistentCall>() : ReadPersistentCalls(end)));
+                }
+                return new(renderer, trigger, childOffset, triggerOffset, childCalls, playCalls, tweens);
+
+                (float Offset, StockRendererPersistentCall[] Calls) ReadTrigger(long owner, IntPtr cls, string itemName, int offset)
+                {
+                    var itemClass = Native(() => api.NestedClass(cls, "Trigger"));
+                    var list = Required(Root(owner), Field(cls, "triggers", $"System.Collections.Generic.List<{itemName}>", offset));
+                    var rows = ReadList(list, itemClass, itemName, 1);
+                    if (rows.Length != 1) throw new UnsupportedSignatureException("Renderer trigger source must have exactly one event.");
+                    var item = Root(rows[0]);
+                    var events = Required(item, Field(itemClass, "events", "UnityEngine.Events.UnityEvent", 0x10));
+                    var offsetField = Field(itemClass, "offset", "System.Single", 0x18);
+                    return (Native(() => api.ReadExactField<float>(item, offsetField)), ReadPersistentCalls(events));
+                }
             }
             SeekRendererTweenQueue ReadQueue(NativeRuntime.RootHandle manager, NativeExactReadField field,
                 NativeTweenQueueLayout layout, SeekRendererTweenQueueKind kind)
@@ -150,9 +215,12 @@ internal sealed partial class NativeJudgementBackend
                 var slots = ReadArray(backing, layout.ArrayClass, layout.ElementClass, NativeRuntime.MaximumReadOnlyReferenceArrayLength);
                 return new(Target(manager).ToInt64(), kind, Target(queue).ToInt64(), Target(backing).ToInt64(), count, version, slots);
             }
-            TweenQueueRead Read()
+            long GameObjectOf(long component)
+                => Target(RetirementReference(Root(component), getGameObject, gameObjectClass)).ToInt64();
+
+            long[] ReadSiblings(long objectId)
             {
-                var gameObject = RetirementReference(Root(child), getGameObject, gameObjectClass);
+                var gameObject = Root(objectId);
                 NativeRuntime.RootHandle? array = null;
                 using var tweenType = A.Ref(Target(type));
                 using var typedArray = A.Value(true);
@@ -165,7 +233,6 @@ internal sealed partial class NativeJudgementBackend
                     tweenType, typedArray, recursive, includeInactive, reverse, noResultList));
                 if (array is null) throw new InvalidDataException("The exact child GameObject published no sibling TweenInfo array.");
                 var siblings = ReadArray(array, metadata.Playing.FieldClass, metadata.TweenClass, 64);
-                var objectId = Target(gameObject).ToInt64();
                 foreach (var sibling in siblings)
                 {
                     var component = Root(sibling);
@@ -174,6 +241,12 @@ internal sealed partial class NativeJudgementBackend
                         throw new InvalidOperationException("A sibling TweenInfo belongs to a different GameObject.");
                 }
 
+                return siblings;
+            }
+            TweenQueueRead Read()
+            {
+                var objectId = GameObjectOf(child);
+                var siblings = ReadSiblings(objectId);
                 var add = ReadReference(null, addTween) ?? throw new InvalidDataException("The current TweenManager.AddTween registration is absent.");
                 if (ClassOf(add) != addTween.FieldClass) throw new UnsupportedSignatureException("TweenManager.AddTween changed its exact delegate class.");
                 var arrayOfDelegates = ReadReference(add, delegates);
