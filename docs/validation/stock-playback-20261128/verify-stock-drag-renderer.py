@@ -106,7 +106,9 @@ def inspect(root, pool_index=1):
     require(child_calls == [((0, trigger_id), "EventTrigger", "StartEvents"),
                             ((0, child_id), "InLevel.EasyPoolChild", "SetDirty")], "Unexpected child trigger calls")
     trigger_bytes = trigger.get_raw_data()
-    require(number(trigger_bytes, 0x34) == 1, "Unexpected EventTrigger trigger count")
+    automatic_and_conditional_trigger_flags = [number(trigger_bytes, position) for position in range(0x20, 0x34, 4)]
+    require(automatic_and_conditional_trigger_flags == [0] * 5 and number(trigger_bytes, 0x34) == 1,
+            "Unexpected EventTrigger flags or trigger count")
     trigger_calls, trigger_end = persistent_calls(trigger, 0x38)
     require(trigger_calls == [((0, tween_id), "TweenInfo", "Play") for tween_id in tween_ids],
             "Unexpected ordered EventTrigger tween calls")
@@ -124,12 +126,14 @@ def inspect(root, pool_index=1):
         starts, next_event = persistent_calls(tween, 0x94)
         completes, after_complete = persistent_calls(tween, next_event)
         progress_calls, auto_play = persistent_calls(tween, after_complete)
-        require(not progress_calls and number(tween_bytes, auto_play) == 0,
-                "Unexpected TweenInfo onTween listener or auto-play flag")
+        completion_message, _ = unity_string(tween_bytes, auto_play + 4)
+        require(not progress_calls and number(tween_bytes, auto_play) == 0 and completion_message == "",
+                "Unexpected TweenInfo onTween listener, auto-play flag, or completion message")
         require(not starts and completes == ([((0, child_id), "InLevel.EasyPoolChild", "ReturnToPool")] if returns else []),
                 "Unexpected TweenInfo start or completion calls")
         tween_rows.append({"pathId": tween_id, "targetComponentPathId": target_id,
-                           "serializedTweenType": number(tween_bytes, 0x48), "completionCalls": completes})
+                           "serializedTweenType": number(tween_bytes, 0x48), "completionCalls": completes,
+                           "completionMessage": completion_message})
     offsets = [struct.unpack_from("<f", data, offset)[0] for data, offset in
                ((child_bytes, child_end), (trigger_bytes, trigger_end))]
     require(offsets == [0.0, 0.0], "The two serialized trigger offsets are no longer zero")
@@ -145,6 +149,7 @@ def inspect(root, pool_index=1):
         "tweenPathIds": tween_ids,
         "tweens": tween_rows,
         "eventTriggerPathId": trigger_id,
+        "automaticAndConditionalTriggerFlags": automatic_and_conditional_trigger_flags,
         "childTriggerCalls": child_calls,
         "eventTriggerCalls": trigger_calls,
         "completionCalls": tween_rows[-1]["completionCalls"],

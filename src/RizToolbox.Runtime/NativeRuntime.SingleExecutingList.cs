@@ -45,20 +45,28 @@ internal sealed partial class NativeRuntime
     {
         VerifyAccess(); ArgumentNullException.ThrowIfNull(eventRoot);
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(rootPublished);
+        if (target.Abi != ExactHookAbi.OperationSingle1Void)
+            throw new UnsupportedSignatureException("The rooted Single event graph differs from its admitted closed invocation class.");
+        return ReadRootedUnityEventGraph(eventRoot, target.DeclaringClass, rootPublished);
+    }
+
+    internal NativeSingleEventGraph ReadRootedUnityEventGraph(RootHandle eventRoot, IntPtr exactEventClass,
+        Func<IntPtr, RootHandle> rootPublished)
+    {
+        VerifyAccess(); ArgumentNullException.ThrowIfNull(eventRoot); ArgumentNullException.ThrowIfNull(rootPublished);
         var receiver = eventRoot.Target;
         HookTargetValidation.VerifyReadable(receiver, checked((nuint)(2 * IntPtr.Size)));
-        if (target.Abi != ExactHookAbi.OperationSingle1Void || target.DeclaringClass == IntPtr.Zero
-            || eventRoot.Target != receiver || Marshal.ReadIntPtr(receiver) != target.DeclaringClass
-            || _objectClass(receiver) != target.DeclaringClass)
-            throw new UnsupportedSignatureException("The rooted Single event graph differs from its admitted closed invocation class.");
+        if (exactEventClass == IntPtr.Zero || eventRoot.Target != receiver || Marshal.ReadIntPtr(receiver) != exactEventClass
+            || _objectClass(receiver) != exactEventClass)
+            throw new UnsupportedSignatureException("The rooted event graph differs from its admitted exact class.");
 
         var eventBase = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityEventBase");
         var callsClass = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "InvokableCallList");
         var groupClass = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "PersistentCallGroup");
         var baseCallClass = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "BaseInvokableCall");
         var persistentCallClass = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "PersistentCall");
-        if (!_assignable(eventBase, target.DeclaringClass))
-            throw new UnsupportedSignatureException("Single event class does not derive from UnityEventBase.");
+        if (!_assignable(eventBase, exactEventClass))
+            throw new UnsupportedSignatureException("The event class does not derive from UnityEventBase.");
 
         var callsField = InspectExactDeclaredReadField(eventBase, "m_Calls", "UnityEngine.Events.InvokableCallList", false, 0x10);
         var groupField = InspectExactDeclaredReadField(eventBase, "m_PersistentCalls", "UnityEngine.Events.PersistentCallGroup", false, 0x18);

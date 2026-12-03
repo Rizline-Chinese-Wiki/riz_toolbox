@@ -30,6 +30,7 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
     internal string? AppearObservationFailure { get; init; }
     internal string? ExecuteObservationFailure { get; init; }
     internal SeekRendererExecuteManagerQueueEvidence? ExecuteManagerQueues { get; init; }
+    internal StockRendererCallbackInventory? CurrentCallbackInventory { get; init; }
 }
 
 internal static class SeekRendererTweenQueues

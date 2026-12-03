@@ -16,7 +16,7 @@ internal static partial class StartChecks
             Check(args.Length == 3 || (!mapped && args.Length is 4 or 5),
                 "Expected mode, exact owned or copied pinned image, inspected Dobby, optional compiled RendererBorrowFixture.c, and optional native void context helper.");
             var path = Path.GetFullPath(args[1]);
-            if (mapped) { CheckMappedRendererReturn(path, args[2]); CheckStockRendererReturnVariants(); }
+            if (mapped) { CheckMappedRendererReturn(path, args[2]); CheckStockRendererReturnVariants(); CheckStockRendererCallbackInventory(); }
             else CheckOwnedRendererReturn(path, args[2], args.Length >= 4 ? Path.GetFullPath(args[3]) : null,
                 args.Length == 5 ? Path.GetFullPath(args[4]) : null);
             Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
@@ -809,6 +809,32 @@ internal static partial class StartChecks
             state.Scene("Select");
             Check(early.Released && fake.ActiveRoots == roots, "The early Execute window leaked its actual manager or plan roots.");
         }
+    }
+
+    private static void CheckStockRendererCallbackInventory()
+    {
+        static NativeSingleExecutingList Calls(long list, params long[] rows)
+            => new(1, list, list + 10, rows.Length, 4, rows);
+
+        var cold = new NativeSingleEventGraph(1, 2, 3, true, true, Calls(4, 21, 22), Calls(5), Calls(6), Calls(7));
+        var cached = cold with { CallsDirty = false, NeedsUpdate = false, PersistentCalls = Calls(5, 31, 32), ExecutingCalls = Calls(7, 31, 32) };
+        Check(StockRendererEventInventory.HasStockCacheShape(cold, 2), "A dirty prefab may have an unmaterialized persistent cache.");
+        Check(StockRendererEventInventory.HasStockCacheShape(cached, 2), "The actual persistent executing order was rejected.");
+        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { RuntimeCalls = Calls(6, 30) }, 2),
+            "A live runtime listener disappeared from the callback inventory.");
+        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { ExecutingCalls = Calls(7, 31, 32, 30) }, 2),
+            "An empty runtime list hid a stale executing listener.");
+        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { ExecutingCalls = Calls(7, 32, 31) }, 2),
+            "An altered executing callback order was accepted.");
+        Check(!StockRendererEventInventory.HasStockCacheShape(cold with { CallsDirty = false }, 2),
+            "A clean absent persistent cache claimed stock callbacks.");
+        var roles = new[] { new StockRendererCachedListener(31, 41, 51, 61), new StockRendererCachedListener(32, 42, 52, 62) };
+        var snapshot = new StockRendererEventInventory(80, "test", cached, roles);
+        Check(snapshot.Same(snapshot with { Graph = cached with { ExecutingCalls = Calls(7, 31, 32) } }),
+            "Equal independently captured inventories differ.");
+        Check(!snapshot.Same(snapshot with { Graph = cached with { RuntimeCalls = Calls(6) with { Version = 5 } } })
+            && !snapshot.Same(snapshot with { CachedListeners = new[] { roles[0], roles[1] with { Receiver = 99 } } }),
+            "Pairing ignored runtime-list version or changed leaf identity.");
     }
 
     private static void CheckStockRendererReturnVariants()

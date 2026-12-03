@@ -96,6 +96,44 @@ internal sealed partial class NativeJudgementBackend
                     {
                         try { evidence = evidence with { ExecuteManagerQueues = ReadExecuteQueues(sameWindow, execution, second) }; }
                         catch (Exception error) { evidence = evidence with { ExecuteObservationFailure = error.Message }; }
+                        if (evidence.ExecuteManagerQueues is { CurrentlyRegistered: true, SiblingsMarkedOver: true, Occurrences.Count: 0 })
+                        {
+                            try { evidence = evidence with { CurrentCallbackInventory = ReadCurrentInventory() }; }
+                            catch (UnsupportedSignatureException) { }
+                        }
+
+                        StockRendererCallbackInventory? ReadCurrentInventory()
+                        {
+                            if (second.DelegateArray != 0 || second.Delegates.Length != 1 || second.Delegates[0] != second.AddTween
+                                || second.Managers.Length != 1 || second.Managers[0] != execution.Manager) return null;
+                            var addMethod = Native(() => api.InspectDeclaredMethod(metadata.ManagerClass, "AddTweenToWaitingList",
+                                new[] { "TweenInfo" }, "System.Void", stock.Module));
+                            if (addMethod.MethodInfo != expectedAdd.MethodInfo || addMethod.Entry?.Rva != 0x396be0) return null;
+                            var firstInventory = CaptureInventory();
+                            var secondInventory = CaptureInventory();
+                            return firstInventory.Same(secondInventory)
+                                && ReadExecuteQueues(sameWindow, execution, second) is
+                                    { CurrentlyRegistered: true, SiblingsMarkedOver: true, Occurrences.Count: 0 }
+                                ? secondInventory : null;
+
+                            StockRendererCallbackInventory CaptureInventory()
+                            {
+                                if (!IsDirectStockRendererDelegate(second.AddTween, addTween.FieldClass, execution.Manager, addMethod, stock.Module))
+                                    throw new UnsupportedSignatureException("The renderer has another current stock enrollment delegate.");
+                                if (ReadRendererPool(member.Pool).Prefab != pool.Prefab
+                                    || ReadRendererChild(pool.Prefab) != pooledEvidence.Prefab || GameObjectOf(pool.Prefab) != prefabGameObject)
+                                    throw new UnsupportedSignatureException("The renderer's original pool prefab changed during callback inventory.");
+                                var prefabEvents = new List<StockRendererEventInventory>();
+                                var childEvents = new List<StockRendererEventInventory>();
+                                var currentPrefab = ReadReturnGraph(pool.Prefab, prefabGameObject, ReadSiblings(prefabGameObject), prefabEvents);
+                                var currentChild = ReadReturnGraph(child, second.GameObject, second.Siblings, childEvents);
+                                if (StockRendererReturnVariant.Verify(conflict.Plan.PoolIndex, currentPrefab, currentChild).Reference != execution.Tween
+                                    || prefabEvents.Concat(childEvents).Select(item => item.Graph.Event).Distinct().Count()
+                                        != prefabEvents.Count + childEvents.Count)
+                                    throw new UnsupportedSignatureException("The actual prefab and instance callback graphs have changed.");
+                                return new(execution, second.AddTween, prefabEvents.AsReadOnly(), childEvents.AsReadOnly());
+                            }
+                        }
                     }
                 }
             }
@@ -189,9 +227,9 @@ internal sealed partial class NativeJudgementBackend
                     throw new UnsupportedSignatureException("Renderer trigger list changed its exact storage or members.");
                 return rows[..count];
             }
-            StockRendererPersistentCall[] ReadPersistentCalls(NativeRuntime.RootHandle eventRoot)
+            StockRendererPersistentCall[] ReadPersistentCalls(NativeRuntime.RootHandle eventRoot, IntPtr exactClass)
             {
-                if (ClassOf(eventRoot) != metadata.OnComplete.FieldClass)
+                if (ClassOf(eventRoot) != exactClass)
                     throw new UnsupportedSignatureException("Renderer trigger changed its actual UnityEvent class.");
                 var group = Required(eventRoot, Field(UnityClass("UnityEventBase"), "m_PersistentCalls", "UnityEngine.Events.PersistentCallGroup", 0x18));
                 var calls = Required(group, Field(UnityClass("PersistentCallGroup"), "m_Calls", "System.Collections.Generic.List<UnityEngine.Events.PersistentCall>", 0x10));
@@ -212,7 +250,8 @@ internal sealed partial class NativeJudgementBackend
                         && (int)Native(() => api.ReadExactField<UnityEngine.Events.UnityEventCallState>(row, state)) == 2);
                 }
             }
-            StockRendererReturnGraph ReadReturnGraph(long renderer, long gameObject, IReadOnlyList<long> siblings)
+            StockRendererReturnGraph ReadReturnGraph(long renderer, long gameObject, IReadOnlyList<long> siblings,
+                List<StockRendererEventInventory>? inventory = null)
             {
                 var triggerClass = Native(() => api.Class("Assembly-CSharp.dll", "", "EventTrigger"));
                 var (childOffset, childCalls) = ReadTrigger(renderer, stock.ChildClass, "InLevel.EasyPoolChild.Trigger", 0x30);
@@ -221,6 +260,15 @@ internal sealed partial class NativeJudgementBackend
                     throw new UnsupportedSignatureException("Renderer child trigger does not target its own exact EventTrigger.");
                 var trigger = childCalls[0].Target;
                 var (triggerOffset, playCalls) = ReadTrigger(trigger, triggerClass, "EventTrigger.Trigger", 0x28);
+                if (inventory is not null)
+                {
+                    var triggerRoot = Root(trigger);
+                    var flags = new[] { ("playOnStart", 0x20), ("playOnEnable", 0x21), ("playOnDisable", 0x22),
+                        ("refuseInvokeBeforeEventsFinished", 0x23), ("refuseInvokeWhileTouchBlocked", 0x24), ("_refuseInvoke", 0x30) };
+                    if (flags.Any(flag => Native(() => api.ReadExactField<bool>(triggerRoot,
+                        Field(triggerClass, flag.Item1, "System.Boolean", flag.Item2)))))
+                        throw new UnsupportedSignatureException("A renderer EventTrigger has an additional automatic or conditional invocation.");
+                }
                 var tweenClass = metadata.TweenClass;
                 var tweenKind = Field(tweenClass, "tweenType", "TweenInfo.TweenType", 0x40);
                 var ease = Field(tweenClass, "easeType", "TweenInfo.EaseType", 0x30);
@@ -229,18 +277,27 @@ internal sealed partial class NativeJudgementBackend
                 var autoPlay = Field(tweenClass, "autoPlay", "System.Boolean", 0xa0);
                 var useStart = Field(tweenClass, "useOnStart", "System.Boolean", 0x45);
                 var useComplete = Field(tweenClass, "useOnComplete", "System.Boolean", 0x46);
+                var sendMessage = inventory is null ? null : Field(tweenClass, "caMessage", "System.String", 0xa8);
                 var tweens = new List<StockRendererTweenMember>(siblings.Count);
                 foreach (var sibling in siblings)
                 {
                     var root = Root(sibling);
                     var end = ReadReference(root, metadata.OnComplete);
-                    if (ReadReference(root, metadata.OnStart) is { } start && ReadPersistentCalls(start).Length != 0)
+                    if (ReadReference(root, metadata.OnStart) is { } start
+                        && CaptureCalls(sibling, metadata.OnStart.Name, start, metadata.OnStart.FieldClass).Length != 0)
                         throw new UnsupportedSignatureException("Renderer Tween has a foreign start listener.");
+                    if (inventory is not null && ReadReference(root, metadata.OnTween) is { } onTween
+                        && CaptureCalls(sibling, metadata.OnTween.Name, onTween, metadata.OnTween.FieldClass).Length != 0)
+                        throw new UnsupportedSignatureException("Renderer Tween has a foreign progress listener.");
+                    if (sendMessage is not null && ReadReference(root, sendMessage) is { } message
+                        && Native(() => api.TextWithPublication(Target(message))).Length != 0)
+                        throw new UnsupportedSignatureException("Renderer Tween has an additional completion message.");
                     tweens.Add(new(sibling, end is null ? 0 : Target(end).ToInt64(), Native(() => api.ReadTweenInt32EnumField(root, tweenKind)),
                         Native(() => api.ReadTweenInt32EnumField(root, ease)), Native(() => api.ReadExactField<float>(root, duration)),
                         Native(() => api.ReadExactField<float>(root, delay)), Native(() => api.ReadExactField<bool>(root, autoPlay)),
                         Native(() => api.ReadExactField<bool>(root, useStart)), Native(() => api.ReadExactField<bool>(root, useComplete)),
-                        end is null ? Array.Empty<StockRendererPersistentCall>() : ReadPersistentCalls(end)));
+                        end is null ? Array.Empty<StockRendererPersistentCall>()
+                            : CaptureCalls(sibling, metadata.OnComplete.Name, end, metadata.OnComplete.FieldClass)));
                 }
                 return new(renderer, trigger, childOffset, triggerOffset, childCalls, playCalls, tweens);
 
@@ -253,7 +310,15 @@ internal sealed partial class NativeJudgementBackend
                     var item = Root(rows[0]);
                     var events = Required(item, Field(itemClass, "events", "UnityEngine.Events.UnityEvent", 0x10));
                     var offsetField = Field(itemClass, "offset", "System.Single", 0x18);
-                    return (Native(() => api.ReadExactField<float>(item, offsetField)), ReadPersistentCalls(events));
+                    return (Native(() => api.ReadExactField<float>(item, offsetField)),
+                        CaptureCalls(owner, itemName, events, metadata.OnComplete.FieldClass));
+                }
+
+                StockRendererPersistentCall[] CaptureCalls(long owner, string name, NativeRuntime.RootHandle evt, IntPtr exactClass)
+                {
+                    var calls = ReadPersistentCalls(evt, exactClass);
+                    inventory?.Add(ReadStockRendererEventInventory(owner, name, evt, calls, metadata, stock.Module));
+                    return calls;
                 }
             }
             SeekRendererTweenQueue ReadQueue(NativeRuntime.RootHandle manager, NativeExactReadField field,

@@ -89,3 +89,13 @@ steam.exe -applaunch 2272590 --riztoolbox-probe-renderer-appear --riztoolbox-pro
 ```
 
 通过继承环境启动时，可在 Appear 的环境变量之外设置 `RIZTOOLBOX_SEEK_RENDERER_EXECUTE_PROBE=1`。首次 Seek 可读取同一次借用的 `tweenExecuteReturnedBorrowOrdinal`、实际 `tweenExecuteManager`、原调用序号和完成回调返回位置。原版 `0x3984c2` 的完成调用正常返回后，`0x3984c7` 才给同一个 Tween 写入 `isOver`。探针要求完成回调内仍为 false、已核对的同一原调用正常退出后变为 true，然后才读取实际执行管理器的三个队列。管理器退订时仍能读取该管理器保留的队列。所有 sibling 曾使用过的管理器、迟发任务及动态监听器仍需独立跟踪，`callbackQuiescence` 保持 `Unknown`，Seek 继续拒绝。启用 Execute 探针的进程会保留托管运输层，退出该测试进程后再运行对照轮。
+
+## 同一 renderer 的播放、管理器与监听器
+
+用上表 SHA-256 固定的 PE 映像，检查 `TweenManager.Awake` RVA `0x396d45–0x396e2d` 对 `AddTween` 的处理。从 RVA `0x1e5b8b8` 的 RIP 相对元数据槽找到类指针。类对象 `+0xb8` 存放静态字段区的指针，`AddTween` 位于该字段区 `+0`。首次 `Awake` 通过 `0x396d88` 保留自己的 GameObject，并在 `0x396dbf` 发布一个绑定该实例的 `Action<TweenInfo>`。当槽已有值时，`0x396e2d` 销毁新 GameObject。`Initialize` 的 `0x39861c–0x39862e` 只在槽为空时创建组件。检查 PE 可执行段引用时，槽的其它引用位于 `TweenInfo.Play`，其中 `0x395f03` 调用当前登记的 delegate。单一 stock 登记可以在当前实例上逐项核对。
+
+`AddTweenToWaitingList` 的 `0x396c21` 读取真实 `isOver`，为 false 时可以正常返回且无新入队。真正接收并具有零 delay 的调用通过 `0x396cbe–0x396cdb` 向 ready 栈发布。序列化 Play 的顺序、相同 duration 和第四个 Tween 的完成回执都无法确定其它三个是否实际入队。两种 prefab 的 EventTrigger 五个序列化自动触发和拒绝条件均为 false，全部 sibling 的 `caMessage` 为空。随附脚本一并输出这些原版资产字段。
+
+双探针已证实原始 Execute 退出后，可以在同一冲突上配对读取当前回调条件。检查实际管理器仍为唯一直接绑定的登记叶、每个 sibling 的 `isOver` 和三种队列、实际 prefab 和实例的两个 Trigger 与所有 Tween 事件。每个 UnityEvent 的 runtime 列表须为空，executing 顺序须与 persistent 缓存相同。已生成的缓存须逐项指向确切 stock 对象和方法；尚未生成的 prefab 缓存须带 dirty 位。直接调用还核对 MethodInfo、目标地址、`method_ptr`、`invoke_impl` 和 `method_code`。当前快照能挡住新增 listener、陈旧的 executing 缓存及其它当前登记。它无法证明早先的 runtime listener 是否已移除，或先前非零 offset 的协程是否仍待执行。
+
+为了封闭具体借用的历史责任，需要在同一借用内证明 `EasyPoolChild.StartTrigger` 的 `0x3f7e27` 与 `EventTrigger.StartEvents` 的 `0x38a68e` 均走实际零延迟分支，并在真实 Invoke 中核对生效列表。随后记录每个精确 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。现场有当前形状时，只能确定当前候选；正式 Seek 还需要这些历史证据。
