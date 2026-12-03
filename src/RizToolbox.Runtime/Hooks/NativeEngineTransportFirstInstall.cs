@@ -57,6 +57,8 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
     private int _unknown, _adoption;
     private byte[]? _adoptionActivity;
     private int _verificationDepth;
+    [ThreadStatic] private static long _threadFullPublicationVerifies;
+    internal static long ReadThreadFullPublicationVerifies() => _threadFullPublicationVerifies;
     public bool Unknown => Volatile.Read(ref _unknown) != 0;
     internal bool OwnedPublication => _expectedProfile == 1;
     public IntPtr KernelModule => _modules[1].Handle;
@@ -225,7 +227,10 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
                     return;
                 }
                 foreach (var module in _modules) module.VerifyCurrent();
-                if (!ReadMatchesPublication() || RetryBusy(() => _verify()) != 0)
+                if (!ReadMatchesPublication())
+                    throw new UnsupportedSignatureException("V5 native Verify did not confirm the same retained publication.");
+                ++_threadFullPublicationVerifies;
+                if (RetryBusy(() => _verify()) != 0)
                     throw new UnsupportedSignatureException("V5 native Verify did not confirm the same retained publication.");
                 if (!ReadMatchesPublication())
                     throw new UnsupportedSignatureException("The full V5 publication changed across native read-only verification.");

@@ -175,8 +175,7 @@ internal sealed partial class ExactHookBroker
                 try
                 {
                     VerifySealIssuer(Module);
-                    using var traversal = VerificationTraversal.Create(this);
-                    VerifyCurrentBody(traversal);
+                    using var traversal = VerificationTraversal.CreateAndVerifyActiveBody(this);
                     // The fixed ObjectClass/MethodInfo projection invokes no
                     // gameplay getter. Keep it inside this one actual traversal;
                     // no successful check or admission escapes to its caller.
@@ -344,16 +343,23 @@ internal sealed partial class ExactHookBroker
                 try
                 {
                     VerifySealIssuer(Module);
-                    using var traversal = VerificationTraversal.Create(this);
-                    VerifyCurrentBody(traversal);
+                    using var traversal = VerificationTraversal.CreateAndVerifyActiveBody(this);
                 }
                 catch (Exception error) { Fault("The common playback group lost its physical authority: " + error.Message); throw; }
             }
         }
         private void VerifyCurrentBody(VerificationTraversal traversal)
         {
+            VerifyCurrentImages(traversal);
+            VerifyCurrentMembers(traversal);
+        }
+        private void VerifyCurrentImages(VerificationTraversal traversal)
+        {
             Interlocked.Increment(ref _fullOperationAudits);
             traversal.VerifyActiveImages(this);
+        }
+        private void VerifyCurrentMembers(VerificationTraversal traversal)
+        {
             VerifyMembers(traversal);
             if (_sources.Count != _targets.SourceRoleCount || _sources.Values.Any(value => !value.IsCommitted) || !_hub!.ReadHealth().Armed)
                 throw new UnsupportedSignatureException("The full source group did not retain its one armed native source hub.");
@@ -465,7 +471,25 @@ internal sealed partial class ExactHookBroker
                 // fail. Dispose then owns its exit even before the first section.
                 _referenceSnapshot = _referenceMemberOwner?.CaptureSnapshot();
             }
-            internal static VerificationTraversal Create(PlaybackSourceInstallGroup group)
+            internal static VerificationTraversal CreateAndVerifyActiveBody(PlaybackSourceInstallGroup group)
+            {
+                VerificationTraversal? traversal = null;
+                try
+                {
+                    // Both image reads see the same retained V5 file owner.
+                    // No completion pump, original, or source/Clock query
+                    // runs in this interval. Nested V5 checks still read live.
+                    (group._lowerImage ?? group.Image).VerifyGroupImageRead(group, () =>
+                    {
+                        traversal = Create(group);
+                        group.VerifyCurrentImages(traversal);
+                    });
+                    group.VerifyCurrentMembers(traversal!);
+                    return traversal!;
+                }
+                catch { traversal?.Dispose(); throw; }
+            }
+            private static VerificationTraversal Create(PlaybackSourceInstallGroup group)
             {
                 var generation = group.VerifyTraversalVerificationIssuer();
                 var foundation = group._foundation?.BeginVerification(group);
@@ -910,8 +934,7 @@ internal sealed partial class ExactHookBroker
                 try
                 {
                     VerifySealIssuer(Module);
-                    using var traversal = VerificationTraversal.Create(this);
-                    VerifyCurrentBody(traversal);
+                    using var traversal = VerificationTraversal.CreateAndVerifyActiveBody(this);
                     traversal.VerifyIssuer(this);
                     try
                     {

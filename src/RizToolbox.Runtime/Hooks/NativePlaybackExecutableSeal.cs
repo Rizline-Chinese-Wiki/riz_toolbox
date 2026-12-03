@@ -145,13 +145,13 @@ internal sealed partial class NativePlaybackExecutableSeal
         VerifyCore(null, retired: true);
         group.VerifyRetiredImage(this);
     }
-    internal void VerifyInstallationRead(ExactHookBroker.PlaybackSourceInstallGroup group, Action read)
+    internal void VerifyGroupImageRead(ExactHookBroker.PlaybackSourceInstallGroup group, Action read)
     {
         if (!ReferenceEquals(_group, group))
-            throw new UnsupportedSignatureException("Installation transport sharing requires this exact retained group image.");
+            throw new UnsupportedSignatureException("Playback transport sharing requires this exact retained group image.");
         group.VerifySealIssuer(_module);
         if (_transport is null) read();
-        else _transport.VerifyPlaybackInstallationRead(_module, FileSha256, read);
+        else _transport.VerifyPlaybackImageRead(_module, FileSha256, read);
     }
     // Running channels retain their loader/file owner. This checks that actual
     // owner without repeating every executable/read-only section comparison.

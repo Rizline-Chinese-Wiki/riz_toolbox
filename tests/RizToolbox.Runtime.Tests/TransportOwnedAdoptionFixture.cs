@@ -146,6 +146,8 @@ public static class TransportOwnedAdoptionFixture
         public bool OverlappingMemberRejected { get; init; }
         public bool PartialWindowRejected { get; init; }
         public bool ForeignByteOutsideWindowsRejected { get; init; }
+        public long SeparateFullPublicationVerifies { get; init; }
+        public long SharedFullPublicationVerifies { get; init; }
         public bool NativeImageWritten => false;
         public bool StaleOwnerRejected { get; set; }
     }
@@ -181,6 +183,16 @@ public static class TransportOwnedAdoptionFixture
             check(rejected, reason);
         }
         var seal = NativePlaybackExecutableSeal.Capture(module, hash); seal.Verify(); seal.VerifyOperationModule();
+        // The actual owned V5 publication verifies the same image on both
+        // paths. The grouped path shares only the full native file boundary.
+        var verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        seal.Verify(); seal.Verify();
+        var separateVerifies = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart;
+        verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        owner.VerifyPlaybackImageRead(module, hash, () => { seal.Verify(); seal.Verify(); });
+        var sharedVerifies = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart;
+        check(separateVerifies >= 4 && sharedVerifies == 2,
+            $"The actual V5 image reads must share only their native file brackets: {separateVerifies} -> {sharedVerifies}.");
         ulong covered = 0;
         for (var index = 0; index < 13; ++index)
         {
@@ -205,6 +217,12 @@ public static class TransportOwnedAdoptionFixture
         var before = (byte[])altered.Clone();
         Reject(() => owner.ComposeVerifiedPlaybackWindows(module, hash, drain.Begin, altered),
             "A later changed window preimage must be rejected before composing an earlier window.");
+        verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        Reject(() => owner.VerifyPlaybackImageRead(module, hash,
+                () => owner.ComposeVerifiedPlaybackWindows(module, hash, drain.Begin, altered)),
+            "A shared full boundary must reject the same changed window preimage.");
+        check(NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart == 2 && !owner.Unknown,
+            "The shared native entry and exit must both run before throwing an independent playback preimage failure.");
         check(altered.AsSpan().SequenceEqual(before), "Rejected playback preimages must not be partially changed.");
         var wrongHash = new string(hash[0] == '0' ? '1' : '0', 64);
         Reject(() => NativeEngineTransportFirstInstall.RetainPlaybackImage(module, wrongHash),
@@ -228,6 +246,7 @@ public static class TransportOwnedAdoptionFixture
         return (seal, new PlaybackImageObservation { FixedFunctionsCompared = 13, CoveredWindows = covered,
             CaptureAndReverifyAccepted = true, ChangedPreimageRejected = true, RejectedPreimageUnchanged = true,
             WrongHashRejected = true, ForeignModuleRejected = true, OverlappingMemberRejected = true,
+            SeparateFullPublicationVerifies = separateVerifies, SharedFullPublicationVerifies = sharedVerifies,
             PartialWindowRejected = true, ForeignByteOutsideWindowsRejected = true });
     }
 
