@@ -7,6 +7,13 @@ internal sealed partial class NativeFirstInstall
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint ReadOperationNative(uint kind, uint slot, ref NativeOperationBootstrapInformation info);
 
+    /// <summary>Selects the retained issuer. OperationIdentity must still make
+    /// a full current read inside the broker's installation lock before Attach.</summary>
+    internal static NativeFirstInstall SelectOperationAdoptionProducer()
+    {
+        lock (Gate) return GetOrLoadProducer();
+    }
+
     internal NativeOperationChannelIdentity OperationIdentity(VerifiedHookTarget target, NativeOperationKind kind)
     {
         ArgumentNullException.ThrowIfNull(target); VerifyReady();

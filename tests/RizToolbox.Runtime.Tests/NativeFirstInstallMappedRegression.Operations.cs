@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
@@ -15,7 +16,22 @@ internal static partial class NativeFirstInstallMappedRegression
         int AttachedChannels, int SharedPeerSinks, int LogicalDetachChecks, int RejectedWrongTargets, int RejectedWrongKinds,
         int RejectedConflictingMetadata, bool UnchangedInstructions, bool ZeroEngineInstallCalls, bool MetadataControlled,
         bool ActualGameCallbacksVerified, bool SingleEventPublicationVerified, bool SingleEventMemoryVerified,
-        bool SingleEventReadonlyAdoption);
+        bool SingleEventReadonlyAdoption, double HoldStopAttachMilliseconds);
+
+    private static void VerifyOperationAdoptionUnavailable(IntPtr module, Action<bool, string> check)
+    {
+        var row = CoroutineStopProfile.Get(CoroutineStopOperation.All);
+        var target = new VerifiedHookTarget("mapped.hold.stop.unavailable", IntPtr.Add(module, row.Rva),
+            new(0x340000), new(0x450000), ExactHookBroker.OperationAbi(row.Kind));
+        var engine = new NeverInstallEngine();
+        var broker = new ExactHookBroker(engine, new MainDispatcher(), new Logger());
+        for (var attempt = 0; attempt < 2; ++attempt)
+            check(Rejected<UnsupportedSignatureException>(() => broker.BindNativeOperationObservation<ObservationContext>(target, row.Kind,
+                _ => throw new InvalidOperationException("Unavailable Stop must not capture."), (_, _, _) => { }, (_, _) => { })),
+                "An unavailable producer granted a Hold Stop observer.");
+        check(engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0,
+            "An unavailable producer caused a late Hold Stop install.");
+    }
 
     private static bool ListenerViewAgrees(NativeFirstInstallInformationV2 prefix, NativeFirstInstallInformationV2 v2)
     {
@@ -32,6 +48,7 @@ internal static partial class NativeFirstInstallMappedRegression
             && publication.Equals(producer.OperationPublication), "The actual V7 publication differs from the private production owner.");
         var before = CodeSnapshot(module); var attached = 0; var shared = 0; var detached = 0;
         var wrongTarget = 0; var wrongKind = 0; var metadata = 0;
+        double holdStopAttachMilliseconds = 0;
         var main = new MainDispatcher(); var broker = new ExactHookBroker(engine, main, logger); var peer = new ExactHookBroker(engine, main, logger);
         Owners.Add(main); Owners.Add(broker); Owners.Add(peer);
         NativeOperationBootstrapInformation Info(NativeOperationPublicationRow row)
@@ -56,8 +73,18 @@ internal static partial class NativeFirstInstallMappedRegression
             check(Rejected<UnsupportedSignatureException>(() => Bind(broker, target with { Address = target.Address + 16 }, identity.Kind)), "A nonallowlisted address consumed a production operation slot."); ++wrongTarget;
             var otherKind = identity.Kind == NativeOperationKind.Void0 ? NativeOperationKind.Reference1 : NativeOperationKind.Void0;
             check(Rejected<UnsupportedSignatureException>(() => Bind(broker, target with { Abi = ExactHookBroker.OperationAbi(otherKind) }, otherKind)), "A mismatched operation ABI consumed the permanent native slot."); ++wrongKind;
+            if (i == 14)
+            {
+                check(Rejected<ArgumentNullException>(() => Bind(broker, null!, identity.Kind)),
+                    "A missing target reached native adoption.");
+                check(Task.Run(() => Rejected<InvalidOperationException>(() => Bind(broker, target, identity.Kind)))
+                    .GetAwaiter().GetResult(), "A worker claimed a main-thread Hold Stop observer.");
+            }
             check(NativeBootstrappedOperationBridge.MatchesInformation(Info(row), identity, false), "A rejected declaration attached a native operation observer.");
+            var started = Stopwatch.GetTimestamp();
             var first = Bind(broker, target, identity.Kind); Owners.Add(first); ++attached;
+            if (i is >= 14 and <= 19)
+                holdStopAttachMilliseconds += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             check(first.ReadActivity() is { Known: true, InFlight: 0 }
                 && NativeBootstrappedOperationBridge.MatchesInformation(Info(row), identity, true), "Production operation adoption failed to attach its idle real channel.");
             var second = Bind(peer, target with { Id = "mapped.operation.peer." + i }, identity.Kind); Owners.Add(second); ++shared;
@@ -73,6 +100,7 @@ internal static partial class NativeFirstInstallMappedRegression
         check(before.SequenceEqual(CodeSnapshot(module)), "Operation CLR adoption modified published instructions.");
         check(engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0, "Production operation adoption attempted a second instruction installation.");
         producer.VerifyReady();
-        return new(true, 26, 26, attached, shared, detached, wrongTarget, wrongKind, metadata, true, true, true, false, true, true, true);
+        return new(true, 26, 26, attached, shared, detached, wrongTarget, wrongKind, metadata, true, true, true, false, true, true, true,
+            holdStopAttachMilliseconds);
     }
 }
