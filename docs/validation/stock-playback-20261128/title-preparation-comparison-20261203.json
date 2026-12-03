@@ -1,0 +1,109 @@
+{
+  "candidateSource": "56a37cc1",
+  "candidateTitleMaintenance": {
+    "loggedSlowPhases": 13,
+    "totalMilliseconds": 59097.3,
+    "maxMilliseconds": 15017.6,
+    "phases": [
+      {
+        "completedUtc": "2026-12-03T04:07:33.7223876+00:00",
+        "hostTick": 2,
+        "elapsedMilliseconds": 4639.2,
+        "allocatedBytes": 130871040
+      },
+      {
+        "completedUtc": "2026-12-03T04:07:44.2981938+00:00",
+        "hostTick": 4,
+        "elapsedMilliseconds": 3759.4,
+        "allocatedBytes": 68219504
+      },
+      {
+        "completedUtc": "2026-12-03T04:07:58.6152600+00:00",
+        "hostTick": 8,
+        "elapsedMilliseconds": 5908.8,
+        "allocatedBytes": 19986776
+      },
+      {
+        "completedUtc": "2026-12-03T04:08:12.4763615+00:00",
+        "hostTick": 12,
+        "elapsedMilliseconds": 3829.9,
+        "allocatedBytes": 14470928
+      },
+      {
+        "completedUtc": "2026-12-03T04:08:24.3433982+00:00",
+        "hostTick": 15,
+        "elapsedMilliseconds": 3105.4,
+        "allocatedBytes": 14477176
+      },
+      {
+        "completedUtc": "2026-12-03T04:08:37.0616890+00:00",
+        "hostTick": 19,
+        "elapsedMilliseconds": 3010.8,
+        "allocatedBytes": 14480080
+      },
+      {
+        "completedUtc": "2026-12-03T04:08:47.9606485+00:00",
+        "hostTick": 22,
+        "elapsedMilliseconds": 4073.0,
+        "allocatedBytes": 14485576
+      },
+      {
+        "completedUtc": "2026-12-03T04:08:58.6882105+00:00",
+        "hostTick": 25,
+        "elapsedMilliseconds": 3290.4,
+        "allocatedBytes": 14491416
+      },
+      {
+        "completedUtc": "2026-12-03T04:09:09.2170011+00:00",
+        "hostTick": 30,
+        "elapsedMilliseconds": 1585.9,
+        "allocatedBytes": 8297432
+      },
+      {
+        "completedUtc": "2026-12-03T04:09:19.7542229+00:00",
+        "hostTick": 36,
+        "elapsedMilliseconds": 1719.5,
+        "allocatedBytes": 8322416
+      },
+      {
+        "completedUtc": "2026-12-03T04:09:29.7968279+00:00",
+        "hostTick": 42,
+        "elapsedMilliseconds": 1714.3,
+        "allocatedBytes": 8323408
+      },
+      {
+        "completedUtc": "2026-12-03T04:09:44.7146911+00:00",
+        "hostTick": 47,
+        "elapsedMilliseconds": 7443.1,
+        "allocatedBytes": 34512104
+      },
+      {
+        "completedUtc": "2026-12-03T04:09:59.8017388+00:00",
+        "hostTick": 48,
+        "elapsedMilliseconds": 15017.6,
+        "allocatedBytes": 45690744
+      }
+    ]
+  },
+  "candidateReachedMenu": false,
+  "baselineTitleMaintenance": {
+    "loggedSlowPhases": 0,
+    "totalMilliseconds": 0.0,
+    "maxMilliseconds": null,
+    "phases": []
+  },
+  "baselineScenes": [
+    "2026-12-03T04:20:05.0826085+00:00 [Info] Game scene baseline: GameStart. ",
+    "2026-12-03T04:20:22.8761646+00:00 [Info] Observed game event game.scene.changed: GameSceneChanged { PreviousScene = GameStart, Scene = MainMenu, SessionId = 150bcbbc59f64981bdb100068620f6d6, Revision = 6, SceneGeneration = 2 } ",
+    "2026-12-03T04:20:44.9743916+00:00 [Info] Observed game event game.scene.changed: GameSceneChanged { PreviousScene = MainMenu, Scene = LevelList, SessionId = 150bcbbc59f64981bdb100068620f6d6, Revision = 7, SceneGeneration = 3 } "
+  ],
+  "baselineSelection": "Gleam feat. ふわまろ EASY",
+  "restoredFileHashes": {
+    "RizToolbox.Adapter.dll": "e568fa0f6029ef8d5f63c1f6ae1985a22e749ae3adcf977d60c4db112b3a147d",
+    "RizToolbox.Runtime.dll": "24ed42e32d23f44584b8ebf019005c035491d78376f07531f993ca87b3f895dc",
+    "RizToolbox.PlaybackSourcePrototype.dll": "e47647888512e7314067b56d00de95591e23303fde0d0d02560213e0ed7a5a10",
+    "installation.json": "ba7bc0bc279b272716ca77e9c1230c90dca2184ebb2da1432c390e2e7c054148"
+  },
+  "temporarilyDisabledProbe": "probe.r14.official-control",
+  "scope": "Candidate package and control-probe presence both differed between the two launches. The comparison confirms baseline playability without this probe and cannot assign sole cause to either change."
+}

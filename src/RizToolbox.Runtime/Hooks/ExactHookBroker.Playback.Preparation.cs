@@ -140,7 +140,13 @@ internal sealed partial class ExactHookBroker
                 if (!acrossFrames || !RequiresFinalArmFrame(owner.Role))
                     yield return new(InstallationStepKind.CommitSource, () => CommitSource(owner), owner.Role);
             if (_targets.HasEnginePitch)
-                yield return new(InstallationStepKind.CommitNativeFamily, CommitNativeFamily);
+            {
+                // Each member's commit already owns its own full pre/post audit.
+                // Keep the public wrappers dormant until all three have completed.
+                yield return NativeCommitStep(NativePlaybackSourceRole.LowerSetPitch);
+                yield return NativeCommitStep(NativePlaybackSourceRole.EngineSetPitch);
+                if (_targets.HasLowerTime) yield return NativeCommitStep(NativePlaybackSourceRole.LowerSetTime);
+            }
             yield return new(InstallationStepKind.CommitAndArm, acrossFrames ? CommitWrappersAndArm : ArmPreparedSources);
         }
 
@@ -162,12 +168,8 @@ internal sealed partial class ExactHookBroker
             VerifyInstallationEvidence();
         }
 
-        private void CommitNativeFamily()
-        {
-            CommitSource(SourceOwner(NativePlaybackSourceRole.LowerSetPitch));
-            CommitSource(SourceOwner(NativePlaybackSourceRole.EngineSetPitch));
-            if (_targets.HasLowerTime) CommitSource(SourceOwner(NativePlaybackSourceRole.LowerSetTime));
-        }
+        private Step NativeCommitStep(NativePlaybackSourceRole role)
+            => new(InstallationStepKind.CommitNativeFamily, () => CommitSource(SourceOwner(role)), role);
 
         private void CommitWrappersAndArm()
         {
