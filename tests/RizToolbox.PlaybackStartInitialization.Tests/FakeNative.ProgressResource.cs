@@ -68,9 +68,9 @@ sealed partial class FakeNative
         RegisterProgressResourceReference(reference);
         return reference;
     }
-    internal void RegisterProgressResourceEnumerator(IntPtr value)
+    internal void RegisterProgressResourceEnumerator(IntPtr value, IntPtr progress = default)
     {
-        if (value == IntPtr.Zero || Marshal.ReadIntPtr(value, 0x20) != GameplayProgress)
+        if (value == IntPtr.Zero || Marshal.ReadIntPtr(value, 0x20) != (progress == IntPtr.Zero ? GameplayProgress : progress))
             throw new InvalidOperationException("Actual resource enumerator has no matching native Progress.");
         var type = _types.Single(row => row.Value.Name == "InLevel.ProgressControl.<Start>d__25").Key;
         _boxedTypes[value] = type;
