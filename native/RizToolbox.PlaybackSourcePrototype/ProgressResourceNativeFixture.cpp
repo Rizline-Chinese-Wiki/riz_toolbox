@@ -15,6 +15,7 @@ void __cdecl ResourceSetClipTarget(void*, void*, void*);
 std::uint8_t __cdecl ResourceStartOriginal(void*, void*);
 extern const unsigned char ResourceClipReturned;
 void* ResourceSetClipEntry{};
+std::uint32_t ResourceClipMode{};
 }
 namespace {
 unsigned checks{}, failures{};
@@ -34,6 +35,16 @@ Progress progress{&progressClass, nullptr, {}, &audio, &referenceA, &player};
 Progress foreign{&progressClass, nullptr, {}, &audio, &referenceA, &player};
 Progress unrelated{&otherClass, nullptr, {}, &audio, &referenceA, &player};
 Start start{&startClass, nullptr, 0, 0, nullptr, &progress};
+int destinationClipClass{};
+struct FixtureClip { void* Class; };
+FixtureClip destinationClip{&destinationClipClass}, otherDestinationClip{&destinationClipClass};
+Audio destinationAudio{&audioClass, nullptr, 1.0f};
+Player destinationPlayer{&playerClass, nullptr, &destinationAudio};
+Reference destinationReference{&destinationClip, 0};
+Progress destination{&progressClass, nullptr, {}, &destinationAudio, &destinationReference, &destinationPlayer};
+Start destinationStart{&startClass, nullptr, 0, 0, nullptr, &destination};
+void* destinationReceipt{};
+bool destinationMode{}, destinationReentry{}, destinationWithoutTicket{};
 using RefEntry = void(__cdecl*)(void*, void*, void*);
 using BoolEntry = void(__cdecl*)(void*, unsigned char, void*);
 using StartEntry = std::uint8_t(__cdecl*)(void*, void*);
@@ -132,7 +143,7 @@ bool CallClipCatch(Progress* self, void* value, void* method) {
 void __cdecl OriginalConstructor(void* self, void* value, void*) { static_cast<Player*>(self)->Source = static_cast<Audio*>(value); }
 void __cdecl OriginalMusicPlayer(void* self, void* value, void*) { static_cast<Progress*>(self)->MusicPlayer = static_cast<Player*>(value); }
 void __cdecl OriginalSetClip(void* self, void* value, void* method) {
-    ++setClips; CHECK(self == &audio && method == nullptr);
+    ++setClips; CHECK((self == &audio || (destinationMode && self == &destinationAudio)) && method == nullptr);
     static_cast<Audio*>(self)->Clip = value;
 }
 void __cdecl OriginalPitch(void* self, float value, void*) { ++pitches; static_cast<Audio*>(self)->Pitch = value; }
@@ -171,11 +182,15 @@ void Observe(void*, const RtPlaybackSourceFrame* frame) {
         ++observed; CHECK(frameCount < 272); if (frameCount < 272) frames[frameCount++] = *frame;
         if (frame->Role == RtSourceProgressClip) {
             ++resourceCallbacks;
-            CHECK(frame->Self == reinterpret_cast<std::uint64_t>(&progress));
+            const auto* actualProgress = destinationMode ? &destination : &progress;
+            CHECK(frame->Self == reinterpret_cast<std::uint64_t>(actualProgress));
             if (!(frame->Flags & RtSourceUnknown)) {
-                const auto info = Resource();
-                CHECK(info.Reference == reinterpret_cast<std::uint64_t>(progress.Clip));
+                if (!destinationMode) {
+                    const auto info = Resource();
+                    CHECK(info.Reference == reinterpret_cast<std::uint64_t>(progress.Clip));
+                }
                 if (futureTicket) {
+                    const auto info = Resource();
                     const auto ticket = Ticket(futureTicket);
                     CHECK(!ticket.Current && info.Reference == ticket.Reference && info.Revision == ticket.Revision + 1);
                 }
@@ -184,7 +199,16 @@ void Observe(void*, const RtPlaybackSourceFrame* frame) {
         if (frame->Role == RtSourceProgressPlay) playSequence = frame->Sequence;
         if (frame->Role == RtSourceProgressStartMoveNext) {
             ++startCallbacks;
-            if (start.State == 0 && bindOnStart) {
+            if (destinationMode && frame->Self == reinterpret_cast<std::uint64_t>(&destinationStart) && destinationStart.State == 0) {
+                if (!destinationWithoutTicket) {
+                    initializationTicket = Stage(destinationReceipt);
+                    CHECK(Ticket(initializationTicket).Phase == 2 && Ticket(initializationTicket).Current == 1);
+                }
+                if (destinationReentry) {
+                    destinationReentry = false;
+                    CHECK(startEntry(&destinationStart, &startClass) == 1);
+                }
+            } else if (frame->Self == reinterpret_cast<std::uint64_t>(&start) && start.State == 0 && bindOnStart) {
                 initializationTicket = Stage();
                 const auto info = Ticket(initializationTicket);
                 CHECK(info.Phase == 2 && info.Current == 1 && info.Initializer && info.InitializerOrdinal);
@@ -282,6 +306,13 @@ void Setup(bool host) {
     CHECK(setArmed(owner, Health().OwnerEpoch, 1) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigurePlayerWatch)>("RtPlaybackSourceConfigurePlayerWatch")(owner, &playerClass, &audioClass) == 1);
     CHECK(Symbol<decltype(&RtPlaybackSourceConfigureProgressWatch)>("RtPlaybackSourceConfigureProgressWatch")(owner, &progressClass, &startClass) == 1);
+    if (destinationMode) {
+        static int instanceIdOffset{};
+        static std::uint64_t unityObjectClass[24]{};
+        unityObjectClass[0xb8 / sizeof(std::uint64_t)] = reinterpret_cast<std::uint64_t>(&instanceIdOffset);
+        CHECK(Symbol<decltype(&RtPlaybackSourceConfigureUnityBackingWatch)>("RtPlaybackSourceConfigureUnityBackingWatch")(
+            owner, unityObjectClass, &destinationClipClass, instanceIdOffset) == 1);
+    }
     CHECK(Symbol<ConfigureInitialization>("RtPlaybackSourceConfigureInitialization")(owner, const_cast<unsigned char*>(&ResourceClipReturned)) == 1);
     if (host) {
         CHECK(Symbol<decltype(&RtPlaybackSourceBindHostProgressWatch)>("RtPlaybackSourceBindHostProgressWatch")(owner, &progress, &progressReceipt) == 1);
@@ -304,6 +335,118 @@ DWORD WINAPI CurrentWorker(void*) { clipEntry(&progress, &referenceB, nullptr); 
 void RunWorker(LPTHREAD_START_ROUTINE work) {
     const auto thread = CreateThread(nullptr, 0, work, nullptr, 0, nullptr); CHECK(thread);
     CHECK(WaitForSingleObject(thread, 10000) == WAIT_OBJECT_0); CloseHandle(thread);
+}
+DWORD WINAPI DestinationWorker(void*) {
+    CHECK(startEntry(&destinationStart, &startClass) == 1);
+    return 0;
+}
+void DestinationChecks(const char* mode) {
+    const auto bind = Symbol<decltype(&RtPlaybackSourceBindDestinationInitializerV1)>("RtPlaybackSourceBindDestinationInitializerV1");
+    const auto read = Symbol<decltype(&RtPlaybackSourceReadDestinationInitializerV1)>("RtPlaybackSourceReadDestinationInitializerV1");
+    using Capture = std::uint32_t(__cdecl*)(void*, void*, void**);
+    using ReadCompleted = std::uint32_t(__cdecl*)(void*, void*, void*, std::uint32_t, RizPlaybackInitializationInfoV2*);
+    const auto capture = Symbol<Capture>("RtPlaybackSourceCaptureCompletedInitializer");
+    const auto readCompleted = Symbol<ReadCompleted>("RtPlaybackSourceReadCompletedInitializer");
+    const auto epoch = Health().OwnerEpoch;
+    const auto arm = [&](void** receipt) { return bind(owner, epoch, 3, &startClass, &destination, &destinationAudio,
+        &destinationReference, &destinationClip, receipt); };
+    if (std::strstr(mode, "old-ticket")) {
+        bindOnStart = true;
+        CHECK(startEntry(&start, nullptr) == 1 && Initialization().phase == 2);
+        const auto before = Initialization();
+        CHECK(arm(&destinationReceipt) == 0 && !destinationReceipt);
+        CHECK(Initialization().ordinal == before.ordinal && Initialization().enumerator == before.enumerator
+            && Initialization().phase == 2 && Ticket(initializationTicket).Current == 1);
+        DrainJournal();
+        return;
+    }
+    const bool priorRetired = std::strstr(mode, "retired-prior") != nullptr;
+    if (priorRetired) CHECK(retireProgress(owner, progressReceipt) == 1 && ProgressWatch(progressReceipt).Phase == 3);
+    const auto before = Health();
+    CHECK(bind(owner, epoch + 1, 3, &startClass, &destination, &destinationAudio, &destinationReference, &destinationClip, &destinationReceipt) == 0);
+    CHECK(bind(owner, epoch, 4, &startClass, &destination, &destinationAudio, &destinationReference, &destinationClip, &destinationReceipt) == 0);
+    CHECK(bind(owner, epoch, 3, &startClass, &progress, &audio, &referenceA, &destinationClip, &destinationReceipt) == 0);
+    CHECK(bind(owner, epoch, 3, &startClass, &destination, &audio, &destinationReference, &destinationClip, &destinationReceipt) == 0);
+    CHECK(bind(owner, epoch, 3, &startClass, &destination, &destinationAudio, &referenceA, &destinationClip, &destinationReceipt) == 0);
+    CHECK(arm(&destinationReceipt) == 1 && destinationReceipt && Same(before, Health()));
+    void* another{};
+    CHECK(arm(&another) == 0 && !another);
+    CHECK(ProgressWatch(destinationReceipt).Phase == 2 && !ProgressWatch(destinationReceipt).Active
+        && !ProgressWatch(destinationReceipt).PlayerWatchReceipt && ProgressWatch(progressReceipt).Active == (priorRetired ? 0u : 1u));
+    CHECK(Resource(destinationReceipt).Revision == 1);
+    void* future = Stage(destinationReceipt);
+    CHECK(Ticket(future).Phase == 1 && !Ticket(future).Initializer && bindResource(owner, future) == 0);
+    CHECK(retireResource(owner, future) == 1);
+    void* completed{};
+    CHECK(capture(owner, &destination, &completed) == 8 && !completed);
+    Start unrelatedStart{&startClass, nullptr, 0, 0, nullptr, &foreign};
+    CHECK(startEntry(&unrelatedStart, nullptr) == 1 && startEntry(&start, nullptr) == 1 && Same(before, Health()));
+
+    const bool missing = std::strstr(mode, "missing") != nullptr;
+    const bool wrongClip = std::strstr(mode, "wrong-clip") != nullptr;
+    const bool wrongCaller = std::strstr(mode, "caller") != nullptr;
+    const bool wrongEnumerator = std::strstr(mode, "enumerator") != nullptr;
+    const bool wrongMethod = std::strstr(mode, "method") != nullptr;
+    const bool wrongClass = std::strstr(mode, "class") != nullptr;
+    const bool worker = std::strstr(mode, "worker") != nullptr;
+    const bool resourceChanged = std::strstr(mode, "resource") != nullptr;
+    const bool sourceChanged = std::strstr(mode, "source-change") != nullptr;
+    const bool reentry = std::strstr(mode, "reentry") != nullptr;
+    destinationWithoutTicket = std::strstr(mode, "no-ticket") != nullptr;
+    if (worker) RunWorker(DestinationWorker);
+    else if (wrongMethod) CHECK(startEntry(&destinationStart, &otherClass) == 1);
+    else if (wrongClass) {
+        destinationStart.Class = &otherClass;
+        CHECK(startEntry(&destinationStart, &startClass) == 1);
+    }
+    else {
+        destinationReentry = reentry;
+        CHECK(startEntry(&destinationStart, &startClass) == (reentry ? 0 : 1));
+        if (!reentry) {
+            CHECK(Initialization().phase == 2 && capture(owner, &destination, &completed) == 8 && !completed);
+            if (resourceChanged) clipEntry(&destination, &destinationReference, nullptr);
+            if (sourceChanged) destination.Source = &audio;
+            if (wrongClip) destinationReference.Clip = &otherDestinationClip;
+            if (missing) ResourceClipMode = 1;
+            if (wrongCaller) ResourceClipMode = 2;
+            auto copy = destinationStart;
+            CHECK(startEntry(wrongEnumerator ? &copy : &destinationStart, nullptr) == 0);
+        }
+    }
+    RtPlaybackDestinationInitializerInfoV1 status{1, sizeof(status)};
+    CHECK(read(owner, destinationReceipt, &status) == 1 && status.OwnerEpoch == epoch
+        && status.Progress == reinterpret_cast<std::uint64_t>(&destination));
+    if (missing || wrongClip || wrongCaller || wrongEnumerator || wrongMethod || wrongClass || worker
+        || resourceChanged || sourceChanged || reentry || destinationWithoutTicket) {
+        const auto reason = missing ? RtDestinationInitializerMissingClip
+            : (wrongClip || wrongCaller) ? RtDestinationInitializerWrongClip
+            : (resourceChanged || sourceChanged || destinationWithoutTicket) ? RtDestinationInitializerResource : worker ? RtDestinationInitializerThread
+            : (wrongMethod || wrongClass) ? RtDestinationInitializerIdentity : RtDestinationInitializerState;
+        CHECK(status.Reason == reason && (status.Phase == 5 || status.Phase == 0));
+        CHECK(capture(owner, &destination, &completed) != 0 && !completed);
+        if (missing) CHECK(!status.ChildSequence && !setClips);
+    } else {
+        CHECK(status.Phase == 4 && status.Reason == 0 && status.ChildSequence && setClips == 1 && destinationAudio.Clip == &destinationClip);
+        CHECK(capture(owner, &destination, &completed) == 0 && completed);
+        RizPlaybackInitializationInfoV2 info{2, sizeof(info)};
+        CHECK(readCompleted(owner, &destination, completed, 4, &info) == 0
+            && info.yieldSequence < info.finalSequence && info.finalSequence < info.childSequence
+            && info.source == reinterpret_cast<std::uint64_t>(&destinationAudio)
+            && info.clip == reinterpret_cast<std::uint64_t>(&destinationClip)
+            && info.player == reinterpret_cast<std::uint64_t>(&destinationPlayer));
+        CHECK(capture(owner, &progress, &another) != 0 && !another);
+        if (std::strstr(mode, "post-aba")) {
+            clipEntry(&destination, &destinationReference, nullptr);
+            CHECK(readCompleted(owner, &destination, completed, 4, &info) != 0 && !Ticket(initializationTicket).Current);
+            status = {1, sizeof(status)};
+            CHECK(read(owner, destinationReceipt, &status) == 1 && status.Phase == 5
+                && status.Reason == RtDestinationInitializerResource);
+        }
+    }
+    DrainJournal();
+    CHECK(retireProgress(owner, destinationReceipt) == 1 && ProgressWatch(destinationReceipt).Phase == 3
+        && !ProgressWatch(destinationReceipt).Active && ProgressWatch(progressReceipt).Active == (priorRetired ? 0u : 1u));
+    CHECK(!Health().InFlight && !Health().Faults);
 }
 void RevisionChecks() {
     const auto baseline = Health();
@@ -727,15 +870,17 @@ extern "C" void __cdecl ResourceBarrierOriginal(void* field, void* value, void* 
     if (throwBarrier || (field == &foreign.Clip && nestedForeignThrow)) RaiseException(0xe0423020u, 0, 0, nullptr);
 }
 extern "C" void* __cdecl ResourceResolveReference(void* raw) {
-    auto* reference = static_cast<Reference*>(raw); CHECK(reference == progress.Clip && reference != nullptr);
+    auto* reference = static_cast<Reference*>(raw); CHECK(reference && (reference == progress.Clip || (destinationMode && reference == destination.Clip)));
     if (!reference) return nullptr; ++reference->Calls; return reference->Clip;
 }
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
     library = LoadLibraryA(argv[1]); if (!library) return 3;
-    const bool host = std::strncmp(argv[2], "host-", 5) == 0;
+    destinationMode = std::strncmp(argv[2], "destination-", 12) == 0;
+    const bool host = destinationMode || std::strncmp(argv[2], "host-", 5) == 0;
     Setup(host);
-    if (std::strstr(argv[2], "responsibility")) ResponsibilityChecks(argv[2]);
+    if (destinationMode) DestinationChecks(argv[2]);
+    else if (std::strstr(argv[2], "responsibility")) ResponsibilityChecks(argv[2]);
     else if (std::strstr(argv[2], "pending-unknown")) PendingUnknownChecks(argv[2]);
     else if (std::strstr(argv[2], "withdraw")) WithdrawChecks(argv[2]);
     else if (std::strstr(argv[2], "phase6")) Phase6RetryChecks(std::strstr(argv[2], "pending") != nullptr,
