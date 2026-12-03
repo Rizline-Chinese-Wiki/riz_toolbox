@@ -105,8 +105,10 @@ internal sealed partial class NativeJudgementBackend
             SeekRendererExecuteManagerQueueEvidence? ReadExecuteQueues(NativeSeekRendererBorrowWindow window,
                 SeekRendererExecuteReturnEvidence execution, TweenQueueRead expected)
             {
-                using var manager = window.RetainExecuteManager(new(child), new(member.Pool), execution);
-                if (manager is null || ClassOf(manager) != metadata.ManagerClass) return null;
+                if (!window.PublishExecuteManager(new(child), new(member.Pool), execution, value => Adopt(value)))
+                    return null;
+                var manager = Root(execution.Manager);
+                if (ClassOf(manager) != metadata.ManagerClass) return null;
                 var over = Field(metadata.TweenClass, "isOver", "System.Boolean", 0xd8);
                 bool[] ReadSiblingsOver() => expected.Siblings.Select(sibling => Native(() => api.ReadExactField<bool>(Root(sibling), over))).ToArray();
                 var beforeOver = ReadSiblingsOver();

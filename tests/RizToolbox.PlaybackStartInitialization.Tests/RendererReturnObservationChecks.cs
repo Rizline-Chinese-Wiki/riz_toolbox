@@ -772,16 +772,29 @@ internal static partial class StartChecks
                     "Early original association granted or lost an Execute receipt: " + scenario);
                 if (result!.ExecuteReturn is { } executed)
                 {
-                    using (var managerRoot = early.RetainExecuteManager(child, pool, executed))
-                        Check(executed.PlanBorrow == expected && executed.Manager == manager.ToInt64()
+                    NativeRuntime.RootHandle? readerRoot = null;
+                    var publications = 0;
+                    try
+                    {
+                        var published = early.PublishExecuteManager(child, pool, executed, value =>
+                        {
+                            ++publications;
+                            readerRoot = fake.GameplayApi.RetainExactObject(value, metadata.ManagerClass);
+                        });
+                        Check(published && publications == 1 && readerRoot?.Target == manager
+                            && executed.PlanBorrow == expected && executed.Manager == manager.ToInt64()
                             && executed.Tween == tween.ToInt64() && executed.CompletionEvent == completionEvent.ToInt64()
-                            && executed.OperationSequence != 0 && executed.ExecuteCompletionCaller == callers.Execute.ToInt64()
-                            && managerRoot?.Target == manager, "The Execute receipt lost its actual manager, original or PlanBorrow.");
-                    using (var foreign = early.RetainExecuteManager(child, pool, executed with { Manager = note.ToInt64() }))
-                        Check(foreign is null, "A foreign manager borrowed the actual Execute receipt.");
+                            && executed.OperationSequence != 0 && executed.ExecuteCompletionCaller == callers.Execute.ToInt64(),
+                            "The Execute receipt did not transfer its actual manager into the independent reader's roots.");
+                        Check(!early.PublishExecuteManager(child, pool, executed with { Manager = note.ToInt64() }, _ => ++publications)
+                            && publications == 1, "A foreign manager was published using the actual Execute receipt.");
+                    }
+                    finally { readerRoot?.Dispose(); }
                     configureBody(null);
-                    execute(manager, tween, executeTarget.MethodInfo);
-                    Check(early.Read(child, pool, tween, completionEvent) is { CompletionReturnBorrowOrdinal: 1, ExecuteReturn: null },
+                    Check(!early.PublishExecuteManager(child, pool, executed, _ => execute(manager, tween, executeTarget.MethodInfo)),
+                        "An extra exact Execute during publication left the old manager evidence valid.");
+                    Check(early.Read(child, pool, tween, completionEvent) is { CompletionReturnBorrowOrdinal: 1, ExecuteReturn: null }
+                        && !early.PublishExecuteManager(child, pool, executed, _ => ++publications) && publications == 1,
                         "An extra exact Execute left a stale post-original receipt.");
                 }
             }

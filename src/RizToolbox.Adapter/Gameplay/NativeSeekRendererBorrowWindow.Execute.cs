@@ -140,7 +140,21 @@ internal sealed partial class NativeSeekRendererBorrowWindow
         finally { --_rootReads; if (Closed) Pump(); }
     }
 
-    internal NativeRuntime.RootHandle? RetainExecuteManager(IntPtr child, IntPtr pool, SeekRendererExecuteReturnEvidence expected)
+    internal bool PublishExecuteManager(IntPtr child, IntPtr pool, SeekRendererExecuteReturnEvidence expected,
+        Action<IntPtr> publish)
+    {
+        using var root = RetainExecuteManager(child, pool, expected);
+        if (root is null) return false;
+        var manager = root.Target;
+        if (manager.ToInt64() != expected.Manager) return false;
+        // Publish the reference while this window still roots it. The caller
+        // must adopt it in its own root ledger before reading native fields.
+        publish(manager);
+        return root.Target == manager
+            && Read(child, pool, new(expected.Tween), new(expected.CompletionEvent))?.ExecuteReturn == expected;
+    }
+
+    private NativeRuntime.RootHandle? RetainExecuteManager(IntPtr child, IntPtr pool, SeekRendererExecuteReturnEvidence expected)
     {
         _main.VerifyAccess();
         if (Read(child, pool, new(expected.Tween), new(expected.CompletionEvent))?.ExecuteReturn != expected
