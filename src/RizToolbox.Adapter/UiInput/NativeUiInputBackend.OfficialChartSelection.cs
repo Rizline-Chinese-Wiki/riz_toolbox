@@ -18,7 +18,7 @@ internal sealed partial class NativeUiInputBackend
     private OfficialPlayButtonMetadata? _officialPlayMetadata;
     private bool _readingOfficialChart;
 
-    private enum OfficialChartUse { Observe, CheckSubmit, Submit }
+    private enum OfficialChartUse { Observe, CheckSubmit, Submit, SubmitProbe }
 
     public Result<OfficialChartSelectionSnapshot> ReadOfficialChartSelection()
         => UseOfficialChart(OfficialChartUse.Observe);
@@ -93,7 +93,8 @@ internal sealed partial class NativeUiInputBackend
                 path => ReadOfficialPlayButton(path, scene, card, cardObject));
 
         UseOfficialPlaySubmit(loop, card, path => ReadOfficialPlayButton(path, scene, card, cardObject),
-            () => RequireOfficialSelectionIdentity(identity, ReadCurrentChart()), use == OfficialChartUse.Submit);
+            () => RequireOfficialSelectionIdentity(identity, ReadCurrentChart()), use != OfficialChartUse.CheckSubmit,
+            focusUnselected: use == OfficialChartUse.SubmitProbe);
         return snapshot;
 
         OfficialSelectionIdentity ReadCurrentChart()

@@ -1,0 +1,9 @@
+{
+  "id": "probe.stock-official-play",
+  "version": "1.0.0",
+  "entryAssembly": "OfficialPlayProbe.dll",
+  "entryType": "RizToolbox.Diagnostics.OfficialPlayProbe",
+  "minSdk": "1.7.0",
+  "maxSdkExclusive": "2.0.0",
+  "requiredCapabilities": ["riz.lifecycle.observe", "riz.navigation.menu", "riz.navigation.official-chart-selection"]
+}

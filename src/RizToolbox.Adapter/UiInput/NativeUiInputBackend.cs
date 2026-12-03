@@ -629,6 +629,8 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             var result = UseOfficialChart(OfficialChartUse.Submit);
             return result.Success ? Result.Ok() : Result.Fail(result.Error!);
         }
+        if (id is not null && (id == OpenOfficialLevelList || id.StartsWith(SelectOfficialEasy, StringComparison.Ordinal)
+            || id.StartsWith(PlayOfficialEasy, StringComparison.Ordinal))) return NavigateOfficialProbe(id);
         if (id != ActivateSelected) return Result.Fail(new(ErrorCode.OperationUnsupported, "Unknown adapted game navigation target.", UiInputCapabilityIds.Navigation, id));
         try
         {

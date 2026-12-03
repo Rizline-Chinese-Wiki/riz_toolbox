@@ -1,0 +1,101 @@
+"""Submit one session-bound native official Play request and report the observed result."""
+
+import argparse
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import uuid
+
+
+PROBE = "probe.stock-official-play"
+CHART = re.compile(r"chart\.[A-Za-z0-9_.-]+\.EZ\Z")
+
+
+def read_status(folder):
+    with (folder / "config-status.json").open(encoding="utf-8") as stream:
+        value = json.load(stream)
+    if not isinstance(value, dict) or value.get("Schema") != 1:
+        raise ValueError("Unsupported official Play probe status.")
+    timestamp = datetime.fromisoformat(value["UpdatedAt"])
+    age = datetime.now(timezone.utc) - timestamp
+    if not timedelta(seconds=-2) <= age <= timedelta(seconds=5):
+        raise ValueError("Official Play probe status is stale. Wait for the running probe.")
+    return value
+
+
+def write_request(folder, request):
+    destination = folder / "config-request.json"
+    temporary = folder / (".request-" + request["Nonce"] + ".tmp")
+    try:
+        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
+            json.dump(request, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        until = time.monotonic() + 1
+        while True:
+            try:
+                os.replace(temporary, destination)
+                return
+            except OSError as error:
+                if getattr(error, "winerror", None) != 32 or time.monotonic() >= until:
+                    raise
+                time.sleep(0.05)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data_root", type=Path, help="RizToolbox data directory containing config/")
+    parser.add_argument("chart", nargs="?", help="Exact official chart ID ending in .EZ. Omit to read status only.")
+    parser.add_argument("--timeout", type=int, default=45, choices=range(2, 81), metavar="SECONDS")
+    args = parser.parse_args()
+    folder = args.data_root / "config" / ("plugin-" + PROBE)
+    try:
+        status = read_status(folder)
+        if args.chart is None:
+            print(json.dumps(status, ensure_ascii=False))
+            return 0
+        if len(args.chart) > 160 or not CHART.fullmatch(args.chart):
+            raise ValueError("Supply one exact official chart ID ending in .EZ.")
+        if status.get("Stage") not in ("idle", "started", "refused"):
+            raise ValueError("The probe already has a pending request.")
+        scene = status.get("Scene")
+        if scene not in ("MainMenu", "FakeMainMenu", "LevelList"):
+            raise ValueError(f"Observed scene {scene!r}. This command starts from the main menu or official level list.")
+        activation, session = status["Activation"], status["Session"]
+        nonce = uuid.uuid4().hex
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=args.timeout)
+        write_request(folder, dict(Schema=1, Activation=activation, Session=session, Nonce=nonce,
+                                   ChartId=args.chart, Deadline=deadline.isoformat()))
+        until = time.monotonic() + args.timeout + 2
+        last_stage = None
+        while time.monotonic() < until:
+            time.sleep(0.2)
+            try:
+                status = read_status(folder)
+            except (OSError, ValueError):
+                continue
+            if (status.get("Activation"), status.get("Session")) != (activation, session):
+                raise ValueError("The probe activation or host session changed after submission.")
+            if status.get("Nonce") != nonce:
+                continue
+            stage = status.get("Stage")
+            if stage != last_stage:
+                print(stage, file=sys.stderr)
+                last_stage = stage
+            if stage in ("started", "refused"):
+                print(json.dumps(status, ensure_ascii=False))
+                return 0 if stage == "started" and bool(status.get("RunId")) and status.get("ChartId") == args.chart else 2
+        raise ValueError(f"No terminal receipt for {nonce}. Check probe status before issuing another request.")
+    except (OSError, ValueError, KeyError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
