@@ -1,0 +1,379 @@
+{
+  "installedSourceCommit": "ec43187e5fa95adac6428e37f5a9243cb5c7bb11",
+  "processId": 47380,
+  "firstChart": "Pastel Lines EASY",
+  "chart": "chart.Gleam.Uske.0.EZ",
+  "runId": "73f967c78a1d43df93c5f524c353dfe6",
+  "logSha256": "423d00392ce3ed16c25907e467facdd2a7b0b0a273e75e689c0d908677600323",
+  "runStart": "2026-12-03T01:31:59.1437921+00:00 [Info] Observed lifecycle RunStarted: session=8211dabb103846619bc556bf207e0b0b; revision=24; sceneGeneration=7; phase=Playing; run=73f967c78a1d43df93c5f524c353dfe6; evidence=ProgressControl.isPlaying && timeReady observed for this controller/information graph.",
+  "runEnd": "2026-12-03T01:34:05.2344871+00:00 [Info] Observed lifecycle RunEnded: session=8211dabb103846619bc556bf207e0b0b; revision=28; sceneGeneration=8; phase=Finished; run=73f967c78a1d43df93c5f524c353dfe6; evidence=Actual InsideLevelResult matched its rooted ControllerOver entry origin; capturedRevision=26; sourceGeneration=1.",
+  "slowPlaybackMaintenance": [
+    "2026-12-03T01:32:17.3218352+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=11104 elapsedMs=18068.5 allocatedBytes=43389968 outcome=completed."
+  ],
+  "transition": "2026-12-03T01:32:17.3217799+00:00 [Warning] Playback transition unavailable for run 73f967c78a1d43df93c5f524c353dfe6. dispatch=ordinary-admission-closed, reason=No watched actual Start belongs to this observed Progress; a post-observation capture cannot invent its missing Before receipt., priorRun=5db2a04782fc4332a517a492000c6458, priorClock=armed, priorClockWithdrawn=True, priorClockCanTransfer=True, priorSourceEpoch=1, priorClockWithdrawalReason=The host run/scene association is no longer current., freshAdoptionRegistered=True, freshHostEnded=True, freshRootsReleased=True, retiredFreshAdoptions=0, destinationProgressRead=True, sameProgress=False, initializerRead=True, latestInitializerMatchesDestination=False, latestInitializerOrdinal=0, latestInitializerPhase=0, initializationBlocked=0, latestInitializerCompletedForDestination=, latestInitializerReceiptAvailable=False.",
+  "playingWindowSeconds": 105.1067309,
+  "observedHostTicksPerSecond": 58.036245136418756,
+  "playingSamplesAfterStall": 44,
+  "samples": [
+    {
+      "utc": "2026-12-03T01:31:59.1950214+00:00",
+      "hostTick": 11099,
+      "hostSeconds": 504.5627751,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:17.3685105+00:00",
+      "hostTick": 11104,
+      "hostSeconds": 522.7399916,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:18.3668770+00:00",
+      "hostTick": 11147,
+      "hostSeconds": 523.7428899,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:20.3815148+00:00",
+      "hostTick": 11269,
+      "hostSeconds": 525.7641984,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:21.4002137+00:00",
+      "hostTick": 11330,
+      "hostSeconds": 526.7757591,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:25.4524982+00:00",
+      "hostTick": 11574,
+      "hostSeconds": 530.8216384,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:26.4540365+00:00",
+      "hostTick": 11618,
+      "hostSeconds": 531.82629,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:30.4835130+00:00",
+      "hostTick": 11864,
+      "hostSeconds": 535.8552103,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:31.4837562+00:00",
+      "hostTick": 11924,
+      "hostSeconds": 536.8580886,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:35.5483514+00:00",
+      "hostTick": 12153,
+      "hostSeconds": 540.9224288,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:36.5648160+00:00",
+      "hostTick": 12213,
+      "hostSeconds": 541.938762,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:40.6054015+00:00",
+      "hostTick": 12455,
+      "hostSeconds": 545.9735667,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:41.6084265+00:00",
+      "hostTick": 12515,
+      "hostSeconds": 546.975369,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:45.6507475+00:00",
+      "hostTick": 12740,
+      "hostSeconds": 551.0230348,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:46.6523928+00:00",
+      "hostTick": 12801,
+      "hostSeconds": 552.0231443,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:50.6946194+00:00",
+      "hostTick": 13042,
+      "hostSeconds": 556.0741354,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:51.7205022+00:00",
+      "hostTick": 13088,
+      "hostSeconds": 557.0937467,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:55.7514110+00:00",
+      "hostTick": 13336,
+      "hostSeconds": 561.1231679,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:32:56.7679510+00:00",
+      "hostTick": 13382,
+      "hostSeconds": 562.1395178,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:00.7959329+00:00",
+      "hostTick": 13624,
+      "hostSeconds": 566.1733814,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:01.8177658+00:00",
+      "hostTick": 13684,
+      "hostSeconds": 567.1902461,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:05.8476796+00:00",
+      "hostTick": 13908,
+      "hostSeconds": 571.2232702,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:06.8542586+00:00",
+      "hostTick": 13971,
+      "hostSeconds": 572.2283801,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:10.9019742+00:00",
+      "hostTick": 14216,
+      "hostSeconds": 576.2786936,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:11.9154357+00:00",
+      "hostTick": 14262,
+      "hostSeconds": 577.2904033,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:15.9697872+00:00",
+      "hostTick": 14508,
+      "hostSeconds": 581.3454684,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:16.9817289+00:00",
+      "hostTick": 14569,
+      "hostSeconds": 582.3568191,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:21.0194186+00:00",
+      "hostTick": 14796,
+      "hostSeconds": 586.3964592,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:22.0342142+00:00",
+      "hostTick": 14856,
+      "hostSeconds": 587.4073159,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:26.0483512+00:00",
+      "hostTick": 15095,
+      "hostSeconds": 591.4239232,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:27.0706603+00:00",
+      "hostTick": 15157,
+      "hostSeconds": 592.4436176,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:31.1240899+00:00",
+      "hostTick": 15384,
+      "hostSeconds": 596.4968299,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:32.1379694+00:00",
+      "hostTick": 15445,
+      "hostSeconds": 597.5073483,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:36.1830334+00:00",
+      "hostTick": 15671,
+      "hostSeconds": 601.5583275,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:37.1875263+00:00",
+      "hostTick": 15734,
+      "hostSeconds": 602.5597341,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:41.2229568+00:00",
+      "hostTick": 15973,
+      "hostSeconds": 606.5923259,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:42.2388262+00:00",
+      "hostTick": 16034,
+      "hostSeconds": 607.6086081,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:46.2731400+00:00",
+      "hostTick": 16261,
+      "hostSeconds": 611.6416494,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:47.2708714+00:00",
+      "hostTick": 16322,
+      "hostSeconds": 612.6425119,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:51.3336491+00:00",
+      "hostTick": 16550,
+      "hostSeconds": 616.7131182,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:52.3479855+00:00",
+      "hostTick": 16611,
+      "hostSeconds": 617.7250224,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:56.4176417+00:00",
+      "hostTick": 16855,
+      "hostSeconds": 621.7925283,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:33:57.4213869+00:00",
+      "hostTick": 16916,
+      "hostSeconds": 622.7974409,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:34:01.4525455+00:00",
+      "hostTick": 17144,
+      "hostSeconds": 626.8305128,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    },
+    {
+      "utc": "2026-12-03T01:34:02.4680115+00:00",
+      "hostTick": 17204,
+      "hostSeconds": 627.8467225,
+      "playing": true,
+      "playbackAvailable": false,
+      "errorCode": "NotReady"
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "pid": 47380,
+  "source": "Steam Pastel Lines EASY",
+  "commit": "ec43187e5fa95adac6428e37f5a9243cb5c7bb11",
+  "commands": [
+    {
+      "step": "pause",
+      "utc": "2026-12-03T09:28:02.0359832+08:00",
+      "nonce": "9ea1ade57e1f4089bef31e283c76c532",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 1,
+      "dispatched": true,
+      "confirmed": null
+    },
+    {
+      "step": "rate-075",
+      "utc": "2026-12-03T09:28:44.3627959+08:00",
+      "nonce": "0d36fa4c1e2e48239996e1a6f1d1d718",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 2,
+      "dispatched": true,
+      "confirmed": 0.75
+    },
+    {
+      "step": "resume",
+      "utc": "2026-12-03T09:28:45.5637371+08:00",
+      "nonce": "e3c94fdcb0e84d669ea7e1eaeee6128d",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 2,
+      "dispatched": true,
+      "confirmed": null
+    },
+    {
+      "step": "pause-reset",
+      "utc": "2026-12-03T09:29:11.4870196+08:00",
+      "nonce": "92f0dfef79e34537b23bc52b7524ae0b",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 2,
+      "dispatched": true,
+      "confirmed": null
+    },
+    {
+      "step": "rate-100",
+      "utc": "2026-12-03T09:29:17.5206082+08:00",
+      "nonce": "3f1c09276c8f4619b33cd6cfd8181821",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 2,
+      "dispatched": true,
+      "confirmed": 1
+    },
+    {
+      "step": "resume-reset",
+      "utc": "2026-12-03T09:29:18.6980802+08:00",
+      "nonce": "ccfa7dc9d08c4ce994e9e3ed37d83585",
+      "run": "5db2a04782fc4332a517a492000c6458",
+      "generation": 2,
+      "dispatched": true,
+      "confirmed": null
+    }
+  ],
+  "at075": {
+    "summary": {
+      "dspSeconds": 18.45333333333332,
+      "measuredRate": 0.750000008268853,
+      "samples": 8
+    },
+    "samples": [
+      {
+        "hostTick": 6019,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 24.299593154340982,
+        "mediaSeconds": 24.49759292602539,
+        "sourceDspSeconds": 322.58133333333336
+      },
+      {
+        "hostTick": 6020,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 25.067592803388834,
+        "mediaSeconds": 25.265592575073242,
+        "sourceDspSeconds": 323.6053333333333
+      },
+      {
+        "hostTick": 6038,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 28.555591765791178,
+        "mediaSeconds": 28.737592697143555,
+        "sourceDspSeconds": 328.23466666666667
+      },
+      {
+        "hostTick": 6041,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 29.435592833906412,
+        "mediaSeconds": 29.617591857910156,
+        "sourceDspSeconds": 329.408
+      },
+      {
+        "hostTick": 6058,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 33.067592803388834,
+        "mediaSeconds": 33.23359298706055,
+        "sourceDspSeconds": 334.22933333333333
+      },
+      {
+        "hostTick": 6062,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 33.94759387150407,
+        "mediaSeconds": 34.12959289550781,
+        "sourceDspSeconds": 335.424
+      },
+      {
+        "hostTick": 6078,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 37.30759448185563,
+        "mediaSeconds": 37.47359085083008,
+        "sourceDspSeconds": 339.8826666666667
+      },
+      {
+        "hostTick": 6081,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 0.75,
+        "progressSeconds": 38.17159289494157,
+        "mediaSeconds": 38.33759307861328,
+        "sourceDspSeconds": 341.0346666666667
+      }
+    ]
+  },
+  "afterRestoringOne": {
+    "samples": [
+      {
+        "hostTick": 6306,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 40.222236815840006,
+        "mediaSeconds": 40.478904724121094,
+        "sourceDspSeconds": 354.53866666666664
+      },
+      {
+        "hostTick": 6309,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 41.31023806706071,
+        "mediaSeconds": 41.52423858642578,
+        "sourceDspSeconds": 355.584
+      },
+      {
+        "hostTick": 6325,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 45.704902831465006,
+        "mediaSeconds": 45.94023895263672,
+        "sourceDspSeconds": 360
+      },
+      {
+        "hostTick": 6329,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 46.771572295576334,
+        "mediaSeconds": 47.00690460205078,
+        "sourceDspSeconds": 361.06666666666666
+      },
+      {
+        "hostTick": 6347,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 51.37957018986344,
+        "mediaSeconds": 51.61490249633789,
+        "sourceDspSeconds": 365.67466666666667
+      },
+      {
+        "hostTick": 6350,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 52.48890322819352,
+        "mediaSeconds": 52.724239349365234,
+        "sourceDspSeconds": 366.784
+      },
+      {
+        "hostTick": 6368,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 57.011570159345865,
+        "mediaSeconds": 57.22557067871094,
+        "sourceDspSeconds": 371.2853333333333
+      },
+      {
+        "hostTick": 6371,
+        "playing": true,
+        "paused": false,
+        "playbackRate": 1,
+        "progressSeconds": 58.05690402165055,
+        "mediaSeconds": 58.292236328125,
+        "sourceDspSeconds": 372.352
+      }
+    ],
+    "mediaPerDspSecond": 0.999999902919381
+  }
+}
