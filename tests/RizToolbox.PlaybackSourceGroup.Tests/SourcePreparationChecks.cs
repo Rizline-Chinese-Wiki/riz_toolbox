@@ -153,12 +153,12 @@ internal static partial class SourceGroupChecks
             int ownerReads = 0;
             bool changed = false;
             var before = ReadActiveAudits();
-            var finalHealthRead = 2 * targets.SourceRoleCount + 1;
+            var finalHealthRead = targets.SourceRoleCount + 1;
             int ChangeAfterMemberEvidence(IntPtr owner, ref NativePlaybackSourceInformation info)
             {
                 int result = readOwner(owner, ref info);
-                // The wrapper/lower image composition and the member batch each
-                // read every owner before the final hub health at active audit exit.
+                // Executable composition does not read the native owner. The
+                // member batch reads each once before the final hub health.
                 if (result == 1 && group.IsActive && ReadActiveAudits() == before + 1
                     && ++ownerReads == finalHealthRead)
                 {
