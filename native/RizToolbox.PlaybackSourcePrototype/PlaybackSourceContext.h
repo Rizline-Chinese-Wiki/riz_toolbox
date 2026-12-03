@@ -305,6 +305,14 @@ static_assert(sizeof(RtPlaybackDestinationInitializerInfoV1) == 72
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceBindDestinationInitializerV1(void* owner, std::uint64_t epoch, std::uint32_t startSlot,
     void* expectedStartMethod, void* rootedProgress, void* rootedAudioSource, void* rootedResourceReference,
     void* rootedExpectedAudioClip, void** progressWatchReceipt);
+// This variant retains the same Progress, source, wrapper and asset from a
+// confirmed empty slot. Complete it only in the actual state-one Before;
+// the expected AudioClip must be independently rooted by the managed issuer.
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceBindLateDestinationInitializerV1(void* owner, std::uint64_t epoch, std::uint32_t startSlot,
+    void* expectedStartMethod, void* rootedProgress, void* rootedAudioSource, void* rootedWrapper, void* exactWrapperClass,
+    void* rootedAsset, void* exactAssetClass, void** progressWatchReceipt);
+RIZ_SOURCE_API int __cdecl RtPlaybackSourceBindLateDestinationClipV1(void* owner, void* progressWatchReceipt,
+    std::uint64_t finalSequence, std::uint64_t finalToken, void* rootedExpectedClip);
 RIZ_SOURCE_API int __cdecl RtPlaybackSourceReadDestinationInitializerV1(void* owner, void* progressWatchReceipt,
     RtPlaybackDestinationInitializerInfoV1* info);
 
