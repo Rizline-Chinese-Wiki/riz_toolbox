@@ -20,7 +20,8 @@ internal static class NativePlaybackStockHostChecks
         ("an active clock-only module does not prepare advanced playback", ClockOnlyMaintenance),
         ("later control demand re-enters the unchanged physical preparation checks", LaterControlDemand),
         ("unrequested playback maintenance still consumes native faults and retires ownership", DormantFaultDrain),
-        ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals)
+        ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals),
+        ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason)
     };
 
     internal static IEnumerable<(string Name, Action Run)> FilePreparationChecks => OperatingSystem.IsWindows()
@@ -220,6 +221,54 @@ internal static class NativePlaybackStockHostChecks
             Check(!rate.Supported && rate.Error?.KnownCode == code && rate.Error.Message == message
                 && !seek.Supported && seek.Error?.KnownCode == code && seek.Error.Message == message,
                 $"Expected both SDK value controls to report {code}: {message} Rate: {rate.Error}; Seek: {seek.Error}");
+        }
+    }
+
+    private static void FirstWithdrawalReason()
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        const string firstReason = "The current Clock lost its original playback authority.";
+        const string laterReason = "Later cleanup also observed withdrawal.";
+        const string refusal = "The ended source needs a different host-issued run or a completed actual Start before it can be replaced.";
+        foreach (var alreadyWithdrawn in new[] { false, true })
+        {
+            using var main = new MainThreadDispatcher();
+            var state = new GameEventState();
+            state.SetAvailability(scenes: true, runs: true, pause: true);
+            state.Scene("Level");
+            state.Controller(11, true, false, "playing-chart", 13);
+            var run = state.CaptureCurrentPlaybackRun();
+            var binding = new NativePlaybackBinding(run.RunId, run.SceneGeneration, run.Epoch, 5, 13, 11, 17, 19, 23, 29, 31);
+            var origin = new NativePlaybackRateOrigin(run.RunId, run.Epoch, 13, 11, 17, 37);
+            using var router = new NativePlaybackStockClockRouter(null!, binding, origin, run);
+            var log = new PreparationLogger();
+            using var host = new NativePlaybackStockRateHost(null!, main, log, state, null!, "unused");
+            typeof(NativePlaybackStockRateHost).GetField("_route", fields)!.SetValue(host, router);
+
+            // Exercise managed registration and refusal reporting with no native publication.
+            var clock = new NativePlaybackClock(binding, 10, 2, .75, 90);
+            var sessionType = typeof(NativePlaybackStockClockRouter.Session);
+            var session = (NativePlaybackStockClockRouter.Session)sessionType.GetConstructors(fields).Single()
+                .Invoke(new object?[] { router, null, clock.Capture() });
+            sessionType.GetField("_finalClock", fields)!.SetValue(session, clock);
+            typeof(NativePlaybackStockClockRouter).GetField("_session", fields)!.SetValue(router, session);
+            if (alreadyWithdrawn) clock.Withdraw(firstReason);
+            session.Withdraw(alreadyWithdrawn ? laterReason : firstReason);
+            session.Withdraw(laterReason);
+            Check(session.IsWithdrawn && session.WithdrawalReason == firstReason && clock.Capture().WithdrawalReason == firstReason,
+                "A later cleanup overwrote the first reason, including an earlier Clock callback withdrawal.");
+
+            var report = typeof(NativePlaybackStockRateHost).GetMethod("SetUnavailableTransition", fields)!;
+            report.Invoke(host, new object[] { run, "current-run", refusal });
+            report.Invoke(host, new object[] { run, "current-run", refusal });
+            var warning = log.Warnings.Single();
+            Check(warning.Contains($"priorClockWithdrawalReason={firstReason}") && !warning.Contains(laterReason),
+                "The same-run diagnostic duplicated or dropped the original withdrawal.");
+            var rate = host.ObserveRateAvailability();
+            var seek = host.ObserveSeekAvailability();
+            Check(rate.Error is { KnownCode: ErrorCode.OperationUnsupported } speedError && speedError.Message == refusal
+                && seek.Error is { KnownCode: ErrorCode.OperationUnsupported } seekError && seekError.Message == refusal,
+                "Logging the first cause changed the published SetSpeed or Seek refusal.");
         }
     }
 

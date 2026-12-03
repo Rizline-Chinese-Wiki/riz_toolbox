@@ -32,7 +32,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         private void VerifyControlledClockLocalState(NativePlaybackStockRateProvider provider,
             NativePlaybackClockReadout readout, RateProviderHost? host = null)
         {
-            if (_owner._thread != Environment.CurrentManagedThreadId || _owner._disposed || !_armed || _withdrawn
+            if (_owner._thread != Environment.CurrentManagedThreadId || _owner._disposed || !_armed || IsWithdrawn
                 || !ReferenceEquals(_owner._registeredOwner, _owner) || !ReferenceEquals(_owner._session, this)
                 || !ReferenceEquals(_rateProvider, provider) || !ReferenceEquals(readout.Issuer, provider)
                 || !ReferenceEquals(_finalClock, readout.Clock) || readout.State.Binding != _initial.Binding
