@@ -170,7 +170,7 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
                     RememberController(controller);
                     var start = _state.Controller(info.ToInt64(), _playback.Started, over, chartId, controller.ToInt64());
                     if (start is not null) Publish(GameExtensionPoints.RunStarted, start);
-                    ObservePause(controller);
+                    ObservePause(controller, progressRoot?.Target ?? IntPtr.Zero);
                 }
                 else { TraceController(controller, false, false, false, null); _state.ControllerUnavailable(); }
             }
@@ -224,7 +224,7 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
             ? _api.Root(controller) : null;
     }
 
-    private void ObservePause(IntPtr controller)
+    private void ObservePause(IntPtr controller, IntPtr progress)
     {
         if (!_pauseSymbolsAvailable) { _state.ObservePause(null); return; }
         try
@@ -235,7 +235,7 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
             using var root = _api.Root(pause);
             bool paused = _api.Read<bool>(root.Target, "_pausing");
             _state.SetAvailability(pause: true);
-            _state.ObservePause(paused);
+            _state.ObservePause(paused, progress.ToInt64());
         }
         catch (Exception ex)
         {

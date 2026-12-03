@@ -635,6 +635,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     }
     private void ObserveReturned(NativePlaybackSourceCompletion completion)
     {
+        ObserveStockRepauseCall(completion);
         // A true/yield MoveNext can be called routinely. Only its actual
         // final false return can introduce a completed Start receipt. This
         // signal schedules full validation; it grants no receipt or source.
