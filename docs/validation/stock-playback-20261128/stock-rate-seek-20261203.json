@@ -1,0 +1,242 @@
+{
+  "adapterSha256": "57414d8375827b2c0e7f1c237638b921fbb0553d3e9ff198e13cac65a6cf060d",
+  "pid": 28228,
+  "pause": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "3f689540b05443e0b540f029eaa2fc1e",
+    "completedUtc": "2026-12-03T08:34:11.61892+08:00",
+    "action": "pause",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 0,
+          "controllerGeneration": 1,
+          "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+          "monotonicSeconds": 824.9035697,
+          "dispatched": true,
+          "outcome": "Verified runtime_invoke returned; full gameplay/result/submission behavior is unverified. Request value=none unit=None.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 0,
+            "controllerGeneration": 1,
+            "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+            "value": null,
+            "unit": 0
+          },
+          "transactionState": 0,
+          "confirmedValue": null,
+          "confirmedUnit": 0
+        },
+        "immediatePostconditionObserved": true,
+        "evidence": "Exact instance void() command returned; immediate state is distinct from full gameplay/result behavior.",
+        "experimental": true
+      }
+    }
+  },
+  "seekRequest": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "a84a65578be64f3c93bc885f67ec19bc",
+    "expectedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+    "expectedGeneration": 2,
+    "action": "seek",
+    "expiresUtc": "2026-12-03T08:36:48.3720765+08:00",
+    "value": 75.0,
+    "unit": "game-seconds"
+  },
+  "seekResult": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "a84a65578be64f3c93bc885f67ec19bc",
+    "completedUtc": "2026-12-03T08:35:58.4440787+08:00",
+    "action": "seek",
+    "stage": "execute",
+    "result": {
+      "success": false,
+      "error": {
+        "code": 28,
+        "message": "An active child has contradictory renderer ownership or available/dirty membership.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 28
+      },
+      "value": null
+    }
+  },
+  "setSpeed": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "fafff97f6fb143b0996b22a5536381a2",
+    "completedUtc": "2026-12-03T08:36:48.1927866+08:00",
+    "action": "set-speed",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 4,
+          "controllerGeneration": 2,
+          "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+          "monotonicSeconds": 976.5598787,
+          "dispatched": true,
+          "outcome": "Prepared value transaction committed and its actual value/unit were confirmed; result/submission behavior remains unverified. Request value=0.75 unit=PlaybackRateMultiplier.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 4,
+            "controllerGeneration": 2,
+            "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+            "value": 0.75,
+            "unit": 1
+          },
+          "transactionState": 1,
+          "confirmedValue": 0.75,
+          "confirmedUnit": 1
+        },
+        "immediatePostconditionObserved": true,
+        "evidence": "native-playback/audio-pitch: The exact paused AudioSource pitch was read back; progress, offset, origin and scheduling authority retain the prepared baseline.; native-playback/media-clock: The independently anchored media clock owns the exact paused run/source graph at the read-back audio rate.",
+        "experimental": true
+      }
+    }
+  },
+  "resume": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "16d5e29fa98e49fa92fd13d761fa6826",
+    "completedUtc": "2026-12-03T08:36:49.3801972+08:00",
+    "action": "resume",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 1,
+          "controllerGeneration": 2,
+          "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+          "monotonicSeconds": 982.9059171,
+          "dispatched": true,
+          "outcome": "Verified runtime_invoke returned; full gameplay/result/submission behavior is unverified. Request value=none unit=None.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 1,
+            "controllerGeneration": 2,
+            "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+            "value": null,
+            "unit": 0
+          },
+          "transactionState": 0,
+          "confirmedValue": null,
+          "confirmedUnit": 0
+        },
+        "immediatePostconditionObserved": false,
+        "evidence": "Exact instance void() command returned; immediate state is distinct from full gameplay/result behavior.",
+        "experimental": true
+      }
+    }
+  },
+  "playback": {
+    "samples": [
+      {
+        "hostTick": 41255,
+        "playing": true,
+        "paused": false,
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "progressSeconds": 23.9587041772902,
+        "sourceDspSeconds": 996.2666666666667,
+        "mediaSeconds": 24.15670394897461,
+        "playbackRate": 0.75
+      },
+      {
+        "hostTick": 41258,
+        "playing": true,
+        "paused": false,
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "progressSeconds": 24.886703673750162,
+        "sourceDspSeconds": 997.4100309702014,
+        "mediaSeconds": 25.01422691345215,
+        "playbackRate": 0.75
+      },
+      {
+        "hostTick": 41272,
+        "playing": true,
+        "paused": false,
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "progressSeconds": 28.310705367475748,
+        "sourceDspSeconds": 1002.2613333333334,
+        "mediaSeconds": 28.6527042388916,
+        "playbackRate": 0.75
+      }
+    ],
+    "mediaSecondsPerDspSecond": 0.7500000483624812
+  },
+  "speedCapabilityTimeline": [
+    {
+      "utc": "2026-12-03T00:36:54.2783594+00:00",
+      "revision": 13,
+      "supported": true,
+      "reason": null
+    },
+    {
+      "utc": "2026-12-03T00:37:02.7179502+00:00",
+      "revision": 14,
+      "supported": false,
+      "reason": "No current armed observed source is registered."
+    },
+    {
+      "utc": "2026-12-03T00:37:12.5792413+00:00",
+      "revision": 15,
+      "supported": false,
+      "reason": "The ended source needs a different host-issued run or a completed actual Start before it can be replaced."
+    }
+  ],
+  "nextPause": {
+    "schemaVersion": 1,
+    "sessionId": "9e17496878cd463c8883cda5ca9a2f47",
+    "nonce": "74a83ddef74f4f9b82e1bd3ebde82f6c",
+    "completedUtc": "2026-12-03T08:37:23.7604193+08:00",
+    "action": "pause",
+    "stage": "execute",
+    "result": {
+      "success": true,
+      "error": null,
+      "value": {
+        "modification": {
+          "owner": "probe.r14.official-control",
+          "action": 0,
+          "controllerGeneration": 2,
+          "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+          "monotonicSeconds": 1017.3763355,
+          "dispatched": true,
+          "outcome": "Verified runtime_invoke returned; full gameplay/result/submission behavior is unverified. Request value=none unit=None.",
+          "localResultBehaviorVerified": false,
+          "submissionBehaviorVerified": false,
+          "request": {
+            "action": 0,
+            "controllerGeneration": 2,
+            "observedRunId": "8efbd8be208d4569a1a899e65a2170c7",
+            "value": null,
+            "unit": 0
+          },
+          "transactionState": 0,
+          "confirmedValue": null,
+          "confirmedUnit": 0
+        },
+        "immediatePostconditionObserved": true,
+        "evidence": "Exact instance void() command returned; immediate state is distinct from full gameplay/result behavior.",
+        "experimental": true
+      }
+    }
+  }
+}
