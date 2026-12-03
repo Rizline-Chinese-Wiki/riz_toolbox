@@ -168,7 +168,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         var group = _group;
         var previousRun = _run;
         if (predecessor is not { IsWithdrawn: true, SupportsObservedSuccessors: true } || group is null
-            || previousRun.WithdrawalReason is null || run.RunId == previousRun.RunId || InitializationPending
+            || previousRun.WithdrawalReason is null || run.RunId == previousRun.RunId || InitializationPending || _destinationInitialization is not null
             || _handoff is not null || _resourceRetryCandidate is not null)
             return false;
         NativeRuntime.RootHandle? information = null;
@@ -239,7 +239,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                 || _resourceRetryFirst is not null || _resourceRetryTransfer is not null)
                 throw new GameplayStateException(ErrorCode.OperationUnsupported,
                     "A new host run arrived while the previous actual initializer still owns this source gate.");
-            if (_initialization is not null || !_group.HasOrdinarySuccessorBoundary())
+            if (_destinationInitialization is not null || _initialization is not null || !_group.HasOrdinarySuccessorBoundary())
             {
                 dispatch = _initialization is not null ? "retained-initializer" : "ordinary-admission-closed";
                 if (!TryObservedInitialization(run)) return null;

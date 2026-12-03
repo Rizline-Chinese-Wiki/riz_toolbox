@@ -44,6 +44,14 @@ internal sealed partial class NativePlaybackStockRateHost
         var before = Stopwatch.GetTimestamp();
         LevelStartEvidence? evidence = null;
         var prior = _run;
+        // A second physical entry before association makes the earlier carrier
+        // ambiguous, even if the game has reused its LevelControl object.
+        if (_levelStartEvidence is { } previous)
+        {
+            _levelStartEvidence = null;
+            ReleaseLevelStartEvidence(previous);
+            _route?.PumpDestinationInitialization();
+        }
         // Only a successor has a predecessor graph to correlate. Keep the normal
         // return observable even for the first song or an incomplete graph.
         if (_route is not null && prior is not null)
@@ -54,7 +62,7 @@ internal sealed partial class NativePlaybackStockRateHost
             }
             catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback LevelControl.Start destination graph unavailable on entry.", error); }
         }
-        if (evidence is not null && _group is { } group)
+        if (evidence is not null && _group is { } group && _route is { } route)
         {
             try
             {
@@ -62,6 +70,17 @@ internal sealed partial class NativePlaybackStockRateHost
                     _log.TryLog(LogLevel.Info, $"Playback Progress.Start timing unavailable. {reason}");
             }
             catch (Exception error) { _log.TryLog(LogLevel.Warning, "Playback Progress.Start observation could not register.", error); }
+            try
+            {
+                if (route.CanRegisterDestinationInitialization(evidence.PriorRun))
+                {
+                    var registered = evidence.TryRegisterDestination(route, out var reason);
+                    _log.TryLog(LogLevel.Info, registered
+                        ? "Playback destination initializer registered before LevelControl.Start original."
+                        : $"Playback destination initializer unavailable. {reason}");
+                }
+            }
+            catch (Exception error) { _log.TryLog(LogLevel.Info, "Playback destination initializer cannot prove its early expected audio clip.", error); }
         }
         _log.TryLog(LogLevel.Info, $"Playback LevelControl.Start entered. beforeTicks={before}, priorRun={prior?.RunId}, retainedGraph={evidence is not null}.");
         return new(before, evidence);
@@ -88,6 +107,7 @@ internal sealed partial class NativePlaybackStockRateHost
             {
                 _log.TryLog(LogLevel.Info, FormattableString.Invariant(
                     $"Playback LevelControl.Start carrier matched run {observed.RunId}. priorRun={evidence.PriorRun.RunId}, beforeTicks={evidence.BeforeTicks}, returnedTicks={evidence.ReturnedTicks}, observedTicks={Stopwatch.GetTimestamp()}, thread={Environment.CurrentManagedThreadId}, counterHz={Stopwatch.Frequency}."));
+                evidence.MatchDestination(observed);
                 if (evidence.DescribeProgressStart() is { } timing)
                     _log.TryLog(LogLevel.Info, $"Playback Progress.Start timing for run {observed.RunId}. {timing}");
             }
@@ -107,14 +127,22 @@ internal sealed partial class NativePlaybackStockRateHost
         if (evidence is not null) ReleaseLevelStartEvidence(evidence);
     }
 
+    private void RetireCancelledLevelStartEvidence()
+    {
+        if (_levelStartEvidence is not { } evidence) return;
+        try { if (!evidence.DestinationCancelled()) return; }
+        catch (Exception error) { _log.TryLog(LogLevel.Info, "Playback destination graph ended before host association.", error); }
+        _levelStartEvidence = null;
+        ReleaseLevelStartEvidence(evidence);
+    }
+
     private void ReleaseLevelStartEvidence(LevelStartEvidence evidence)
     {
         try { evidence.Release(); }
         catch (Exception error) { _log.TryLog(LogLevel.Debug, "Playback LevelControl.Start observation cleanup failed.", error); }
     }
 
-    // One diagnostic candidate retained until a different committed run is seen.
-    // It is never accepted by a source registration or an initializer operation.
+    // Retain the actual LevelControl carrier through its normal return and matching host commit.
     internal sealed class LevelStartEvidence : IDisposable
     {
         private readonly NativeRuntime _api;
@@ -122,11 +150,36 @@ internal sealed partial class NativePlaybackStockRateHost
         private readonly int _thread = Environment.CurrentManagedThreadId;
         private bool _retainedForObservation, _disposed;
         private NativePlaybackStockSourceHub.DestinationStartWatch? _progressStartWatch;
+        private NativePlaybackStockClockRouter.DestinationInitialization? _destination;
 
         internal bool TryObserveProgressStart(PlaybackSourceGroupLease group, out string? unavailableReason)
             => group.TryArmDestinationStartWatch(_api, _progress, null, out _progressStartWatch, out unavailableReason);
 
         internal string? DescribeProgressStart() => _progressStartWatch?.Read().DescribeTiming();
+        internal bool TryRegisterDestination(NativePlaybackStockClockRouter route, out string? reason)
+        {
+            var informationClass = _api.ObjectClass(_information.Target);
+            _api.RequireInstanceFieldLayout(informationClass, "levelOver", "System.Boolean", 0xC0);
+            _api.RequireInstanceFieldLayout(informationClass, "crashed", "System.Boolean", 0xC1);
+            if (!DestinationGraphOpen())
+            {
+                reason = "The actual destination graph ended before registration.";
+                return false;
+            }
+            var clip = NativePlaybackDestinationClip.Capture(_api, _progress);
+            try
+            {
+                _destination = route.RegisterDestinationInitialization(PriorRun, _progress, _information.Target.ToInt64(), clip, out reason);
+                return _destination is not null;
+            }
+            finally { if (_destination is null) clip.Dispose(); }
+        }
+        internal bool DestinationCancelled() => _destination is not null && !DestinationGraphOpen();
+        internal void MatchDestination(GameEventState.PlaybackRunAssociation run)
+        { if (_destination is not null && DestinationGraphOpen()) _destination.TryAssociate(run); }
+
+        private bool DestinationGraphOpen() => MatchesRetainedGraph()
+            && !_api.Read<bool>(_information.Target, "levelOver") && !_api.Read<bool>(_information.Target, "crashed");
         internal GameEventState.PlaybackRunAssociation PriorRun { get; }
         internal long BeforeTicks { get; }
         internal long ReturnedTicks { get; private set; }
@@ -189,7 +242,7 @@ internal sealed partial class NativePlaybackStockRateHost
             _disposed = true;
             // The group retains its independent Progress root until disarm is
             // acknowledged, including when an original call has yet to return.
-            try { _progressStartWatch?.TryDisarm(); }
+            try { _destination?.CancelUnmatched(); _progressStartWatch?.TryDisarm(); }
             finally
             {
                 try { _progress.Dispose(); }

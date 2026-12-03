@@ -8,6 +8,7 @@ using RizToolbox.Core;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
+using static RizToolbox.Adapter.Gameplay.NativePlaybackStockClockRouter.DestinationInitialization;
 
 internal static class NativePlaybackStockHostChecks
 {
@@ -22,7 +23,8 @@ internal static class NativePlaybackStockHostChecks
         ("unrequested playback maintenance still consumes native faults and retires ownership", DormantFaultDrain),
         ("stock control availability preserves waiting transition and withdrawal reasons", PublishedRefusals),
         ("same-run refusal logs the first playback withdrawal without changing availability", FirstWithdrawalReason),
-        ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence)
+        ("LevelControl.Start diagnostic matches one rooted destination graph after normal return", LevelStartEvidence),
+        ("Destination completion requires the expected clip and the same actual initializer and SetClip child", DestinationCompletion)
     };
 
     internal static IEnumerable<(string Name, Action Run)> FilePreparationChecks => OperatingSystem.IsWindows()
@@ -309,6 +311,34 @@ internal static class NativePlaybackStockHostChecks
         }
         finally { capture.Release(); }
         Check(native.ActiveRoots == baselineRoots, "The correlated destination did not release its three roots.");
+    }
+
+    private static void DestinationCompletion()
+    {
+        var actual = new NativePlaybackStockSourceHub.DestinationInitializerInformation
+        {
+            Phase = 4, OwnerEpoch = 1, Ordinal = 7, Progress = 8, Enumerator = 9,
+            Source = 10, Clip = 11, ChildSequence = 12
+        };
+        var completed = new NativePlaybackStockSourceHub.InitializationInformation
+        {
+            Phase = 4, OwnerEpoch = 1, Ordinal = 7, Progress = 8, Enumerator = 9, Source = 10, Clip = 11,
+            ChildSequence = 12, Receipt = 15, YieldSequence = 16, FinalSequence = 17, ChildToken = 18
+        };
+        Check(MatchesCompletion(true, new(8), new(11), actual, completed), "The same completed initializer was declined.");
+        Check(!MatchesCompletion(false, new(8), new(11), actual, completed)
+            && !MatchesCompletion(true, new(6), new(11), actual, completed)
+            && !MatchesCompletion(true, new(8), new(13), actual, completed),
+            "A missing state-zero resource receipt, wrong Progress or a different independently expected clip was admitted.");
+        foreach (var changed in new[]
+        {
+            completed with { OwnerEpoch = 2 }, completed with { Ordinal = 77 }, completed with { Enumerator = 0 },
+            completed with { Source = 12 }, completed with { Clip = 6 }, completed with { ChildSequence = 0 },
+            completed with { ChildToken = 0 }, completed with { Phase = 5 }, completed with { Receipt = 0 }
+        })
+            Check(!MatchesCompletion(true, new(8), new(11), actual, changed), "A different, incomplete or cancelled initializer was admitted.");
+        Check(!MatchesCompletion(true, new(8), new(11), actual with { Reason = 5 }, completed),
+            "An invalidated destination native registration was admitted.");
     }
 
     private static void FilePreparationHandoff()

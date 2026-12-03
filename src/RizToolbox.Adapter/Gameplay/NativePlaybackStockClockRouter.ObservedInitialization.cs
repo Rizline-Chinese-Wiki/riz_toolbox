@@ -16,6 +16,10 @@ internal sealed partial class NativePlaybackStockClockRouter
     {
         if (_observedInitialization is null)
         {
+            var destination = _destinationInitialization;
+            if (destination is not null && !destination.MatchesRun(run))
+                throw new GameplayStateException(ErrorCode.OperationUnsupported,
+                    "The earlier destination initializer does not belong to this committed host run.");
             if (_session is not { SupportsObservedSuccessors: true } predecessor
                 || _initializationHandoff is not null || _firstCaptureAdmission is not null
                 || _resourceRetryFirst is not null || _resourceRetryTransfer is not null)
@@ -27,7 +31,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                 throw new GameplayStateException(ErrorCode.OperationUnsupported,
                     "This transition has no unconsumed armed predecessor for an observed initializer.");
             }
-            _observedInitialization = new(this, run, predecessor, _initialization);
+            _observedInitialization = new(this, run, predecessor, _initialization, destination);
         }
         return _observedInitialization.TryComplete(run);
     }
@@ -41,6 +45,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         private readonly GameEventState.PlaybackRunAssociation _run;
         private readonly Session _predecessor;
         private readonly NativePlaybackInitializationTracker? _retainedTracker;
+        private readonly DestinationInitialization? _destination;
         private readonly ObservedInitialization _registered;
         private NativePlaybackInitializationHost? _host;
         private NativePlaybackStockSourceHub.CompletedInitializationReceipt? _completion;
@@ -54,8 +59,8 @@ internal sealed partial class NativePlaybackStockClockRouter
         private int _active;
 
         internal ObservedInitialization(NativePlaybackStockClockRouter owner, GameEventState.PlaybackRunAssociation run,
-            Session predecessor, NativePlaybackInitializationTracker? retainedTracker)
-            => (_owner, _run, _predecessor, _retainedTracker, _registered) = (owner, run, predecessor, retainedTracker, this);
+            Session predecessor, NativePlaybackInitializationTracker? retainedTracker, DestinationInitialization? destination)
+            => (_owner, _run, _predecessor, _retainedTracker, _destination, _registered) = (owner, run, predecessor, retainedTracker, destination, this);
 
         internal bool RootsRetained => _host?.RootsRetained ?? false;
         internal bool HasNoNativeReceipt => _completion is null && _native is null;
@@ -95,6 +100,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         {
             Open(); _run.VerifyHostCurrent();
             _host!.VerifyCurrent(_owner._api, _run);
+            _destination?.VerifyHost(_run, _host.Progress);
             Open();
         }
 
@@ -121,6 +127,7 @@ internal sealed partial class NativePlaybackStockClockRouter
                     _completion = _host.TryCaptureCompletedInitializer(_owner._group);
                     if (_completion is null) return false;
                     _completed = _completion.Read();
+                    _destination?.VerifyCompletion(_completed);
                     VerifyHost();
                 }
                 if (_native is null)
@@ -174,6 +181,14 @@ internal sealed partial class NativePlaybackStockClockRouter
             }
             catch (GameplayStateException error) when (error.Code == ErrorCode.OperationUnsupported && _native is null)
             { throw; }
+            catch (Exception error) when (_native is null && _destination is not null)
+            {
+                _owner._observedInitialization = null;
+                _owner._retainedObservedInitializers.Add(this);
+                Dispose();
+                throw new GameplayStateException(ErrorCode.OperationUnsupported,
+                    "The destination initializer failed before native handoff: " + error.Message);
+            }
             catch (Exception error)
             {
                 _owner._transferFailure = "The observed initialized successor failed closed: " + error.Message;
@@ -231,6 +246,7 @@ internal sealed partial class NativePlaybackStockClockRouter
         public void Dispose()
         {
             Registered(); _closed = true;
+            _destination?.RequestRetirement();
             if (_sourceBuilt && !_opened && !ReferenceEquals(_owner._source, _source))
             {
                 _source!.Dispose();
