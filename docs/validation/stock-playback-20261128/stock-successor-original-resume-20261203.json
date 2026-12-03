@@ -1,0 +1,68 @@
+{
+  "sourceCommit": "3af4bd911f3c483516ce72deeeb07903549f8eba",
+  "pid": 30088,
+  "pastel": {
+    "runId": "d48113adee614807ac9d5a93ec776535",
+    "actions": [
+      {
+        "action": "pause",
+        "utc": "2026-12-03T08:33:52.7242665+00:00",
+        "success": true
+      },
+      {
+        "action": "resume",
+        "utc": "2026-12-03T08:34:23.8924105+00:00",
+        "success": true
+      }
+    ],
+    "pauseDispatchToReceiptSeconds": 23.245503,
+    "naturalEnd": "Failed"
+  },
+  "gleam": {
+    "runId": "5dc31df067cf4e3ba3d3f958ebd7a1b0",
+    "actions": [
+      {
+        "action": "pause",
+        "utc": "2026-12-03T08:37:31.3877759+00:00",
+        "success": true
+      },
+      {
+        "action": "resume",
+        "utc": "2026-12-03T08:37:33.4169504+00:00",
+        "success": true
+      }
+    ],
+    "pauseDispatchToReceiptSeconds": 3.71512,
+    "naturalEnd": "Failed",
+    "originalResume": {
+      "caller": "GameAssembly.dll+0x4012f3",
+      "outcome": "Returned",
+      "repeated": false,
+      "entry_seq": 15,
+      "exit_seq": 22,
+      "entry_writer": 2,
+      "exit_writer": 4,
+      "entry_source": 4,
+      "exit_source": 4,
+      "entry_scheduling": 8,
+      "exit_scheduling": 10,
+      "nativeEntryCounterDelta": 7
+    },
+    "availability": {
+      "SetSpeed": false,
+      "Seek": false
+    },
+    "refusal": "writer-fence"
+  },
+  "steamRestored": {
+    "count": 8,
+    "utc": "2026-12-03T08:40:15.4555894+00:00",
+    "gameRunning": false,
+    "testProbeActive": false
+  },
+  "sourceFilesSha256": {
+    "gleam-v5.log": "5c1f17de69dafc7f43a79f41b5d1be51c74e46ec1e2b6b95882cd8698b8fc038",
+    "destination-resume-v5.json": "50bb9685be29abd67e6aefd1497a2cf4496d8b825a9c137612515db05bd12ab0",
+    "restored.json": "56e2876c761cbd090fac92fde391b1ea3b9f55d46d416867f77388dea20b9b39"
+  }
+}
