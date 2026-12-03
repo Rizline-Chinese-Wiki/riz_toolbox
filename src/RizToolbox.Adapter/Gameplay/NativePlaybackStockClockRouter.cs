@@ -409,8 +409,9 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             if (_armed) throw new GameplayStateException(ErrorCode.Conflict, "The final Clock is already armed.");
             _baseline.VerifyCurrent();
             if (!_publication!.TryPrepareDormant()) return false;
-            _publication.VerifyDormant(_initial);
             // This slot is assigned once, before the real native activation gate.
+            // Creation verifies the dormant publication; TryArm checks it
+            // again at the activation boundary, including retries.
             _finalClock ??= _owner._admitted is { } transfer
                 ? NativePlaybackClock.CreateAdmitted(_initial, _publication, transfer)
                 : NativePlaybackClock.CreatePrepared(_initial, _publication);

@@ -9,7 +9,7 @@ public sealed class Plugin : IRizPlugin
     private const string Artist = "RizToolbox";
     private const string ChartId = "easy";
 
-    public PluginManifest Manifest => new("wiki.song", new(0, 1, 0), new(1, 6, 0),
+    public PluginManifest Manifest => new("wiki.song", new(0, 1, 0), new(1, 7, 0),
         MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[]
         {
             AudioContentCapabilityIds.LocalContentBatch,

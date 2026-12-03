@@ -196,15 +196,22 @@ internal static partial class NativePlaybackStockMetadataChecks
                 var afterFull = group.ReadOperationDiagnostics();
                 Assert(afterFull.FullAudits > beforeFull.FullAudits && afterFull.FullImageAudits > beforeFull.FullImageAudits,
                     "Initial admission skipped the full installed group and image audits.");
+                var fullAudit = System.Diagnostics.Stopwatch.StartNew();
+                group.VerifyCurrent();
+                fullAudit.Stop();
+                var afterExplicitAudit = group.ReadOperationDiagnostics();
+                Console.WriteLine($"Single full stock audit: group audits={afterExplicitAudit.FullAudits - afterFull.FullAudits}, image audits={afterExplicitAudit.FullImageAudits - afterFull.FullImageAudits}, elapsedMs={fullAudit.Elapsed.TotalMilliseconds:F2}.");
+                Assert(afterExplicitAudit.FullAudits - afterFull.FullAudits == 1 && afterExplicitAudit.FullImageAudits > afterFull.FullImageAudits,
+                    "The timed full audit must traverse the actual registered group and image.");
                 void VerifyPreparation() => preparationConsumer.VerifyPreparedSource(hook);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 for (var index = 0; index < 2; ++index) VerifyPreparation();
                 watch.Stop();
                 var afterChecks = group.ReadOperationDiagnostics();
-                Console.WriteLine($"Repeated clock preparation: group audits={afterChecks.FullAudits - afterFull.FullAudits}, image audits={afterChecks.FullImageAudits - afterFull.FullImageAudits}, GetTime checks={afterChecks.ClockChecks - afterFull.ClockChecks}, elapsedMs={watch.Elapsed.TotalMilliseconds:F2}.");
-                Assert(afterChecks.FullAudits == afterFull.FullAudits && afterChecks.FullImageAudits == afterFull.FullImageAudits,
+                Console.WriteLine($"Repeated clock preparation: group audits={afterChecks.FullAudits - afterExplicitAudit.FullAudits}, image audits={afterChecks.FullImageAudits - afterExplicitAudit.FullImageAudits}, GetTime checks={afterChecks.ClockChecks - afterExplicitAudit.ClockChecks}, elapsedMs={watch.Elapsed.TotalMilliseconds:F2}.");
+                Assert(afterChecks.FullAudits == afterExplicitAudit.FullAudits && afterChecks.FullImageAudits == afterExplicitAudit.FullImageAudits,
                     "Repeated clock preparation traversed the already admitted group or whole image.");
-                Assert(afterChecks.ClockChecks - afterFull.ClockChecks == 4,
+                Assert(afterChecks.ClockChecks - afterExplicitAudit.ClockChecks == 4,
                     "Each preparation check must bracket the fixed consumers with two current native GetTime checks.");
 
                 // The nested Seek profiles call the chart interface, not the source consumer.
@@ -236,9 +243,10 @@ internal static partial class NativePlaybackStockMetadataChecks
                     && sourceBefore == 0 && sourceAfter == 0 && fixture.Base.Invocations == 0,
                     "The repeated check revived the faulted GetTime owner or executed mapped game code.");
                 Console.WriteLine(JsonSerializer.Serialize(new { kind = "mapped-clock-preparation", mode, passed = true, checks,
-                    groupAudits = afterChecks.FullAudits - afterFull.FullAudits,
-                    imageAudits = afterChecks.FullImageAudits - afterFull.FullImageAudits,
-                    getTimeChecks = afterChecks.ClockChecks - afterFull.ClockChecks,
+                    groupAudits = afterChecks.FullAudits - afterExplicitAudit.FullAudits,
+                    imageAudits = afterChecks.FullImageAudits - afterExplicitAudit.FullImageAudits,
+                    getTimeChecks = afterChecks.ClockChecks - afterExplicitAudit.ClockChecks,
+                    fullStockAuditMilliseconds = fullAudit.Elapsed.TotalMilliseconds,
                     seekGroupAudits = afterSeek.FullAudits - afterChecks.FullAudits,
                     seekImageAudits = afterSeek.FullImageAudits - afterChecks.FullImageAudits,
                     seekGetTimeChecks = afterSeek.ClockChecks - afterChecks.ClockChecks,

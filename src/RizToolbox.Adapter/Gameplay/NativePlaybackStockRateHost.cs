@@ -49,6 +49,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private NativePlaybackStockClockRouter? _route;
     private NativePlaybackStockClockRouter.Session? _session;
     private NativePlaybackStockClockRouter.RateProviderHost? _logicalHost;
+    private bool _missingPlaybackComponents;
     private bool _installAttempted, _captureAttempted, _stopped, _disposed, _pumping, _groupReleased;
     private long _nextInstallProbe;
     private long _nextProgressPump;
@@ -62,6 +63,21 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private JudgementModule? _judgements;
     internal NativePlaybackStockHostStage Stage { get; private set; } = NativePlaybackStockHostStage.WaitingForInstallation;
     internal string Detail { get; private set; } = "Playback support is waiting for its runtime components.";
+    // Queried by loading UIs on the owner thread. Attaching the profiles is the
+    // last installation step; a published song clock requires additional real events.
+    internal GameplayPlaybackPreparationStage PlaybackPreparation
+    {
+        get
+        {
+            VerifyOwner();
+            if (_stopped || _disposed || _missingPlaybackComponents) return GameplayPlaybackPreparationStage.Unavailable;
+            if (_group is not null && Stage != NativePlaybackStockHostStage.WaitingForInstallation)
+                return GameplayPlaybackPreparationStage.Ready;
+            if (_group is not null || _pendingBind is not null || _nativePreparation is not null || _advancingPreparation)
+                return GameplayPlaybackPreparationStage.PreparingRuntime;
+            return _filePreparation is null ? GameplayPlaybackPreparationStage.Pending : GameplayPlaybackPreparationStage.CheckingFiles;
+        }
+    }
     internal bool FrameworkReady => _logicalHost is not null && !_stopped && Stage == NativePlaybackStockHostStage.ReadyExperimental;
     // Managed identity for observation invalidation only. The rate facade may
     // survive several sessions, so the facade itself is not a source stamp.
@@ -386,7 +402,8 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         var directory = Path.GetDirectoryName(typeof(NativePlaybackStockRateHost).Assembly.Location)!;
         var getTime = Path.Combine(directory, "RizToolbox.SingleReturn.Prototype.dll");
         var source = Path.Combine(directory, "RizToolbox.PlaybackSourcePrototype.dll");
-        if (!File.Exists(getTime) || !File.Exists(source))
+        _missingPlaybackComponents = !File.Exists(getTime) || !File.Exists(source);
+        if (_missingPlaybackComponents)
         {
             SetStage(NativePlaybackStockHostStage.WaitingForInstallation, "Playback support is waiting for its runtime components.");
             return;

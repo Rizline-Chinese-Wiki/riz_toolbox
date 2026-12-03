@@ -46,7 +46,8 @@ internal sealed class GameplayModule : IAdapterModule
         _service ??= new GameplayService(new GameplayNativeBackend(_api, _main, _rateProvider, _observedController), _main, _lifecycle,
             _recordModification, matchesCurrentGameplayRun: _matchesCurrentGameplayRun, controlBoundary: _controlBoundary,
             controlSource: _rateProvider is NativePlaybackStockRateHost stock ? () => stock.PublishedObservationSource : null,
-            performance: _performance, log: _log);
+            performance: _performance, log: _log, playbackPreparation: _rateProvider is NativePlaybackStockRateHost playback
+                ? () => playback.PlaybackPreparation : null);
         return ModuleProbe.Available;
     }
     public void Register(ModuleRegistration registration)

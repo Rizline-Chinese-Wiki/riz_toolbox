@@ -1,6 +1,6 @@
 # 编写插件包
 
-当前开发版本采用框架 0.3.0 和 SDK 1.6.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
+当前开发版本采用框架 0.3.0 和 SDK 1.7.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
 
 新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [验收状态](IMPLEMENTATION-STATUS.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
 
@@ -23,6 +23,20 @@ r16 作者包已使用包内离线源编译模板。模块和接口的实机验�
 当前程序集绑定版本为 `1.0.0.0`；这是当前构建值，不是历史 API 或二进制兼容承诺。清单按实际 `SdkInfo.Version` 和范围执行加载检查。开发时使用与当前候选一致的 SDK 和目录包格式；接口调整后重新编译并核对清单。验收应证明当前插件正常加载，并对错误 SDK 范围、共享类型身份、服务合同或包格式给出清楚诊断与拒绝；版本号相同不能替代合同验证。
 
 `OperationResult` / `OperationResult<T>` 的 `Error` 是 `OperationError(Code, Message, CapabilityId, TargetId, Retryable)`。失败分支按 `Error.Code` 或 `KnownCode` 处理；消息用于显示，不解析消息前缀。`context.GetService<T>`、跨插件 Lookup/Watch 和目标查询也返回同一错误对象。工厂、状态约束和完整代码目录见 [操作错误](Operation-errors.md)。当前合同没有文本 `Fail` 或旧结果构造重载；使用这一候选的 SDK 重新编译插件。
+
+## 在选曲时查看播放控制准备状态
+
+需要变速或跳转的模组可以在主线程每次刷新加载界面时调用 `IGameplayControlService.GetPlaybackPreparation()`。尚未开局时也能读取。查询只读取当前进度，SDK 会在后续的宿主帧推进准备工作。
+
+| 返回阶段 | 模组可以显示的状态 |
+| --- | --- |
+| `Pending` | 等待开始准备 |
+| `CheckingFiles` | 正在校验运行组件 |
+| `PreparingRuntime` | 正在接入游戏播放系统 |
+| `Ready` | 通用组件已就绪，可以结束模组自己的预加载提示 |
+| `Unavailable` | 本次查询时组件缺失、宿主已关闭或此平台未提供播放控制 |
+
+进入歌曲后，仍要读取 `GetState()` 成功结果里的 `Operations`，判断当前曲目的变速或跳转是否可用。等待下一帧时把控制权还给游戏。手动点击游戏的 PLAY 仍使用游戏原有的开局流程。
 
 ## 从面板插件开始
 
@@ -72,7 +86,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
   "version": "0.2.0",
   "entryAssembly": "Wiki.Hello.dll",
   "entryType": "Wiki.Hello.HelloPanel",
-  "minSdk": "1.6.0",
+  "minSdk": "1.7.0",
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
   "requiredCapabilities": ["riz.ui"]

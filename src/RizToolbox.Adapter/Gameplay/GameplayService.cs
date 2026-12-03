@@ -12,6 +12,7 @@ internal sealed partial class GameplayService : IDisposable
     private readonly Func<long, long, string, long, bool>? _matchesCurrentGameplayRun;
     private readonly Action<RunModificationInput>? _recordModification;
     private readonly ILogger? _log;
+    private readonly Func<GameplayPlaybackPreparationStage>? _playbackPreparation;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Func<double> _monotonicSeconds;
     private readonly GameplayClockObservation _clockObservation = new();
@@ -33,11 +34,13 @@ internal sealed partial class GameplayService : IDisposable
         Action<RunModificationInput>? recordModification = null, Func<double>? monotonicSeconds = null,
         Func<long, long, string, long, bool>? matchesCurrentGameplayRun = null,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<object?>? controlSource = null,
-        CallbackPerformanceMonitor? performance = null, ILogger? log = null)
+        CallbackPerformanceMonitor? performance = null, ILogger? log = null,
+        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null)
     {
         _backend = backend; _main = main; _lifecycle = lifecycle ?? (() => null); _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun;
         _controlBoundary = controlBoundary; _controlSource = controlSource;
+        _playbackPreparation = playbackPreparation;
         _performance = performance;
         _log = log;
         _monotonicSeconds = monotonicSeconds ?? (() => _clock.Elapsed.TotalSeconds); _ = backend.Probe();
@@ -720,6 +723,12 @@ internal sealed partial class GameplayService : IDisposable
     {
         private readonly GameplayService _owner; private readonly IPluginContext _context;
         public ControlsView(GameplayService owner, IPluginContext context) { _owner = owner; _context = context; }
+        public Result<GameplayPlaybackPreparationStage> GetPlaybackPreparation(CancellationToken cancellationToken = default)
+        {
+            var error = _owner.Guard(_context, cancellationToken);
+            return error is not null ? Result<GameplayPlaybackPreparationStage>.Fail(_owner.ControlError(error))
+                : Result<GameplayPlaybackPreparationStage>.Ok(_owner._playbackPreparation?.Invoke() ?? GameplayPlaybackPreparationStage.Unavailable);
+        }
         public Result<GameplayControlSnapshot> GetState(CancellationToken cancellationToken = default) => _owner.State(_context, cancellationToken);
         public Result<IGameplayControlSubscription> Subscribe(Action<GameplayControlObservationSnapshot> handler,
             CancellationToken cancellationToken = default) => _owner.SubscribeControls(_context, handler, cancellationToken);

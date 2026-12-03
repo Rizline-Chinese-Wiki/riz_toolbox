@@ -39,7 +39,8 @@ internal sealed partial class NativePlaybackStockClockRouter
 
         internal void VerifyFormalRateAuthority()
         {
-            Registered(); VerifyFormalClockAuthority();
+            // The source check enters through the same complete Clock audit.
+            // Recheck after reading the rooted receipt, which can reenter.
             VerifyFormalRateSourceAuthority();
             _owner.Current().VerifyCurrent();
             VerifyFormalClockAuthority();

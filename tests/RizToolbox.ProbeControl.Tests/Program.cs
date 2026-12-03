@@ -680,6 +680,8 @@ internal sealed class ControlService : IGameplayControlService
     internal OperationError? AcquireError { get; set; }
     internal Action? OnAcquire { get; set; }
 
+    public Result<GameplayPlaybackPreparationStage> GetPlaybackPreparation(CancellationToken cancellationToken = default)
+        => Result<GameplayPlaybackPreparationStage>.Ok(GameplayPlaybackPreparationStage.Ready);
     public Result<GameplayControlSnapshot> GetState(CancellationToken cancellationToken = default)
     {
         StateReads++;
