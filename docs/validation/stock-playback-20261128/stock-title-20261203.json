@@ -1,0 +1,62 @@
+{
+  "source": "Steam; PID 28228",
+  "adapterSha256": "57414D8375827B2C0E7F1C237638B921FBB0553D3E9FF198E13CAC65A6CF060D",
+  "slowPlaybackMaintenanceTicks": [
+    {
+      "hostTick": 5,
+      "elapsedMs": 3014.7,
+      "allocatedBytes": 78592640
+    },
+    {
+      "hostTick": 8,
+      "elapsedMs": 5919.9,
+      "allocatedBytes": 36629368
+    },
+    {
+      "hostTick": 12,
+      "elapsedMs": 3215.9,
+      "allocatedBytes": 25353832
+    },
+    {
+      "hostTick": 16,
+      "elapsedMs": 3085.4,
+      "allocatedBytes": 25355000
+    },
+    {
+      "hostTick": 20,
+      "elapsedMs": 3149.4,
+      "allocatedBytes": 25363904
+    },
+    {
+      "hostTick": 24,
+      "elapsedMs": 3264.2,
+      "allocatedBytes": 25370520
+    },
+    {
+      "hostTick": 28,
+      "elapsedMs": 837.7,
+      "allocatedBytes": 7095016
+    },
+    {
+      "hostTick": 34,
+      "elapsedMs": 1623.6,
+      "allocatedBytes": 14047880
+    },
+    {
+      "hostTick": 40,
+      "elapsedMs": 1639.6,
+      "allocatedBytes": 14024872
+    },
+    {
+      "hostTick": 46,
+      "elapsedMs": 1629.0,
+      "allocatedBytes": 14048656
+    },
+    {
+      "hostTick": 48,
+      "elapsedMs": 16047.4,
+      "allocatedBytes": 98069424
+    }
+  ],
+  "sumMilliseconds": 43426.799999999996
+}
