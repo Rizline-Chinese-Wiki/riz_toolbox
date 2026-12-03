@@ -182,22 +182,35 @@ internal static partial class NativeSeekRendererCommandsChecks
         var inventory = new StockRendererCallbackInventory(execute, 0x1234abcd, new[] { evt }, new[] { evt, evt });
         CheckReceipt(StockRendererCallbackInventoryReason.ExactExecuteReturnMissing, "MissingPrerequisite");
         CheckReceipt(StockRendererCallbackInventoryReason.PrefabReadNotAllowed, "ReadUnavailable");
-        CheckReceipt(StockRendererCallbackInventoryReason.EventCacheMismatch, "Mismatch");
+        var cacheFailure = new StockRendererEventCacheMismatch(StockRendererEventScope.Instance, "TweenInfo[3].onComplete",
+            StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix, 1, 1, 1, 0, 1, false, true);
+        CheckReceipt(StockRendererCallbackInventoryReason.EventCacheMismatch, "Mismatch", cache: cacheFailure);
+        CheckReceipt(StockRendererCallbackInventoryReason.EventCacheMismatch, "Mismatch", cache: cacheFailure with
+        {
+            Scope = StockRendererEventScope.Prefab, Field = "InLevel.EasyPoolChild.Trigger"
+        });
         CheckReceipt(StockRendererCallbackInventoryReason.ChangedDuringRead, "Mismatch");
         CheckReceipt(StockRendererCallbackInventoryReason.Verified, "VerifiedPaired", inventory);
 
-        void CheckReceipt(StockRendererCallbackInventoryReason reason, string status, StockRendererCallbackInventory? sample = null)
+        void CheckReceipt(StockRendererCallbackInventoryReason reason, string status,
+            StockRendererCallbackInventory? sample = null, StockRendererEventCacheMismatch? cache = null)
         {
             var result = SeekRendererTweenQueues.AddEvidence(original, conflict,
                 new TweenQueueObserver(_ => new SeekRendererTweenQueueEvidence(4, 5, new long[] { 10 }, new long[] { 7 },
                     Array.Empty<SeekRendererTweenQueueOccurrence>())
-                { CallbackInventoryReason = reason, CurrentCallbackInventory = sample }));
+                { CallbackInventoryReason = reason, CurrentCallbackInventory = sample, CallbackInventoryCacheMismatch = cache }));
             Check(result.Message.Contains($"callbackInventory={status}, callbackInventoryReason={reason}")
                 && result.Message.Contains("callbackQuiescence=Unknown")
                 && !result.Message.Contains("1234abcd", StringComparison.OrdinalIgnoreCase)
                 && (sample is null ? !result.Message.Contains("callbackInventoryPrefabEvents=")
                     : result.Message.Contains("callbackInventoryPrefabEvents=1, callbackInventoryInstanceEvents=2")),
                 "A callback inventory receipt lost its safe explicit result or implied callback retirement.");
+            if (cache is not null)
+                Check(result.Message.Contains($"callbackCacheScope={cache.Scope}, callbackCacheField={cache.Field}, "
+                    + "callbackCacheCondition=PendingExecutingNotPersistentPrefix, callbackCacheExpected=1, callbackCacheSerialized=1, "
+                    + "callbackCachePersistent=1, callbackCacheRuntime=0, callbackCacheExecuting=1, callbackCacheCallsDirty=False, callbackCacheNeedsUpdate=True")
+                    && result.Message.Split("callbackCacheScope=", StringSplitOptions.None).Length == 2,
+                    "The receipt did not identify one precise cache condition with the full raw count shape.");
         }
     }
 

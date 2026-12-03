@@ -844,16 +844,41 @@ internal static partial class StartChecks
 
         var cold = new NativeSingleEventGraph(1, 2, 3, true, true, Calls(4, 21, 22), Calls(5), Calls(6), Calls(7));
         var cached = cold with { CallsDirty = false, NeedsUpdate = false, PersistentCalls = Calls(5, 31, 32), ExecutingCalls = Calls(7, 31, 32) };
-        Check(StockRendererEventInventory.HasStockCacheShape(cold, 2), "A dirty prefab may have an unmaterialized persistent cache.");
-        Check(StockRendererEventInventory.HasStockCacheShape(cached, 2), "The actual persistent executing order was rejected.");
-        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { RuntimeCalls = Calls(6, 30) }, 2),
-            "A live runtime listener disappeared from the callback inventory.");
-        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { ExecutingCalls = Calls(7, 31, 32, 30) }, 2),
-            "An empty runtime list hid a stale executing listener.");
-        Check(!StockRendererEventInventory.HasStockCacheShape(cached with { ExecutingCalls = Calls(7, 32, 31) }, 2),
-            "An altered executing callback order was accepted.");
-        Check(!StockRendererEventInventory.HasStockCacheShape(cold with { CallsDirty = false }, 2),
-            "A clean absent persistent cache claimed stock callbacks.");
+        Check(StockRendererEventInventory.CacheMismatch(cold, 2) is null
+            && StockRendererEventInventory.CacheMismatch(cold with { NeedsUpdate = false }, 2) is null,
+            "Unity constructor and ClearPersistent/deserialization cold shapes must both be accepted.");
+        Check(StockRendererEventInventory.CacheMismatch(cached, 2) is null, "The actual persistent executing order was rejected.");
+        var pending = cached with { NeedsUpdate = true, ExecutingCalls = Calls(7) };
+        Check(StockRendererEventInventory.CacheMismatch(pending, 2) is null
+            && StockRendererEventInventory.CacheMismatch(pending with { ExecutingCalls = Calls(7, 31) }, 2) is null
+            && StockRendererEventInventory.CacheMismatch(pending with { ExecutingCalls = Calls(7, 31, 32) }, 2) is null,
+            "A pending Unity executing snapshot must accept only empty or exact current prefix rows.");
+        Check(StockRendererEventInventory.CacheMismatch(cached with { RuntimeCalls = Calls(6, 30) }, 2)
+            == StockRendererEventCacheCondition.RuntimeListenersPresent, "A live runtime listener disappeared from the callback inventory.");
+        Check(StockRendererEventInventory.CacheMismatch(cached with { ExecutingCalls = Calls(7, 31, 32, 30) }, 2)
+            == StockRendererEventCacheCondition.CleanExecutingCountMismatch
+            && StockRendererEventInventory.CacheMismatch(cached with { ExecutingCalls = Calls(7, 31) }, 2)
+                == StockRendererEventCacheCondition.CleanExecutingCountMismatch,
+            "A clean executing list accepted an extra or missing row.");
+        Check(StockRendererEventInventory.CacheMismatch(cached with { ExecutingCalls = Calls(7, 32, 31) }, 2)
+            == StockRendererEventCacheCondition.CleanExecutingOrderMismatch, "An altered clean executing order was accepted.");
+        Check(StockRendererEventInventory.CacheMismatch(pending with { ExecutingCalls = Calls(7, 31, 32, 30) }, 2)
+            == StockRendererEventCacheCondition.PendingExecutingCountExceedsPersistent
+            && StockRendererEventInventory.CacheMismatch(pending with { ExecutingCalls = Calls(7, 32) }, 2)
+                == StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix
+            && StockRendererEventInventory.CacheMismatch(pending with { ExecutingCalls = Calls(7, 30) }, 2)
+                == StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix,
+            "A stale snapshot hid an extra, foreign or out-of-order executing listener.");
+        Check(StockRendererEventInventory.CacheMismatch(cold with { CallsDirty = false }, 2)
+            == StockRendererEventCacheCondition.MaterializedPersistentCountMismatch
+            && StockRendererEventInventory.CacheMismatch(cached with { CallsDirty = true }, 2)
+                == StockRendererEventCacheCondition.DirtyPersistentCacheNotEmpty,
+            "A missing clean cache or cache in the middle of a dirty persistent rebuild was accepted.");
+        Check(StockRendererEventInventory.CacheMismatch(cached with { PersistentGroupCalls = Calls(4, 21) }, 2)
+            == StockRendererEventCacheCondition.SerializedCountMismatch
+            && StockRendererEventInventory.CacheMismatch(cached with { RuntimeCalls = Calls(6, 30) with { Count = 0 } }, 2)
+                == StockRendererEventCacheCondition.LogicalCountMismatch,
+            "Changed serialized count or contradictory logical count was accepted.");
         var roles = new[] { new StockRendererCachedListener(31, 41, 51, 61), new StockRendererCachedListener(32, 42, 52, 62) };
         var snapshot = new StockRendererEventInventory(80, "test", cached, roles);
         Check(snapshot.Same(snapshot with { Graph = cached with { ExecutingCalls = Calls(7, 31, 32) } }),

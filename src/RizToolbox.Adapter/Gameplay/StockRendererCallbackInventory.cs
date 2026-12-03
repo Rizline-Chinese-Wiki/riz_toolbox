@@ -24,21 +24,67 @@ internal enum StockRendererCallbackInventoryReason
 
 internal sealed class StockRendererCallbackInventoryMismatch : Exception
 {
-    internal StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason reason) => Reason = reason;
+    internal StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason reason,
+        StockRendererEventCacheMismatch? eventCache = null)
+    {
+        Reason = reason;
+        EventCache = eventCache;
+    }
     internal StockRendererCallbackInventoryReason Reason { get; }
+    internal StockRendererEventCacheMismatch? EventCache { get; }
 }
+
+internal enum StockRendererEventScope { Prefab, Instance }
+
+internal enum StockRendererEventCacheCondition
+{
+    LogicalCountMismatch,
+    SerializedCountMismatch,
+    RuntimeListenersPresent,
+    DirtyPersistentCacheNotEmpty,
+    MaterializedPersistentCountMismatch,
+    CleanExecutingCountMismatch,
+    CleanExecutingOrderMismatch,
+    PendingExecutingCountExceedsPersistent,
+    PendingExecutingNotPersistentPrefix
+}
+
+internal sealed record StockRendererEventCacheMismatch(StockRendererEventScope Scope, string Field,
+    StockRendererEventCacheCondition Condition, int Expected, int SerializedCount, int PersistentCount,
+    int RuntimeCount, int ExecutingCount, bool CallsDirty, bool NeedsUpdate);
 
 internal sealed record StockRendererCachedListener(long Invokable, long Delegate, long Receiver, long Method);
 
 internal sealed record StockRendererEventInventory(long Owner, string Field, NativeSingleEventGraph Graph,
     IReadOnlyList<StockRendererCachedListener> CachedListeners)
 {
-    internal static bool HasStockCacheShape(NativeSingleEventGraph graph, int expected)
-        => graph.PersistentGroupCalls.Count == expected && graph.RuntimeCalls.Count == 0 && graph.RuntimeCalls.Items.Count == 0
-            && graph.PersistentGroupCalls.Items.Count == expected && graph.PersistentCalls.Items.Count == graph.PersistentCalls.Count
-            && graph.ExecutingCalls.Items.Count == graph.ExecutingCalls.Count
-            && graph.ExecutingCalls.Items.SequenceEqual(graph.PersistentCalls.Items)
-            && (graph.PersistentCalls.Count == expected || graph.CallsDirty && graph.PersistentCalls.Count == 0);
+    internal static StockRendererEventCacheCondition? CacheMismatch(NativeSingleEventGraph graph, int expected)
+    {
+        var serialized = graph.PersistentGroupCalls;
+        var persistent = graph.PersistentCalls;
+        var runtime = graph.RuntimeCalls;
+        var executing = graph.ExecutingCalls;
+        if (serialized.Items.Count != serialized.Count || persistent.Items.Count != persistent.Count
+            || runtime.Items.Count != runtime.Count || executing.Items.Count != executing.Count)
+            return StockRendererEventCacheCondition.LogicalCountMismatch;
+        if (serialized.Count != expected) return StockRendererEventCacheCondition.SerializedCountMismatch;
+        if (runtime.Count != 0) return StockRendererEventCacheCondition.RuntimeListenersPresent;
+        if (graph.CallsDirty ? persistent.Count != 0 : persistent.Count != expected)
+            return graph.CallsDirty ? StockRendererEventCacheCondition.DirtyPersistentCacheNotEmpty
+                : StockRendererEventCacheCondition.MaterializedPersistentCountMismatch;
+        if (!graph.NeedsUpdate)
+        {
+            if (executing.Count != persistent.Count) return StockRendererEventCacheCondition.CleanExecutingCountMismatch;
+            return executing.Items.SequenceEqual(persistent.Items) ? null : StockRendererEventCacheCondition.CleanExecutingOrderMismatch;
+        }
+
+        // Unity may leave the previous executing list in place after appending
+        // persistent invokables. Only an exact stock prefix may carry over;
+        // every persistent leaf still undergoes its own receiver/method check.
+        if (executing.Count > persistent.Count) return StockRendererEventCacheCondition.PendingExecutingCountExceedsPersistent;
+        return executing.Items.SequenceEqual(persistent.Items.Take(executing.Count))
+            ? null : StockRendererEventCacheCondition.PendingExecutingNotPersistentPrefix;
+    }
 
     internal bool Same(StockRendererEventInventory other)
         => Owner == other.Owner && Field == other.Field
