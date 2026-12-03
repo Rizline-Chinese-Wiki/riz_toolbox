@@ -44,6 +44,14 @@ decltype(&RtPlaybackSourceReadReceipt) readReceipt;
 decltype(&RtPlaybackSourceReleaseReceipt) releaseReceipt;
 using ReadInitialization = int(__cdecl*)(void*, RizPlaybackInitializationInfoV2*);
 ReadInitialization readInitialization;
+decltype(&RtPlaybackSourceArmDestinationStartV1) armDestination;
+decltype(&RtPlaybackSourceReadDestinationStartV1) readDestination;
+decltype(&RtPlaybackSourceDisarmDestinationStartV1) disarmDestination;
+std::uint64_t destinationEpoch{}, destinationRegistration{};
+int destinationMethod{};
+Start* nestedDestination{};
+bool destinationMode{}, inspectDestinationDuringOriginal{}, throwDestination{}, rawDestination{};
+constexpr DWORD DestinationException = 0xE0042271;
 
 template<class T> T Symbol(const char* name) {
     const auto value = GetProcAddress(library, name); CHECK(value != nullptr); return reinterpret_cast<T>(value);
@@ -62,7 +70,31 @@ void Store(void* self, std::uint64_t bits, void* method) {
 }
 void __cdecl OriginalPlay(void* self, unsigned char value, void* method) { Store(self, value, method); }
 void __cdecl OriginalMusicPlayer(void* self, void* value, void* method) { Store(self, reinterpret_cast<std::uint64_t>(value), method); }
-unsigned char __cdecl OriginalStart(void* self, void* method) { Store(self, 0, method); return 0x80; }
+unsigned char CallDestination(Start* self, void* method) {
+    return reinterpret_cast<unsigned char(__cdecl*)(void*, void*)>(entries[2])(self, method);
+}
+unsigned char __cdecl OriginalStart(void* self, void* method) {
+    Store(self, 0, method);
+    if (!destinationMode || self == &start) return 0x80;
+    if (inspectDestinationDuringOriginal) {
+        inspectDestinationDuringOriginal = false;
+        RtPlaybackDestinationStartInfoV1 info{1, sizeof(info)};
+        CHECK(readDestination(owner, destinationEpoch, destinationRegistration, &info) == 1
+            && info.Count == 1 && info.Events[0].Outcome == RtDestinationStartPending && info.Events[0].ExitTick == 0);
+        CHECK(disarmDestination(owner, destinationEpoch, destinationRegistration) == 0);
+    }
+    if (nestedDestination) {
+        auto* child = nestedDestination;
+        nestedDestination = nullptr;
+        CallDestination(child, method);
+    }
+    if (throwDestination) RaiseException(DestinationException, 0, 0, nullptr);
+    if (rawDestination) return 0x80;
+    auto* value = static_cast<Start*>(self);
+    if (value->State == 0) { value->State = 1; return 1; }
+    value->State = -1;
+    return 0;
+}
 void __cdecl OriginalConstructor(void* self, void* source, void*) { static_cast<Player*>(self)->Source = static_cast<Audio*>(source); }
 void Observe(void*, const RtPlaybackSourceFrame* frame) {
     CHECK(frame && frame->Version == 4 && frame->Size == 168 && frame->Kind == kinds[roleIndex] && frame->Role == roles[roleIndex]);
@@ -92,11 +124,154 @@ bool Same(const RtPlaybackSourceInfo& a, const RtPlaybackSourceInfo& b) {
     return a.Entered == b.Entered && a.Exited == b.Exited && a.InFlight == b.InFlight && a.WriterSequence == b.WriterSequence
         && a.SourceSequence == b.SourceSequence && a.SchedulingSequence == b.SchedulingSequence && a.Faults == b.Faults && a.Flags == b.Flags;
 }
+RtPlaybackDestinationStartInfoV1 Destination() {
+    RtPlaybackDestinationStartInfoV1 info{1, sizeof(info)};
+    CHECK(readDestination(owner, destinationEpoch, destinationRegistration, &info) == 1);
+    CHECK(info.Version == 1 && info.Size == sizeof(info) && info.Slot == 3 && info.ThreadId == GetCurrentThreadId()
+        && info.OwnerEpoch == destinationEpoch && info.Registration == destinationRegistration && info.ArmedTick != 0);
+    return info;
+}
+void ArmDestination(Progress* candidate, Start* enumerator) {
+    CHECK(armDestination(owner, destinationEpoch, 3, &targets[3], &destinationMethod, candidate, enumerator, &destinationRegistration) == 1
+        && destinationRegistration != 0);
+}
+void DisarmDestination() {
+    CHECK(disarmDestination(owner, destinationEpoch, destinationRegistration) == 1);
+    RtPlaybackDestinationStartInfoV1 info{1, sizeof(info)};
+    CHECK(readDestination(owner, destinationEpoch, destinationRegistration, &info) == 0);
+    CHECK(disarmDestination(owner, destinationEpoch, destinationRegistration) == 0);
+}
+DWORD WINAPI DestinationWorker(void*) {
+    RtPlaybackDestinationStartInfoV1 info{1, sizeof(info)};
+    std::uint64_t registration = 9;
+    CHECK(armDestination(owner, destinationEpoch, 3, &targets[3], &destinationMethod, &foreign, nullptr, &registration) == 0 && !registration);
+    CHECK(readDestination(owner, destinationEpoch, destinationRegistration, &info) == 0);
+    CHECK(disarmDestination(owner, destinationEpoch, destinationRegistration) == 0);
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 1);
+    return 0;
+}
+bool RaisedOriginalDestinationException() {
+    __try { CallDestination(&foreignStart, &destinationMethod); }
+    __except (GetExceptionCode() == DestinationException ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return true; }
+    return false;
+}
+void VerifyDestinationObservation(void* progressReceipt) {
+    destinationMode = true;
+    armDestination = Symbol<decltype(armDestination)>("RtPlaybackSourceArmDestinationStartV1");
+    readDestination = Symbol<decltype(readDestination)>("RtPlaybackSourceReadDestinationStartV1");
+    disarmDestination = Symbol<decltype(disarmDestination)>("RtPlaybackSourceDisarmDestinationStartV1");
+    const auto initial = Health();
+    destinationEpoch = initial.OwnerEpoch;
+    decltype(destinationRegistration) rejected{};
+    CHECK(armDestination(owner, destinationEpoch + 1, 3, &targets[3], &destinationMethod, &foreign, nullptr, &rejected) == 0);
+    CHECK(armDestination(owner, destinationEpoch, 2, &targets[2], &destinationMethod, &foreign, nullptr, &rejected) == 0);
+    CHECK(armDestination(owner, destinationEpoch, 3, &targets[2], &destinationMethod, &foreign, nullptr, &rejected) == 0);
+    ArmDestination(&foreign, nullptr);
+    const auto firstRegistration = destinationRegistration;
+    CHECK(armDestination(owner, destinationEpoch, 3, &targets[3], &destinationMethod, &foreign, nullptr, &rejected) == 0);
+    CHECK(Destination().Count == 0 && Destination().Enumerator == 0);
+    Start differentClass{&foreignClass, nullptr, 0, 0, nullptr, &foreign};
+    CHECK(CallDestination(&differentClass, &destinationMethod) == 1 && Destination().Count == 0);
+    auto worker = CreateThread(nullptr, 0, DestinationWorker, nullptr, 0, nullptr); CHECK(worker);
+    CHECK(WaitForSingleObject(worker, 10000) == WAIT_OBJECT_0); CloseHandle(worker);
+    CHECK(foreignStart.State == 1 && Destination().Count == 0);
+    foreignStart.State = 0;
+    inspectDestinationDuringOriginal = true;
+    Progress unrelatedProgress{&progressClass, nullptr, {}, &foreignAudio, nullptr, &foreignPlayer};
+    Start unrelatedEnumerator{&startClass, nullptr, 0, 0, nullptr, &unrelatedProgress};
+    nestedDestination = &unrelatedEnumerator;
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 1);
+    auto sample = Destination();
+    CHECK(sample.Status == RtDestinationStartWatching && sample.Count == 1 && !sample.EnumeratorPinned
+        && sample.Progress == reinterpret_cast<std::uint64_t>(&foreign) && sample.Enumerator == reinterpret_cast<std::uint64_t>(&foreignStart));
+    CHECK(sample.Events[0].State == 0 && sample.Events[0].Outcome == RtDestinationStartReturned && sample.Events[0].RawAl == 1
+        && sample.ArmedTick <= sample.Events[0].BeforeTick && sample.Events[0].BeforeTick <= sample.Events[0].ExitTick);
+    CHECK(CallDestination(&foreignStart, nullptr) == 0);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartComplete && sample.Count == 2 && sample.Reason == RtDestinationStartNoReason);
+    CHECK(sample.Events[1].State == 1 && sample.Events[1].Outcome == RtDestinationStartReturned && sample.Events[1].RawAl == 0
+        && sample.Events[0].ExitTick <= sample.Events[1].BeforeTick && sample.Events[1].BeforeTick <= sample.Events[1].ExitTick);
+    DisarmDestination();
+
+    foreignStart.State = 1;
+    ArmDestination(&foreign, &foreignStart);
+    CHECK(destinationRegistration > firstRegistration && disarmDestination(owner, destinationEpoch, firstRegistration) == 0);
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 0);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartComplete && sample.Count == 1 && sample.EnumeratorPinned
+        && sample.Events[0].State == 1 && sample.Events[0].Outcome == RtDestinationStartReturned && sample.Events[0].RawAl == 0);
+    DisarmDestination();
+
+    foreignStart.State = 0;
+    ArmDestination(&foreign, &foreignStart);
+    CHECK(CallDestination(&foreignStart, &foreignClass) == 1);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartInvalid && sample.Count == 0 && sample.Reason == RtDestinationStartIdentity);
+    DisarmDestination();
+
+    foreignStart.State = 0;
+    ArmDestination(&foreign, nullptr);
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 1);
+    Start differentEnumerator{&startClass, nullptr, 1, 0, nullptr, &foreign};
+    CHECK(CallDestination(&differentEnumerator, &destinationMethod) == 0);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartInvalid && sample.Count == 1 && sample.Reason == RtDestinationStartIdentity);
+    DisarmDestination();
+
+    foreignStart.State = 0;
+    ArmDestination(&foreign, &foreignStart);
+    nestedDestination = &foreignStart;
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 0);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartInvalid && sample.Count == 1 && sample.Reason == RtDestinationStartReentry
+        && sample.Events[0].State == 0 && sample.Events[0].Outcome == RtDestinationStartReturned && sample.Events[0].RawAl == 0);
+    DisarmDestination();
+
+    foreignStart.State = 0;
+    ArmDestination(&foreign, &foreignStart);
+    throwDestination = true;
+    CHECK(RaisedOriginalDestinationException());
+    throwDestination = false;
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartInvalid && sample.Count == 1 && sample.Reason == RtDestinationStartException
+        && sample.Events[0].Outcome == RtDestinationStartAbnormal && sample.Events[0].ExitTick >= sample.Events[0].BeforeTick);
+    DisarmDestination();
+
+    ArmDestination(&foreign, &foreignStart);
+    rawDestination = true;
+    CHECK(CallDestination(&foreignStart, &destinationMethod) == 0x80);
+    rawDestination = false;
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartComplete && sample.Count == 1 && sample.Events[0].RawAl == 0x80);
+    DisarmDestination();
+
+    // A stored address is never read by the bookkeeping exports.
+    const auto inaccessible = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_NOACCESS);
+    CHECK(inaccessible);
+    ArmDestination(static_cast<Progress*>(inaccessible), static_cast<Start*>(inaccessible));
+    CHECK(Destination().Count == 0);
+    DisarmDestination();
+    CHECK(VirtualFree(inaccessible, 0, MEM_RELEASE));
+    CHECK(Same(initial, Health()) && observed == 0 && returns == 0 && originalCalls == 13);
+    RizPlaybackInitializationInfoV2 initialization{2, sizeof(initialization)};
+    CHECK(readInitialization(owner, &initialization) == 1 && initialization.blocked == 0 && initialization.phase == 0);
+    RtPlaybackProgressWatchInfoV1 prior{1, sizeof(prior)};
+    const auto readProgress = Symbol<decltype(&RtPlaybackSourceReadProgressWatch)>("RtPlaybackSourceReadProgressWatch");
+    CHECK(readProgress(owner, progressReceipt, &prior) == 1 && prior.Active && prior.Phase == 2
+        && prior.Progress == reinterpret_cast<std::uint64_t>(&progress));
+
+    ArmDestination(&foreign, nullptr);
+    CHECK(Symbol<decltype(&RtPlaybackSourceSetArmed)>("RtPlaybackSourceSetArmed")(owner, destinationEpoch, 0) == 1);
+    sample = Destination();
+    CHECK(sample.Status == RtDestinationStartInvalid && sample.Count == 0 && sample.Reason == RtDestinationStartOwnerUnavailable);
+    DisarmDestination();
+}
 }
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
     library = LoadLibraryA(argv[1]); if (!library) return 3;
-    const bool hostOnly = std::strcmp(argv[2], "host-foreign") == 0;
+    const bool destination = std::strcmp(argv[2], "destination-start") == 0;
+    const bool hostOnly = destination || std::strcmp(argv[2], "host-foreign") == 0;
     const bool predecessor = std::strcmp(argv[2], "host-transfer-foreign") == 0;
     const bool classChanged = std::strncmp(argv[2], "class-", 6) == 0;
     const bool pending = std::strncmp(argv[2], "pending-", 8) == 0;
@@ -133,6 +308,12 @@ int main(int argc, char** argv) {
         if (!pending) CHECK(Symbol<decltype(&RtPlaybackSourceActivateInitialPlayerWatch)>("RtPlaybackSourceActivateInitialPlayerWatch")(owner, watch) == 1);
     }
     const auto initial = Health();
+    if (destination) {
+        VerifyDestinationObservation(progressReceipt);
+        std::printf("{\"kind\":\"owned-progress-destination-start\",\"passed\":%s,\"checks\":%ld,\"failures\":%ld,\"gameExecuted\":false}\n",
+            failures == 0 ? "true" : "false", checks, failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (current) {
         if (classChanged) { if (roleIndex == 2) start.Class = &foreignClass; else progress.Class = &foreignClass; }
         currentWorker = std::strncmp(argv[2], "worker-", 7) == 0;

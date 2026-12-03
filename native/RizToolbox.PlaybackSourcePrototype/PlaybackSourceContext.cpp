@@ -62,6 +62,11 @@ struct Owner {
     ProgressWatch* ProgressWatchValue; ProgressWatch* PendingProgressWatch; ProgressWatch* ProgressWatchRecords;
     void* WatchProgressClass; void* WatchStartClass;
     std::uint64_t ProgressWatchOrdinal;
+    RtPlaybackDestinationStartInfoV1 DestinationStart;
+    std::uint64_t DestinationStartOrdinal;
+    void* DestinationStartMethod;
+    volatile LONG DestinationStartActive;
+    bool DestinationStartInCall;
     ProgressResourceTicket* ResourceTickets;
     std::uint64_t ResourceStateOrdinal, ResourceTicketOrdinal;
     bool ResourceEnabled;
@@ -571,6 +576,87 @@ __declspec(noinline) auto ForwardIgnored(Original original, Args... args) -> dec
     __finally { currentScope = previous; currentWriter = previousWriter; }
 }
 
+std::uint64_t DestinationStartTick() {
+    LARGE_INTEGER tick{};
+    QueryPerformanceCounter(&tick);
+    return static_cast<std::uint64_t>(tick.QuadPart);
+}
+bool DestinationStartOwnerAvailable(const Owner* owner) {
+    return !(owner->Flags & (RtSourceUnknown | RtSourceWithdrawn)) && !owner->Faults;
+}
+void InvalidateDestinationStartLocked(Owner* owner, RtPlaybackDestinationStartReason reason) {
+    auto& watch = owner->DestinationStart;
+    if (watch.Status != RtDestinationStartWatching) return;
+    watch.Status = RtDestinationStartInvalid; watch.Reason = reason;
+    InterlockedExchange(&owner->DestinationStartActive, 0);
+}
+bool DestinationStartBeforeLocked(Owner* owner, void* self, void* method) {
+    auto& watch = owner->DestinationStart;
+    const auto address = reinterpret_cast<std::uint64_t>(self);
+    const bool knownEnumerator = watch.Enumerator == address;
+    bool candidate = knownEnumerator;
+    __try {
+        // Inspect only the actual MoveNext receiver. The Progress class read is
+        // through its exact captured parent field while that receiver is live.
+        if (*static_cast<void* const*>(self) != owner->WatchStartClass) {
+            if (knownEnumerator) InvalidateDestinationStartLocked(owner, RtDestinationStartIdentity);
+            return false;
+        }
+        const auto bytes = static_cast<const unsigned char*>(self);
+        const auto progress = *reinterpret_cast<void* const*>(bytes + 0x20);
+        if (reinterpret_cast<std::uint64_t>(progress) != watch.Progress) {
+            if (knownEnumerator) InvalidateDestinationStartLocked(owner, RtDestinationStartIdentity);
+            return false;
+        }
+        candidate = true;
+        if ((watch.Enumerator && !knownEnumerator) || (method && method != owner->DestinationStartMethod)
+            || *static_cast<void* const*>(progress) != owner->WatchProgressClass) {
+            InvalidateDestinationStartLocked(owner, RtDestinationStartIdentity);
+            return false;
+        }
+        if (owner->DestinationStartInCall) {
+            InvalidateDestinationStartLocked(owner, RtDestinationStartReentry);
+            return false;
+        }
+        const auto state = *reinterpret_cast<const std::int32_t*>(bytes + 0x10);
+        watch.Enumerator = address;
+        watch.Events[watch.Count++] = {DestinationStartTick(), 0, state, RtDestinationStartPending, 0, 0};
+        owner->DestinationStartInCall = true;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (candidate) InvalidateDestinationStartLocked(owner, RtDestinationStartIdentity);
+        return false;
+    }
+}
+std::uint64_t BeginDestinationStart(Slot* slot, void* self, void* method) {
+    auto* owner = slot->OwnerValue;
+    if (!self || InterlockedCompareExchange(&owner->DestinationStartActive, 0, 0) == 0 || GetCurrentThreadId() != owner->Thread) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    const auto& watch = owner->DestinationStart;
+    if (!DestinationStartOwnerAvailable(owner)) InvalidateDestinationStartLocked(owner, RtDestinationStartOwnerUnavailable);
+    const auto registration = watch.Status == RtDestinationStartWatching && watch.Slot == slot->Number
+        && DestinationStartBeforeLocked(owner, self, method) ? watch.Registration : 0;
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return registration;
+}
+void EndDestinationStart(Owner* owner, std::uint64_t registration, std::uint8_t raw, bool abnormal) {
+    AcquireSRWLockExclusive(&owner->Lock);
+    auto& watch = owner->DestinationStart;
+    if (watch.Registration == registration && owner->DestinationStartInCall) {
+        auto& observed = watch.Events[watch.Count - 1];
+        observed.ExitTick = DestinationStartTick();
+        observed.Outcome = abnormal ? RtDestinationStartAbnormal : RtDestinationStartReturned;
+        observed.RawAl = abnormal ? 0u : raw;
+        owner->DestinationStartInCall = false;
+        if (abnormal) InvalidateDestinationStartLocked(owner, RtDestinationStartException);
+        else if (!DestinationStartOwnerAvailable(owner)) InvalidateDestinationStartLocked(owner, RtDestinationStartOwnerUnavailable);
+        if (watch.Status == RtDestinationStartWatching && (watch.Count == 2 || observed.State != 0 || raw != 1)) {
+            watch.Status = RtDestinationStartComplete;
+            InterlockedExchange(&owner->DestinationStartActive, 0);
+        }
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+}
 std::uintptr_t NotifyProgressPlayObserver(Slot* slot, void* self, std::uint32_t value, void* method, void* caller,
     std::uint64_t sequence, std::uintptr_t token, bool returned) {
     const auto& observer = slot->PlayObserver;
@@ -766,17 +852,33 @@ template<unsigned N> __declspec(noinline) void __cdecl EntryUInt64_1(void* self,
 template<unsigned N> __declspec(noinline) std::uint8_t __cdecl EntryBooleanReturn0(void* self, void* method) {
     Scope scope{}; auto* slot = &slots[N]; auto* caller = _ReturnAddress();
     if (!Enter(slot, &scope, self, method, caller, 0)) {
-        if (slot->Role == RtSourceProgressStartMoveNext && InterlockedCompareExchange(&slot->Configured, 0, 0) == 1)
-            return ForwardIgnored(reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original), self, method);
-        return 0;
+        if (slot->Role != RtSourceProgressStartMoveNext || InterlockedCompareExchange(&slot->Configured, 0, 0) != 1) return 0;
+        const auto original = reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original);
+        const auto registration = BeginDestinationStart(slot, self, method);
+        // The foreign path keeps its original TLS masking and native unwind.
+        if (!registration) return ForwardIgnored(original, self, method);
+        std::uint8_t raw = 0;
+        __try { raw = ForwardIgnored(original, self, method); }
+        __finally { EndDestinationStart(slot->OwnerValue, registration, raw, AbnormalTermination() != FALSE); }
+        return raw;
     }
     std::uint8_t raw = 0;
+    std::uint64_t registration = 0;
     __try {
         Notify(&scope, RtSourceBefore);
+        registration = BeginDestinationStart(slot, self, method);
         raw = reinterpret_cast<std::uint8_t(__cdecl*)(void*, void*)>(slot->Original)(self, method);
+        if (registration) {
+            const auto completed = registration;
+            registration = 0;
+            EndDestinationStart(slot->OwnerValue, completed, raw, false);
+        }
         scope.Frame.RawReturnByte = raw; scope.Frame.ReturnPresent = 1;
         Notify(&scope, RtSourceOriginalReturned);
-    } __finally { Exit(&scope, AbnormalTermination() != FALSE); }
+    } __finally {
+        if (registration) EndDestinationStart(slot->OwnerValue, registration, raw, true);
+        Exit(&scope, AbnormalTermination() != FALSE);
+    }
     return raw;
 }
 #define RT_SOURCE_ENTRIES(T) reinterpret_cast<void*>(&T<0>),reinterpret_cast<void*>(&T<1>),reinterpret_cast<void*>(&T<2>),reinterpret_cast<void*>(&T<3>),reinterpret_cast<void*>(&T<4>),reinterpret_cast<void*>(&T<5>),reinterpret_cast<void*>(&T<6>),reinterpret_cast<void*>(&T<7>),reinterpret_cast<void*>(&T<8>),reinterpret_cast<void*>(&T<9>),reinterpret_cast<void*>(&T<10>),reinterpret_cast<void*>(&T<11>),reinterpret_cast<void*>(&T<12>),reinterpret_cast<void*>(&T<13>),reinterpret_cast<void*>(&T<14>),reinterpret_cast<void*>(&T<15>),reinterpret_cast<void*>(&T<16>),reinterpret_cast<void*>(&T<17>),reinterpret_cast<void*>(&T<18>),reinterpret_cast<void*>(&T<19>),reinterpret_cast<void*>(&T<20>),reinterpret_cast<void*>(&T<21>),reinterpret_cast<void*>(&T<22>),reinterpret_cast<void*>(&T<23>),reinterpret_cast<void*>(&T<24>),reinterpret_cast<void*>(&T<25>),reinterpret_cast<void*>(&T<26>),reinterpret_cast<void*>(&T<27>),reinterpret_cast<void*>(&T<28>),reinterpret_cast<void*>(&T<29>),reinterpret_cast<void*>(&T<30>),reinterpret_cast<void*>(&T<31>)
@@ -940,6 +1042,61 @@ int __cdecl RtPlaybackSourceSetArmed(void* raw, std::uint64_t epoch, int armed) 
         if (success) { owner->WasArmed = true; owner->Flags = RtSourceArmed; }
     } else if (success) owner->Flags = (owner->Flags & ~RtSourceArmed) | RtSourceWithdrawn;
     ReleaseSRWLockExclusive(&owner->Lock); return success ? 1 : 0;
+}
+int __cdecl RtPlaybackSourceArmDestinationStartV1(void* raw, std::uint64_t epoch, std::uint32_t number,
+    void* target, void* expectedMethod, void* rootedProgress, void* rootedEnumeratorOrNull, std::uint64_t* registration) {
+    if (!registration) return 0;
+    *registration = 0;
+    auto* owner = FindOwner(raw);
+    if (!owner || owner->Thread != GetCurrentThreadId() || number >= SlotCount || !target || !expectedMethod || !rootedProgress)
+        return 0;
+    const auto& slot = slots[number];
+    AcquireSRWLockExclusive(&owner->Lock);
+    const bool valid = owner->Epoch == epoch && owner->WatchProgressClass && owner->WatchStartClass
+        && DestinationStartOwnerAvailable(owner) && !owner->DestinationStart.Registration
+        && owner->DestinationStartOrdinal != UINT64_MAX
+        && InterlockedCompareExchange(&slots[number].Configured, 0, 0) == 1 && slot.OwnerValue == owner
+        && slot.Kind == RtSourceBooleanReturn0 && slot.Role == RtSourceProgressStartMoveNext && slot.Target == target;
+    if (valid) {
+        auto& watch = owner->DestinationStart;
+        watch = {1, sizeof(watch), RtDestinationStartWatching, 0, number, owner->Thread,
+            rootedEnumeratorOrNull ? 1u : 0u, RtDestinationStartNoReason, epoch, ++owner->DestinationStartOrdinal,
+            reinterpret_cast<std::uint64_t>(rootedProgress), reinterpret_cast<std::uint64_t>(rootedEnumeratorOrNull),
+            DestinationStartTick(), {}};
+        owner->DestinationStartMethod = expectedMethod;
+        *registration = watch.Registration;
+        InterlockedExchange(&owner->DestinationStartActive, 1);
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return valid ? 1 : 0;
+}
+int __cdecl RtPlaybackSourceReadDestinationStartV1(void* raw, std::uint64_t epoch,
+    std::uint64_t registration, RtPlaybackDestinationStartInfoV1* output) {
+    auto* owner = FindOwner(raw);
+    if (!owner || owner->Thread != GetCurrentThreadId() || !registration || !output
+        || output->Version != 1 || output->Size != sizeof(*output)) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    const auto& watch = owner->DestinationStart;
+    const bool valid = owner->Epoch == epoch && watch.Registration == registration;
+    if (valid) {
+        if (!DestinationStartOwnerAvailable(owner)) InvalidateDestinationStartLocked(owner, RtDestinationStartOwnerUnavailable);
+        *output = watch;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return valid ? 1 : 0;
+}
+int __cdecl RtPlaybackSourceDisarmDestinationStartV1(void* raw, std::uint64_t epoch, std::uint64_t registration) {
+    auto* owner = FindOwner(raw);
+    if (!owner || owner->Thread != GetCurrentThreadId() || !registration) return 0;
+    AcquireSRWLockExclusive(&owner->Lock);
+    const bool valid = owner->Epoch == epoch && owner->DestinationStart.Registration == registration && !owner->DestinationStartInCall;
+    if (valid) {
+        InterlockedExchange(&owner->DestinationStartActive, 0);
+        owner->DestinationStart = {};
+        owner->DestinationStartMethod = nullptr;
+    }
+    ReleaseSRWLockExclusive(&owner->Lock);
+    return valid ? 1 : 0;
 }
 int __cdecl RtPlaybackSourceMarkFault(void* raw, std::uint64_t epoch) {
     auto* owner = FindOwner(raw); if (!owner) return 0;
