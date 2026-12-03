@@ -22,6 +22,19 @@ internal static partial class NativeSeekHoldGeometryChecks
             Check(Calls.Read(f.Native) == calls, "A failed once-only sequence entered exports again.");
         }
     }
+    private static void TerminalSegment()
+    {
+        using var f = new Fixture(configure: n => n.TargetSet(n.GeometryLineFor(0), "endLineInformation", IntPtr.Zero));
+        var p = f.Prepare(Empty());
+        Check(p.GetJournal().Baseline!.Notes.Count > 0 && f.Native.GeometryCalls.Count == 0,
+            "A terminal line segment did not capture its Hold geometry without writes.");
+        var line = f.Native.GeometryLineFor(0);
+        f.Native.TargetSet(line, "endLineInformation", line);
+        try { ExpectFailure(p.Execute); }
+        finally { f.Native.TargetSet(line, "endLineInformation", IntPtr.Zero); }
+        Check(p.AttemptedCommands == 0 && f.Native.GeometryCalls.Count == 0,
+            "A newly linked end line escaped the prepared source identity check.");
+    }
     private static void SourceChanges()
     {
         using (var f = new Fixture())

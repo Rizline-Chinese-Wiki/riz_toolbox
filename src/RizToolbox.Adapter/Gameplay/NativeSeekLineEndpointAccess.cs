@@ -32,6 +32,7 @@ internal sealed class SeekLineEndpointObservationConflict : InvalidOperationExce
 internal interface IRetainedSeekLineEndpointAccess
 {
     void BindWriterProfile(ISeekCanvasPositionNativeProfile profile);
+    T WithVerifiedEndpointRead<T>(Func<T> read);
     SeekLineEndpointObserved ReadEndpoint(long transform);
     long ReadParent(long transform);
     NativeVector3 ReadWorld(long transform);

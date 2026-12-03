@@ -167,7 +167,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
         _entered.Capacity = checked(_unique.Length * 2);
     }
 
-    private SeekLineEndpointObserved[] ReadOnce(IRetainedSeekLineEndpointAccess access)
+    private SeekLineEndpointObserved[] ReadOnce(IRetainedSeekLineEndpointAccess access) => access.WithVerifiedEndpointRead(() =>
     {
         Local(); var result = new SeekLineEndpointObserved[_unique.Length];
         for (var i = 0; i < result.Length; ++i)
@@ -181,7 +181,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
             }
         }
         return result;
-    }
+    });
 
     private SeekLineEndpointObserved[] Read(IRetainedSeekLineEndpointAccess access)
     {
@@ -199,7 +199,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
         }
     }
 
-    private Dictionary<long, long> ReadGraphOnce(IRetainedSeekLineEndpointAccess access)
+    private Dictionary<long, long> ReadGraphOnce(IRetainedSeekLineEndpointAccess access) => access.WithVerifiedEndpointRead(() =>
     {
         Local();
         var pending = new SortedSet<long>(_unique.Select(row => row.Transform)
@@ -217,7 +217,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
         }
         CheckGraphCycles(graph);
         return graph;
-    }
+    });
 
     private Dictionary<long, long> ReadGraph(IRetainedSeekLineEndpointAccess access)
     {
@@ -447,7 +447,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
         return actual;
     }
 
-    private SeekLineEndpointWorldObserved[] ReadAppliedWorldOnce(IRetainedSeekLineEndpointAccess access)
+    private SeekLineEndpointWorldObserved[] ReadAppliedWorldOnce(IRetainedSeekLineEndpointAccess access) => access.WithVerifiedEndpointRead(() =>
     {
         Local(); var result = new SeekLineEndpointWorldObserved[_unique.Length];
         for (var i = 0; i < result.Length; ++i)
@@ -479,7 +479,7 @@ internal sealed partial class NativeSeekLineEndpointCommands : IDisposable
             result[i] = new(target.Transform, endpoint.Parent, endpoint.Local, world);
         }
         Local(); return result;
-    }
+    });
 
     /// <summary>Owns two fresh actual parent/local/world tuple observations
     /// after this same writer has applied all selected endpoint values. The

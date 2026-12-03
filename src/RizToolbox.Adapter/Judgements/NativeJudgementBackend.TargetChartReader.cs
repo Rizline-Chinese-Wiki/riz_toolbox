@@ -32,7 +32,9 @@ internal sealed partial class NativeJudgementBackend
                 _owner._api.PublishExactReferenceField(receiver, field, token =>
                 {
                     if (published) throw new InvalidOperationException("A target reference was published twice.");
-                    published = true; value = TargetAdopt(token);
+                    published = true;
+                    if (token == IntPtr.Zero) throw new InvalidDataException($"Required target-state field '{name}' ({type}) is absent.");
+                    value = TargetAdopt(token);
                 }); return 0;
             });
             if (!published || value is null || Native(() => _owner._api.ObjectClass(Target(value))) != field.FieldClass)
@@ -58,7 +60,9 @@ internal sealed partial class NativeJudgementBackend
                 _owner._api.InvokeReferenceWithPublication(method, Target(list), token =>
                 {
                     if (published) throw new InvalidOperationException("A target List item published twice.");
-                    published = true; result = TargetAdopt(token);
+                    published = true;
+                    if (token == IntPtr.Zero) throw new InvalidDataException($"Required target-state List item at index {index} is absent.");
+                    result = TargetAdopt(token);
                 }, argument); return 0;
             });
             if (!published || result is null || Native(() => _owner._api.ObjectClass(Target(result))) != exactClass)

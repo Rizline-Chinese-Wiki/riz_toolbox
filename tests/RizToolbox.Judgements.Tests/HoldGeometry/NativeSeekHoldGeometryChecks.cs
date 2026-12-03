@@ -20,6 +20,7 @@ internal static partial class NativeSeekHoldGeometryChecks
         ("Hold geometry shared transforms preserve one actual identity and conditional commands", Aliases),
         ("Hold geometry rereads actual local coordinates after world-preserving reparent", ReparentReadback),
         ("Hold geometry native before after and callback partial failures retain immutable effects", NativeFaults),
+        ("Hold geometry captures terminal segments without an end-line link", TerminalSegment),
         ("Hold geometry external source and parent changes deny later commands", SourceChanges),
         ("Hold geometry immutable journals retain independent complete snapshots", ImmutableJournal),
         ("Hold geometry exact Single array reader preserves NaN payloads and signed zero", SingleArrays),

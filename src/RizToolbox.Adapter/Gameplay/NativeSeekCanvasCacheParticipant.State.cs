@@ -6,9 +6,10 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
         => left.Ordinal == right.Ordinal && left.Kind == right.Kind && left.Owner == right.Owner
             && left.Index == right.Index && left.TargetBits == right.TargetBits;
 
-    private SeekCanvasCacheSlot[] CopySlots()
+    private SeekCanvasCacheSlot[] CopySlots(bool verifySource = true)
     {
-        VerifySource(); var raw = _access.Slots; Local();
+        if (verifySource) VerifySource();
+        var raw = _access.Slots; Local();
         if (raw is null) throw new InvalidDataException("The complete actual Canvas cache slots are required.");
         var count = raw.Count; Local();
         if (count < 2 || count > MaximumSlots || (count - 2) % 3 != 0)
@@ -71,9 +72,9 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
         _enteredOrdinals.Capacity = _uniqueSlots.Length;
     }
 
-    private void VerifySlots()
+    private void VerifySlots(bool verifySource = true)
     {
-        var actual = CopySlots();
+        var actual = CopySlots(verifySource);
         if (actual.Length != _slots.Length)
         {
             if (_prepared) MarkUnrecognized();
@@ -113,7 +114,10 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
 
     private int[] Read()
     {
-        VerifySlots(); VerifySource(); var raw = _access.ReadSnapshot(); Local();
+        var verifySource = !_access.ProvidesGuardedManagedSnapshot;
+        VerifySlots(verifySource);
+        if (verifySource) VerifySource();
+        var raw = _access.ReadSnapshot(); Local();
         if (raw is null) throw new InvalidDataException("A complete actual Canvas cache raw-bit snapshot is required.");
         var count = raw.Count; Local();
         if (count < 2 || count > MaximumSlots || count != _slots.Length)
@@ -122,14 +126,14 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
         for (var ordinal = 0; ordinal < count; ++ordinal) { Local(); values[ordinal] = raw[ordinal]; Local(); }
         var finalCount = raw.Count; Local();
         if (finalCount != count) throw new InvalidOperationException("The complete actual Canvas cache snapshot changed during copying.");
-        VerifySource();
+        if (verifySource) VerifySource();
         for (var ordinal = 0; ordinal < count; ++ordinal)
             if (values[ordinal] != values[_firstOrdinals[ordinal]])
             {
                 if (_prepared) MarkUnrecognized();
                 throw new InvalidOperationException("Aliases of the same actual Canvas cache storage have inconsistent observed raw bits.");
             }
-        VerifySlots(); return values;
+        VerifySlots(verifySource); return values;
     }
 
     private int ReadSelected(int ordinal)

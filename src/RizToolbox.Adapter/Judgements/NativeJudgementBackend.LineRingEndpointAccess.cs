@@ -15,7 +15,7 @@ internal sealed partial class NativeJudgementBackend
             {
                 private ISeekCanvasPositionNativeProfile? _endpointProfile;
                 private NativeMetadataMethod? _endpointGet, _endpointSet, _endpointParent;
-                private bool _endpointFinalAdmission;
+                private bool _endpointFinalAdmission, _endpointReadInProgress;
 
                 public void BindWriterProfile(ISeekCanvasPositionNativeProfile profile)
                 {
@@ -48,14 +48,29 @@ internal sealed partial class NativeJudgementBackend
                     if (initial) { _endpointGet = get; _endpointSet = set; _endpointParent = parent; }
                 }
 
+                // A complete read pass shares the full source checks. Individual
+                // Transform reads still verify the local lease, rooted receiver,
+                // and exact getter ABI at their native boundaries.
+                public T WithVerifiedEndpointRead<T>(Func<T> read)
+                {
+                    VerifyLocal(); ArgumentNullException.ThrowIfNull(read);
+                    if (_endpointReadInProgress)
+                        throw new InvalidOperationException("Endpoint observation cannot synchronously reenter.");
+                    if (!_endpointFinalAdmission) VerifySource();
+                    _endpointReadInProgress = true;
+                    T result;
+                    try { result = read(); }
+                    finally { _endpointReadInProgress = false; }
+                    if (!_endpointFinalAdmission) VerifySource();
+                    VerifyLocal(); return result;
+                }
+
                 public SeekLineEndpointObserved ReadEndpoint(long transform)
                 {
                     VerifyWriterProfile();
-                    // Final setter revalidation already holds NoteView's native
-                    // dispatch gate; do not open a nested source verification.
-                    // The outer capture operation checks the full source before
-                    // and after this native sequence, preserving all effects.
-                    if (!_endpointFinalAdmission) VerifySource();
+                    // Final setter revalidation already holds the native
+                    // dispatch gate and runs under the setter's source checks.
+                    if (!_endpointReadInProgress && !_endpointFinalAdmission) VerifySource();
                     var root = Root(transform); VerifyTransform(root);
                     var parent = Address(TransformReference("get_parent", root, required: false));
                     var local = TransformValue<NativeVector3>("get_localPosition", root);
@@ -70,7 +85,7 @@ internal sealed partial class NativeJudgementBackend
                 public long ReadParent(long transform)
                 {
                     VerifyWriterProfile();
-                    if (!_endpointFinalAdmission) VerifySource();
+                    if (!_endpointReadInProgress && !_endpointFinalAdmission) VerifySource();
                     var root = Root(transform); VerifyTransform(root);
                     var first = Address(TransformReference("get_parent", root, required: false));
                     var second = Address(TransformReference("get_parent", root, required: false));
@@ -83,7 +98,7 @@ internal sealed partial class NativeJudgementBackend
                 public NativeVector3 ReadWorld(long transform)
                 {
                     VerifyWriterProfile();
-                    if (!_endpointFinalAdmission) VerifySource();
+                    if (!_endpointReadInProgress && !_endpointFinalAdmission) VerifySource();
                     var root = Root(transform); VerifyTransform(root);
                     // This is the source reader's already pinned get_position
                     // on the actual rooted Transform, after endpoint writes.
@@ -97,6 +112,8 @@ internal sealed partial class NativeJudgementBackend
                     NativeVector3 value, Action verifyExpectedVector, Action beforeDispatch)
                 {
                     ArgumentNullException.ThrowIfNull(beforeDispatch); ArgumentNullException.ThrowIfNull(verifyExpectedVector);
+                    if (_endpointReadInProgress)
+                        throw new InvalidOperationException("Endpoint writes require a separate verified dispatch.");
                     VerifyWriterProfile(); VerifySource();
                     var current = ReadEndpoint(transform);
                     if (current.Parent != expectedParent || !SameVector(current.Local, expected))
@@ -129,6 +146,8 @@ internal sealed partial class NativeJudgementBackend
                     long parent, Action verifyExpectedVector, Action beforeDispatch)
                 {
                     ArgumentNullException.ThrowIfNull(beforeDispatch); ArgumentNullException.ThrowIfNull(verifyExpectedVector);
+                    if (_endpointReadInProgress)
+                        throw new InvalidOperationException("Endpoint writes require a separate verified dispatch.");
                     VerifyWriterProfile(); VerifySource();
                     var current = ReadEndpoint(transform);
                     if (current.Parent != expectedParent || !SameVector(current.Local, expectedLocal))
