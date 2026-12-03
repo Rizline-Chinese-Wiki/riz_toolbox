@@ -201,7 +201,7 @@ internal static partial class SeekRendererState
             available = RemoveFirst(available);
             _pools[pool.Reference] = pool with { Available = available, ChildCount = checked(pool.ChildCount - 1) };
             _children[child.Reference] = child with { ParentPool = pool.Reference };
-            _transforms[child.Transform] = Canonical(child.Transform, plan.TargetParent, true);
+            _transforms[child.Transform] = CanonicalChildTransform(child.Transform, plan.TargetParent, visible: true);
             Plans[plan.Reference] = plan with { Child = child.Reference, Active = true };
         }
         internal void Disappear(SeekRendererPlanState plan)
@@ -214,14 +214,12 @@ internal static partial class SeekRendererState
             }
             else
             {
-                _transforms[child.Transform] = Canonical(child.Transform, pool.Transform, false);
+                _transforms[child.Transform] = CanonicalChildTransform(child.Transform, pool.Transform, visible: false);
                 _pools[pool.Reference] = pool with { Available = Append(pool, pool.Available, child.Reference),
                     ChildCount = checked(pool.ChildCount + 1) };
             }
             Plans[plan.Reference] = plan with { Active = false };
         }
-        private static SeekRendererTransformState Canonical(long transform, long parent, bool visible)
-            => new(transform, parent, new(0, 0, 0), new(0, 0, 0, 1), visible ? new(1, 1, 1) : new(0, 0, 0));
         private SeekRendererPoolListState Append(SeekRendererPoolState pool, SeekRendererPoolListState list, long child)
         {
             var slots = list.CapacitySlots.ToArray(); var backing = list.Backing;

@@ -72,28 +72,46 @@ internal static partial class NativeSeekRendererCommandsChecks
         {
             var field = dirty ? "_dirtyChildList" : "_childList";
             var kind = dirty ? "dirty" : "available";
-            var slot = dirty ? 0 : 1;
-            using var f = new Fixture(FakeNative.RendererShape.Active, 2, n =>
+            var slot = dirty ? 0 : 35;
+            using var f = new Fixture(FakeNative.RendererShape.Active, dirty ? 2 : 38, n =>
             {
-                var child = n.RendererReference(n.RendererPlans[0], "poolChild");
-                var list = n.RendererReference(n.RendererPools[0], field);
+                var plan = n.RendererPlans[0];
+                var child = n.RendererReference(plan, "poolChild");
+                var pool = n.RendererPools[0];
+                var list = n.RendererReference(pool, field);
+                n.RendererSet(plan, "poolIndex", 1);
                 if (dirty)
                 {
                     n.RendererSet(child, "dirty", true);
                     n.RendererReplaceBacking(list, 1);
                     n.RendererSet(list, "_size", 1);
                 }
+                else
+                {
+                    n.RendererSet(list, "_version", 48);
+                    n.RendererSetTrs(n.RendererChildTransform(child),
+                        new(n.RendererChildTransform(pool), new(0, 0, 0), new(0, 0, 0, 1), new(0, 0, 0)));
+                }
                 n.RendererSetSlot(n.RendererReference(list, "_items"), slot, child);
             });
-            var failure = Expect<InvalidDataException>(() => f.Prepare());
+            var failure = Expect<InvalidDataException>(() => f.Prepare(f.All(SeekRendererCommandKind.Disappear)));
             var pool = f.Native.RendererPools[0];
             var list = f.Native.RendererList(f.Native.RendererReference(pool, field));
+            var poolTransform = f.Native.RendererChildTransform(pool).ToInt64();
+            var prefab = f.Native.RendererReference(pool, "easyPoolChild").ToInt64();
             Check(failure.Data[nameof(SeekRendererOwnershipConflict)] is SeekRendererOwnershipConflict { OtherActivePlan: null } conflict
                 && conflict.Plan.Reference == f.Native.RendererPlans[0].ToInt64() && conflict.Plan.Pool == pool.ToInt64()
+                && conflict.Plan.PoolIndex == 1
                 && conflict.Child is { } child && child.Reference == conflict.Plan.Child && child.ParentPool == pool.ToInt64()
                 && conflict.Membership == new SeekRendererActiveMembership(pool.ToInt64(), kind, list.Reference.ToInt64(),
                     list.Backing.ToInt64(), slot, list.Size, list.Version)
+                && conflict.PooledChild is { ChildTransform: { } transform } pooled
+                && pooled.PoolTransform == poolTransform && pooled.Prefab.Reference == prefab
+                && pooled.MatchesPooledTransform == !dirty && transform.Reference == child.Transform
+                && (transform.Parent == poolTransform) == !dirty
                 && failure.Message.Contains($"memberListKind={kind}") && failure.Message.Contains($"memberSlot={slot}")
+                && failure.Message.Contains($"matchesPooledTransform={!dirty}")
+                && failure.Message.Contains($"memberPoolPrefab=0x{prefab:x}")
                 && f.Native.RendererCalls.Count == 0, "Active pool List membership lost its exact evidence or entered native code.");
         }
     }
