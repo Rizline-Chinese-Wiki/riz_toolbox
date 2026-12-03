@@ -14,6 +14,7 @@ internal static partial class SourceGroupChecks
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr ReadReservedEntry(uint kind, uint slot);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConfigureReservedEntry(
         IntPtr hub, uint kind, uint slot, uint role, IntPtr target, IntPtr original);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ReadSourceOwner(IntPtr owner, ref NativePlaybackSourceInformation info);
 
     private static FieldInfo PreparationField(Type owner, string name)
         => owner.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -43,6 +44,8 @@ internal static partial class SourceGroupChecks
         long ReadGeneration() => (long)generation.GetValue(group)!;
         var activeAudit = PreparationField(group.GetType(), "_installationAudit");
         long ReadActiveAudit() => (long)activeAudit.GetValue(group)!;
+        var activeAudits = PreparationField(group.GetType(), "_fullOperationAudits");
+        long ReadActiveAudits() => (long)activeAudits.GetValue(group)!;
         var owners = targets.Roles.Select(group.SourceOwner).Where(owner => !owner.IsNativePitchPairMember).ToArray();
         Check(owners.Length == 19 && owners[0].Role == NativePlaybackSourceRole.SetPitch && targets.SourceRoleCount == 22,
             "The test needs all nineteen ordinary roles and the native family.");
@@ -88,14 +91,20 @@ internal static partial class SourceGroupChecks
                 NativePlaybackSourceRole.LowerSetTime };
             var nativeCommits = new List<SourcePreparationAudit>();
             long armImageAudits = 0;
+            long armActiveAudits = 0;
             PlaybackSourceGroupLease? lease;
             do
             {
                 var committedBefore = broker.ReadActualPlaybackDobbyCallCounts().Committed;
                 var before = ReadGeneration();
+                var activeBefore = ReadActiveAudits();
                 var images = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
                 lease = pending.CommitNext();
-                if (lease is not null) armImageAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images;
+                if (lease is not null)
+                {
+                    armImageAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images;
+                    armActiveAudits = ReadActiveAudits() - activeBefore;
+                }
                 var committedNow = broker.ReadActualPlaybackDobbyCallCounts().Committed;
                 if (lease is null)
                     Check(committedNow == committedBefore + 1 && !group.IsActive
@@ -111,8 +120,8 @@ internal static partial class SourceGroupChecks
                         NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images));
                 }
             } while (lease is null);
-            // This fixed two-image fixture needed 536 full image checks with independent Stop caller lookups.
-            Check(armImageAudits <= 451, $"The final arm step repeated a full image audit batch: {armImageAudits}.");
+            Check(armActiveAudits == 3, $"The final arm must audit before initializer configuration, before Stop configuration and before lease publication: {armActiveAudits}.");
+            Check(armImageAudits <= 366, $"The final arm step repeated a full image audit batch: {armImageAudits}.");
             Check(nativeCommits.Count == nativeRoles.Length, "Every native-family commit must finish before the final wrapper/arm frame.");
             using (lease)
             {
@@ -123,7 +132,59 @@ internal static partial class SourceGroupChecks
             }
             Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks,
                 sourceSteps = measurements.Count, fullImageAudits = measurements.Sum(value => value.FullImageAudits), measurements,
-                nativeCommits, armImageAudits, actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
+                nativeCommits, armImageAudits, armActiveAudits, actualDobbyPrepareCount = 23, actualDobbyCommitCount = 23, gameCodeExecuted = false, productionAdmission = false }));
+            return 0;
+        }
+
+        if (mode == "prepare-source-arm-wrong-call")
+        {
+            while (!pending.IsPrepared) pending.PrepareNext();
+            while (broker.ReadActualPlaybackDobbyCallCounts().Committed < 21)
+                if (pending.CommitNext() is not null) throw new InvalidOperationException("The fixture published the group before the final arm.");
+            Check(broker.ReadActualPlaybackDobbyCallCounts() == (23, 21) && !group.IsActive,
+                "The wrong-CALL fixture must start at the final wrapper and arm step.");
+            var returnRva = OwnedPlaybackFixtureProfile.CallerReturnRva(NativePlaybackSourceRole.ProgressStartMoveNext, NativePlaybackSourceRole.SetClip);
+            var operand = IntPtr.Add(wrapper, returnRva - 4);
+            var saved = Marshal.ReadByte(operand);
+            var hub = (NativePlaybackStockSourceHub)ReadInitializationMember("_hub")!;
+            var field = PreparationField(hub.GetType(), "_readOwner");
+            var original = field.GetValue(hub);
+            var readOwner = Export<ReadSourceOwner>(hub.NativeLibraryHandle, "RtPlaybackSourceReadOwner");
+            int ownerReads = 0;
+            bool changed = false;
+            var before = ReadActiveAudits();
+            var finalHealthRead = 2 * targets.SourceRoleCount + 1;
+            int ChangeAfterMemberEvidence(IntPtr owner, ref NativePlaybackSourceInformation info)
+            {
+                int result = readOwner(owner, ref info);
+                // The wrapper/lower image composition and the member batch each
+                // read every owner before the final hub health at active audit exit.
+                if (result == 1 && group.IsActive && ReadActiveAudits() == before + 1
+                    && ++ownerReads == finalHealthRead)
+                {
+                    Write(operand, (byte)(saved ^ 1));
+                    changed = true;
+                }
+                return result;
+            }
+            ReadSourceOwner readWithFault = ChangeAfterMemberEvidence;
+            field.SetValue(hub, Delegate.CreateDelegate(field.FieldType, readWithFault.Target, readWithFault.Method));
+            string? error = null;
+            try { _ = pending.CommitNext(); }
+            catch (UnsupportedSignatureException failure) { error = failure.Message; }
+            finally
+            {
+                field.SetValue(hub, original);
+                if (changed) Write(operand, saved);
+            }
+            Check(changed && ownerReads == finalHealthRead && error == "UnsupportedSignature: The pinned stock caller is not the exact direct leaf CALL.",
+                "The final initializer lookup must independently reject a changed real CALL after its group audit. Actual failure: " + error);
+            Check(!group.IsActive && !pending.IsOpen && ReadInitializationMember("_getTimeLease") is null
+                && ReadActiveAudits() == before + 1 && broker.ReadActualPlaybackDobbyCallCounts() == (23, 23),
+                "A changed CALL published a lease, repeated the arm audit, or reopened the original commits.");
+            Reject(() => pending.CommitNext(), "Restoring the CALL revived the refused preparation.");
+            Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks,
+                activeAudits = ReadActiveAudits() - before, ownerReads, gameCodeExecuted = false, productionAdmission = false }));
             return 0;
         }
 

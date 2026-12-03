@@ -195,8 +195,12 @@ internal sealed partial class ExactHookBroker
             _getTime!.ArmInstall();
             _hub!.Arm();
             VerifyInstallationEvidence(); _installing = false; Volatile.Write(ref _active, 1);
-            VerifyCurrent(); _getTimeLease ??= NativePlaybackGetTimeHookLease.Issue(_getTime);
-            _hub.ConfigureInitialization(StockLeafCaller(NativePlaybackSourceRole.ProgressStartMoveNext, NativePlaybackSourceRole.SetClip));
+            // StockLeafCaller performs the full active audit before re-reading
+            // the exact CALL. Issuing the registered GetTime lease is managed
+            // only, so the first native configuration can use the same audit.
+            var initializationCaller = StockLeafCaller(NativePlaybackSourceRole.ProgressStartMoveNext, NativePlaybackSourceRole.SetClip);
+            _getTimeLease ??= NativePlaybackGetTimeHookLease.Issue(_getTime);
+            _hub.ConfigureInitialization(initializationCaller);
             _getTime.BindFreshSource(_hub);
             if (_targets.HasPlayerConstructor)
             {
