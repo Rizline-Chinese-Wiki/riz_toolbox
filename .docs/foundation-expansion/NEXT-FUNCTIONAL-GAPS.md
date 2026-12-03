@@ -2,6 +2,8 @@
 
 ## 12 月 3 日，下一项为归池动画的延迟回调
 
+候选 `604ae654` 用 CLI 再测 Pastel Lines EASY，取得与接管实际播放源分别记录到 1,037 和 1,390 次完整可执行镜像校验，分段耗时合计分别为 8.086 和 10.434 秒。原生签发仅 1.9 毫秒，领取仅 0.5 毫秒。下一步可用同一命令比较镜像校验优化的收益，同时保留跨回调的现场核对。Seek 收到 `Mismatch / EventCacheMismatch`，拒绝后位置保持，恢复播放后游戏与媒体时间都继续前进。要判断延迟回调归属，仍需区分具体事件和缓存条件。[命令行实测](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
+
 真实双曲变速与恢复已通过。Seek 在目标规划前检查原版仍在使用的渲染计划。最新《Pastel Lines》实测已能确认真实执行管理器、四个同级动画和三个即时队列。下一步需确定同一次借用的延迟分支、实际监听器及再次入队，覆盖归池后的重借与恢复。静止时的一次空队列读数无法回答这些历史问题。B01–B19 整体仍未完成。[实机结果](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md) · [归池与延迟分支](../../docs/validation/stock-playback-20261128/stock-drag-renderer-return-20261203.md)
 
 **11-26，下一次 Steam 实测。** 官方谱使用《Pastel Lines》EASY，在同一局暂停、调为 0.75 倍、跳到 100 秒并恢复，记录两个不同帧的曲内时间、后续判定和结算。自制谱在选曲页读取官方成绩后请求单音符谱，记录本局结算窗并正常返回，比较第二份官方成绩。Basic UI 的结算窗口 ID 带 `framework.local-result/` 前缀。隔离宿主已验证此命名和焦点变化，实机仍需同局取证。[集成候选](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/pull/15) · [封包验收](../../docs/validation/r23-delivery-20261126/README.md)
