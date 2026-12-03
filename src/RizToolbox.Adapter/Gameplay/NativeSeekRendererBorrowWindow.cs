@@ -102,6 +102,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
                     if (lease.StartEvents is not null) ReleaseStartEvents(lease);
                     lease.ReleasePlanOwner();
                     lease.Returned = 0; lease.Completed = 0; lease.Open = ++_ordinal;
+                    if (lease.FirstBorrow == 0 && _childOffsetObserver is not null) lease.FirstBorrow = lease.Open;
                     CaptureAppearBorrow(lease, parent);
                 }
             }
@@ -237,7 +238,7 @@ internal sealed partial class NativeSeekRendererBorrowWindow : IDisposable
         internal IntPtr Child { get; }
         internal IntPtr Pool { get; }
         internal NativeRuntime.RootHandle Root { get; }
-        internal long Open, Returned, Calls, Completed;
+        internal long Open, Returned, Calls, Completed, FirstBorrow;
         internal bool NormalReturn, CompletionOwnerRejected;
         internal CompletionOwner? CompletionOwner;
         internal PlanOwner? PlanOwner;

@@ -10,7 +10,8 @@ internal static partial class StartChecks
     {
         var invoke = IntPtr.Add(module, 0x15642e0);
         Check(NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke) == new NativeRendererTriggerCallers(
-            IntPtr.Add(module, 0x3f7e2c), IntPtr.Add(module, 0x38a693)), "The fixed trigger call links did not resolve.");
+            IntPtr.Add(module, 0x3f7e2c), IntPtr.Add(module, 0x38a693), IntPtr.Add(module, 0x3f7dfb)),
+            "The fixed trigger and offset dispatch call links did not resolve.");
         RejectChangedByte(IntPtr.Add(module, 0x38a677), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke),
             "A changed StartEvents delay branch passed fixed caller verification.");
         RejectChangedByte(IntPtr.Add(module, 0x3f7df6), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke),
@@ -42,15 +43,27 @@ internal static partial class StartChecks
         var configureAppear = Export<ConfigureOwnedCompletionBody>(module, "ConfigureAppearBody");
         var configureInvoke = Export<ConfigureOwnedCompletionBody>(module, "ConfigureCompletionBody");
         var configureBorrow = Export<ConfigureOwnedBorrowResult>(module, "ConfigureBorrowResult");
-        var nativeCallers = new NativeRendererTriggerCallers(callers.Play, callers.Execute);
+        var directStart = Export<ExactHookBroker.RendererPoolBorrowReference1>(module, "ObserveStartCoroutine");
+        var dispatchOffset = Export<ExactHookBroker.RendererPoolBorrowReference1>(module, "DispatchChildOffset");
+        var lastOffsetCaller = Export<Create>(module, "LastOffsetCaller");
+        var coroutineTarget = new VerifiedHookTarget("owned.renderer-offset-start", NativeLibrary.GetExport(module, "ObserveStartCoroutine"),
+            new IntPtr(0x772f0), appearTarget.DeclaringClass, ExactHookAbi.CoroutineStartReference1, invoke.DeclaringClass);
+        Check(dispatchOffset(child, unrelated, coroutineTarget.MethodInfo) == unrelated, "The owned StartCoroutine original did not return its enumerator.");
+        var nativeCallers = new NativeRendererTriggerCallers(callers.Play, callers.Execute, lastOffsetCaller());
+        using var coroutine = broker.BindNativeCoroutineObservation<IDisposable>(coroutineTarget, NativeCoroutineKind.Start,
+            () => new NativeCoroutineContextBridge(helper, NativeCoroutineKind.Start, new Logger()),
+            _ => null, (_, _, _) => { }, (_, _) => { });
         var roots = fake.ActiveRoots;
 
-        foreach (var scenario in new[] { "inline", "late", "no-outer", "foreign-parent", "wrong-receiver", "reborrow", "retarget", "no-inline" })
+        foreach (var scenario in new[] { "inline", "late", "no-outer", "foreign-parent", "wrong-receiver", "reborrow", "retarget",
+            "no-inline", "offset-before-borrow", "offset-after-borrow", "unrelated-offset", "foreign-offset-caller", "late-offset",
+            "worker-offset", "late-attach", "source-withdrawn", "without-coverage" })
         {
             state.Scene("Select");
             using var observer = window();
             var currentInner = innerEvent;
             var nestedPublished = false;
+            var coroutineCurrent = true;
             Check(observer.AttachRequestedAppearObservation(broker, () => (appearTarget, planClass),
                 new[] { "Rizline.exe", NativeSeekRendererBorrowWindow.AppearProbeArgument }), "The trigger fixture failed to attach Appear.");
             observer.AttachStartEventsObservation(nativeCallers, () => nativeCallers,
@@ -63,6 +76,7 @@ internal static partial class StartChecks
                     var binding = broker.BindNativeVoidObservation(invoke, () => new NativeVoidContextBridge(helper, new Logger()), enter, exit, fault);
                     return (binding, broker.BindBoundaryProbe(invoke, (_, _, _) => { }, (_, _, _, _) => { }));
                 });
+            if (scenario is not ("late-attach" or "without-coverage")) observer.AttachChildOffsetObservation(coroutine, VerifyCoroutine);
             ExactHookBroker.InstanceVoid appearBody = (_, _) =>
             {
                 configureBorrow(child);
@@ -83,17 +97,39 @@ internal static partial class StartChecks
             configureInvoke(invokeBody);
             try
             {
+                if (scenario == "offset-before-borrow") Offset(child);
                 Open();
+                if (scenario == "late-attach")
+                    Reject(() => observer.AttachChildOffsetObservation(coroutine, VerifyCoroutine), "A hot observer claimed the already borrowed child.");
+                if (scenario == "offset-after-borrow") Offset(child);
+                if (scenario == "unrelated-offset") Offset(otherChild);
+                if (scenario == "foreign-offset-caller") directStart(child, unrelated, coroutineTarget.MethodInfo);
+                if (scenario == "worker-offset") Task.Run(() => Offset(child)).GetAwaiter().GetResult();
                 if (scenario == "no-outer") invokeInner(innerEvent, invokeMethod);
                 else invokeOuter(outerEvent, invokeMethod);
                 returnChild(child, returnMethod);
                 if (scenario == "inline") invokeForeign(unrelated, invokeMethod);
                 if (scenario == "late") invokeForeign(innerEvent, invokeMethod);
+                if (scenario == "late-offset") Offset(child);
                 if (scenario == "retarget") currentInner = unrelated;
+                if (scenario == "source-withdrawn") coroutineCurrent = false;
                 var result = observer.Read(child, pool);
+                var inline = scenario is not ("late" or "no-outer" or "foreign-parent" or "wrong-receiver" or "retarget" or "no-inline");
+                var covered = scenario is "inline" or "reborrow" or "unrelated-offset" or "foreign-offset-caller";
                 Check(!nestedPublished && result is { ReturnedBorrowOrdinal: 1, PlanBorrow.Ordinal: 1 }
-                    && (result.InlineStartEvents?.PlanBorrow.Ordinal == 1) == (scenario is "inline" or "reborrow"),
+                    && (result.InlineStartEvents?.PlanBorrow.Ordinal == 1) == inline
+                    && (result.InlineStartEvents?.ChildOffsetCoverage is { PlanBorrow.Ordinal: 1 } coverage
+                        && coverage.Child == child.ToInt64() && coverage.RunEpoch == observer.Run.Epoch) == covered,
                     "The exact inline original borrowed a delayed, intervening or foreign event, or lost its correct parent: " + scenario);
+                if (scenario is "unrelated-offset" or "foreign-offset-caller")
+                    Check(result!.InlineStartEvents!.ChildOffsetCoverage is { } calls && calls.StartCallsAtRead == calls.StartCallsAtAttachment + 1,
+                        "A foreign native coroutine start did not remain in the covered physical channel count.");
+                if (scenario == "source-withdrawn")
+                {
+                    coroutineCurrent = true;
+                    Check(observer.Read(child, pool) is { InlineStartEvents.ChildOffsetCoverage: null },
+                        "A previously withdrawn coroutine channel regained offset coverage.");
+                }
                 if (scenario == "reborrow")
                 {
                     Open();
@@ -105,8 +141,9 @@ internal static partial class StartChecks
                     Open();
                     invokeOuter(outerEvent, invokeMethod);
                     returnChild(child, returnMethod);
-                    Check(observer.Read(child, pool) is { ReturnedBorrowOrdinal: 3, InlineStartEvents.PlanBorrow.Ordinal: 3 },
-                        "A valid new borrow did not recover after an earlier late callback.");
+                    Check(observer.Read(child, pool) is
+                        { ReturnedBorrowOrdinal: 3, InlineStartEvents: { PlanBorrow.Ordinal: 3, ChildOffsetCoverage: null } },
+                        "A valid new borrow failed to recover its inline receipt or reused first-borrow offset coverage.");
                 }
             }
             finally
@@ -126,6 +163,11 @@ internal static partial class StartChecks
                 fake.SetOwnedRendererPlan(plans[0], IntPtr.Zero, false);
                 fake.SetOwnedRendererPlan(plans[1], otherChild, true);
                 appear(note, appearTarget.MethodInfo);
+            }
+            void Offset(IntPtr receiver) => dispatchOffset(receiver, unrelated, coroutineTarget.MethodInfo);
+            void VerifyCoroutine()
+            {
+                if (!coroutineCurrent) throw new UnsupportedSignatureException("The fixture coroutine source changed.");
             }
         }
     }

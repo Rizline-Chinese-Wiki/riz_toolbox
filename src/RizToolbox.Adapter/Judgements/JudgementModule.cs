@@ -69,7 +69,6 @@ internal sealed partial class JudgementModule : IAdapterModule
                     _log.Log(LogLevel.Info,"Judgement identity sample: " + System.Text.Json.JsonSerializer.Serialize(dto));
             });
         var broker = new ExactHookBroker(_dobby,_main,_log);
-        backend.ConfigureRendererReturnObservation(broker, _main);
         try
         {
             _coordinator = coordinator; _backend = backend; _holdDiagnostics = new(_log);
@@ -86,6 +85,7 @@ internal sealed partial class JudgementModule : IAdapterModule
             _holdStart = broker.BindNativeCoroutineObservation(holdStart, NativeCoroutineKind.Start,
                 () => new NativeCoroutineContextBridge(_helper, NativeCoroutineKind.Start, _log),
                 backend.CaptureHoldStart, backend.CompleteHoldStart, backend.ObserveHoldLifecycleFault, holdStartAlias);
+            backend.ConfigureRendererReturnObservation(broker, _main, _holdStart);
             _inner = broker.BindRetainedJudgeObservation(inner,receiver => _api.ExactHookReceiverMatches(receiver,inner.DeclaringClass),
                 coordinator.CaptureInner,coordinator.CompleteInner);
             _outer = broker.BindNativeJudgeContext(outer,() => new NativeJudgeContextBridge(_helper,_log),

@@ -14,6 +14,47 @@ internal sealed partial class ExactHookBroker
     internal sealed record CoroutineInvocation(long Sequence, Sink[]? Ordinary,
         List<(Sink Sink, IDisposable Context, bool Native)> Contexts);
 
+    internal sealed partial class Binding
+    {
+        /// <summary>Observe one already-owned Start entry. No installation,
+        /// alias resolution or helper configuration is available here.</summary>
+        internal Binding ObserveOwnedCoroutineStart(Action<NativeCoroutineFrame> before, Action<NativeCoroutineFrame, string> fault)
+        {
+            _sink.Main.VerifyAccess();
+            ArgumentNullException.ThrowIfNull(before);
+            ArgumentNullException.ThrowIfNull(fault);
+            lock (Gate)
+            {
+                if (!_sink.Active || !_entry.Sinks.Contains(_sink) || _entry.NativeInstallFailure is not null
+                    || _entry.CoroutineBridge?.Kind != NativeCoroutineKind.Start
+                    || _entry.Target.Abi != ExactHookAbi.CoroutineStartReference1
+                    || !Entries.TryGetValue(_entry.Target.Address, out var installed) || !ReferenceEquals(installed, _entry))
+                    throw new UnsupportedSignatureException("Coroutine coverage requires the live retained Start binding.");
+                var observer = new Sink
+                {
+                    Id = _sink.Id, Main = _sink.Main, Log = _sink.Log, MethodInfo = _sink.MethodInfo,
+                    DeclaringClass = _sink.DeclaringClass, Matches = _ => true, Deliver = (_, _, _, _) => { },
+                    CaptureCoroutine = frame => { before(frame); return null; }, CoroutineFault = fault
+                };
+                _entry.Sinks.Add(observer);
+                PublishCoroutineObservers(_entry);
+                return Create(_entry, observer);
+            }
+        }
+
+        internal ulong? ReadDrainedCoroutineStartCoverage()
+        {
+            _sink.Main.VerifyAccess();
+            if (!_sink.Active || _entry.NativeInstallFailure is not null || _entry.CoroutineBridge is not NativeCoroutineContextBridge bridge
+                || Volatile.Read(ref _entry.CoroutineUnknown) != 0 || _entry.CoroutineInvocations.Count != 0)
+                return null;
+            var managed = Interlocked.Read(ref _entry.NativeCalls);
+            return managed >= 0 && bridge.ReadDrainedStartCallCount() == (ulong)managed
+                && Interlocked.Read(ref _entry.NativeCalls) == managed && Volatile.Read(ref _entry.CoroutineUnknown) == 0
+                ? (ulong)managed : null;
+        }
+    }
+
     internal Binding BindNativeCoroutineObservation<T>(VerifiedHookTarget target, NativeCoroutineKind kind,
         Func<INativeCoroutineContextBridge> createBridge, Func<NativeCoroutineFrame, T?> capture,
         Action<T, NativeCoroutineFrame, nuint> after, Action<NativeCoroutineFrame, string> fault,

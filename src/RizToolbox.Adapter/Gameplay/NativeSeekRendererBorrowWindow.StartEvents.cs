@@ -4,7 +4,10 @@ using RizToolbox.Runtime.Hooks;
 
 namespace RizToolbox.Adapter.Gameplay;
 
-internal sealed record SeekRendererInlineStartEvents(SeekRendererPlanBorrow PlanBorrow);
+internal sealed record SeekRendererInlineStartEvents(SeekRendererPlanBorrow PlanBorrow)
+{
+    internal SeekRendererChildOffsetCoverage? ChildOffsetCoverage { get; init; }
+}
 
 internal sealed partial class NativeSeekRendererBorrowWindow
 {
@@ -141,10 +144,11 @@ internal sealed partial class NativeSeekRendererBorrowWindow
             || _startEventsActivity?.ReadActivity() is not { Known: true, InFlight: 0 }) return null;
         try
         {
-            return _verifyStartEventsCallers!() == _startEventsCallers && VerifyStartEventsGraph(owner)
-                && !owner.Invalid && lease.Returned == plan.Ordinal && ReferenceEquals(lease.StartEvents, owner)
+            if (_verifyStartEventsCallers!() != _startEventsCallers || !VerifyStartEventsGraph(owner)) return null;
+            var offsetCoverage = ReadChildOffsetCoverage(lease, plan);
+            return StartEventsKnown && !owner.Invalid && lease.Returned == plan.Ordinal && ReferenceEquals(lease.StartEvents, owner)
                 && _startEventsActivity.ReadActivity() is { Known: true, InFlight: 0 }
-                ? new(plan) : null;
+                ? new(plan) { ChildOffsetCoverage = offsetCoverage } : null;
         }
         catch { return null; }
     }
@@ -165,8 +169,12 @@ internal sealed partial class NativeSeekRendererBorrowWindow
 
     private void DisposeStartEventsObservation()
     {
-        try { _startEventsActivity?.Dispose(); }
-        finally { _startEventsBinding?.Dispose(); }
+        try { _childOffsetObserver?.Dispose(); }
+        finally
+        {
+            try { _startEventsActivity?.Dispose(); }
+            finally { _startEventsBinding?.Dispose(); }
+        }
     }
 
     private sealed class StartEventOwner

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace RizToolbox.Runtime.Hooks;
 
-internal readonly record struct NativeRendererTriggerCallers(IntPtr ChildInvoke, IntPtr StartEventsInline);
+internal readonly record struct NativeRendererTriggerCallers(IntPtr ChildInvoke, IntPtr StartEventsInline, IntPtr ChildOffsetDispatch = default);
 
 internal sealed partial class NativeFirstInstall
 {
@@ -23,7 +23,10 @@ internal sealed partial class NativeFirstInstall
         // StartEvents' true delayed branch skips its direct Invoke.
         var child = Verify(0x3f7d20, 0x3f7e40, 0x3f7e27, "20d367bdcc748b34ece1636bfc4b910743cef2b99495c4742c4d441e2ef69847");
         var inline = Verify(0x38a460, 0x38a6e0, 0x38a68e, "4ade395caa0b2f98cc975a2a0ab505d1ffc2bfc843b54577f9680ab170470992");
-        return new(child, inline);
+        var startOffset = IntPtr.Add(module, 0x3f7df6);
+        if (!RelativeBranch(startOffset, 0xe8, IntPtr.Add(module, 0x153d380)))
+            throw new UnsupportedSignatureException("The renderer offset call no longer reaches the fixed coroutine start.");
+        return new(child, inline, IntPtr.Add(startOffset, 5));
 
         IntPtr Verify(int begin, int end, int call, string hash)
         {

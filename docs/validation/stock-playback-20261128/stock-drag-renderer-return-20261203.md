@@ -108,4 +108,6 @@ Unity 也可在生成时跳过无法解析或不满足 RuntimeOnly 的 listener�
 
 固定原版 `EventTrigger.StartEvents` 的 `0x38a677` 分支让该 Trigger 的直接 Invoke `0x38a68e` 与协程派发 `0x38a6ad` 互斥。较外层的 `EasyPoolChild.StartTrigger` 则不同。它可以先在 `0x3f7df6` 启动协程，随后仍执行 `0x3f7e27` 的直接 Invoke。这个外层 Caller 只可作为当前物理父调用证明。拥有实际事件身份也无法代替实际 executing 列表的 listener 归属。
 
-为了封闭本次借用的责任，还需确定外层 `StartTrigger` 从未派发协程，并在真实 Invoke 中核对生效列表。随后记录每个 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。当前的原始 StartEvents 观察不签发 Seek 权限。
+三探针测试复用 Judgement 已安装的 `MonoBehaviour.StartCoroutine(IEnumerator)` 观察通道。原始调用 `0x3f7df6` 的返回点 `0x3f7dfb` 和实际 child 一起归属。观察在本 run 的首个真实借用前就绪，并对包括借用前在内的同 child 派发尝试保留否决。只有确切 child 的首次借用、直接事件正常返回及实际归池，且原生进入、退出和托管观察计数相符、活动归零，才可输出 `rendererStartTriggerNoOffsetBorrowOrdinal`。重借、热挂、通道或轮次撤回、已观察到的迟发与关联 worker 都无法获得这份证据。该字段只描述此观察窗内的外层 StartTrigger，无法排除观察窗前发起的协程。
+
+为了封闭本次借用的责任，还需在真实 Invoke 中核对生效列表，记录每个 Play 的真实 AddTween 子调用，对成功入队核对 ready 栈发布，对 no-op 核对被复用的已有责任或拒绝。原始触发返回后到 Seek 前若再收到同一 child 的触发、listener 变更或入队，旧证据需要撤销或更新。当前的原始 StartEvents 观察不签发 Seek 权限。

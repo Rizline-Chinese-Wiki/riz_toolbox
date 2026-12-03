@@ -9,6 +9,7 @@ namespace RizToolbox.Adapter.Judgements;
 internal sealed partial class NativeJudgementBackend
 {
     private ExactHookBroker? _rendererReturnBroker;
+    private ExactHookBroker.Binding? _rendererCoroutineStart;
     private IMainThreadDispatcher? _rendererReturnMain;
     private NativeSeekRendererReturnObservation? _rendererReturn;
     private bool _preparingRendererReturn;
@@ -17,8 +18,9 @@ internal sealed partial class NativeJudgementBackend
     private NativeSeekRendererBorrowWindow? _rendererBorrowWindow;
     private bool _rendererBorrowDiagnostic;
 
-    internal void ConfigureRendererReturnObservation(ExactHookBroker broker, IMainThreadDispatcher main)
-        => (_rendererReturnBroker, _rendererReturnMain) = (broker, main);
+    internal void ConfigureRendererReturnObservation(ExactHookBroker broker, IMainThreadDispatcher main,
+        ExactHookBroker.Binding coroutineStart)
+        => (_rendererReturnBroker, _rendererReturnMain, _rendererCoroutineStart) = (broker, main, coroutineStart);
 
     private SeekRendererReturnOccurrence? ObserveRendererChildReturn(NativeSeekRendererProfile profile,
         ObservedJudgementRun judgementRun, long child, long pool, StockRendererTweenMember completionTween,
