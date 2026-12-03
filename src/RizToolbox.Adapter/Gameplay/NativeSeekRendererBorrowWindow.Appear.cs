@@ -7,6 +7,7 @@ internal sealed record SeekRendererPlanBorrow(long Ordinal, long Note, long Rend
 
 internal sealed partial class NativeSeekRendererBorrowWindow
 {
+    internal const string AppearProbeVariable = "RIZTOOLBOX_SEEK_RENDERER_APPEAR_PROBE";
     private const int MaximumAppearPlans = 16;
     private ExactHookBroker.Binding? _appearBinding;
     private ExactHookBroker.BoundaryProbeBinding? _appearProbe;
@@ -17,7 +18,16 @@ internal sealed partial class NativeSeekRendererBorrowWindow
     private int _appearanceUnknown;
     internal string? AppearUnavailable { get; set; }
 
-    internal void AttachAppearObservation(ExactHookBroker broker, VerifiedHookTarget target, IntPtr planClass)
+    internal void AttachRequestedAppearObservation(ExactHookBroker broker,
+        Func<(VerifiedHookTarget Target, IntPtr PlanClass)> prepare)
+    {
+        _main.VerifyAccess();
+        if (Environment.GetEnvironmentVariable(AppearProbeVariable) != "1") return;
+        var (target, planClass) = prepare();
+        AttachAppearObservation(broker, target, planClass);
+    }
+
+    private void AttachAppearObservation(ExactHookBroker broker, VerifiedHookTarget target, IntPtr planClass)
     {
         _main.VerifyAccess();
         Run.VerifyHostCurrent();

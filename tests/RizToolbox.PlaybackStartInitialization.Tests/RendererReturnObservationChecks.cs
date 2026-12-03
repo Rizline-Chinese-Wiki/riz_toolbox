@@ -382,12 +382,30 @@ internal static partial class StartChecks
         var configureResult = Export<ConfigureOwnedBorrowResult>(module, "ConfigureBorrowResult");
         var baselineRoots = fake.ActiveRoots;
         var children = new[] { firstChild, secondChild };
-        foreach (var scenario in new[] { "exact", "wrong-parent", "swapped-store", "changed-array", "before-original" })
+        const string probe = NativeSeekRendererBorrowWindow.AppearProbeVariable;
+        var prior = Environment.GetEnvironmentVariable(probe);
+        try
         {
+            Run("unset", null);
+            Run("disabled", "0");
+            foreach (var scenario in new[] { "exact", "wrong-parent", "swapped-store", "changed-array", "before-original" })
+                Run(scenario, "1");
+        }
+        finally { Environment.SetEnvironmentVariable(probe, prior); }
+
+        void Run(string scenario, string? optIn)
+        {
+            Environment.SetEnvironmentVariable(probe, optIn);
             state.Scene("Select");
             for (var slot = 0; slot < plans.Length; ++slot) fake.SetOwnedRendererPlan(plans[slot], IntPtr.Zero, false);
             using var early = window();
-            early.AttachAppearObservation(broker, target, planClass);
+            var prepared = 0;
+            early.AttachRequestedAppearObservation(broker, () =>
+            {
+                ++prepared;
+                return (target, planClass);
+            });
+            Check(prepared == (optIn == "1" ? 1 : 0), "The environment switch did not gate Appear hook preparation: " + scenario);
             ExactHookBroker.InstanceVoid body = (_, _) =>
             {
                 for (var slot = 0; slot < plans.Length; ++slot)
