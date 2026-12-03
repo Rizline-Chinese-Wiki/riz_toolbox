@@ -24,7 +24,8 @@ internal static partial class NativePlaybackStockMetadataChecks
         try
         {
             path = Path.GetFullPath(path);
-            var stockAttachment = mode is "foundation-stock-attachment" or "foundation-stock-attachment-tamper" or "foundation-stock-maintenance-tamper";
+            var stockAttachment = mode is "foundation-stock-attachment" or "foundation-stock-attachment-tamper"
+                or "foundation-stock-maintenance-tamper" or "foundation-stock-helper-exit-tamper";
             if (!path.StartsWith("D:\\riz-build-cache-next\\", StringComparison.OrdinalIgnoreCase)
                 || !stockAttachment && mode is not ("normal" or "pitch-tail" or "body" or "consumer" or "foundation-normal" or "foundation-outside"
                     or "foundation-unwind" or "foundation-clock-read" or "clock-preparation"))
@@ -119,6 +120,21 @@ internal static partial class NativePlaybackStockMetadataChecks
                     Refuse(() => jointStock.VerifyAttachedGroup(group, clockAttached));
                     Refuse(group.VerifyCurrent);
                 }
+                else if (mode == "foundation-stock-helper-exit-tamper")
+                {
+                    jointStock!.AttachSourceGroup(group, targets, clockAttached, targets.GetTime.MethodInfo);
+                    var helper = NativeLibrary.Load(Path.GetFullPath(sourceHelper));
+                    // This export is not invoked in a source verification. Its
+                    // text still belongs to the complete source helper image.
+                    var address = NativeLibrary.GetExport(helper, "RtPlaybackSourceBindLateDestinationInitializerV1");
+                    var original = Marshal.ReadByte(address);
+                    var verification = group.BeginSourceVerification();
+                    Write(address, (byte)(original ^ 1));
+                    try { Refuse(verification.Dispose); }
+                    finally { Write(address, original); }
+                    Refuse(group.VerifyCurrent);
+                    Assert(!group.IsActive, "Restoring a changed helper after failed scope exit revived the physical group.");
+                }
                 else
                 {
                     var before = group.ReadOperationDiagnostics();
@@ -130,6 +146,8 @@ internal static partial class NativePlaybackStockMetadataChecks
                     var attachImages = afterAttach.FullImageAudits - before.FullImageAudits;
                     Console.WriteLine($"Stock attachment used {attachAudits} group audits and {attachImages} image audits in {timer.Elapsed.TotalMilliseconds:F2} ms.");
                     Assert(attachAudits == 2, "Stock attachment repeated the full audits beyond entry and exit.");
+                    Assert(attachImages is > 0 and <= 35,
+                        $"The two complete group audits repeated full member images during canonical composition: {attachImages}.");
 
                     stockAttached.VerifyCurrent();
                     var afterVerify = group.ReadOperationDiagnostics();

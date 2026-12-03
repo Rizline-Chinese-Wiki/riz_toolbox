@@ -353,8 +353,7 @@ internal sealed partial class ExactHookBroker
         private void VerifyCurrentBody(VerificationTraversal traversal)
         {
             Interlocked.Increment(ref _fullOperationAudits);
-            traversal.VerifyIssuer(this);
-            Image.VerifyForGroupTraversal(traversal); _lowerImage?.VerifyForGroupTraversal(traversal);
+            traversal.VerifyActiveImages(this);
             VerifyMembers(traversal);
             if (_sources.Count != _targets.SourceRoleCount || _sources.Values.Any(value => !value.IsCommitted) || !_hub!.ReadHealth().Armed)
                 throw new UnsupportedSignatureException("The full source group did not retain its one armed native source hub.");
@@ -435,6 +434,7 @@ internal sealed partial class ExactHookBroker
             private readonly int _thread;
             private readonly ReferenceImageMembers.Snapshot? _referenceSnapshot;
             private ReferenceImageMembers.Snapshot.CompositionSection? _referenceSection;
+            private bool _readingActiveImages;
             private bool _referenceExitAttempted;
             private int _unknown;
             private bool _closed;
@@ -546,6 +546,25 @@ internal sealed partial class ExactHookBroker
                         throw new UnsupportedSignatureException("A member cannot borrow another Dobby engine or executable seal.");
                 }
                 catch { Interlocked.Exchange(ref _unknown, 1); throw; }
+            }
+            internal void VerifyActiveImages(PlaybackSourceInstallGroup group)
+            {
+                VerifyIssuer(group);
+                if (IsInstallation || _readingActiveImages)
+                    throw new UnsupportedSignatureException("A full active group check owns one read-only member composition at a time.");
+                _readingActiveImages = true;
+                try
+                {
+                    group.Image.VerifyForGroupTraversal(this);
+                    group._lowerImage?.VerifyForGroupTraversal(this);
+                }
+                finally { _readingActiveImages = false; }
+            }
+            internal void VerifyActiveCompositionIssuer(PlaybackSourceInstallGroup group)
+            {
+                VerifyIssuer(group);
+                if (!_readingActiveImages || IsInstallation)
+                    throw new UnsupportedSignatureException("A member can use composition-only evidence inside the active group image read.");
             }
             internal void VerifyInstallationSourceHelper(NativePlaybackStockSourceHub hub, NativePlaybackExecutableSeal image)
             {
