@@ -653,7 +653,8 @@ var checks = new (string Name, Action Run)[]
 };
 checks = checks.Concat(GamepadInputRegression.Cases).ToArray();
 checks = checks.Concat(CanvasProjectionRegression.Cases).ToArray();
-checks = checks.Concat(OfficialChartSelectionRegression.Cases).Concat(OfficialPlayCliRegression.Cases).ToArray();
+checks = checks.Concat(OfficialChartSelectionRegression.Cases).Concat(OfficialPlayCliRegression.Cases)
+    .Concat(OfficialResultBackRegression.Cases).ToArray();
 checks = checks.Append(("LOCAL catalog follows the selected chart from menu to song list and dispatches only current requests", LocalCatalogScreenRegression.Run)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser plays an author song only after a click", LocalCatalogScreenRegression.RunStandardBrowser)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser shows only the accepted launch result through scene and selection changes", LocalCatalogScreenRegression.RunStandardBrowserResultLifecycle)).ToArray();

@@ -624,6 +624,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
     {
         _main.VerifyAccess();
         if (_disposed) return Result.Fail(new(ErrorCode.ScopeExpired, "Navigation backend expired."));
+        if (id == ReturnOfficialLevelList) return NavigateOfficialResultBack();
         if (id == SubmitSelectedOfficialPlay)
         {
             var result = UseOfficialChart(OfficialChartUse.Submit);
