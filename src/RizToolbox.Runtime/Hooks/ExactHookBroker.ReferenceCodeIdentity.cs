@@ -346,7 +346,8 @@ internal sealed partial class ExactHookBroker
             var timeline = TimelineDeclaration(entry.Target.Abi);
             if (!ReferenceEquals(entry.Engine, engine) || timeline.Rva == 0 && entry.Target.Abi is not (ExactHookAbi.InstanceVoid
                 or ExactHookAbi.InstanceEnum32Void or ExactHookAbi.InstanceEnum32SingleVoid or ExactHookAbi.InstanceInt32SingleVoid
-                or ExactHookAbi.InstanceReferenceReturn0 or ExactHookAbi.InstanceBooleanReturn0 or ExactHookAbi.InstanceBooleanVoid))
+                or ExactHookAbi.InstanceReferenceReturn0 or ExactHookAbi.InstanceBooleanReturn0 or ExactHookAbi.InstanceBooleanVoid
+                or ExactHookAbi.RendererPoolBorrowReference1))
                 throw new UnsupportedSignatureException("Ordinary image evidence requires its actual broker ABI and Dobby owner.");
             var module = IntPtr.Zero;
             byte[]? captured = null;
@@ -363,8 +364,13 @@ internal sealed partial class ExactHookBroker
                 var moved = MatchMovedPrefix(before.Bytes);
                 if (moved is null && entry.Target.Abi == ExactHookAbi.InstanceVoid
                     && entry.Target.Address == IntPtr.Add(module, StockRendererChildReturnRva)
-                    && RendererChildReturnHashMatches(before.Bytes.AsSpan(0, StockRendererChildReturnLength)))
+                    && RendererBodyHashMatches(before.Bytes.AsSpan(0, StockRendererChildReturnLength), StockRendererChildReturnSha256))
                     moved = RendererChildReturnMovedPrefix;
+                if (entry.Target.Abi == ExactHookAbi.RendererPoolBorrowReference1
+                    && entry.Target.Address == IntPtr.Add(module, StockRendererPoolBorrowRva)
+                    && RendererBodyHashMatches(NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address,
+                        StockRendererPoolBorrowLength, module, true, true).Bytes, StockRendererPoolBorrowSha256))
+                    moved = RendererPoolBorrowMovedPrefix;
                 if (moved is null)
                 {
                     LogUnavailable(log, entry.Target, module, captured, "Unknown complete relocation prefix"); return null;
@@ -411,11 +417,11 @@ internal sealed partial class ExactHookBroker
             PublishInstallation(); _committed = true;
         }
 
-        internal void VerifyPreparedRendererReturn(IntPtr original)
+        internal void VerifyPreparedRendererObservation(IntPtr original)
         {
             VerifyRegistration(); VerifyMetadata(); _before.Verify(); _detour.Verify();
-            if (!_entry.RendererReturnCommitNotStarted)
-                throw new UnsupportedSignatureException("The optional renderer return no longer owns its prepared entry.");
+            if (!_entry.RendererObservationCommitNotStarted)
+                throw new UnsupportedSignatureException("The optional renderer observation no longer owns its prepared entry.");
             _ = ProveOriginal(Address, original, _destination, _movedPrefix);
         }
 

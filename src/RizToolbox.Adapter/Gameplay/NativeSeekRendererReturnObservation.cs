@@ -4,10 +4,10 @@ using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.Gameplay;
 
-internal sealed record SeekRendererReturnOccurrence(long CompletedCalls);
+internal sealed record SeekRendererReturnOccurrence(long CompletedCalls, long? ReturnedBorrowOrdinal);
 
-// Watches one rooted child/pool selected by a failed Seek. The completed
-// calls are observations of subsequent originals, without a GetItem epoch.
+// A selected child and pool stay rooted for the run. Only a subsequent
+// exact GetItem result creates a borrow ordinal that a return can close.
 internal sealed class NativeSeekRendererReturnObservation : IDisposable
 {
     private readonly IMainThreadDispatcher _main;
@@ -20,16 +20,24 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
     private readonly ReturnContext _context;
     private ExactHookBroker.Binding? _binding;
     private ExactHookBroker.BoundaryProbeBinding? _probe;
+    private ExactHookBroker.RendererPoolBorrowBinding? _borrowBinding;
+    private readonly VerifiedHookTarget? _borrowTarget;
     private IDisposable? _withdrawal;
-    private long _completed;
-    private bool _inside, _originalReturned, _released;
+    private long _completed, _lastBorrow, _openBorrow, _returnedBorrow;
+    private bool _inside, _borrowInside, _originalReturned, _released;
     private int _unknown, _closed, _readingRoots;
 
     internal NativeSeekRendererReturnObservation(ExactHookBroker broker, IMainThreadDispatcher main, NativeRuntime api,
-        VerifiedHookTarget target, IntPtr child, IntPtr pool, IntPtr poolClass, GameEventState.PlaybackRunAssociation run)
+        VerifiedHookTarget target, IntPtr child, IntPtr pool, IntPtr poolClass, GameEventState.PlaybackRunAssociation run,
+        VerifiedHookTarget? borrowTarget = null,
+        Func<ExactHookBroker.RendererPoolBorrowProbe, ExactHookBroker.RendererPoolBorrowBinding>? bindBorrow = null)
     {
         (_main, _api, _target, _child, _pool, Run) = (main, api, target, child, pool, run);
         _context = new(this);
+        _borrowTarget = borrowTarget;
+        if (borrowTarget is not null && (borrowTarget.Abi != ExactHookAbi.RendererPoolBorrowReference1
+            || borrowTarget.DeclaringClass != poolClass || borrowTarget.ReturnClass != target.DeclaringClass))
+            throw new UnsupportedSignatureException("The borrow target does not name the exact retained pool and child classes.");
         _parentPool = api.InspectExactDeclaredReadField(target.DeclaringClass, "parentPool", "InLevel.EasyPool", false, 0x28);
         if (_parentPool.FieldClass != poolClass)
             throw new UnsupportedSignatureException("The observed child does not declare the exact stock parent pool.");
@@ -42,6 +50,11 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
             VerifyParentPool();
             _binding = broker.BindEarlyRetainedObservation(target, Matches, Capture, context => context.OriginalReturned());
             _probe = broker.BindBoundaryProbe(target, Enter, Exit);
+            if (borrowTarget is not null)
+            {
+                var probe = new ExactHookBroker.RendererPoolBorrowProbe(EnterBorrow, ExitBorrow);
+                _borrowBinding = bindBorrow is null ? broker.BindRendererPoolBorrow(borrowTarget, probe) : bindBorrow(probe);
+            }
             _withdrawal = run.OnHostWithdrawn(_ => Dispose());
         }
         catch { Dispose(); throw; }
@@ -57,7 +70,7 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
     private void Enter(IntPtr self, byte _, IntPtr method)
     {
         if (self != _child || Closed) return;
-        if (Environment.CurrentManagedThreadId != _thread || _inside
+        if (Environment.CurrentManagedThreadId != _thread || _inside || _borrowInside
             || method != IntPtr.Zero && method != _target.MethodInfo)
         {
             Interlocked.Exchange(ref _unknown, 1);
@@ -75,7 +88,47 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
         if (!returned || !_originalReturned || _completed == long.MaxValue)
             Interlocked.Exchange(ref _unknown, 1);
         else
+        {
             ++_completed;
+            // A return without an open ordinal cannot confirm a historical
+            // borrow, and a duplicate drops the preceding paired evidence.
+            _returnedBorrow = _openBorrow;
+            _openBorrow = 0;
+        }
+    }
+
+    private void EnterBorrow(IntPtr pool, IntPtr method)
+    {
+        if (pool != _pool || Closed) return;
+        if (Environment.CurrentManagedThreadId != _thread || _borrowInside || _inside
+            || method != IntPtr.Zero && method != _borrowTarget!.MethodInfo)
+        {
+            Interlocked.Exchange(ref _unknown, 1);
+            return;
+        }
+        _borrowInside = true;
+    }
+
+    private void ExitBorrow(IntPtr pool, IntPtr result, bool returned)
+    {
+        if (pool != _pool || Environment.CurrentManagedThreadId != _thread || !_borrowInside) return;
+        try
+        {
+            if (Closed || Volatile.Read(ref _unknown) != 0) return;
+            if (!returned || (result == _child && (_openBorrow != 0 || _lastBorrow == long.MaxValue)))
+            {
+                Interlocked.Exchange(ref _unknown, 1);
+                return;
+            }
+            if (result != _child) return;
+            Run.VerifyHostCurrent();
+            VerifyParentPool();
+            if (Volatile.Read(ref _unknown) != 0) return;
+            _openBorrow = ++_lastBorrow;
+            _returnedBorrow = 0;
+        }
+        catch { Interlocked.Exchange(ref _unknown, 1); }
+        finally { _borrowInside = false; }
     }
 
     private ReturnContext Capture(IntPtr _)
@@ -109,22 +162,28 @@ internal sealed class NativeSeekRendererReturnObservation : IDisposable
     internal SeekRendererReturnOccurrence? Read()
     {
         _main.VerifyAccess();
-        if (Closed || Volatile.Read(ref _unknown) != 0
-            || _probe?.ReadActivity() is not { Known: true, InFlight: 0 }) return null;
+        if (!CanReadDrained()) return null;
         Run.VerifyHostCurrent();
         VerifyParentPool();
-        return Closed || Volatile.Read(ref _unknown) != 0 ? null : new(_completed);
+        return CanReadDrained() ? new(_completed, _returnedBorrow == 0 ? null : _returnedBorrow) : null;
     }
+
+    private bool CanReadDrained() => !Closed && Volatile.Read(ref _unknown) == 0
+        && _probe?.ReadActivity() is { Known: true, InFlight: 0 } && _borrowBinding is not { Drained: false };
 
     public void Dispose()
     {
         _main.VerifyAccess();
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
-        try { _probe?.Dispose(); }
+        try { _borrowBinding?.Dispose(); }
         finally
         {
-            try { _binding?.Dispose(); }
-            finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+            try { _probe?.Dispose(); }
+            finally
+            {
+                try { _binding?.Dispose(); }
+                finally { try { _withdrawal?.Dispose(); } finally { Pump(); } }
+            }
         }
     }
 

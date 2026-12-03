@@ -66,7 +66,11 @@ internal static class SeekRendererTweenQueues
                 detail += $", firstTween=0x{first.Tween:x}, firstTweenManager=0x{first.Manager:x}, firstTweenQueue={first.Kind}, firstTweenSlot={first.Slot}"
                     + $", firstTweenWithinLogicalCount={first.WithinLogicalCount}";
             if (evidence.SubsequentChildReturn is { } observedReturn)
+            {
                 detail += $", subsequentChildReturnCalls={observedReturn.CompletedCalls}";
+                if (observedReturn.ReturnedBorrowOrdinal is { } ordinal)
+                    detail += $", returnedBorrowOrdinal={ordinal}";
+            }
             if (evidence.ChildReturnObservationFailure is { } returnFailure)
                 detail += ", childReturnObservationUnavailable=" + returnFailure;
         }

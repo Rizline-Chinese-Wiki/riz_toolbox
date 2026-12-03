@@ -38,9 +38,15 @@ internal sealed partial class NativeJudgementBackend
                 "ReturnToPool", Array.Empty<string>(), ExactHookBroker.StockRendererChildReturnRva, ExactHookAbi.InstanceVoid);
             if (target.MethodInfo != profile.ChildReturnMethod)
                 throw new UnsupportedSignatureException("The renderer profile no longer names the exact ReturnToPool method.");
+            var borrow = _api.ResolveExactHook("framework.seek.renderer-borrow", profile.Module, profile.PoolClass,
+                "GetItem", new[] { "UnityEngine.Transform" }, ExactHookBroker.StockRendererPoolBorrowRva,
+                ExactHookAbi.RendererPoolBorrowReference1);
+            if (borrow.MethodInfo != profile.PoolBorrowMethod || borrow.ReturnClass != profile.ChildClass)
+                throw new UnsupportedSignatureException("The renderer profile no longer names the exact GetItem method and child class.");
             broker.EnsureRendererChildReturnObservationSite(profile.Module, target);
+            broker.EnsureRendererPoolBorrowObservationSite(profile.Module, borrow);
             watch = new NativeSeekRendererReturnObservation(broker, main, _api, target,
-                new(child), new(pool), profile.PoolClass, run);
+                new(child), new(pool), profile.PoolClass, run, borrow);
             run.VerifyHostCurrent();
             var observation = watch.Read();
             _rendererReturn = watch;
