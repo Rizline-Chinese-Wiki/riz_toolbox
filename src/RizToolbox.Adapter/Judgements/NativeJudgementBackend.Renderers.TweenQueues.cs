@@ -67,7 +67,7 @@ internal sealed partial class NativeJudgementBackend
                     var instance = ReadReturnGraph(child, second.GameObject, second.Siblings);
                     var completionTween = StockRendererReturnVariant.Verify(conflict.Plan.PoolIndex, prefab, instance);
                     VerifyConflict();
-                    var observed = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool,
+                    var observed = _owner.ObserveRendererChildReturn(stock, _run, child, member.Pool, completionTween,
                         (watch, broker) => AttachCompletion(watch, broker, completionTween, second.Siblings), out var completionFailure);
                     evidence = evidence with { SubsequentChildReturn = observed, TweenCompletionObservationFailure = completionFailure };
                 }

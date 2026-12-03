@@ -21,7 +21,7 @@ internal sealed partial class NativeJudgementBackend
         => (_rendererReturnBroker, _rendererReturnMain) = (broker, main);
 
     private SeekRendererReturnOccurrence? ObserveRendererChildReturn(NativeSeekRendererProfile profile,
-        ObservedJudgementRun judgementRun, long child, long pool,
+        ObservedJudgementRun judgementRun, long child, long pool, StockRendererTweenMember completionTween,
         Action<NativeSeekRendererReturnObservation, ExactHookBroker> configureCompletion,
         out string? completionFailure)
     {
@@ -34,14 +34,17 @@ internal sealed partial class NativeJudgementBackend
             return null;
         PumpRendererReturnObservation();
         var early = _rendererBorrowWindow is { Closed: false } window && ReferenceEquals(window.Run, run) ? window : null;
-        var prior = early?.Read(new(child), new(pool));
+        SeekRendererReturnOccurrence? Earlier() => early?.Read(new(child), new(pool), new(completionTween.Reference), new(completionTween.CompletionEvent));
+        var prior = Earlier();
+        if (prior?.CompletionReturnBorrowOrdinal is not null) return prior;
+        completionFailure = early?.CompletionUnavailable;
         if (_rendererReturn is { } existing)
         {
             if (existing.Closed || !ReferenceEquals(existing.Run, run) || !existing.Names(new(child), new(pool))) return prior;
             completionFailure = existing.TweenCompletionObservationFailure;
             var observed = existing.Read();
             if (observed is { CompletionReturnBorrowOrdinal: not null }) return observed;
-            return early?.Read(new(child), new(pool)) ?? observed;
+            return Earlier() ?? observed;
         }
         if (_preparingRendererReturn) return null;
 
@@ -68,12 +71,12 @@ internal sealed partial class NativeJudgementBackend
             run.VerifyHostCurrent();
             var observation = watch.Read();
             _rendererReturn = watch;
-            return early?.Read(new(child), new(pool)) ?? observation;
+            return Earlier() ?? observation;
         }
         catch (Exception error)
         {
             watch?.Dispose();
-            var stillCurrent = early?.Read(new(child), new(pool));
+            var stillCurrent = Earlier();
             if (stillCurrent is null) throw;
             completionFailure = error.Message;
             return stillCurrent;
@@ -160,8 +163,11 @@ internal sealed partial class NativeJudgementBackend
             || RetainField(liveLevel, poolsField)?.Target != pools.Target)
             throw new UnsupportedSignatureException("The exact LevelControl pool identity changed during early observation preparation.");
         run.VerifyHostCurrent();
-        _rendererBorrowWindow = new(_api, main, broker, run, borrow, returns, selected);
+        var window = new NativeSeekRendererBorrowWindow(_api, main, broker, run, borrow, returns, selected);
+        _rendererBorrowWindow = window;
         _rendererBorrowDiagnostic = false;
+        try { AttachEarlyRendererCompletion(window, module, broker); }
+        catch (Exception error) { window.CompletionUnavailable = error.Message; }
     }
 
     internal void CloseRendererBorrowWindow()

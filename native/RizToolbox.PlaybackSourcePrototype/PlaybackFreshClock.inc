@@ -137,8 +137,11 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
     if (owner->Source != value->Info.sourceFence) return CompletedMismatch(reason, "source-fence");
     if (!ReadFinalGraph(value)) return CompletedMismatch(reason, "final-player-source");
     if (phase != 7) {
-        if (owner->Writer != value->Info.writer) return CompletedMismatch(reason, "writer-fence");
-        if (owner->Scheduling != value->Info.scheduling) return CompletedMismatch(reason, "scheduling-fence");
+        const bool resumeBaseline = (phase == 4 || value->ResumeHandoff) && DestinationResumeBaselineLocked(owner, value);
+        if (!resumeBaseline && owner->Writer != value->Info.writer) return CompletedMismatch(reason, "writer-fence");
+        if (!resumeBaseline && owner->Scheduling != value->Info.scheduling) return CompletedMismatch(reason, "scheduling-fence");
+        // Stop can already have affected the destination before any counted writer entered.
+        if (!resumeBaseline && ObservedStartupResume(owner, value)) return CompletedMismatch(reason, "destination-resume-incomplete");
         if (value->DestinationWatch && !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch))
             return CompletedMismatch(reason, "destination-resource-graph");
         if (!InitializationResourceReadyLocked(owner, value)) return CompletedMismatch(reason, "resource-ticket");
@@ -148,6 +151,11 @@ std::uint32_t CompletedInitializerLocked(Owner* owner, void* progress, void* exp
     if (phase == 7 && (!owner->Logical || owner->Logical->Closed || !PlayerWatchOpenedLocked(owner)
         || owner->Watch->Player != value->Info.player || owner->Watch->AudioSource != value->Info.source))
         return CompletedMismatch(reason, "logical-open");
+    if (phase == 7 && value->ResumeHandoff && !DestinationResumeBaselineLocked(owner, value))
+        return CompletedMismatch(reason, "destination-resume-open-fence");
+    if (phase == 7 && value->ResumeHandoff && (!owner->ProgressWatchValue || !owner->BackingWatch
+        || owner->ProgressWatchValue->Progress != value->Info.progress || owner->BackingWatch->Clip != value->Info.clip))
+        return CompletedMismatch(reason, "destination-resume-open-roots");
     if (!owner->WatchProgressClass || !PlayerClassMatches(value->Info.progress, reinterpret_cast<std::uint64_t>(owner->WatchProgressClass)))
         return CompletedMismatch(reason, "recorded-progress-class");
     return 0;
@@ -225,6 +233,55 @@ RtPlaybackDestinationResumeLeavesV1 ReadDestinationResumeLeavesLocked(const Owne
         }
     }
     return leaves;
+}
+bool DestinationResumeBaselineLocked(Owner* owner, const Initialization* value) {
+    // The original startup has no controlled Clock. Only its exact physical
+    // end can replace the initializer's fences for this source-open transaction.
+    // The next Clock still needs an independent, current Pause and readback.
+    if (!owner->DestinationResumeProgressOwned || owner->Initializer != value || !value->DestinationWatch
+        || !value->EnginePitchIdentity || value->PhysicalInFlight || owner->InFlight
+        || owner->Flags != RtSourceArmed || owner->Faults || owner->Thread != GetCurrentThreadId()
+        || (value->Info.phase != 4 && (!value->ResumeHandoff || (value->Info.phase != 6 && value->Info.phase != 7)))
+        || owner->FreshBlocked == (value->Info.phase == 7)
+        || !DestinationInitializerGraphMatchesLocked(owner, value->DestinationWatch)
+        || (value->Info.phase != 7 && !InitializationResourceReadyLocked(owner, value))) return false;
+
+    const auto& resume = owner->DestinationResume;
+    if (resume.EntrySequence != value->Info.childSequence || resume.ExitSequence != owner->Entered
+        || owner->Entered != owner->Exited || resume.Caller != reinterpret_cast<std::uint64_t>(owner->DestinationResumeCaller)
+        || !owner->DestinationResumeSlot || !DirectRelativeCallMatches(owner->DestinationResumeCaller, owner->DestinationResumeSlot->Target)
+        || !LowerTimeBindingMatchesLocked(owner) || !ScheduledEnginePitchBindingMatchesLocked(owner)
+        || !ScheduledEnginePlayCacheMatchesLocked(owner, true) || !EnginePitchInitializerGraphLocked(owner, value)) return false;
+
+    const auto snapshot = ReadDestinationWriterEvidenceLocked(owner, reinterpret_cast<void*>(value->Info.progress));
+    const auto leaves = ReadDestinationResumeLeavesLocked(owner, snapshot);
+    const auto calls = ReadDestinationCallEvidenceLocked(owner, snapshot);
+    if (leaves.InitializerOrdinal != value->Info.ordinal || leaves.Count != RtDestinationResumeLeafCapacity || leaves.Flags
+        || snapshot.Flags != RtDestinationWriterTracked || snapshot.Count != 2
+        || calls.Flags != RtDestinationWriterTracked || calls.Count != 4)
+        return false;
+    const unsigned countedRows[] = {1, 3, 6, 7};
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto& physical = leaves.Rows[countedRows[i]];
+        const auto& fence = calls.Rows[i];
+        if (fence.Sequence != physical.Sequence || fence.Caller != physical.Caller || fence.Slot != physical.Slot
+            || fence.Role != physical.Role || fence.Outcome != RtDestinationWriterReturned) return false;
+    }
+    const unsigned directRows[] = {0, 1, 3, 6};
+    for (unsigned i = 0; i < 4; ++i) {
+        auto* slot = owner->DestinationResumeDirectSlots[i];
+        const auto& row = leaves.Rows[directRows[i]];
+        if (!slot || row.Slot != slot->Number || !DestinationResumeDirectLeaf(owner, i, slot, reinterpret_cast<void*>(row.Caller)))
+            return false;
+    }
+
+    UnityBackingWatch probe{};
+    probe.Source = value->Info.source; probe.SourceClass = reinterpret_cast<std::uint64_t>(owner->WatchAudioClass);
+    probe.Clip = value->Info.clip; probe.ClipClass = owner->UnityClipClass;
+    UnityBackingSample actual{};
+    const UnityBackingSample expected{value->EnginePitchSourceNative, value->EnginePitchClipNative,
+        value->EnginePitchOffset, value->EnginePitchSourceId, value->EnginePitchClipId, true};
+    return ReadUnityBackingSample(owner, &probe, &actual) && EqualUnityBackingSample(actual, expected);
 }
 std::uint32_t CaptureCompletedInitializer(void* raw, void* progress, void** output, const char** detail,
     RtPlaybackDestinationWriterEvidenceV1* evidence = nullptr, RtPlaybackDestinationCallEvidenceV1* calls = nullptr,

@@ -235,6 +235,8 @@ int __cdecl RtPlaybackSourceStageUnityBackingWatch(void* raw, void* playerReceip
         && !owner->Faults && !owner->InFlight && boundary && player && player == playerReceipt && player->Phase == 1
         && player->Value == owner && player->Source == owner->Source && owner->BackingOrdinal < JournalCount
         && (!owner->PendingBackingWatch || owner->PendingBackingWatch->Phase >= 3 || lowerReplace)
+        && (!initializer || !initializer->ResumeHandoff
+            || (actualRecovery && DestinationResumeBaselineLocked(owner, initializer)))
         && ReadUnityBackingSample(owner, &candidate, &first) && ReadUnityBackingSample(owner, &candidate, &second)
         && EqualUnityBackingSample(first, second) && first.SourceNative && first.ClipNative && first.SourceId && first.ClipId;
     if (valid) {
