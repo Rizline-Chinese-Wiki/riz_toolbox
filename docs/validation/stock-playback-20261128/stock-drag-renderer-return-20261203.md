@@ -44,3 +44,22 @@ py -3 docs/validation/stock-playback-20261128/verify-stock-drag-renderer.py (Joi
 拿到归还及完整回调退出凭据后，第一版只处理仍在同池可用列表中的子对象。在 Seek 准备阶段冻结原计划和借用身份，在提交阶段再次核对所有关联后，仅把已证实的旧计划 `active` 从 true 改为 false，保留原 `poolChild` 和池内容。将这次条件写入纳入事务观察与恢复。原来的 `Disappear` 即可处理同音符其它仍有效的计划，其他音符仍由 stock FIFO 获取可用对象。待处理归还、已被别的计划重借、接收者变化和无法证明退出的回调继续拒绝。
 
 回归应覆盖完整归还及回调退出后只清一个旧计划、同音符其它活动计划仍正常归还、其他音符按原 FIFO 获取，以及回调正在返回、存在延迟触发、不同借用序号重用同一地址、重复归还、丢失退出凭据和恢复期间被重新借用。现有回归已覆盖已归池但仍 active 的计划在发送命令前拒绝，也覆盖零队列匹配仍返回 `callbackQuiescence=Unknown`。没有加入生产放行或回收逻辑。[现有拒绝回归](../../../tests/RizToolbox.Judgements.Tests/Renderers/NativeSeekRendererCommandsChecks.Observations.cs)
+
+## NoteRenderer 变体
+
+候选 `9c5dbe91` 的进程 51356 在《Pastel Lines》EASY 首次暂停时，从 20.890112 秒请求跳到 22.890 秒。返回错误 28。拒绝前后，同曲进度均为 20.890112 秒，媒体位置均为 20.958708 秒。`seek-dispatched.json` SHA-256 为 `6ce6dfdaacfe5049fd77a2c3e05e251e176389ae411f1007f449b2016158f815`。
+
+这次冲突为 `poolIndex=0`，可用列表 38 项、下标 37、版本 46。子对象 `dirty=false`，其与 prefab 的 `targetComponent` 均为空，父级为原池 Transform，姿态符合归池状态。同 GameObject 有四个 TweenInfo，已登记管理器的 playing、scheduled、ready 快照各有零个匹配。
+
+在上表同源文件中，`LevelControl` 188 的 `notePools[0]` 是 `EasyPool` 228（名 `pool`），容量 40。其 prefab 为 `sharedassets6.assets` 的 `EasyPoolChild` 142，位于 `NoteRenderer` GameObject 23。子对象唯一 trigger 依次调用同对象的 `EventTrigger` 177.`StartEvents` 和自身 `SetDirty`。两个序列化 Trigger 的 offset 均为零。
+
+| EventTrigger177 的 `Play` 顺序 | TweenInfo Path ID | 目标组件 Path ID | 完成事件 |
+| --- | --- | --- | --- |
+| 1 | 170 | 83 | 空 |
+| 2 | 144 | 129 | 空 |
+| 3 | 185 | 134 | 空 |
+| 4 | 162 | 130 | `EasyPoolChild` 142.`ReturnToPool` |
+
+四个 Tween 的序列化时长均为 1 秒，延迟均为零。只有 162 启用完成事件，归还监听器为 RuntimeOnly、Void。脚本默认仍检查 pool 1，传 `--pool-index 0` 检查此变体。
+
+显式 Seek 拒绝后的诊断会分别读取实际池 prefab 和实例。只有它们各自匹配所属 pool 的同 GameObject 成员、两个零延迟 trigger、按序 Play 和唯一指向自身的完成归还监听器，才选择该实例观察。已安装完成通道时，实际归还还须与当前借用序号和完成调用栈匹配。实机回执记录的是观察接线之前的冲突，三个空队列不能证明这次借用的四个 Tween 及可能的回调都已退出。Seek 继续拒绝，旧计划状态保持原样。

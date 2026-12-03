@@ -48,7 +48,7 @@ def unity_string(data, position):
 def persistent_calls(reader, offset):
     data = reader.get_raw_data()
     count = number(data, offset)
-    require(0 <= count <= 2, "Unexpected persistent call count")
+    require(0 <= count <= 4, "Unexpected persistent call count")
     position = offset + 4
     calls = []
     for _ in range(count):
@@ -65,7 +65,7 @@ def persistent_calls(reader, offset):
     return calls, position
 
 
-def inspect(root):
+def inspect(root, pool_index=1):
     for name, expected in FILE_HASHES.items():
         actual = hashlib.sha256((root / name).read_bytes()).hexdigest()
         require(actual == expected, f"Unrecognized stock file {name}")
@@ -77,55 +77,78 @@ def inspect(root):
     require(prefabs == 3, "Unexpected note prefab count")
     pools = 80 + 4 + 12 * prefabs + 24
     require(number(level_bytes, pools) == 4, "Unexpected notePools count")
-    require(reference(level_bytes, pools + 4 + 12) == (0, 198), "notePools[1] differs")
-    pool, _ = component(scene, 198, "EasyPool", "pool (1)")
+    variants = {
+        0: (228, 142, 23, "NoteRenderer", 177, (170, 144, 185, 162), (83, 129, 134, 130)),
+        1: (198, 160, 47, "DragRenderer", 184, (149, 153), (108, 125)),
+    }
+    pool_id, child_id, game_object, renderer_name, trigger_id, tween_ids, tween_targets = variants[pool_index]
+    require(reference(level_bytes, pools + 4 + 12 * pool_index) == (0, pool_id), "notePools entry differs")
+    pool, _ = component(scene, pool_id, "EasyPool", "pool" if pool_index == 0 else "pool (1)")
     require(pool.assets_file.externals[2].path == "sharedassets6.assets", "Unexpected prefab asset file")
-    require(reference(pool.get_raw_data(), 32) == (3, 160) and number(pool.get_raw_data(), 44) == 40,
-            "DragRenderer prefab or poolSize differs")
+    require(reference(pool.get_raw_data(), 32) == (3, child_id) and number(pool.get_raw_data(), 44) == 40,
+            "Stock renderer prefab or poolSize differs")
 
-    child, child_meta = component(assets, 160, "EasyPoolChild", "DragRenderer")
-    first_tween, first_meta = component(assets, 149, "TweenInfo", "DragRenderer")
-    end_tween, end_meta = component(assets, 153, "TweenInfo", "DragRenderer")
-    trigger, trigger_meta = component(assets, 184, "EventTrigger", "DragRenderer")
-    require(all(value.m_GameObject.m_PathID == 47 for value in (child_meta, first_meta, end_meta, trigger_meta)),
-            "The render and event components do not share GameObject 47")
+    child, child_meta = component(assets, child_id, "EasyPoolChild", renderer_name)
+    trigger, trigger_meta = component(assets, trigger_id, "EventTrigger", renderer_name)
+    require(child_meta.m_GameObject.m_PathID == trigger_meta.m_GameObject.m_PathID == game_object,
+            "The renderer and trigger do not share their GameObject")
+    actual_tweens = []
+    for pair in child_meta.m_GameObject.read().m_Component:
+        pointer = pair.component if hasattr(pair, "component") else pair[1]
+        row = assets[pointer.m_PathID]
+        if row.type.name == "MonoBehaviour" and row.read(check_read=False).m_Script.read().m_ClassName == "TweenInfo":
+            actual_tweens.append(pointer.m_PathID)
+    require(sorted(actual_tweens) == sorted(tween_ids), "The prefab GameObject has different TweenInfo siblings")
     child_bytes = child.get_raw_data()
     require(reference(child_bytes, 32) == (0, 0) and number(child_bytes, 0x38) == 1,
             "targetComponent or trigger count differs")
     child_calls, child_end = persistent_calls(child, 0x3C)
-    require(child_calls == [
-        ((0, 184), "EventTrigger", "StartEvents"),
-        ((0, 160), "InLevel.EasyPoolChild", "SetDirty"),
-    ], "Unexpected child trigger calls")
+    require(child_calls == [((0, trigger_id), "EventTrigger", "StartEvents"),
+                            ((0, child_id), "InLevel.EasyPoolChild", "SetDirty")], "Unexpected child trigger calls")
     trigger_bytes = trigger.get_raw_data()
     require(number(trigger_bytes, 0x34) == 1, "Unexpected EventTrigger trigger count")
     trigger_calls, trigger_end = persistent_calls(trigger, 0x38)
-    require(trigger_calls == [((0, 149), "TweenInfo", "Play"), ((0, 153), "TweenInfo", "Play")],
-            "Unexpected EventTrigger tween calls")
-    tween_bytes = end_tween.get_raw_data()
-    require(number(tween_bytes, 0x54) == 1 and number(tween_bytes, 0x94) == 0,
-            "return tween no longer enables onComplete with an empty onStart")
-    completion_calls, _ = persistent_calls(end_tween, 0x98)
-    require(completion_calls == [((0, 160), "InLevel.EasyPoolChild", "ReturnToPool")],
-            "Unexpected completion call")
+    require(trigger_calls == [((0, tween_id), "TweenInfo", "Play") for tween_id in tween_ids],
+            "Unexpected ordered EventTrigger tween calls")
+    tween_rows = []
+    for index, (tween_id, target_id) in enumerate(zip(tween_ids, tween_targets)):
+        tween, tween_meta = component(assets, tween_id, "TweenInfo", renderer_name)
+        tween_bytes = tween.get_raw_data()
+        returns = index == len(tween_ids) - 1
+        require(tween_meta.m_GameObject.m_PathID == game_object and reference(tween_bytes, 0x20) == (0, target_id),
+                "Unexpected TweenInfo member or target")
+        require(struct.unpack_from("<ff", tween_bytes, 0x2C) == (1.0, 0.0)
+                and number(tween_bytes, 0x34) == 2 and number(tween_bytes, 0x48) == (3 if index == 0 else 7)
+                and [number(tween_bytes, offset) for offset in (0x4C, 0x50, 0x54)] == [0, 0, int(returns)],
+                "Unexpected stock TweenInfo fields")
+        starts, next_event = persistent_calls(tween, 0x94)
+        completes, after_complete = persistent_calls(tween, next_event)
+        progress_calls, auto_play = persistent_calls(tween, after_complete)
+        require(not progress_calls and number(tween_bytes, auto_play) == 0,
+                "Unexpected TweenInfo onTween listener or auto-play flag")
+        require(not starts and completes == ([((0, child_id), "InLevel.EasyPoolChild", "ReturnToPool")] if returns else []),
+                "Unexpected TweenInfo start or completion calls")
+        tween_rows.append({"pathId": tween_id, "targetComponentPathId": target_id,
+                           "serializedTweenType": number(tween_bytes, 0x48), "completionCalls": completes})
     offsets = [struct.unpack_from("<f", data, offset)[0] for data, offset in
                ((child_bytes, child_end), (trigger_bytes, trigger_end))]
     require(offsets == [0.0, 0.0], "The two serialized trigger offsets are no longer zero")
     return {
         "sourceHashes": FILE_HASHES,
         "levelControlPathId": 188,
-        "notePoolIndex": 1,
-        "poolPathId": 198,
+        "notePoolIndex": pool_index,
+        "poolPathId": pool_id,
         "poolSize": 40,
-        "dragRendererGameObjectPathId": 47,
-        "prefabPathId": 160,
+        **({"dragRendererGameObjectPathId": game_object} if pool_index == 1 else {"noteRendererGameObjectPathId": game_object}),
+        "prefabPathId": child_id,
         "emptyTargetComponent": True,
-        "tweenPathIds": [first_tween.path_id, end_tween.path_id],
-        "eventTriggerPathId": trigger.path_id,
+        "tweenPathIds": tween_ids,
+        "tweens": tween_rows,
+        "eventTriggerPathId": trigger_id,
         "childTriggerCalls": child_calls,
         "eventTriggerCalls": trigger_calls,
-        "completionCalls": completion_calls,
-        "serializedReturnTweenDuration": struct.unpack_from("<f", tween_bytes, 0x2C)[0],
+        "completionCalls": tween_rows[-1]["completionCalls"],
+        "serializedReturnTweenDuration": 1.0,
         "serializedTriggerOffsets": offsets,
     }
 
@@ -133,4 +156,6 @@ def inspect(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_directory", type=Path, help="Directory containing the original, unmodified Rizline_Data files")
-    print(json.dumps(inspect(parser.parse_args().data_directory), indent=2))
+    parser.add_argument("--pool-index", type=int, choices=(0, 1), default=1)
+    args = parser.parse_args()
+    print(json.dumps(inspect(args.data_directory, args.pool_index), indent=2))
