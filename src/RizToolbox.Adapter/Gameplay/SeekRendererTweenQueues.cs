@@ -1,0 +1,73 @@
+namespace RizToolbox.Adapter.Gameplay;
+
+internal interface INativeSeekRendererTweenObservation
+{
+    SeekRendererTweenQueueEvidence ObserveTweenQueues(SeekRendererOwnershipConflict conflict);
+}
+
+internal enum SeekRendererTweenQueueKind { Playing, Scheduled, Ready }
+
+internal sealed record SeekRendererTweenQueue(long Manager, SeekRendererTweenQueueKind Kind,
+    long Collection, long Backing, int Count, int Version, IReadOnlyList<long> Slots, int? TrackSize = null)
+{
+    internal bool Same(SeekRendererTweenQueue other)
+        => Manager == other.Manager && Kind == other.Kind && Collection == other.Collection
+            && Backing == other.Backing && Count == other.Count && Version == other.Version && TrackSize == other.TrackSize
+            && Slots.SequenceEqual(other.Slots);
+}
+internal sealed record SeekRendererTweenQueueOccurrence(long Manager, SeekRendererTweenQueueKind Kind,
+    long Tween, int Slot, bool WithinLogicalCount);
+
+internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObject, IReadOnlyList<long> Siblings,
+    IReadOnlyList<long> RegisteredManagers, IReadOnlyList<SeekRendererTweenQueueOccurrence> Occurrences);
+
+internal static class SeekRendererTweenQueues
+{
+    internal static SeekRendererTweenQueueEvidence Match(long child, long gameObject, IReadOnlyList<long> siblings,
+        IReadOnlyList<long> registeredManagers, IReadOnlyList<SeekRendererTweenQueue> queues)
+    {
+        var siblingIds = siblings.ToHashSet();
+        if (siblingIds.Contains(0) || siblingIds.Count != siblings.Count)
+            throw new InvalidDataException("The actual sibling TweenInfo collection has a missing or repeated component.");
+
+        var occurrences = new List<SeekRendererTweenQueueOccurrence>();
+        foreach (var queue in queues)
+        {
+            if (queue.Count < 0 || queue.Count > queue.Slots.Count)
+                throw new InvalidDataException("The actual TweenManager count exceeds the retained collection storage.");
+            // Playing writes can precede publication of the working count.
+            // Preserve those matches separately from the logical queue prefix.
+            var limit = queue.Kind == SeekRendererTweenQueueKind.Playing ? queue.Slots.Count : queue.Count;
+            for (var slot = 0; slot < limit; ++slot)
+                if (siblingIds.Contains(queue.Slots[slot]))
+                    occurrences.Add(new(queue.Manager, queue.Kind, queue.Slots[slot], slot, slot < queue.Count));
+        }
+        return new(child, gameObject, siblings, registeredManagers, Array.AsReadOnly(occurrences.ToArray()));
+    }
+
+    internal static InvalidDataException AddEvidence(InvalidDataException original, SeekRendererOwnershipConflict conflict,
+        INativeSeekRendererTweenObservation observer)
+    {
+        SeekRendererTweenQueueEvidence? evidence = null;
+        Exception? observationFailure = null;
+        string detail;
+        try
+        {
+            evidence = observer.ObserveTweenQueues(conflict);
+            detail = $"childGameObject=0x{evidence.GameObject:x}, siblingTweens={evidence.Siblings.Count}, registeredTweenManagers={evidence.RegisteredManagers.Count}, "
+                + $"playingMatches={evidence.Occurrences.Count(row => row.Kind == SeekRendererTweenQueueKind.Playing)}, "
+                + $"scheduledMatches={evidence.Occurrences.Count(row => row.Kind == SeekRendererTweenQueueKind.Scheduled)}, "
+                + $"readyMatches={evidence.Occurrences.Count(row => row.Kind == SeekRendererTweenQueueKind.Ready)}";
+            if (evidence.Occurrences.FirstOrDefault() is { } first)
+                detail += $", firstTween=0x{first.Tween:x}, firstTweenManager=0x{first.Manager:x}, firstTweenQueue={first.Kind}, firstTweenSlot={first.Slot}"
+                    + $", firstTweenWithinLogicalCount={first.WithinLogicalCount}";
+        }
+        catch (Exception error) { observationFailure = error; detail = $"tweenQueueObservationUnavailable={error.Message}"; }
+
+        var refusal = new InvalidDataException($"{original.Message} {detail}, callbackQuiescence=Unknown", original);
+        refusal.Data[nameof(SeekRendererOwnershipConflict)] = conflict;
+        if (evidence is not null) refusal.Data[nameof(SeekRendererTweenQueueEvidence)] = evidence;
+        if (observationFailure is not null) refusal.Data["SeekRendererTweenQueueObservationFailure"] = observationFailure;
+        return refusal;
+    }
+}

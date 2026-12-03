@@ -10,7 +10,7 @@ internal sealed partial class NativeJudgementBackend
     /// <summary>Independent rooted renderer source with exact ready-paused admission.
     /// Logical withdrawal preserves its NoteView and roots until physical Dispose.
     /// Releasing GC roots never certifies Unity object or callback cleanup.</summary>
-    private sealed partial class NativeSeekRendererAccess : INativeSeekRendererAccess, INativeSeekRendererRestoreAccess
+    private sealed partial class NativeSeekRendererAccess : INativeSeekRendererAccess, INativeSeekRendererRestoreAccess, INativeSeekRendererTweenObservation
     {
         private readonly NativeJudgementBackend _owner;
         private readonly ISeekRendererNativeProfile _profile;

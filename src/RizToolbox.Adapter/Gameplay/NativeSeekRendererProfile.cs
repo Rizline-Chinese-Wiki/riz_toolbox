@@ -51,6 +51,7 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     public IntPtr AppearMethod { get; }
     public IntPtr DisappearMethod { get; }
     internal IntPtr SendRendererEventMethod { get; }
+    internal IntPtr Module => _module;
 
     internal NativeSeekRendererProfile(NativeRuntime api, ISeekChartNativeProfile chartProfile,
         ExactHookBroker.Binding? coroutineStart = null)

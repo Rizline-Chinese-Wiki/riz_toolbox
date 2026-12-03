@@ -112,8 +112,57 @@ internal static partial class NativeSeekRendererCommandsChecks
                 && failure.Message.Contains($"memberListKind={kind}") && failure.Message.Contains($"memberSlot={slot}")
                 && failure.Message.Contains($"matchesPooledTransform={!dirty}")
                 && failure.Message.Contains($"memberPoolPrefab=0x{prefab:x}")
+                && (dirty || failure.Message.Contains("callbackQuiescence=Unknown")
+                    && failure.Data["SeekRendererTweenQueueObservationFailure"] is NotSupportedException
+                    && failure.Data[nameof(SeekRendererTweenQueueEvidence)] is null)
                 && f.Native.RendererCalls.Count == 0, "Active pool List membership lost its exact evidence or entered native code.");
         }
+    }
+
+    private sealed record TweenQueueObserver(Func<SeekRendererOwnershipConflict, SeekRendererTweenQueueEvidence> Read)
+        : INativeSeekRendererTweenObservation
+    {
+        public SeekRendererTweenQueueEvidence ObserveTweenQueues(SeekRendererOwnershipConflict conflict) => Read(conflict);
+    }
+
+    private static void SiblingTweenQueues()
+    {
+        var plan = new SeekRendererPlanState(1, 1, 2, 3, 4, true);
+        var conflict = new SeekRendererOwnershipConflict(plan, null, null, null, null);
+        var original = new InvalidDataException("Synthetic active pooled child refusal.");
+        var observer = new TweenQueueObserver(actual =>
+        {
+            Check(actual == conflict, "Tween evidence received a different renderer conflict.");
+            return SeekRendererTweenQueues.Match(actual.Plan.Child, 5, new long[] { 10, 11 }, new long[] { 6, 7 }, new[]
+            {
+                new SeekRendererTweenQueue(6, SeekRendererTweenQueueKind.Playing, 8, 8, 1, 3, new long[] { 10, 11, 0 }),
+                new SeekRendererTweenQueue(6, SeekRendererTweenQueueKind.Scheduled, 9, 12, 1, 4, new long[] { 11, 10 }),
+                new SeekRendererTweenQueue(7, SeekRendererTweenQueueKind.Ready, 13, 14, 2, -1, new long[] { 10, 10, 11 })
+            });
+        });
+        var refusal = SeekRendererTweenQueues.AddEvidence(original, conflict, observer);
+        Check(refusal.InnerException == original && ReferenceEquals(refusal.Data[nameof(SeekRendererOwnershipConflict)], conflict)
+            && refusal.Data[nameof(SeekRendererTweenQueueEvidence)] is SeekRendererTweenQueueEvidence observation
+            && observation.Occurrences.SequenceEqual(new[]
+            {
+                new SeekRendererTweenQueueOccurrence(6, SeekRendererTweenQueueKind.Playing, 10, 0, true),
+                new SeekRendererTweenQueueOccurrence(6, SeekRendererTweenQueueKind.Playing, 11, 1, false),
+                new SeekRendererTweenQueueOccurrence(6, SeekRendererTweenQueueKind.Scheduled, 11, 0, true),
+                new SeekRendererTweenQueueOccurrence(7, SeekRendererTweenQueueKind.Ready, 10, 0, true),
+                new SeekRendererTweenQueueOccurrence(7, SeekRendererTweenQueueKind.Ready, 10, 1, true)
+            })
+            && refusal.Message.Contains("playingMatches=2, scheduledMatches=1, readyMatches=2")
+            && refusal.Message.Contains("callbackQuiescence=Unknown"), "The refusal lost actual queue occurrences or implied callback quiescence.");
+        var empty = SeekRendererTweenQueues.AddEvidence(original, conflict,
+            new TweenQueueObserver(actual => SeekRendererTweenQueues.Match(actual.Plan.Child, 5, new long[] { 10 }, new long[] { 6 },
+                new[] { new SeekRendererTweenQueue(6, SeekRendererTweenQueueKind.Scheduled, 9, 12, 0, 4, new long[] { 10 }) })));
+        Check(empty.Message.Contains("playingMatches=0, scheduledMatches=0, readyMatches=0")
+            && empty.Message.Contains("callbackQuiescence=Unknown"), "An absent registered queue occurrence incorrectly closed callback ownership.");
+        var missing = SeekRendererTweenQueues.AddEvidence(original, conflict,
+            new TweenQueueObserver(_ => throw new InvalidOperationException("Synthetic unavailable queue.")));
+        Check(missing.InnerException == original && missing.Data[nameof(SeekRendererTweenQueueEvidence)] is null
+            && missing.Message.Contains("tweenQueueObservationUnavailable=Synthetic unavailable queue.")
+            && missing.Message.Contains("callbackQuiescence=Unknown"), "Unavailable queue evidence was converted into an empty result.");
     }
 
     private static void FullArrays()
