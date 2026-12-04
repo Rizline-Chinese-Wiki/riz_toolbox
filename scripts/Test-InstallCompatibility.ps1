@@ -72,6 +72,10 @@ function Assert-Refused([scriptblock]$Attempt, [string]$ExpectedMessage) {
 }
 
 function Assert-InstallGate([string]$Directory, [string]$OrdinaryMessage, [string]$AdvancedMessage) {
+    # All writes for these negative install cases target disposable fixtures.
+    # An unrelated live Rizline session must not mask the build refusal under test.
+    if ([IO.Path]::GetDirectoryName($Directory) -ne $fixtureRoot) { throw 'Expected an isolated install fixture.' }
+    function Get-Process { }
     Assert-Refused { & $ordinary -GameDirectory $Directory } $OrdinaryMessage
     Assert-Refused {
         & $advanced -GameDirectory $Directory -CandidateDirectory $fixtureRoot -Python 'fixture-not-executed' -ValidateOnly
@@ -91,6 +95,36 @@ foreach ($root in $sourceRoots) { $before[$root] = Get-SourceSnapshot $root }
 $unknown = New-GameFixture 'unknown'
 [IO.File]::WriteAllText((Join-Path $unknown 'GameAssembly.dll'), 'unknown build')
 $results = @(Assert-Compatibility $unknown $null 'unknown-build' 'unknown-build' $false)
+function Test-RunningHostQuery {
+    $root = New-GameFixture 'running-host'
+    [IO.File]::WriteAllText((Join-Path $root 'GameAssembly.dll'), 'unknown build')
+    $reportDirectory = Join-Path $root 'BepInEx/RizToolbox'
+    [IO.Directory]::CreateDirectory($reportDirectory) | Out-Null
+    $reportPath = Join-Path $reportDirectory 'runtime-startup.json'
+    $start = [datetime]::UtcNow.AddMinutes(-10)
+    $instance = [pscustomobject]@{ Id = 625; Path = Join-Path $root 'Rizline.exe'; StartTime = $start; HasExited = $false }
+    function Get-Process { $instance }
+    $report = @{ schemaVersion = 1; installationState = 'Ready'; hostState = 'FirstTickReturned'; firstHostTickSequence = 1 }
+    function QueryStatus($entry) {
+        (& $entry -GameDirectory $root -CheckCompatibility -IncludeRunningHost | ConvertFrom-Json).runningHost
+    }
+    foreach ($entry in $ordinary, $advanced) {
+        $report.processId = 624
+        $report.observedAtUtc = $start.AddMinutes(1)
+        [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json))
+        if ((QueryStatus $entry).status -ne 'no-current-report') { throw 'Accepted a report from another process.' }
+        $report.processId = $instance.Id
+        $report.observedAtUtc = $start.AddMinutes(-1)
+        [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json))
+        if ((QueryStatus $entry).status -ne 'no-current-report') { throw 'Accepted a reused PID with a previous start time.' }
+        $report.observedAtUtc = $start.AddMinutes(1)
+        [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json))
+        $current = QueryStatus $entry
+        if ($current.status -ne 'current-report' -or $current.hostState -ne 'FirstTickReturned' -or
+            $current.firstHostTickSequence -ne 1) { throw 'The current process startup report was lost.' }
+    }
+}
+Test-RunningHostQuery
 $lockPath = Join-Path $unknown '.riz_toolbox.install.lock'
 if (Test-Path -LiteralPath $lockPath) { throw 'A read-only query left an installation lock file.' }
 $lease = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)

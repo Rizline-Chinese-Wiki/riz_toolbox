@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
     [Parameter(Mandatory, ParameterSetName='CheckCompatibility')][switch]$CheckCompatibility,
+    [Parameter(ParameterSetName='CheckCompatibility')][switch]$IncludeRunningHost,
     [Parameter(Mandatory, ParameterSetName='Install')][string]$CandidateDirectory,
     [Parameter(ParameterSetName='Install')][string]$Python = '',
     [Parameter(ParameterSetName='Install')][switch]$ValidateOnly
@@ -11,7 +12,7 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install.Common.ps1')
 $repo=Split-Path -Parent $PSScriptRoot
 if ($PSCmdlet.ParameterSetName -eq 'CheckCompatibility') {
-    Get-InstallCompatibility $GameDirectory (Join-Path $repo 'dependencies.lock.json') | ConvertTo-Json -Depth 4
+    Get-InstallCompatibility $GameDirectory (Join-Path $repo 'dependencies.lock.json') -IncludeRunningHost:$IncludeRunningHost | ConvertTo-Json -Depth 4
     return
 }
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')

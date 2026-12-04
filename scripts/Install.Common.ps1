@@ -27,7 +27,33 @@ function Get-InstallHash([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLockPath) {
+function Get-RunningHostStatus([string]$GameRoot) {
+    $exe = Join-Path $GameRoot 'Rizline.exe'
+    $instances = @(Get-Process -Name Rizline -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+    if ($instances.Count -eq 0) { return @{ status = 'no-matching-process' } }
+    if ($instances.Count -gt 1) { return @{ status = 'multiple-processes' } }
+    $instance = $instances[0]
+    $result = [ordered]@{ status = 'no-current-report'; processId = $instance.Id }
+    $reportFile = Join-Path $GameRoot 'BepInEx/RizToolbox/runtime-startup.json'
+    if (![IO.File]::Exists($reportFile)) { return $result }
+    try {
+        $report = Get-Content -LiteralPath $reportFile -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $observed = ([datetimeoffset]$report.observedAtUtc).UtcDateTime
+        if ($report.schemaVersion -eq 1 -and $report.processId -eq $instance.Id -and
+            $observed -ge $instance.StartTime.ToUniversalTime() -and $observed -le [datetime]::UtcNow -and
+            !$instance.HasExited -and $report.installationState -and $report.hostState) {
+            $result.status = 'current-report'
+            $result.installationState = $report.installationState
+            $result.hostState = $report.hostState
+            $result.firstHostTickSequence = $report.firstHostTickSequence
+        }
+    } catch {
+        $result.status = 'report-unavailable'
+    }
+    return $result
+}
+
+function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLockPath, [switch]$IncludeRunningHost) {
     $gameRoot = (Resolve-Path -LiteralPath $GameDirectory).Path
     if (-not (Test-Path -LiteralPath (Join-Path $gameRoot 'Rizline.exe') -PathType Leaf)) {
         throw 'Rizline.exe not found.'
@@ -42,7 +68,7 @@ function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLoc
     $status = if ($supported) { 'supported-build' } elseif ($null -eq $steamBuildId) { 'unknown-build' } else { 'unsupported-build' }
     $advancedStatus = if ($supported) { 'requires-runtime-admission' } else { $status }
 
-    [ordered]@{
+    $result = [ordered]@{
         schemaVersion = 1
         kind = 'game-build-compatibility'
         gameDirectory = $gameRoot
@@ -55,6 +81,8 @@ function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLoc
             readOnlyClockCodeProfileAvailable = $null -ne $steamBuildId
         }
     }
+    if ($IncludeRunningHost) { $result.runningHost = Get-RunningHostStatus $gameRoot }
+    return $result
 }
 
 function Write-InstallManifest([string]$Path, $Manifest) {
