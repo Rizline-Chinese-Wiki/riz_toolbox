@@ -21,7 +21,7 @@ $result=[ordered]@{kind='stock-final-clock-native-bootstrap-execution';passed=$f
     sources=$sources;inputs=@($inputs|ForEach-Object{Fact $_});managedArtifacts=$artifacts;runner=Fact $PSCommandPath;rows=@()
     gameExecuted=$false;installed=$false;productionAdmission=$false;completeProvider=$false;crossRunHandoff=$false}
 try{
-    foreach($mode in @('normal','cancelled-dormant','run-lost-dormant','transition-dormant','external-after-arm','run-loss-after-arm','noop-after-arm','dispose-reader','withdraw-return','rate-rollback')){
+    foreach($mode in @('normal','cancelled-dormant','run-lost-dormant','transition-dormant','external-after-arm','run-loss-after-arm','noop-after-arm','dispose-reader','withdraw-return','rate-rollback','callback-invalid-dsp','callback-regressed-dsp')){
         $info=[Diagnostics.ProcessStartInfo]::new((Get-RizDotnetPath))
         $info.UseShellExecute=$false;$info.CreateNoWindow=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
         foreach($argument in @($inputs[0],$mode)+$inputs[1..4]){$info.ArgumentList.Add($argument)}

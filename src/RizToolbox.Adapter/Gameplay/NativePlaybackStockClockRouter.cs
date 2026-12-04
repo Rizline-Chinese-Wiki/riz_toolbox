@@ -299,8 +299,8 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         VerifyOperationConsumer(consumer);
         var receipt = source.ObserveCurrentReadbackIdentity();
         var countdown = receipt is null ? source.ObserveResumeCountdownIdentity(state) ?? throw MissingReadback() : null;
-        var sample = receipt?.Read().Sample;
-        var dsp = sample?.DspSeconds ?? source.ReadResumeCountdownDsp(countdown!);
+        var reading = receipt?.ReadClockDsp();
+        var dsp = reading?.DspSeconds ?? source.ReadResumeCountdownDsp(countdown!);
         VerifyOperationConsumer(consumer);
         // No new getter follows this fence check. A healthy fixed consumer
         // cannot authorize a superseded sample, route or Clock snapshot.
@@ -312,7 +312,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             || !ReferenceEquals(_source, source) || !ReferenceEquals(_sourceRoute, route)
             || !ReferenceEquals(_callProfile, consumer)
             || !ReferenceEquals(ObserveOperationSource(), source) || !ReferenceEquals(source.ObserveCurrentReadbackIdentity(), receipt)
-            || !session.Clock.HasExactReadState(state) || sample is { } readback && readback.Binding != state.Binding)
+            || !session.Clock.HasExactReadState(state) || reading is { } readback && readback.Binding != state.Binding)
             throw new GameplayStateException(ErrorCode.TargetExpired, "The source or final Clock changed during the native playback read.");
         return new(NativePlaybackClockPublication.Identity(binding), state.Revision,
             NativePlaybackClockPublication.Phase(state), dsp);
