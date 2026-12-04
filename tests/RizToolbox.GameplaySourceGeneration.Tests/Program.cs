@@ -26,6 +26,7 @@ internal static class SourceGenerationChecks
             ("same-run clip replacement without an intervening capture expires the old lease and controls the new source", () => ReplacedGraph(false, false, true)),
             ("same-address native source epoch replacement expires ownership and admits a new service lease", EpochReplacement),
             ("unchanged source preserves generation and ownership across captures and confirmed rates", StableSource),
+            ("the native backend verifies each public playback clock once and refuses replacements", ClockReadAuthority),
             ("the same service and cached SDK views continue across host runs with independent native generations", CrossRun),
             ("source descriptor withdrawal expires the old lease and readiness permits a fresh lease", DescriptorReadiness),
             ("an initially absent descriptor reports NotReady without provider calls and readiness expires its pending lease", InitiallyNotReady),
@@ -98,6 +99,34 @@ internal static class SourceGenerationChecks
         ConfirmSpeed(f, lease, 1.5);
         Check(f.Provider.LastOrigin!.ControllerGeneration == 23 && lease.ControllerGeneration == 1,
             "The test did not distinguish native and service controller generations.");
+    }
+
+    private static void ClockReadAuthority()
+    {
+        using var f = new Fixture();
+        var first = Need(f.Clocks.Read()).Playback;
+        var second = Need(f.Clocks.Read()).Playback;
+        Check(first.Available && second.Available && first.Sample == second.Sample
+            && f.Provider.ClockSamples == 2 && f.Provider.ClockVerifications == 2,
+            $"Two public reads should each sample and fully verify once; got {f.Provider.ClockSamples} samples and {f.Provider.ClockVerifications} verifications.");
+
+        f.Provider.OnClockVerify = () => f.Provider.ReplaceSource();
+        var changed = Need(f.Clocks.Read()).Playback;
+        Check(!changed.Available && changed.Error?.KnownCode == ErrorCode.TargetExpired
+            && f.Provider.ClockVerifications == 3,
+            "A new playback epoch during final authority verification was published.");
+        f.Provider.OnClockVerify = null;
+        Check(Need(f.Clocks.Read()).Playback.Available, "A stable successor could not be read.");
+
+        f.Provider.OnClockSample = () =>
+        {
+            f.Native.ReplacePlaybackGraph(player: false, source: true, clip: false);
+            f.Provider.ReplaceSource();
+        };
+        var replaced = Need(f.Clocks.Read()).Playback;
+        Check(!replaced.Available && replaced.Error?.KnownCode == ErrorCode.TargetExpired
+            && f.Provider.ClockVerifications == 4 && f.Native.GameplayCommandCalls == 0,
+            "A replacement AudioSource during sampling reached full verification or produced a usable sample.");
     }
 
     private static void CrossRun()
@@ -298,7 +327,8 @@ internal static class SourceGenerationChecks
 
     // Deliberately controlled metadata/native-export fixture provider. It supplies
     // no stock/native handoff proof; production Router admission is verified separately.
-    private sealed class Provider : INativePlaybackRateProvider, INativePlaybackRateSourceDescriptorProvider
+    private sealed class Provider : INativePlaybackRateProvider, INativePlaybackRateSourceDescriptorProvider,
+        INativePlaybackClockReadProvider
     {
         private readonly Fixture _fixture;
         internal NativePlaybackRateSourceDescriptor Descriptor = null!;
@@ -307,6 +337,8 @@ internal static class SourceGenerationChecks
         internal bool Ready = true;
         internal int Captures;
         internal Action? OnCapture;
+        internal int ClockSamples, ClockVerifications;
+        internal Action? OnClockSample, OnClockVerify;
         internal Exception? DescriptorFailure;
         internal bool SkipDescriptorGraphVerification;
         internal Provider(Fixture fixture) { _fixture = fixture; ReplaceSource(nativeControllerGeneration: 23); }
@@ -322,6 +354,31 @@ internal static class SourceGenerationChecks
             Clock = new(binding, n.GameplayDsp, n.GameplayPosition, n.GameplayPitch, n.GameplayLength);
         }
         public NativePlaybackRateProviderProbe Probe() => new(true, "Controlled source-generation fixture; no production admission.");
+        public NativePlaybackClockReadout ReadPlaybackClock(NativePlaybackRateOrigin origin)
+        {
+            var binding = Descriptor.Binding;
+            Check(origin == new NativePlaybackRateOrigin(binding.RunId, binding.ControllerGeneration,
+                binding.Controller, binding.Information, binding.Progress, Descriptor.Pause),
+                "The playback clock was read for a different origin.");
+            ++ClockSamples;
+            var n = _fixture.Native;
+            var readout = new NativePlaybackClockReadout(Clock, Clock.Capture(), n.GameplayDsp, n.GameplayPosition);
+            OnClockSample?.Invoke();
+            return readout;
+        }
+        public void VerifyPlaybackClock(NativePlaybackClockReadout readout)
+        {
+            ++ClockVerifications;
+            OnClockVerify?.Invoke();
+            VerifyPlaybackClockState(readout);
+            using var actual = new NativePlaybackActualSource(_fixture.Native.GameplayApi, Descriptor.Binding, Descriptor.Pause);
+            actual.VerifyGraph();
+        }
+        public void VerifyPlaybackClockState(NativePlaybackClockReadout readout)
+        {
+            if (!ReferenceEquals(readout.Clock, Clock) || readout.State.Binding != Descriptor.Binding)
+                throw new GameplayStateException(ErrorCode.TargetExpired, "The controlled clock publication was replaced.");
+        }
         public NativePlaybackRateSourceDescriptor? CaptureSourceDescriptor()
         {
             if (DescriptorFailure is not null) throw DescriptorFailure;

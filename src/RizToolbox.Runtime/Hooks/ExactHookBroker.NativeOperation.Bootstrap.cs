@@ -9,11 +9,12 @@ internal sealed partial class ExactHookBroker
         Action<NativeOperationFrame, string> fault) where T : class, IDisposable
     {
         ValidateConfiguredNativeOperationTarget(target, kind);
-        var producer = NativeFirstInstall.RequireReady();
-        var identity = producer.OperationIdentity(target, kind);
+        var producer = NativeFirstInstall.SelectOperationAdoptionProducer();
         lock (Gate)
         {
-            producer.VerifyReady();
+            // Resolve the immutable channel only after the fresh full audit at
+            // this attach boundary. Every successful publication is audited again.
+            var identity = producer.OperationIdentity(target, kind);
             var binding = BindConfiguredNativeOperationObservation(target, identity,
                 () => NativeBootstrappedOperationBridge.AdoptBootstrap(producer.HelperPath, identity, _log), capture, complete, fault);
             try { producer.VerifyReady(); return binding; }

@@ -387,6 +387,7 @@ internal static partial class NativeFirstInstallMappedRegression
                 "This child must begin without any game/helper module or earlier producer attempt.");
             var noProducerRejected = Rejected<UnsupportedSignatureException>(() => NativeFirstInstall.RequireReady());
             Check(noProducerRejected, "Production RequireReady accepted an unloaded native producer.");
+            VerifyOperationAdoptionUnavailable(IntPtr.Zero, Check);
             Check(GetModuleHandle("GameAssembly.dll") == IntPtr.Zero && GetModuleHandle(helperPath) == IntPtr.Zero,
                 "The unloaded rejection unexpectedly loaded a native image.");
 
@@ -414,6 +415,7 @@ internal static partial class NativeFirstInstallMappedRegression
             var initial = ReadPublished().Listener.Common;
             Check(initial.Phase == 0 && initial.Unknown == 0 && initial.WritesStarted == 0,
                 "The real producer was not in its initial unwritten phase.");
+            VerifyOperationAdoptionUnavailable(module, Check);
             var coldBytes = CodeSnapshot(module);
             Check(before(init, dobbyPath) == 1, "The real fixed-image native producer did not publish successfully.");
             var readyPublication = ReadPublished(); var readyV2 = readyPublication.Listener; var ready = readyV2.Common;
@@ -518,6 +520,7 @@ internal static partial class NativeFirstInstallMappedRegression
                 invalidatedPublication.SingleEvent.Phase = readyPublication.SingleEvent.Phase;
                 invalidatedPublication.SingleEvent.Unknown = readyPublication.SingleEvent.Unknown;
                 Check(invalidatedPublication.Equals(readyPublication), "Native reentry replaced one of the twenty-six retained operation claims or publication masks.");
+                VerifyOperationAdoptionUnavailable(module, Check);
                 originalReentryRejected = Rejected<UnsupportedSignatureException>(() => NativeFirstInstall.RequireReady());
                 Check(originalReentryRejected && Rejected<UnsupportedSignatureException>(() => producer.VerifyReady()),
                     "A real reentered native producer continued to authorize production CLR adoption.");

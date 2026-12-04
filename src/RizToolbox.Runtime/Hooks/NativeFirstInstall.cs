@@ -60,13 +60,17 @@ internal sealed partial class NativeFirstInstall
 
     internal static NativeFirstInstall RequireReady()
     {
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8)
-            throw new PlatformNotSupportedException("Native first installation requires Windows x64.");
         lock (Gate)
         {
-            _owner ??= ReadLoadedProducer();
-            _owner.VerifyReady(); return _owner;
+            var owner = GetOrLoadProducer();
+            owner.VerifyReady(); return owner;
         }
+    }
+    private static NativeFirstInstall GetOrLoadProducer()
+    {
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8)
+            throw new PlatformNotSupportedException("Native first installation requires Windows x64.");
+        return _owner ??= ReadLoadedProducer();
     }
     private NativeFirstInstall(string path, IntPtr helper, IntPtr module, ReadNative read,
         ReadListenerNative readListener, ReadOperationNative readOperation, ReadRuntimeNative readRuntime,

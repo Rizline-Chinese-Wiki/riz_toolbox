@@ -1,5 +1,9 @@
 # B01–B19：下一批实际功能缺口
 
+## 12 月 3 日，首曲加载与游玩帧间隔
+
+普通曲内对照和启用播放控制的首次安装均已有场景计时。优先缩短标题安装和开局的取得、接管播放源两段。N2 仍缺延迟回调和实际入队的完整现场归属，Seek 在证据不齐时继续拒绝。外层回调观察已合入 #124，加载期摘要复用已合入 #125。[场景计时](../../docs/validation/stock-playback-20261128/official-frame-pacing-20261203.md) · [Seek 回执](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
+
 ## 12 月 3 日，Steam 已核对预制体和实例的 14 对事件
 
 候选 `8d979f1e` 用命令行复测《Pastel Lines》EASY，保活 UnityAction 后首次在真实宿主得到 `VerifiedPaired`。预制体和实例各 14 个事件通过核对。请求跳至 17.437 秒时，SDK 返回错误码 28，原暂停位置保持，恢复后媒体推进至 20.044785 秒。
