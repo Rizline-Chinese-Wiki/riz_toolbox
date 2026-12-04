@@ -12,6 +12,15 @@
 
 `basic.song-scores` 提供歌曲和最好成绩面板，`basic.theme` 调整主题颜色，`basic.quick-panel` 用 F8 开关面板并播放自备 WAV。纯底层版的选择为空。带模组的 ZIP 内附 `docs/Basic-plugins.md` 和所选模组的配置样例。
 
+## 查询游戏构建
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\Rizline'
+./scripts/Install-EngineTransportCandidate.ps1 -GameDirectory $game -CheckCompatibility
+```
+
+把路径换成 Steam「浏览本地文件」打开的目录。命令只读取本地游戏指纹和依赖清单，并输出 JSON。使用 Runtime 或 Basic 预览包时，也可在其解压目录运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility`。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查候选包。新版 `27110683` 与未知指纹仍无法安装。
+
 ## 首次安装或升级
 
 1. 退出 Rizline。在 Steam 库中右键点击 Rizline，选择「管理 → 浏览本地文件」，复制打开的目录路径。

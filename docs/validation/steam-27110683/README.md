@@ -1,0 +1,53 @@
+# Steam build 27110683 适配记录
+
+截至 2026-12-04，新版游戏的五段取时代码已通过 SDK 的只读校验。新版宿主安装、判定回调、暂停、变速和 Seek 尚未完成实机验收。旧版中暂停恢复后的慢帧需要在新版成套运行时重新测量。
+
+## 两版游戏的差异
+
+通过 Steam 客户端把 Windows depot 2272591 的 manifest `1309409353330472095` 下载到独立目录。逐个核对了全部 1,119 份文件的清单 SHA-1。原安装为 build 25977441，对应 manifest `6657457599936713317`。新版增加 58 个条目、修改 7 个、移除 3 个。引擎 `UnityPlayer.dll` 和启动程序 `Rizline.exe` 的内容一致。
+
+| 新版文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| GameAssembly.dll | 35,147,264 | `426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba` |
+| 磁盘上的 global-metadata.dat | 8,911,148 | `2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3` |
+
+在单独的进程初始化正版 DLL 的 IL2CPP 元数据，导出 9,243 个类和 71,578 项带地址的方法记录。以声明类型、签名、地址和 PE 的函数表对照两版，18 个重点签名中有 15 个函数正文发生变化，1 个移位后正文相同，另 2 个与其他声明共享入口且其正文也发生变化。
+
+| 方法 | 25977441 RVA | 27110683 RVA | 观察 |
+| --- | --- | --- | --- |
+| GameManager.Update | `0x36F030` | `0x36F030` | 地址相同，正文变化 |
+| MUGMusicPlayer.GetTime | `0x3FBB10` | `0x3FBC40` | 地址和正文均变化 |
+| ProgressControl.Update | `0x400FE0` | `0x401110` | 新版直接调用 GetTime 的位置为 `0x401348` |
+| ProgressControl.Play | `0x400700` | `0x400830` | 地址变化，正文相同 |
+| NormalModeInLevelController.GetJudge | `0x3C0310` | `0x3C0310` | 地址相同，正文变化 |
+
+## 判定与事件入口
+
+旧版首次安装表中的 26 个操作均已定位到新版完整主函数区间。21 个入口移动了 304 字节，其余 5 个留在原址。26 个主函数的原始正文字节都发生了变化。按方法名和签名定位了 25 个入口；余下一个通过 `TweenInfo.onTween` 字段在新版 IL2CPP 中解析封闭泛型 `UnityEvent<Single>.Invoke`，位置为 `0xBC1120`。其三个相邻异常展开区间均指回同一主函数。
+
+无参数 `UnityEvent.Invoke` 中也已核对原版派发中段、三个监听器调用及返回位置。两处直接调用都指向新版元数据对应的 `InvokableCall.Invoke`。报告可供生成和复核新版原生配置，现场对象归属、代码修改、原函数调用和恢复仍需另行验证。[逐项地址、函数体摘要及监听器](operation-port.json)
+
+22 段 Tween 源代码均留在原址。其中 9 段字节相同，13 段只有直接跳转或调用的相对位移改变。五张跳转表共 80 项，均落在指令边界。另有 7 段 `UnityEvent<Single>` 代码整体移动 304 字节，字节相同。两处间接调用的槽位一致，实际调用的对象需要运行时核对。[逐段对照](tween-span-port.json)
+
+## 时钟回归
+
+SDK 在新版的独立映射上通过 10 项检查，在旧版通过 9 项。覆盖五段函数正文、调用位移被改动、原字节恢复和映像卸载。未知映像被拒绝。两版磁盘检查各通过 8 项。旧版原有的独立映射检查通过 7 项，五种已挂载状态另通过 54 项。以上检查均未在新版游戏内运行插件。
+
+## 安装与宿主
+
+运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility` 可查看该目录中实际 DLL 的 Steam build ID、普通宿主及高级播放的支持状态。该模式可在游戏运行时使用，不下载依赖或写入游戏目录。27110683 已有只读时钟配置，正式安装仍待原生首帧验证。
+
+在独立进程中，Loader 按新版 DLL 指纹选中了宿主配置。六个基础类型和 `GameManager.Update` 的无参数实例方法签名通过元数据校验。在缺少原生预初始化组件时，宿主报告 `AwaitingTransport`，收到的 Unity 帧数为零。Loader 和 Runtime 回归分别通过 35 和 401 项。
+
+## 复核
+
+将变量设为两个版本的正版游戏目录、各自导出的 IL2CPP 文件目录及一个独立的结果目录。操作入口检查会在自己的进程中初始化新版 IL2CPP，读取闭合泛型的元数据。其余命令只读取磁盘文件。
+
+```powershell
+python scripts/diagnostics/compare_il2cpp_methods.py --old-dump "$oldDump/dump.cs" --old-game-assembly "$old/GameAssembly.dll" --new-dump "$newDump/dump.cs" --new-game-assembly "$new/GameAssembly.dll" --output-json "$evidence/methods.json"
+python scripts/diagnostics/inspect_stock_operation_port.py --old-assembly "$old/GameAssembly.dll" --new-game $new --old-script "$oldDump/script.json" --new-script "$newDump/script.json" --output-json "$evidence/operations.json"
+python scripts/diagnostics/inspect_tween_span_port.py --old-assembly "$old/GameAssembly.dll" --new-assembly "$new/GameAssembly.dll" --operation-port "$evidence/operations.json" --old-script "$oldDump/script.json" --new-script "$newDump/script.json" --output-json "$evidence/tween.json"
+./scripts/Test-GameplayClockCodeProfile.ps1 -ReadOnlyGameAssemblyPath "$new/GameAssembly.dll" -OutputDirectory "$evidence/clock"
+```
+
+旧版候选安装器在新版独立目录执行 `-ValidateOnly` 时按实际 DLL 指纹拒绝。新版的安装验收需完成原生启动组件、发布表与托管消费者的配套迁移，再实际启动并核对首帧、首曲、暂停恢复和结算。

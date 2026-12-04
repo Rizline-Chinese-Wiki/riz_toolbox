@@ -20,6 +20,8 @@ if (!string.Equals(executableDirectory, Path.TrimEndingDirectorySeparator(Path.G
     throw new InvalidOperationException("Run the built HostChecks.exe apphost so Bootstrap.DataRoot stays under this test's bin directory.");
 if (args.Length == 1 && args[0] == "--background-play-review-checks")
     return BackgroundPlayWindowChecks.Run();
+if (args.Length == 2 && args[0] == "--startup-profile")
+    return CheckStartupProfile(args[1]);
 Directory.CreateDirectory(Path.Combine(executableDirectory, "BepInEx", "RizToolbox"));
 
 var checks = new (string Name, Action Run)[]
@@ -356,11 +358,33 @@ static void UnsupportedInstallation()
     var status = startup.RootElement;
     Check(status.GetProperty("processId").GetInt32() == Environment.ProcessId &&
         status.GetProperty("installationState").GetString() == "Unavailable" &&
+        status.GetProperty("adapterProfile").ValueKind == JsonValueKind.Null &&
         status.GetProperty("hostState").GetString() == "AwaitingTransport" &&
         status.GetProperty("firstHostTickSequence").ValueKind == JsonValueKind.Null &&
         !status.GetProperty("optionalWritesAllowedByStartup").GetBoolean() &&
         status.GetProperty("error").GetProperty("Code").GetInt32() == (int)ErrorCode.CapabilityUnavailable,
         "The startup failure did not report this process, the installation error, and denied writes.");
+}
+
+static int CheckStartupProfile(string expected)
+{
+    var root = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "RizToolbox");
+    Bootstrap.Start();
+    using var startup = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "runtime-startup.json")));
+    var status = startup.RootElement;
+    var profile = status.GetProperty("adapterProfile");
+    Check(profile.GetProperty("Id").GetString() == expected &&
+        profile.GetProperty("TickAssembly").GetString() == "Assembly-CSharp.dll" &&
+        profile.GetProperty("TickType").GetString() == "GameManager" &&
+        profile.GetProperty("TickMethod").GetString() == "Update", "The bootstrap did not select the expected profile.");
+    Check(status.GetProperty("installationState").GetString() == "Unavailable" &&
+        status.GetProperty("hostState").GetString() == "AwaitingTransport" &&
+        status.GetProperty("firstHostTickSequence").ValueKind == JsonValueKind.Null &&
+        !status.GetProperty("optionalWritesAllowedByStartup").GetBoolean() &&
+        status.GetProperty("detail").GetString()?.Contains("pre-init producer is not already loaded") == true,
+        "A profile match must still stop at the missing native producer.");
+    Console.WriteLine(status.GetRawText());
+    return 0;
 }
 
 static void StartupMilestones()

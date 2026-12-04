@@ -1,0 +1,16 @@
+{
+  "id": "steam-27110683",
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "gameVersion": "Steam build 27110683",
+  "unityVersion": "2022.3.62f2",
+  "tickType": "gameManager",
+  "tickMethod": "Update",
+  "types": {
+    "gameManager": {"assembly":"Assembly-CSharp.dll","namespace":"","name":"GameManager"},
+    "normalController": {"assembly":"Assembly-CSharp.dll","namespace":"","name":"NormalModeInLevelController"},
+    "resultController": {"assembly":"Assembly-CSharp.dll","namespace":"","name":"LevelOverControl"},
+    "sceneManager": {"assembly":"UnityEngine.CoreModule.dll","namespace":"UnityEngine.SceneManagement","name":"SceneManager"},
+    "scene": {"assembly":"UnityEngine.CoreModule.dll","namespace":"UnityEngine.SceneManagement","name":"Scene"},
+    "resources": {"assembly":"UnityEngine.CoreModule.dll","namespace":"UnityEngine","name":"Resources"}
+  }
+}

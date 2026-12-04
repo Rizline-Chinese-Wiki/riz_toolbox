@@ -38,6 +38,7 @@ public static class Bootstrap
             var profile = BuildProfiles.Select(Path.Combine(Path.GetDirectoryName(typeof(Bootstrap).Assembly.Location)!, "profiles"), hash);
             log.Log(LogLevel.Info, $"RizToolbox 0.3 starting; adapter profile {profile.Id}; diagnostic session {log.SessionId}.");
             var tick = profile.Types[profile.TickType];
+            startup.AdapterProfileSelected(profile, tick);
             _bridge = new RuntimeBridge(tick.Assembly,
                 tick.Namespace, tick.Name, profile.TickMethod, (api, hostTickSequence) =>
                 {

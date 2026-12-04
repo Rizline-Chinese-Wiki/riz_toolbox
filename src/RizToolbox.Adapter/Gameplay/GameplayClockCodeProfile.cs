@@ -17,7 +17,7 @@ internal interface INativePlaybackGetTimeHookProvider
 /// A mapped image can be checked without invoking any of its methods. Only a broker lease
 /// can account for a changed GetTime head. A registered LOCAL Update owner
 /// accounts for its exact branch, and each complete original remains pinned.</summary>
-internal sealed class GameplayClockCodeProfile
+internal sealed partial class GameplayClockCodeProfile
 {
     internal const int GetTimeRva = 0x3fbb10;
     private readonly IntPtr _module;
@@ -38,22 +38,12 @@ internal sealed class GameplayClockCodeProfile
     internal GameplayClockCodeProfile(IntPtr module, NativePlaybackGetTimeHookLease? lease = null, IntPtr methodInfo = default,
         NativePlaybackFilePreparation.PreparedFiles? preparedFiles = null)
     {
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || module == IntPtr.Zero)
-            throw new UnsupportedSignatureException("Clock code evidence requires a mapped Windows x64 image.");
+        _modulePath = ReadModulePath(module);
         _module = module;
         _registered = this;
-        var path = new StringBuilder(32768);
-        var count = GetModuleFileName(module, path, path.Capacity);
-        if (count == 0 || count >= path.Capacity) throw new UnsupportedSignatureException("The mapped clock image path is unavailable.");
-        _modulePath = path.ToString();
         if (preparedFiles is not null) preparedFiles.VerifyStockImage(_modulePath, GameplayClockNativeProfile.Fingerprint);
-        else
-        {
-            using var file = File.OpenRead(_modulePath);
-            using var hash = SHA256.Create();
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(GameplayClockNativeProfile.Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The mapped clock image fingerprint differs from the pinned consumer evidence.");
-        }
+        else if (ReadImageFingerprint(_modulePath) != GameplayClockNativeProfile.Fingerprint)
+            throw new UnsupportedSignatureException("The mapped clock image fingerprint differs from the pinned consumer evidence.");
         if (lease is null) VerifyCurrent();
         else AttachGetTimeHook(lease, methodInfo);
     }
@@ -180,10 +170,30 @@ internal sealed class GameplayClockCodeProfile
             if (body.Rva != GetTimeRva) VerifyBody(body.Producer, body.Rva, body.Length, body.Sha256);
     }
 
-    private void VerifyModule()
+    private void VerifyModule() => VerifyMappedModule(_module, _modulePath);
+
+    private static void VerifyMappedModule(IntPtr module, string path)
     {
-        if (GetModuleHandle(_modulePath) != _module)
+        if (GetModuleHandle(path) != module)
             throw new UnsupportedSignatureException("The mapped clock code image changed or was unloaded.");
+    }
+
+    private static string ReadModulePath(IntPtr module)
+    {
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || module == IntPtr.Zero)
+            throw new UnsupportedSignatureException("Clock code evidence requires a mapped Windows x64 image.");
+        var path = new StringBuilder(32768);
+        var count = GetModuleFileName(module, path, path.Capacity);
+        if (count == 0 || count >= path.Capacity)
+            throw new UnsupportedSignatureException("The mapped clock image path is unavailable.");
+        return path.ToString();
+    }
+
+    private static string ReadImageFingerprint(string path)
+    {
+        using var file = File.OpenRead(path);
+        using var sha = SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant();
     }
     private void VerifyHookBody(NativePlaybackGetTimeHookLease lease, IntPtr methodInfo, int length, string sha256)
     {
@@ -194,11 +204,19 @@ internal sealed class GameplayClockCodeProfile
     {
         var address = IntPtr.Add(_module, rva);
         if (ExactHookBroker.TryVerifyLocalProgressUpdateBody(_module, address, length, sha256)) return;
-        HookTargetValidation.VerifyExecutable(address, _module);
+        VerifyBodyBytes(_module, producer, rva, length, sha256);
+    }
+
+    private static byte[] VerifyBodyBytes(IntPtr module, string producer, int rva, int length, string sha256)
+    {
+        var address = IntPtr.Add(module, rva);
+        HookTargetValidation.VerifyExecutable(address, module);
         HookTargetValidation.VerifyReadable(address, (nuint)length);
-        var bytes = new byte[length]; Marshal.Copy(address, bytes, 0, bytes.Length);
+        var bytes = new byte[length];
+        Marshal.Copy(address, bytes, 0, bytes.Length);
         if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
             throw new UnsupportedSignatureException($"The body of clock producer {producer} at RVA 0x{rva:X} differs from the pinned SHA-256 digest.");
+        return bytes;
     }
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);

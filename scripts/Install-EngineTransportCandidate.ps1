@@ -1,14 +1,22 @@
 #requires -Version 7.2
-[CmdletBinding()]
-param([Parameter(Mandatory)][string]$GameDirectory,[Parameter(Mandatory)][string]$CandidateDirectory,
-    [string]$Python = '',[switch]$ValidateOnly)
-. (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
-if (-not $Python) { $Python = Get-RizPythonPath }
-
+[CmdletBinding(DefaultParameterSetName='Install')]
+param(
+    [Parameter(Mandatory)][string]$GameDirectory,
+    [Parameter(Mandatory, ParameterSetName='CheckCompatibility')][switch]$CheckCompatibility,
+    [Parameter(Mandatory, ParameterSetName='Install')][string]$CandidateDirectory,
+    [Parameter(ParameterSetName='Install')][string]$Python = '',
+    [Parameter(ParameterSetName='Install')][switch]$ValidateOnly
+)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install.Common.ps1')
-. (Join-Path $PSScriptRoot 'EngineTransportPackage.Common.ps1')
 $repo=Split-Path -Parent $PSScriptRoot
+if ($PSCmdlet.ParameterSetName -eq 'CheckCompatibility') {
+    Get-InstallCompatibility $GameDirectory (Join-Path $repo 'dependencies.lock.json') | ConvertTo-Json -Depth 4
+    return
+}
+. (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
+if (-not $Python) { $Python = Get-RizPythonPath }
+. (Join-Path $PSScriptRoot 'EngineTransportPackage.Common.ps1')
 $game=Assert-EngineOrdinaryPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GameDirectory)) -Directory
 if(Get-Process -Name Rizline -ErrorAction SilentlyContinue){throw 'Close Rizline before installation.'}
 $lock=Enter-InstallLock $game

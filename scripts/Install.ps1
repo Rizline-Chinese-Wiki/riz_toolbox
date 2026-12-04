@@ -1,18 +1,25 @@
 #requires -Version 7.2
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Install')]
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
-    [switch]$RunSelfValidation,
-    [string]$CandidateDirectory,
-    [switch]$AllowCandidateDowngrade,
-    [ValidateSet('Runtime','Author','Validation')][string]$PackageKind = 'Runtime',
-    [string]$DistributionDirectory,
-    [ValidateSet('Standard','Developer')][string]$RuntimeMode = 'Standard',
-    [ValidateSet('Debug','Info','Warning','Error')][string]$LogLevel = 'Info',
-    [switch]$FullAuditEachTick,
-    [switch]$EnableProofPlugins
+    [Parameter(Mandatory, ParameterSetName='CheckCompatibility')][switch]$CheckCompatibility,
+    [Parameter(ParameterSetName='Install')][switch]$RunSelfValidation,
+    [Parameter(ParameterSetName='Install')][string]$CandidateDirectory,
+    [Parameter(ParameterSetName='Install')][switch]$AllowCandidateDowngrade,
+    [Parameter(ParameterSetName='Install')][ValidateSet('Runtime','Author','Validation')][string]$PackageKind = 'Runtime',
+    [Parameter(ParameterSetName='Install')][string]$DistributionDirectory,
+    [Parameter(ParameterSetName='Install')][ValidateSet('Standard','Developer')][string]$RuntimeMode = 'Standard',
+    [Parameter(ParameterSetName='Install')][ValidateSet('Debug','Info','Warning','Error')][string]$LogLevel = 'Info',
+    [Parameter(ParameterSetName='Install')][switch]$FullAuditEachTick,
+    [Parameter(ParameterSetName='Install')][switch]$EnableProofPlugins
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Install.Common.ps1')
+$repoRoot = Split-Path -Parent $PSScriptRoot
+if ($PSCmdlet.ParameterSetName -eq 'CheckCompatibility') {
+    Get-InstallCompatibility $GameDirectory (Join-Path $repoRoot 'dependencies.lock.json') | ConvertTo-Json -Depth 4
+    return
+}
 $PackageKind = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($PackageKind.ToLowerInvariant())
 $RuntimeMode = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($RuntimeMode.ToLowerInvariant())
 $LogLevel = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($LogLevel.ToLowerInvariant())
@@ -20,8 +27,6 @@ if ($RuntimeMode -ne 'Developer' -and ($LogLevel -eq 'Debug' -or $FullAuditEachT
 if ($RunSelfValidation -and ($RuntimeMode -ne 'Developer' -or -not $EnableProofPlugins)) { throw 'Self-validation requires explicit Developer mode and -EnableProofPlugins.' }
 if ($CandidateDirectory -and $PackageKind -ne 'Runtime') { throw 'Candidate installation uses its own package layout; PackageKind must be Runtime.' }
 if ($CandidateDirectory -and $DistributionDirectory) { throw 'Choose either CandidateDirectory or DistributionDirectory.' }
-. (Join-Path $PSScriptRoot 'Install.Common.ps1')
-$repoRoot = Split-Path -Parent $PSScriptRoot
 $gameRoot = (Resolve-Path -LiteralPath $GameDirectory).Path.TrimEnd('\')
 if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) { throw 'Close Rizline before installation.' }
 if (-not (Test-Path -LiteralPath (Join-Path $gameRoot 'Rizline.exe') -PathType Leaf)) { throw 'Rizline.exe not found.' }
