@@ -14,7 +14,7 @@ sealed partial class FakeNative
     private IntPtr _stockModule;
     internal Action? DuringRootedPitchRead, DuringRootedDspRead;
     internal bool WrongRootedPitchReadback;
-    internal int RootedDspReads, RootedPitchReads;
+    internal int RootedDspReads, RootedPitchReads, RootedAudioValueReads;
 
     internal void ConfigureRootedStock(IntPtr module)
     {
@@ -102,6 +102,8 @@ sealed partial class FakeNative
         if (!_gameplayMethods.TryGetValue(method, out var row)) return GameplayInvoke(method, instance, arguments, exception);
         Marshal.WriteIntPtr(exception, IntPtr.Zero);
         AllGameplayReceiversRooted &= instance == IntPtr.Zero || HasRootFor(instance);
+        if (row.Name is "get_pitch" or "get_time" or "get_length" or "get_isPlaying")
+            ++RootedAudioValueReads;
         switch (row.Name)
         {
             case "get_dspTime":

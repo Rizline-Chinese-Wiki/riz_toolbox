@@ -44,6 +44,20 @@ internal sealed partial class NativePlaybackStockRootedSource
 
     internal sealed partial class ReadbackReceipt
     {
+        internal (NativePlaybackBinding Binding, double DspSeconds) ReadClockDsp()
+        {
+            using var operation = _owner.EnterOperation();
+            VerifyCurrent();
+            try
+            {
+                var dsp = _owner._actual.ReadDsp();
+                _owner.AcceptDsp(dsp);
+                VerifyCurrent();
+                return (_owner._binding, dsp);
+            }
+            catch (Exception error) { _owner.Fail(error); throw; }
+        }
+
         internal bool MatchesPauseBeforeCountdown(NativePlaybackSourceObservation observation, NativePlaybackClockState state)
         {
             var scheduling = _writer?.SchedulingSequence ?? _execution.SchedulingSequence;

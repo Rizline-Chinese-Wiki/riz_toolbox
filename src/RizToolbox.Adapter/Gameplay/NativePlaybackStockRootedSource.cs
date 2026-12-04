@@ -290,8 +290,8 @@ internal sealed partial class NativePlaybackStockRootedSource : IDisposable
     {
         get { Open(); _current?.VerifyCurrent(); return _current; }
     }
-    // Local identity data only. The caller must immediately perform Read or
-    // VerifyCurrent on the selected receipt before consuming its authority.
+    // Local identity data only. The caller must verify the selected receipt
+    // before consuming its authority.
     internal ReadbackReceipt? ObserveCurrentReadbackIdentity()
     {
         Open(); return _current;

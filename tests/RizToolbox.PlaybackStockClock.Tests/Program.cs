@@ -235,7 +235,14 @@ internal static class StockClockChecks
                     Check(ReferenceEquals(source.Clock,clock)&&api.ActiveRoots==14,"A prepared source lost independent seven roots or the unique final Clock.");
                 Check(api.ActiveRoots==7,"Prepared-source Dispose changed observer roots.");
                 Reject(()=>session.TryArm(),"Already armed Clock constructed another final instance.");
-                Check(getTime(api.GameplayPlayer,targets.GetTime.MethodInfo)==3&&readerCalls==1,"Armed native entry did not read the final Clock.");
+                var dspBeforeCallback = api.RootedDspReads;
+                var audioBeforeCallback = api.RootedAudioValueReads;
+                var appliedBeforeCallback = group.GetTimeLease.ReadHealth().Applied;
+                Check(getTime(api.GameplayPlayer, targets.GetTime.MethodInfo) == 3 && readerCalls == 1
+                        && group.GetTimeLease.ReadHealth().Applied == appliedBeforeCallback + 1,
+                    "Armed native entry did not apply the final Clock.");
+                Check(api.RootedDspReads == dspBeforeCallback + 1 && api.RootedAudioValueReads == audioBeforeCallback,
+                    "The native callback did not take exactly one DSP sample without reading audio values.");
                 if (mode is "resume-after-countdown" or "resume-after-untrusted-progress" or "resume-after-wrong-caller"
                     or "resume-progress-with-pause-leaf" or "resume-after-countdown-run-loss")
                 {
@@ -299,11 +306,15 @@ internal static class StockClockChecks
                         Reject(() => session.CaptureRateSource(origin), "A leafless countdown reused the previous paused readback.");
                         router.PumpCompleted();
                         var applied = group.GetTimeLease.ReadHealth().Applied;
+                        var dspBeforeCountdown = api.RootedDspReads;
+                        var audioBeforeCountdown = api.RootedAudioValueReads;
                         api.SetRootedDsp(100.01);
                         Check(getTime(api.GameplayPlayer, targets.GetTime.MethodInfo) == 3
                                 && group.GetTimeLease.ReadHealth() is { Known: true, AuthorityActive: true } countdownHealth
                                 && countdownHealth.Applied == applied + 1,
                             "A native GetTime between countdown and Resume invalidated or bypassed the paused Clock.");
+                        Check(api.RootedDspReads == dspBeforeCountdown + 2 && api.RootedAudioValueReads == audioBeforeCountdown + 4,
+                            "The resume countdown skipped its independent audio baseline readback.");
                         api.SetRootedDsp(100.02);
                         router.PumpCompleted();
                         Check(getTime(api.GameplayPlayer, targets.GetTime.MethodInfo) == 3
@@ -342,7 +353,7 @@ internal static class StockClockChecks
                 else if(mode=="dispose-reader")
                 {
                     var injected=false;var retained=false;var rootsDuringReader=0;
-                    api.DuringRootedPitchRead=()=>
+                    api.DuringRootedDspRead=()=>
                     {
                         if(injected)return;injected=true;
                         try { router.Dispose(); } catch(Exception error) { Console.Error.WriteLine("Reader Dispose diagnostic: "+error); throw; }
@@ -355,10 +366,19 @@ internal static class StockClockChecks
                     Console.WriteLine($"Reader Dispose returned={readerReturn:R} injected={injected} retained={retained} duringRoots={rootsDuringReader} roots={api.ActiveRoots} released={router.RootsReleased}");
                     Check(readerReturn==3&&injected&&retained,
                         "Captured GetTime reader cleanup released roots or replaced the original before real native exit.");
-                    api.DuringRootedPitchRead=null;
+                    api.DuringRootedDspRead=null;
                     Check(group.GetTimeLease.ReadHealth() is {Known:true,AuthorityActive:false,InFlight:0},
                         "Logical withdrawal inside the actual Clock reader poisoned physical health or lost actual drain.");
                     router.PumpCompleted();
+                }
+                else if (mode is "callback-invalid-dsp" or "callback-regressed-dsp")
+                {
+                    api.SetRootedDsp(mode == "callback-invalid-dsp" ? double.NaN : 99);
+                    var applied = group.GetTimeLease.ReadHealth().Applied;
+                    Check(getTime(api.GameplayPlayer, targets.GetTime.MethodInfo) == 3 && readerCalls == 2
+                            && group.GetTimeLease.ReadHealth() is { Known: true, AuthorityActive: false } rejected
+                            && rejected.Applied == applied && api.RootedDspReads == dspBeforeCallback + 2,
+                        "The invalid callback DSP retained clock authority or replaced the stock original.");
                 }
                 else if(mode=="external-after-arm")
                 {
@@ -403,9 +423,13 @@ internal static class StockClockChecks
                         Check(Math.Abs(getTime(api.GameplayPlayer,targets.GetTime.MethodInfo)+.125f)<.00001f,"Native scheduled pre-roll was incorrectly scaled.");
                         Check(BitConverter.Int32BitsToSingle(unchecked((int)originals[^1]))==0,"The actual stock original's pre-roll bits were not preserved separately from the Clock candidate.");
                         api.SetRootedDsp(100.5);
+                        var runningDspReads = api.RootedDspReads;
+                        var runningAudioReads = api.RootedAudioValueReads;
                         var active=getTime(api.GameplayPlayer,targets.GetTime.MethodInfo);
                         Check(Math.Abs(active-.75f)<.00001f&&group.GetTimeLease.ReadHealth().OriginalCalls==(ulong)completions,
                             "Actual native original-call completion and selected-rate clock replacement differ.");
+                        Check(api.RootedDspReads == runningDspReads + 1 && api.RootedAudioValueReads == runningAudioReads,
+                            "The running callback reread the audio values or skipped the independent DSP sample.");
                         Call(NativePlaybackSourceRole.Pause);Call(NativePlaybackSourceRole.Resume,.25f);
                         Check(clock.Capture().DspAnchorSeconds==100.75&&clock.Capture().Rate==2,"Actual Resume leaf schedule was not consumed.");
                         if(mode=="withdraw-return")
