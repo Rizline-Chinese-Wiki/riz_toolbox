@@ -4,6 +4,9 @@ using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
 
+if (args.Length == 2 && args[0] == "--startup-profile-metadata")
+    return StartupProfileMetadataChecks.Run(args[1]);
+
 if (args.Length == 1 && args[0] == "--line-setpositions-checks")
 {
     var cases = ListenerMetadataRegression.LineSetPositionsCases;

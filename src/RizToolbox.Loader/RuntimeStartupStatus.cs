@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RizToolbox.Adapter;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Loader;
@@ -16,6 +17,10 @@ internal sealed class RuntimeStartupStatus
     private long? _firstHostTickSequence;
     private OperationError? _installationError, _hostError;
     private string? _installationDetail, _hostDetail;
+    private StartupAdapterProfile? _adapterProfile;
+
+    private sealed record StartupAdapterProfile(string Id, string GameAssemblySha256, string UnityVersion,
+        string TickAssembly, string TickNamespace, string TickType, string TickMethod);
 
     internal RuntimeStartupStatus(string dataRoot, RuntimeConfiguration configuration, ILogger log)
     {
@@ -23,6 +28,13 @@ internal sealed class RuntimeStartupStatus
         _configuration = configuration;
         _log = log;
         Publish();
+    }
+
+    internal void AdapterProfileSelected(AdapterBuildProfile profile, TypeBinding tick)
+    {
+        lock (_gate)
+            _adapterProfile = new(profile.Id, profile.GameAssemblySha256, profile.UnityVersion,
+                tick.Assembly, tick.Namespace, tick.Name, profile.TickMethod);
     }
 
     internal void TransportAttached()
@@ -107,7 +119,7 @@ internal sealed class RuntimeStartupStatus
             var snapshot = new
             {
                 schemaVersion = 1, processId = Environment.ProcessId, observedAtUtc = DateTimeOffset.UtcNow,
-                runtime = _configuration.CaptureStatus(), installationState = _installationState,
+                runtime = _configuration.CaptureStatus(), adapterProfile = _adapterProfile, installationState = _installationState,
                 hostState = _hostState.ToString(), firstHostTickSequence = _firstHostTickSequence,
                 error = _installationError ?? _hostError,
                 detail = _installationError is null ? _hostDetail : _installationDetail,
