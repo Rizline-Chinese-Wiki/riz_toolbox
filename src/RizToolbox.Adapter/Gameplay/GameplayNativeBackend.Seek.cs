@@ -39,7 +39,7 @@ internal sealed partial class GameplayNativeBackend
         {
             if (_owner._rateProvider is not INativePlaybackSeekProvider provider)
                 throw new GameplayStateException(ErrorCode.OperationUnsupported, "This playback provider cannot prepare Seek.");
-            var profile = RequireMapping(independent: true);
+            var profile = RequireControlMapping();
             var descriptor = _sourceIdentity?.NativeDescriptor ?? throw new GameplayStateException(ErrorCode.NotReady,
                 "The current song has no prepared playback source.");
             var binding = descriptor.Binding;

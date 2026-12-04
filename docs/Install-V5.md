@@ -21,6 +21,8 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 把路径换成 Steam「浏览本地文件」打开的目录。命令只读取本地游戏指纹和依赖清单，并输出 JSON。使用 Runtime 或 Basic 预览包时，也可在其解压目录运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility`。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查候选包。新版 `27110683` 与未知指纹仍无法安装。
 
+游戏运行时可加 `-IncludeRunningHost`。例如，`-CheckCompatibility -IncludeRunningHost` 会同时显示当前进程的宿主状态。只有当启动记录属于该目录下的游戏进程，且记录时间晚于或等于进程启动时间，结果才显示 `current-report`。看到 `no-current-report` 表示本次启动还没有可核实的宿主记录。
+
 ## 首次安装或升级
 
 1. 退出 Rizline。在 Steam 库中右键点击 Rizline，选择「管理 → 浏览本地文件」，复制打开的目录路径。

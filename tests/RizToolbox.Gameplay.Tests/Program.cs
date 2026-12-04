@@ -13,6 +13,10 @@ if (args.Length == 5 && args[0] == "--mapped-gettime-consumer-operation-checks")
 if (args.Length == 2 && args[0] == "--mapped-clock-code-checks") return ClockCodeProfileChecks.RunMapped(args[1]);
 if (args.Length == 3 && args[0] == "--mapped-pristine-clock-checks")
     return ClockCodeProfileChecks.RunPristineReadOnly(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+if (args.Length == 3 && args[0] == "--mapped-clock-backend-checks")
+    return ClockCodeProfileChecks.RunMappedReadBackend(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+if (args.Length == 3 && args[0] == "--native-clock-metadata-checks")
+    return ClockCodeProfileChecks.RunNativeClockMetadata(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
 if (args.Length == 5 && args[0] == "--mapped-clock-hook-checks") return ClockCodeProfileChecks.RunHooked(args[1], args[2], args[3], args[4]);
 
 if (args.Length == 1 && args[0] == "--control-observation-checks")

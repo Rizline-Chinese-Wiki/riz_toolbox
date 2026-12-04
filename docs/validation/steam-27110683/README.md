@@ -33,11 +33,17 @@
 
 SDK 在新版的独立映射上通过 10 项检查，在旧版通过 9 项。覆盖五段函数正文、调用位移被改动、原字节恢复和映像卸载。未知映像被拒绝。两版磁盘检查各通过 8 项。旧版原有的独立映射检查通过 7 项，五种已挂载状态另通过 54 项。以上检查均未在新版游戏内运行插件。
 
+新版只读配置已接入正常的 `ReadClock` 和 `ReadMapping` 后端。它为 `nowTime` 标注谱面坐标，为 `nowRealTime`、`nowSyncedTime` 标注秒，并可读取播放进度、偏移和谱面延迟。独立进程用两版实际 IL2CPP 元数据核对了字段、继承关系和方法地址，快照值及异常路径使用受控游戏对象验证。新版谱面坐标与秒之间的转换、变速及 Seek 仍受限。
+
 ## 安装与宿主
 
 运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility` 可查看该目录中实际 DLL 的 Steam build ID、普通宿主及高级播放的支持状态。该模式可在游戏运行时使用，不下载依赖或写入游戏目录。27110683 已有只读时钟配置，正式安装仍待原生首帧验证。
 
 在独立进程中，Loader 按新版 DLL 指纹选中了宿主配置。六个基础类型和 `GameManager.Update` 的无参数实例方法签名通过元数据校验。在缺少原生预初始化组件时，宿主报告 `AwaitingTransport`，收到的 Unity 帧数为零。Loader 和 Runtime 回归分别通过 35 和 401 项。
+
+Windows 原生校验工具使用同一只读文件的磁盘视图与不可执行映射，核对了 26 个函数的正文和展开记录、3 个链式展开区间和 29 个 Tween 区间。真实旧版和另一份同尺寸输入均被拒绝。JudgeContext 保留原有 88 个导出，检查过程中的发布状态和写入计数均为零。维护者可用 `scripts/Test-FirstInstallCandidateMapped.ps1` 复核。
+
+当晚 Steam 完成了正式安装目录的更新。启动的游戏进程映射了新版 GameAssembly 和旧包的原生组件。命令行按进程路径、PID 和启动时间核对，磁盘上的成功记录来自前一天的游戏。当前会话没有可确认的托管首帧记录。用 `-CheckCompatibility -IncludeRunningHost` 可重查当前游戏。尚未取得新版曲内帧时间。
 
 ## 复核
 

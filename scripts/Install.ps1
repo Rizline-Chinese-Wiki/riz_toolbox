@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
     [Parameter(Mandatory, ParameterSetName='CheckCompatibility')][switch]$CheckCompatibility,
+    [Parameter(ParameterSetName='CheckCompatibility')][switch]$IncludeRunningHost,
     [Parameter(ParameterSetName='Install')][switch]$RunSelfValidation,
     [Parameter(ParameterSetName='Install')][string]$CandidateDirectory,
     [Parameter(ParameterSetName='Install')][switch]$AllowCandidateDowngrade,
@@ -17,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Install.Common.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ($PSCmdlet.ParameterSetName -eq 'CheckCompatibility') {
-    Get-InstallCompatibility $GameDirectory (Join-Path $repoRoot 'dependencies.lock.json') | ConvertTo-Json -Depth 4
+    Get-InstallCompatibility $GameDirectory (Join-Path $repoRoot 'dependencies.lock.json') -IncludeRunningHost:$IncludeRunningHost | ConvertTo-Json -Depth 4
     return
 }
 $PackageKind = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($PackageKind.ToLowerInvariant())

@@ -1,0 +1,123 @@
+#pragma once
+#include <cstdint>
+
+// Steam build 27110683 read-only candidate. SHA-256 and RVA extents only.
+// Primary unwind hashes cover codes and flag-dependent prefixes. Handler-specific
+// tables are outside the prefix. Single.Invoke chains include the parent record.
+// Operation evidence SHA-256 f076328ad8a4f94fdd6fcaaf0e62055bc40a70742b62386f67441ff6cf867c8a.
+// Span evidence SHA-256 8f9a0fef7b05a44b5d9515521c72a8a16b9a5aef817c026ca060d3109bbafa23.
+namespace RizFirstInstallCandidate27110683::Table {
+inline constexpr std::uint32_t BuildId = 27110683;
+inline constexpr std::uint32_t FileSize = 35147264;
+inline constexpr std::uint32_t ImageSize = 0x243c000;
+inline constexpr std::uint32_t TimeDateStamp = 0x6b10dc14;
+inline constexpr std::uint32_t PdataRva = 0x225b000, PdataSize = 0x14d75c;
+inline constexpr char FileSha256[] = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
+inline constexpr char PdataSha256[] = "d45394b7c0e19dc767400a167b96019a0f66196eece8a8d1e68082e8fa315a47";
+
+struct Function {
+    std::uint32_t begin, end, unwind, unwindBytes;
+    const char* bodySha256;
+    const char* unwindSha256;
+};
+struct Span { std::uint32_t begin, end, owner; const char* sha256; };
+
+inline constexpr Function Operations[26]{
+    { 0x15641d0, 0x15642d2, 0x1ce4fc8, 16, // 0
+      "9d488afa96333a27c0b9442e2ada88c080deadc36e938428916902b7e7934536", "63cfd0d40a89a36756c950e5d7bd3fe1d0bdb088a5df99eef68233f889ff7d28" },
+    { 0x1563210, 0x15632cf, 0x1ce4d20, 12, // 1
+      "b7cf65a8f41d0d6c8d2f0fca79cd7df6a948d4ad404599c5cda54238afe2eadc", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x1563d80, 0x1563d9f, 0x1ce4d30,  8, // 2
+      "0c8cbbb7fbf8077f7f2d1ef9c02a2d90a2c2fe9de920d5cd80103417d67d83b4", "2d8867f028f39ef522d70e56d169d2fbb9046163869f9360ec470bdd2040cd24" },
+    { 0x1563cb0, 0x1563d07, 0x1ce5be8,  8, // 3
+      "f9c7e5ad335dbcc4dbd3ebe45ffa96115feb926255faa82c1790b8623fabc377", "92e7342dfa9bed3b6d1b85642e83d4cfea0a9792b2723d694f0e3ea934896b06" },
+    { 0x15632d0, 0x156332e, 0x1ce6318, 12, // 4
+      "749577b6171a32c5fb982a052a15e74d7b1c0d0b6c786b2529e34e320865454e", "ea2177a9bcf3d3b626031617d971b7f3d73e93e72b3c971c88266264fa541408" },
+    { 0x1563c70, 0x1563ca7, 0x1ce4d38,  8, // 5
+      "b121104b1b4bcd3cf71505ff4cffb4eb837d1db0ad3b09f92ec8a9358de03338", "eb874a2d5756386f3a7d463290a08f132ac00fa4e4080cfb811bafc05b2569b2" },
+    { 0x154e000, 0x154e0b5, 0x1ce4d20, 12, // 6
+      "2e8e44d23c3b6d687ec6138c000a1e0066c54724f469733ba3d84a61c07f7b6b", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x154e0c0, 0x154e175, 0x1ce4d20, 12, // 7
+      "27246e1b3958c146ff4f8b6fe2ca432909c9b0ea437823e230aac337ecc67169", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x154e3b0, 0x154e600, 0x1db3674, 24, // 8
+      "0f75ce315506a6fe27c629254d53af30c8f6931322898b5dfcd9f2b19d6975eb", "a4da2961cd5b8500c5824f9d047bd04ffcf074d5febfe436fccc158d4ae6a0d7" },
+    { 0x154e240, 0x154e28d, 0x1ce5be8,  8, // 9
+      "1ba71aba85fa4c7f80ad990c8b5294a26051110939e947936f12967d3135d2cd", "92e7342dfa9bed3b6d1b85642e83d4cfea0a9792b2723d694f0e3ea934896b06" },
+    { 0x154e180, 0x154e1cd, 0x1ce5be8,  8, // 10
+      "75ce9848c27d471f38e009946fda53081d5765430d3cfe21a9d71e7667709c74", "92e7342dfa9bed3b6d1b85642e83d4cfea0a9792b2723d694f0e3ea934896b06" },
+    { 0x1551010, 0x1551180, 0x1db3624, 20, // 11
+      "476e2eabad774a9f3ca7fb31f0173a74649ec0609cb51c16153b2ee5b416d2b2", "67869b915904928a1b0ac298bc813a4a7ad4cd8e10a1567b94d649226ee953c6" },
+    { 0x154e9c0, 0x154ea53, 0x1ce50d0, 16, // 12
+      "3aeada352e15540780c77789ce54bd2ec03622eaf49eab577bfb34c53f509e32", "f28ccee9e54971753b66d1ea62e19a750e5b147360135aca2e5cffe13c1c86eb" },
+    { 0x154ea60, 0x154eaf3, 0x1ce50d0, 16, // 13
+      "12aaa5fd1ba2f97bff60182658123b836edbe1ad614117406ce4e71f211b03d8", "f28ccee9e54971753b66d1ea62e19a750e5b147360135aca2e5cffe13c1c86eb" },
+    { 0x153da30, 0x153db31, 0x1ce4d20, 12, // 14
+      "1f45279c828098723e933e5442057cf97a1ba175eefdc1e32cb5ce882d394621", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x153d920, 0x153da21, 0x1ce4d20, 12, // 15
+      "428006557700d3e3a695c7504aa36f3ffc755be7d528614bcc7eb9e151130304", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x153d7f0, 0x153d823, 0x1ce4d38,  8, // 16
+      "aad7b9e2b3700dfda82786d0cd35ff5ead58afa55a752c133192aa9f11671497", "eb874a2d5756386f3a7d463290a08f132ac00fa4e4080cfb811bafc05b2569b2" },
+    { 0x153d880, 0x153d8c2, 0x1ce4d20, 12, // 17
+      "713909fdc4e4b8d1782266b7bd835ea945958d51cb7624718302924b977f54e3", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x153d830, 0x153d872, 0x1ce4d20, 12, // 18
+      "d1f8538e3d83cd2d632c440921459b5a429249cda0c67c7ba4e7bdf921669c3f", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x153d8d0, 0x153d912, 0x1ce4d20, 12, // 19
+      "1174027d9fa8196d9f7eb80fb480a55cbc0be86682713d0fcb8c0bc9903847b3", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x3956f0, 0x3964e8, 0x1ce5f64, 36, // 20
+      "7d7e6ac32fb435c577b0f7052d920fdaa06f615c49f0f253a725ac96d98e395a", "78fe96c145687c7e1f4b9598a091df1cae76dcb1477b4294601c318d600a2b83" },
+    { 0x396be0, 0x396cec, 0x1ce4d20, 12, // 21
+      "61bd832cd7e2698870d1e2670b71f504d72e62b98ef17c225158dcb44c802e51", "39455c244cd3d4de53471a0adec96067c74300ddc0ba6db9733fe8f8e3a9ffc4" },
+    { 0x396e40, 0x398554, 0x1ce5fe0, 56, // 22
+      "eb0a1a394e14e5140a391e2c0c52d355ca6fc08ef8e45bbbb0e81f3c0a7fd510", "bd9318addec4f099a6400f37d8beb6d011cb0074d8cf4f88e6ca2a559d091240" },
+    { 0x398d60, 0x39a194, 0x1ce66ec, 36, // 23
+      "242ba88a45f9295803b27fcf0281b26632b042b7a0f39b28ac3cbdbd334b3378", "723a95abdc1dc74f5b2d673a4fbdc08eb53358c2e985cbbda385312703a41ef5" },
+    { 0x396cf0, 0x396e32, 0x1ce66e0, 12, // 24
+      "9631cd4dbb497cead671eb5df23d6cc9304fa0e18c3bf8c8c10d3403d889a292", "19d3ff006bd3632ef021b86deaf0024f723dc6db1e9b92dadd37a73d1477b1ce" },
+    { 0xbc1120, 0xbc119a, 0x1d4e3a0, 20, // 25
+      "bfdebeb0ac94982ecfacd3de7fa92423ff4b0324a316e7c537c30eb4e912fab1", "b2759315dd38c62bd092f7337759011560660899bd5217e7d8f464f0851cbca4" },
+};
+
+inline constexpr Function Continuations[3]{
+    { 0xbc119a, 0xbc1385, 0x1d4e3b4, 36, // 0
+      "401ce569e332d18304a81d8d864a56283e50c1aa9dae48fa7b68f694d859d3d0", "d6ebf00477fde1373adba0d83131f406902907b7d4f20b01b09dc761692aaca5" },
+    { 0xbc1385, 0xbc13a1, 0x1d4e3d8, 36, // 1
+      "a75830039d88bd593dc13db2800bdc08108b4ba0521736261b10ce6e549cb9d8", "9db76c373a841ac51d1386e0e22d9e87aacee683f4687ecc3ea82a7d67d02935" },
+    { 0xbc13a1, 0xbc13a7, 0x1d4e3fc, 16, // 2
+      "4be49360ff2dcfb964f38fb686890814f3916986145683f2a0309468a2cdd733", "35c4a89cdf13ad2cd2172549c16545dabf2273136b5b40e6a556d22de801e7af" },
+};
+
+inline constexpr Span Sources[22]{
+    { 0x398f18, 0x398f1d, 23, "50d194558835a98fb3ca8dbc4e332b02419438fa74d79c36e751e95424655b9f" }, // ReadyPopFront
+    { 0x3996b8, 0x3996bd, 23, "83dfd93afecc9db5245d9f4354f4726a1846063552ee8d5a0e11487a2cc3b961" }, // ReadyPopAppend
+    { 0x3995bb, 0x3995d0, 23, "5863143b344a90b84f32cfdf0212cc1f9c0cc2f928a720da651a49e1b9146ea0" }, // PlayingInsertFront
+    { 0x399d97, 0x399dac, 23, "f0036671203a54021411cee74be0c40a0ade518eda5cb8b4af189252f32b2c47" }, // PlayingInsertAppend
+    { 0x3997e1, 0x3997f6, 23, "af1dda583c38ce1118b3d8384831ffc6c4294301490603e4d2c1d0ae2a0b869c" }, // PlayingMoveWrite
+    { 0x399815, 0x399829, 23, "f689d46f01af579291935bc56fbf3cfb79a3bb062562d3d7c48b33b26b5073c4" }, // PlayingMoveClear
+    { 0x39966a, 0x39967f, 23, "cbadafd509b1966ecb37ab70f7cbe1546a1a0e3afd6542ab64543a481164d056" }, // PlayingTailClear
+    { 0x399e97, 0x399e9c, 23, "44e2014d7a25bc7d4b684a0dc4c3eff43acc2f1daf92caf95f8c68ab91db6d51" }, // ScheduledPushFront
+    { 0x399f7d, 0x399f82, 23, "244d025ea675c1146367906541786b08822ca6ca39bfc37d07ae9c3d5fef10b7" }, // ScheduledPushTail
+    { 0x399fd8, 0x399fdd, 23, "369e53dcbdae3c81e15ac1168d4f3fa64a91542933ad7d30867bb04963b4945f" }, // ScheduledSetItem
+    { 0x399f98, 0x399f9d, 23, "643f10946a1017f057e132fa349d6a79a7a5bec4e0f4f9874ee77315535e84ed" }, // ScheduledRemoveAdvance
+    { 0x399ffa, 0x399fff, 23, "b7c01d27c2bd18c84b486b1922d623cfbea36e818b0c02bca2325ef5bc4c7f84" }, // ScheduledRemoveTail
+    { 0x39a02c, 0x39a031, 23, "55476095449c9b0484f4915f537cd5c2679c77c8a9ae6fc7cc1a0562bcd4c290" }, // ScheduledRemoveCurrent
+    { 0x399634, 0x399641, 23, "8cf16ed9f1c9b7d7c55795c160b3550a3bf47842f15db69fddf431232166e3f1" }, // TailDeadDecision
+    { 0x3995da, 0x3995df, 23, "b8d57feea95a612da50c148fdddf41c7e30aef314288b43bf6ea23515e1f6e2f" }, // PlayingExecuteFront
+    { 0x399785, 0x39978a, 23, "7335bca3a6868b68312f4ab87e9424c4d099ed22d8a8ef1f0ace9d7f277499d4" }, // PlayingExecuteExisting
+    { 0x399db6, 0x399dbb, 23, "8f2d6acb911eecd541c579602ef1c725dc56a2ccbc77f276fdfb6e85a0602c3f" }, // PlayingExecuteAppend
+    { 0x399565, 0x39956a, 23, "818675d08d17901fd2a7d0138c1d1d188fe3c151ed52e0ea680ca16ec2c879ab" }, // UpdateOnStartFront
+    { 0x399d41, 0x399d46, 23, "1e49288b1a860561812e98f4dc9d0624a82f0374205bedfacc1b8cfea87efa14" }, // UpdateOnStartAppend
+    { 0x3957e8, 0x3957ed, 20, "de91720d7ccd92ca405202eef8e2441a83ccfec1aa80d973b64c9676a680b8c9" }, // PlayOnStart
+    { 0x395d50, 0x395d55, 20, "98aba1617df6cc09a0a43e508233732c71111e1fcc606f7f68e5208c6f807795" }, // PlayOnComplete
+    { 0x3984c2, 0x3984c7, 22, "84efd6ae762eee4b5f87e3e17a2d30f7799af9c60bb3d1b2e8e69cf4e6ca7648" }, // ExecuteOnComplete
+};
+
+inline constexpr Span SingleSpans[7]{
+    { 0xbc11b7, 0xbc11c0, 25, "7916b888b27671144046d6e3198540775731573e9dc9a3aad7f08fb0d8472d36" }, // Mid
+    { 0xbc1237, 0xbc123d, 25, "fae93cb1b7566f59d2f5d396c081e06ef2398fceee3f08ad114011563353fa66" }, // PreIndirect0
+    { 0xbc123d, 0xbc1246, 25, "c117289f54a931f572ed82da17bfc6961ce2d10624f261f59563aa5cdf2dbbd7" }, // Post0
+    { 0xbc128d, 0xbc1292, 25, "7ec2e11beb37b6878155bb43c948ba5d04ef54c8ede0bff22ce88fabd9d3e9a9" }, // PreDirect
+    { 0xbc1292, 0xbc129b, 25, "089d1340b56c6b1f8941e7ced3ceb1f3c450ab89a42106eea98e8f2663811662" }, // Post1
+    { 0xbc134b, 0xbc1351, 25, "bbe55e3e1ada841ada70dd3131eb805e9e2f8951e44a929ebd49b1bfb8684193" }, // PreIndirect2
+    { 0xbc1351, 0xbc135a, 25, "d24b2060da3812b64f97eec80ae9e79e22e95aab1b3ca4d67ccb0e8c9fc3bf78" }, // Post2
+};
+}
