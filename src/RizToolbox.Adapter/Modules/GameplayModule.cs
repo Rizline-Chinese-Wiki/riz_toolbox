@@ -18,6 +18,7 @@ internal sealed class GameplayModule : IAdapterModule
     private readonly Func<NativeRuntime.RootHandle?>? _observedController;
     private readonly CallbackPerformanceMonitor? _performance;
     private readonly ILogger? _log;
+    private readonly string? _gameAssemblyFingerprint;
     private GameplayService? _service;
     public AdapterModuleManifest Manifest { get; } = new("rizline.gameplay-primitives", new(1, 0),
         new[] { GameplayCapabilityIds.Clock, GameplayCapabilityIds.Controls }, Array.Empty<string>(), Array.Empty<string>(),
@@ -29,7 +30,8 @@ internal sealed class GameplayModule : IAdapterModule
         Action<RunModificationInput>? recordModification, Func<long, long, string, long, bool> matchesCurrentGameplayRun,
         INativePlaybackRateProvider? rateProvider = null, bool pumpAfterObservation = false,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<NativeRuntime.RootHandle?>? observedController = null,
-        CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null, Func<bool>? rendererObservationRequested = null)
+        CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null,
+        Func<bool>? rendererObservationRequested = null, string? gameAssemblyFingerprint = null)
     {
         _api = api; _main = main; _lifecycle = lifecycle; _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun ?? throw new ArgumentNullException(nameof(matchesCurrentGameplayRun));
@@ -41,10 +43,12 @@ internal sealed class GameplayModule : IAdapterModule
         _observedController = observedController;
         _performance = performance;
         _log = log;
+        _gameAssemblyFingerprint = gameAssemblyFingerprint;
     }
     public ModuleProbe Probe()
     {
-        _service ??= new GameplayService(new GameplayNativeBackend(_api, _main, _rateProvider, _observedController), _main, _lifecycle,
+        _service ??= new GameplayService(new GameplayNativeBackend(_api, _main, _rateProvider, _observedController,
+            _gameAssemblyFingerprint), _main, _lifecycle,
             _recordModification, matchesCurrentGameplayRun: _matchesCurrentGameplayRun, controlBoundary: _controlBoundary,
             controlSource: _rateProvider is NativePlaybackStockRateHost stock ? () => stock.PublishedObservationSource : null,
             performance: _performance, log: _log, playbackPreparation: _rateProvider is NativePlaybackStockRateHost playback

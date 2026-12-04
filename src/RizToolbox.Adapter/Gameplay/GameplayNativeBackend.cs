@@ -68,6 +68,8 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
     private readonly NativeRuntime _api; private readonly IMainThreadDispatcher _main;
     private readonly INativePlaybackRateProvider? _rateProvider;
     private readonly Func<NativeRuntime.RootHandle?>? _observedController;
+    private readonly bool _usePristineClockReads;
+    private GameplayPristineClockProfile? _pristineClock;
     private readonly IntPtr _resources, _controller, _information, _unityObject;
     private IntPtr _audio, _progress, _pause, _time, _touchBlocker, _windowControl;
     private IntPtr _playerClass, _sourceClass, _clipClass;
@@ -77,9 +79,10 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
     private readonly GameplayClockProfileCache<GameplayClockNativeProfile, NativePlaybackGetTimeHookLease> _clockProfiles;
     private bool _disposed;
     internal GameplayNativeBackend(NativeRuntime api, IMainThreadDispatcher main, INativePlaybackRateProvider? rateProvider = null,
-        Func<NativeRuntime.RootHandle?>? observedController = null)
+        Func<NativeRuntime.RootHandle?>? observedController = null, string? gameAssemblyFingerprint = null)
     {
         _api = api; _main = main; _rateProvider = rateProvider; _observedController = observedController;
+        _usePristineClockReads = gameAssemblyFingerprint == GameplayClockCodeProfile.Steam27110683Fingerprint;
         _resources = api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Resources");
         _unityObject = api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
         _controller = api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
@@ -207,8 +210,21 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
         if (profile is not null) _progress = profile.ProgressClass;
         return profile;
     }
-    private GameplayClockNativeProfile? RefreshReadClockProfile(out string? error)
+    private IGameplayClockReadProfile? RefreshReadClockProfile(out string? error)
     {
+        if (_usePristineClockReads)
+        {
+            try
+            {
+                // Retain the exact file identity even when the current mapped evidence fails.
+                var profile = _pristineClock ??= new GameplayPristineClockProfile(_api, _information, _controller);
+                profile.VerifyCurrent();
+                _progress = profile.ProgressClass;
+                error = null;
+                return profile;
+            }
+            catch (Exception failure) { error = failure.Message; return null; }
+        }
         if (_rateProvider is not NativePlaybackStockRateHost host)
             return RefreshClockProfile(out error);
         try
@@ -329,7 +345,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
         private readonly NativeRuntime.RootHandle? _progress, _pause;
         private readonly NativeRuntime.RootHandle? _player, _audioSource, _clip;
         private readonly GameplaySourceIdentity? _sourceIdentity;
-        private readonly GameplayClockProfileReads<GameplayClockNativeProfile> _clockReads;
+        private readonly GameplayClockProfileReads<IGameplayClockReadProfile> _clockReads;
         private INativePlaybackClockReadProvider? _playbackReader;
         private NativePlaybackClockReadout? _playbackReadout;
         private bool _disposed;
@@ -429,10 +445,12 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 var unit = GameplayClockUnit.RawGameUnits; string? evidence;
                 try
                 {
-                    if (_clockReads.Read(out evidence) is not null)
+                    if (_clockReads.Read(out evidence) is { } profile)
                     {
+                        if (profile is GameplayPristineClockProfile && _owner._api.ObjectClass(_information.Target) != profile.InformationClass)
+                            throw new UnsupportedSignatureException("The clock field sample does not have the exact LevelInformation class.");
                         unit = field == "nowTime" ? GameplayClockUnit.ChartCoordinates : GameplayClockUnit.Seconds;
-                        evidence = GameplayClockNativeProfile.Evidence;
+                        evidence = profile.UnitEvidence;
                     }
                 }
                 catch (Exception ex) { evidence = "Unit profile unavailable: " + ex.Message; }
@@ -440,32 +458,52 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             }
             catch (Exception ex) { return Missing(source, ex.Message); }
         }
-        private GameplayClockNativeProfile RequireMapping(bool independent = false)
-        {
-            // Each explicit read consumer selects one freshly verified profile.
-            // Control preparation and calls outside a read scope refresh afresh.
-            string? error;
-            var profile = (independent ? _owner.RefreshClockProfile(out error) : _clockReads.Read(out error))
-                ?? throw new GameplayStateException(ErrorCode.OperationUnsupported,
+        private IGameplayClockReadProfile RequireReadClockProfile()
+            => _clockReads.Read(out var error) ?? throw new GameplayStateException(ErrorCode.OperationUnsupported,
                 error ?? "No fixed clock semantics profile is available.");
-            return RequireMapping(profile);
+
+        private IGameplayClockReadProfile RequireReadMapping()
+        {
+            var profile = RequireReadClockProfile();
+            RequireMappingGraph(profile);
+            return profile;
         }
-        private GameplayClockNativeProfile RequireMapping(GameplayClockNativeProfile profile)
+
+        private GameplayClockNativeProfile RequireControlMapping()
+        {
+            var profile = _owner.RefreshClockProfile(out var error) ?? throw new GameplayStateException(ErrorCode.OperationUnsupported,
+                error ?? "No fixed control clock profile is available.");
+            RequireMappingGraph(profile);
+            return profile;
+        }
+
+        private void RequireMappingGraph(IGameplayClockReadProfile profile)
         {
             if (_progress is null || _owner._api.Read<IntPtr>(_controller.Target, "LevelInformation") != _information.Target
                 || _owner._api.Read<IntPtr>(_information.Target, "progressControl") != _progress.Target
                 || _owner._api.Read<IntPtr>(_progress.Target, "levelInformation") != _information.Target)
                 throw new GameplayStateException(ErrorCode.NotReady, "The actual progress object does not belong to this captured LevelInformation.");
-            return profile;
+            if (profile is GameplayPristineClockProfile pristine)
+                pristine.VerifyReceivers(_controller.Target, _information.Target, _progress.Target);
         }
+        private IntPtr RequireClockChart(IGameplayClockReadProfile profile)
+        {
+            var api = _owner._api;
+            var chart = api.Read<IntPtr>(_information.Target, "chart");
+            if (chart == IntPtr.Zero || (profile is GameplayPristineClockProfile
+                ? api.ObjectClass(chart) != profile.ChartClass : !api.ExactHookReceiverMatches(chart, profile.ChartClass)))
+                throw new GameplayStateException(ErrorCode.NotReady, "The current exact chart source is unavailable.");
+            return chart;
+        }
+
         internal override GameplayClockSourceIdentity? ClockSourceIdentity
         {
             get
             {
-                var profile = RequireMapping();
-                var chart = _owner._api.Read<IntPtr>(_information.Target, "chart");
-                if (chart == IntPtr.Zero || !_owner._api.ExactHookReceiverMatches(chart, profile.ChartClass))
-                    throw new GameplayStateException(ErrorCode.NotReady, "The current exact chart source is unavailable.");
+                var profile = RequireReadMapping();
+                var chart = RequireClockChart(profile);
+                if (profile is GameplayPristineClockProfile)
+                    return new(_progress!.Target.ToInt64(), chart.ToInt64(), 0);
                 if (_owner._api.Read<IntPtr>(_controller.Target, "pauseUIControl") != (_pause?.Target ?? IntPtr.Zero))
                     throw new GameplayStateException(ErrorCode.TargetExpired, "The captured pause state source was replaced.");
                 return new(_progress!.Target.ToInt64(), chart.ToInt64(), _pause?.Target.ToInt64() ?? 0);
@@ -537,9 +575,9 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
         internal override GameplayClockMappingSnapshot? ReadObservedClockState()
             => ReadMapping(Missing("Observed conversion validation", "Only current source state is being validated.", GameplayClockUnit.ChartCoordinates));
         private GameplayClockReading ConvertValue(double value, GameplayClockUnit source, GameplayClockUnit target,
-            GameplayClockNativeProfile? profile = null)
+            GameplayClockNativeProfile profile)
         {
-            profile = profile is null ? RequireMapping() : RequireMapping(profile);
+            RequireMappingGraph(profile);
             if (source == target) return new(true, value, target, "Identity in the same game-time domain") { UnitEvidence = GameplayClockNativeProfile.Evidence };
             // Calling the actual converter remains an independent native code
             // consumer even when its surrounding field reads share a profile.
@@ -551,29 +589,36 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             return new(true, converted, target, "InLevel.ProgressControl." + method + "(System.Double)") { UnitEvidence = GameplayClockNativeProfile.Evidence };
         }
         internal override GameplayTimeConversion ConvertTime(GameplayTimeConversionRequest request)
-            => new(request, ConvertValue(request.Value, request.SourceUnit, request.TargetUnit), GameplayClockNativeProfile.Evidence);
+        {
+            if (RequireReadClockProfile() is not GameplayClockNativeProfile profile)
+                throw new GameplayStateException(ErrorCode.OperationUnsupported,
+                    "Chart-coordinate conversion is unavailable for this game's read-only clock profile.");
+            return new(request, ConvertValue(request.Value, request.SourceUnit, request.TargetUnit, profile),
+                GameplayClockNativeProfile.Evidence);
+        }
         internal override GameplayClockMappingSnapshot ReadMapping(GameplayClockReading game)
         {
-            var profile = RequireMapping(); var api = _owner._api;
-            var chart = api.Read<IntPtr>(_information.Target, "chart");
-            if (chart == IntPtr.Zero || !api.ExactHookReceiverMatches(chart, profile.ChartClass))
-                throw new GameplayStateException(ErrorCode.NotReady, "This captured run has no exact chart object.");
-            using var chartRoot = api.Root(chart);
+            var profile = RequireReadMapping(); var api = _owner._api;
+            var legacy = profile as GameplayClockNativeProfile;
+            using var chartRoot = api.Root(RequireClockChart(profile));
             var progress = api.Read<double>(_progress!.Target, "_nowTime");
             var offset = api.Read<double>(_progress.Target, "_offset");
             var chartDelay = api.Read<int>(chartRoot.Target, "chartDelayMs") / 1000d;
-            var normalized = game is { Available: true, Value: double value, Unit: GameplayClockUnit.ChartCoordinates }
-                ? ConvertValue(value, GameplayClockUnit.ChartCoordinates, GameplayClockUnit.Seconds, profile)
-                : Missing("InLevel.ProgressControl.ChartTimeToRealTime", "No verified chart-coordinate sample is available.", GameplayClockUnit.Seconds);
+            var normalized = legacy is not null && game is { Available: true, Value: double value, Unit: GameplayClockUnit.ChartCoordinates }
+                ? ConvertValue(value, GameplayClockUnit.ChartCoordinates, GameplayClockUnit.Seconds, legacy)
+                : Missing("InLevel.ProgressControl.ChartTimeToRealTime",
+                    legacy is null ? "Chart-coordinate conversion is unavailable for this read-only clock profile."
+                        : "No verified chart-coordinate sample is available.", GameplayClockUnit.Seconds);
             GameplayClockReading Seconds(double value, string source) => double.IsFinite(value)
-                ? new(true, value, GameplayClockUnit.Seconds, source) { UnitEvidence = GameplayClockNativeProfile.Evidence }
+                ? new(true, value, GameplayClockUnit.Seconds, source) { UnitEvidence = profile.UnitEvidence }
                 : Missing(source, "The captured value is not finite.", GameplayClockUnit.Seconds);
             return new(normalized, Seconds(progress, "InLevel.ProgressControl._nowTime"),
                 offset >= -99d ? Seconds(offset, "InLevel.ProgressControl._offset (subtracted from MusicPlayer.GetTime)")
                     : Missing("InLevel.ProgressControl._offset", "The native offset initialization sentinel is still present.", GameplayClockUnit.Seconds),
-                Seconds(chartDelay, "InLevel.Chart.chartDelayMs / 1000"), Playing, _pause is null ? null : Paused,
-                GameplayClockNativeProfile.Evidence + " Paused/nonplaying progress is held; after levelOver the producer can advance by DeltaTime. MusicPlayer.GetTime may correct its DSP origin or use AudioSource.time; it is not invoked by these reads. Chart delay is reported separately and is not added to conversion again. DSP/host are sample correlations only; rate, latency and extrapolation remain unknown.")
-                { BuildFingerprint = GameplayClockNativeProfile.Fingerprint };
+                Seconds(chartDelay, "InLevel.Chart.chartDelayMs / 1000"), Playing, legacy is null || _pause is null ? null : Paused,
+                legacy is null ? profile.UnitEvidence
+                    : profile.UnitEvidence + " Paused/nonplaying progress is held; after levelOver the producer can advance by DeltaTime. MusicPlayer.GetTime may correct its DSP origin or use AudioSource.time; it is not invoked by these reads. Chart delay is reported separately and is not added to conversion again. DSP/host are sample correlations only; rate, latency and extrapolation remain unknown.")
+                { BuildFingerprint = profile.BuildFingerprint };
         }
         internal override void Dispatch(GameplayControlAction action)
         {

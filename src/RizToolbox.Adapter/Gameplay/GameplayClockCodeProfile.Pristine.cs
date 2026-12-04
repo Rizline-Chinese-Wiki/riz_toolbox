@@ -5,7 +5,7 @@ namespace RizToolbox.Adapter.Gameplay;
 
 internal sealed partial class GameplayClockCodeProfile
 {
-    private const string Steam27110683Fingerprint = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
+    internal const string Steam27110683Fingerprint = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
 
     // Hashes cover the actual unwind ranges or the leaf through its RET.
     private sealed record PristineEvidence(int Build, ClockBody Update, ClockBody RealToChart,
@@ -32,26 +32,53 @@ internal sealed partial class GameplayClockCodeProfile
     /// <summary>Verifies pristine mapped clock code and returns the admitted build for static clock evidence.</summary>
     internal static int VerifyPristineReadOnly(IntPtr module)
     {
-        var path = ReadModulePath(module);
-        var evidence = ReadImageFingerprint(path) switch
+        var code = PristineReadCode.Open(module);
+        code.VerifyCurrent();
+        return code.Build;
+    }
+
+    internal sealed class PristineReadCode
+    {
+        private readonly string _path;
+        private readonly IntPtr _module;
+        private readonly PristineEvidence _evidence;
+
+        private PristineReadCode(IntPtr module, string path, PristineEvidence evidence)
+            => (_module, _path, _evidence) = (module, path, evidence);
+
+        internal int Build => _evidence.Build;
+        internal int UpdateRva => _evidence.Update.Rva;
+        internal int RealToChartRva => _evidence.RealToChart.Rva;
+        internal int ChartToRealRva => _evidence.ChartToReal.Rva;
+        internal int ChartDelayRva => _evidence.ChartDelay.Rva;
+        internal int GetTimeRva => _evidence.GetTime.Rva;
+
+        internal static PristineReadCode Open(IntPtr module)
         {
-            GameplayClockNativeProfile.Fingerprint => Steam25977441,
-            Steam27110683Fingerprint => Steam27110683,
-            _ => throw new UnsupportedSignatureException("The mapped clock image has no pristine read-only profile.")
-        };
+            var path = ReadModulePath(module);
+            var evidence = ReadImageFingerprint(path) switch
+            {
+                GameplayClockNativeProfile.Fingerprint => Steam25977441,
+                Steam27110683Fingerprint => Steam27110683,
+                _ => throw new UnsupportedSignatureException("The mapped clock image has no pristine read-only profile.")
+            };
+            return new(module, path, evidence);
+        }
 
-        VerifyMappedModule(module, path);
-        var update = Verify("InLevel.ProgressControl.Update", evidence.Update);
-        Verify("InLevel.ProgressControl.RealTimeToChartTime", evidence.RealToChart);
-        Verify("InLevel.ProgressControl.ChartTimeToRealTime", evidence.ChartToReal);
-        Verify("InLevel.Chart.get_ChartDelay", evidence.ChartDelay);
-        Verify("Pigeon.MUGToolkit.Core.MUGMusicPlayer.GetTime", evidence.GetTime);
-        VerifyDirectCall(update, evidence.Update.Rva, evidence.GetTimeCallRva, evidence.GetTime.Rva);
-        VerifyDirectCall(update, evidence.Update.Rva, evidence.RealToChartCallRva, evidence.RealToChart.Rva);
-        VerifyMappedModule(module, path);
-        return evidence.Build;
+        internal void VerifyCurrent()
+        {
+            VerifyMappedModule(_module, _path);
+            var update = Verify("InLevel.ProgressControl.Update", _evidence.Update);
+            Verify("InLevel.ProgressControl.RealTimeToChartTime", _evidence.RealToChart);
+            Verify("InLevel.ProgressControl.ChartTimeToRealTime", _evidence.ChartToReal);
+            Verify("InLevel.Chart.get_ChartDelay", _evidence.ChartDelay);
+            Verify("Pigeon.MUGToolkit.Core.MUGMusicPlayer.GetTime", _evidence.GetTime);
+            VerifyDirectCall(update, UpdateRva, _evidence.GetTimeCallRva, GetTimeRva);
+            VerifyDirectCall(update, UpdateRva, _evidence.RealToChartCallRva, RealToChartRva);
+            VerifyMappedModule(_module, _path);
 
-        byte[] Verify(string producer, ClockBody body) => VerifyBodyBytes(module, producer, body.Rva, body.Length, body.Sha256);
+            byte[] Verify(string producer, ClockBody body) => VerifyBodyBytes(_module, producer, body.Rva, body.Length, body.Sha256);
+        }
     }
 
     private static void VerifyDirectCall(ReadOnlySpan<byte> update, int updateRva, int callRva, int targetRva)

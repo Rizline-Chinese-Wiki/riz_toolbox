@@ -6,7 +6,7 @@ namespace RizToolbox.Adapter.Gameplay;
 
 /// <summary>Static unit/consumer facts belong to this exact image, layout and executable method bodies.
 /// This authorizes read-only conversion; it does not establish runtime calibration or a value-control ABI.</summary>
-internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
+internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile, IGameplayClockReadProfile
 {
     internal const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     internal const string Evidence = "Pinned GameAssembly " + Fingerprint + "; ProgressControl.Update writes progress seconds to nowRealTime/nowSyncedTime and maps nowTime through RealTimeToChartTime. Chart conversions use BPM/60 and bpmShift segments. Static consumer evidence; runtime calibration is unverified.";
@@ -18,6 +18,12 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
     internal IntPtr InformationClass { get; }
     internal IntPtr ProgressClass { get; }
     internal IntPtr ChartClass { get; }
+    IntPtr IGameplayClockReadProfile.InformationClass => InformationClass;
+    IntPtr IGameplayClockReadProfile.ProgressClass => ProgressClass;
+    IntPtr IGameplayClockReadProfile.ChartClass => ChartClass;
+    string IGameplayClockReadProfile.BuildFingerprint => Fingerprint;
+    string IGameplayClockReadProfile.UnitEvidence => Evidence;
+
     IntPtr ISeekChartNativeProfile.ChartClass => ChartClass;
     IntPtr ISeekChartNativeProfile.ProgressClass => ProgressClass;
     void ISeekChartNativeProfile.VerifyCurrent()
@@ -34,19 +40,7 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
         InformationClass = information;
         ProgressClass = api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl");
         ChartClass = api.Class("Assembly-CSharp.dll", "InLevel", "Chart");
-        foreach (var (field, offset) in new[] { ("nowTime", 0xb0), ("nowRealTime", 0xb4), ("nowSyncedTime", 0xb8) })
-            api.RequireInstanceFieldLayout(information, field, "System.Single", offset);
-        api.RequireInstanceFieldLayout(information, "progressControl", "InLevel.ProgressControl", 0x28);
-        api.RequireInstanceFieldLayout(information, "chart", "InLevel.Chart", 0x88);
-        api.RequireInstanceFieldLayout(ProgressClass, "levelInformation", "InLevel.LevelInformation", 0x20);
-        api.RequireInstanceFieldLayout(ProgressClass, "prepareToPlay", "System.Boolean", 0x40);
-        api.RequireInstanceFieldLayout(ProgressClass, "isPlaying", "System.Boolean", 0x42);
-        api.RequireInstanceFieldLayout(ProgressClass, "_offset", "System.Double", 0x48);
-        api.RequireInstanceFieldLayout(ProgressClass, "_nowTime", "System.Double", 0x50);
-        api.RequireInstanceFieldLayout(ProgressClass, "timeReady", "System.Boolean", 0x65);
-        api.RequireInstanceFieldLayout(ChartClass, "chartDelayMs", "System.Int32", 0x14);
-        api.RequireInstanceFieldLayout(ChartClass, "bPM", "System.Single", 0x30);
-        api.RequireInstanceFieldLayout(ChartClass, "bpmShifts", "System.Collections.Generic.List<InLevel.KeyPoint>", 0x38);
+        VerifyFieldLayouts(api, information, ProgressClass, ChartClass);
         RequireMethod(api, ProgressClass, "RealTimeToChartTime", new[] { "System.Double" }, "System.Single", 0x400c80);
         RequireMethod(api, ProgressClass, "ChartTimeToRealTime", new[] { "System.Double" }, "System.Single", 0x400400);
         RequireMethod(api, ProgressClass, "Update", Array.Empty<string>(), "System.Void", 0x400fe0);
@@ -60,9 +54,30 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile
         VerifyModule();
     }
 
-    private IntPtr RequireMethod(NativeRuntime api, IntPtr cls, string name, string[] parameters, string returns, int rva)
+    internal static void VerifyFieldLayouts(NativeRuntime api, IntPtr information, IntPtr progress, IntPtr chart)
     {
-        var method = api.InspectDeclaredMethod(cls, name, parameters, returns, _module);
+        foreach (var (field, offset) in new[] { ("nowTime", 0xb0), ("nowRealTime", 0xb4), ("nowSyncedTime", 0xb8) })
+            api.RequireInstanceFieldLayout(information, field, "System.Single", offset);
+        api.RequireInstanceFieldLayout(information, "progressControl", "InLevel.ProgressControl", 0x28);
+        api.RequireInstanceFieldLayout(information, "chart", "InLevel.Chart", 0x88);
+        api.RequireInstanceFieldLayout(progress, "levelInformation", "InLevel.LevelInformation", 0x20);
+        api.RequireInstanceFieldLayout(progress, "prepareToPlay", "System.Boolean", 0x40);
+        api.RequireInstanceFieldLayout(progress, "isPlaying", "System.Boolean", 0x42);
+        api.RequireInstanceFieldLayout(progress, "_offset", "System.Double", 0x48);
+        api.RequireInstanceFieldLayout(progress, "_nowTime", "System.Double", 0x50);
+        api.RequireInstanceFieldLayout(progress, "timeReady", "System.Boolean", 0x65);
+        api.RequireInstanceFieldLayout(chart, "chartDelayMs", "System.Int32", 0x14);
+        api.RequireInstanceFieldLayout(chart, "bPM", "System.Single", 0x30);
+        api.RequireInstanceFieldLayout(chart, "bpmShifts", "System.Collections.Generic.List<InLevel.KeyPoint>", 0x38);
+    }
+
+    private IntPtr RequireMethod(NativeRuntime api, IntPtr cls, string name, string[] parameters, string returns, int rva)
+        => RequireClockMethod(api, _module, cls, name, parameters, returns, rva);
+
+    internal static IntPtr RequireClockMethod(NativeRuntime api, IntPtr module, IntPtr cls, string name,
+        string[] parameters, string returns, int rva)
+    {
+        var method = api.InspectDeclaredMethod(cls, name, parameters, returns, module);
         if (method.Entry?.Rva != rva || method.GenericMethod || method.InflatedMethod || (method.Flags & 0x10) != 0)
             throw new UnsupportedSignatureException("The exact clock method metadata/entry differs: " + name);
         return method.MethodInfo;
