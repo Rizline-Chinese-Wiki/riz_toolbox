@@ -1,0 +1,1146 @@
+{
+  "schemaVersion": 1,
+  "kind": "steam-27110683-tween-span-evidence",
+  "buildId": 27110683,
+  "oldGameAssemblySha256": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+  "newGameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "operationEvidenceSha256": "dd0d53587e4cf0eb091e6a704a44006efd3572d79ba3d9cf8268f2e4ede7a17a",
+  "sourceProfileSha256": "8091fa0bb1cfcd9c532eef928333d393bf332a11fd0cbfd2b7f25d7508971670",
+  "singlePublicationSha256": "bec6a57d86cfb96b296bd2be919405a9c13ce7c0046b66f9b69e1dd682f592e2",
+  "oldVerifierSha256": "995044b372d113ca4cc1cd48fc3adf240af4b57431608a2921df51bb77835a63",
+  "oldSourceReaderSha256": "d3f19648475136539d92c0841a4ed95c505c6ed78e2a5dc66c185369ff0cbbe5",
+  "spanCounts": {
+    "source": 22,
+    "single": 7
+  },
+  "spans": [
+    {
+      "family": "source",
+      "id": 0,
+      "name": "ReadyPopFront",
+      "operationId": 23,
+      "oldRva": 3772184,
+      "rva": 3772184,
+      "endRva": 3772189,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "ae7a091c46741a0fbc817dc70ad8b32e758794597540cf1f6418801bf06ea133",
+      "sha256": "50d194558835a98fb3ca8dbc4e332b02419438fa74d79c36e751e95424655b9f",
+      "sameBytes": false,
+      "deadContinuationRva": 3772160,
+      "targets": [
+        {
+          "instructionRva": 3772184,
+          "kind": "call",
+          "oldTargetRva": 11551328,
+          "newTargetRva": 11551632,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 1,
+      "name": "ReadyPopAppend",
+      "operationId": 23,
+      "oldRva": 3774136,
+      "rva": 3774136,
+      "endRva": 3774141,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "a1f693ac13833ecd872325adc55f1754d3b7b51dfef5c9ea013c3124b280ed22",
+      "sha256": "83dfd93afecc9db5245d9f4354f4726a1846063552ee8d5a0e11487a2cc3b961",
+      "sameBytes": false,
+      "deadContinuationRva": 3774112,
+      "targets": [
+        {
+          "instructionRva": 3774136,
+          "kind": "call",
+          "oldTargetRva": 11551328,
+          "newTargetRva": 11551632,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 2,
+      "name": "PlayingInsertFront",
+      "operationId": 23,
+      "oldRva": 3773883,
+      "rva": 3773883,
+      "endRva": 3773904,
+      "width": 21,
+      "instructionWidths": [
+        5,
+        3,
+        4,
+        4,
+        5
+      ],
+      "oldSha256": "5863143b344a90b84f32cfdf0212cc1f9c0cc2f928a720da651a49e1b9146ea0",
+      "sha256": "5863143b344a90b84f32cfdf0212cc1f9c0cc2f928a720da651a49e1b9146ea0",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3773899,
+          "kind": "call",
+          "oldTargetRva": 2506592,
+          "newTargetRva": 2506592,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 3,
+      "name": "PlayingInsertAppend",
+      "operationId": 23,
+      "oldRva": 3775895,
+      "rva": 3775895,
+      "endRva": 3775916,
+      "width": 21,
+      "instructionWidths": [
+        5,
+        3,
+        4,
+        4,
+        5
+      ],
+      "oldSha256": "f0036671203a54021411cee74be0c40a0ade518eda5cb8b4af189252f32b2c47",
+      "sha256": "f0036671203a54021411cee74be0c40a0ade518eda5cb8b4af189252f32b2c47",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3775911,
+          "kind": "call",
+          "oldTargetRva": 2506592,
+          "newTargetRva": 2506592,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 4,
+      "name": "PlayingMoveWrite",
+      "operationId": 23,
+      "oldRva": 3774433,
+      "rva": 3774433,
+      "endRva": 3774454,
+      "width": 21,
+      "instructionWidths": [
+        5,
+        3,
+        4,
+        4,
+        5
+      ],
+      "oldSha256": "af1dda583c38ce1118b3d8384831ffc6c4294301490603e4d2c1d0ae2a0b869c",
+      "sha256": "af1dda583c38ce1118b3d8384831ffc6c4294301490603e4d2c1d0ae2a0b869c",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3774449,
+          "kind": "call",
+          "oldTargetRva": 2506592,
+          "newTargetRva": 2506592,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 5,
+      "name": "PlayingMoveClear",
+      "operationId": 23,
+      "oldRva": 3774485,
+      "rva": 3774485,
+      "endRva": 3774505,
+      "width": 20,
+      "instructionWidths": [
+        5,
+        4,
+        4,
+        2,
+        5
+      ],
+      "oldSha256": "f689d46f01af579291935bc56fbf3cfb79a3bb062562d3d7c48b33b26b5073c4",
+      "sha256": "f689d46f01af579291935bc56fbf3cfb79a3bb062562d3d7c48b33b26b5073c4",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3774500,
+          "kind": "call",
+          "oldTargetRva": 2506592,
+          "newTargetRva": 2506592,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 6,
+      "name": "PlayingTailClear",
+      "operationId": 23,
+      "oldRva": 3774058,
+      "rva": 3774058,
+      "endRva": 3774079,
+      "width": 21,
+      "instructionWidths": [
+        5,
+        3,
+        4,
+        4,
+        5
+      ],
+      "oldSha256": "cbadafd509b1966ecb37ab70f7cbe1546a1a0e3afd6542ab64543a481164d056",
+      "sha256": "cbadafd509b1966ecb37ab70f7cbe1546a1a0e3afd6542ab64543a481164d056",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3774074,
+          "kind": "call",
+          "oldTargetRva": 2506592,
+          "newTargetRva": 2506592,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 7,
+      "name": "ScheduledPushFront",
+      "operationId": 23,
+      "oldRva": 3776151,
+      "rva": 3776151,
+      "endRva": 3776156,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "0a0e7333882a1a96755877747bf161c47b2a48eb1eb880e963bbe39e148c2051",
+      "sha256": "44e2014d7a25bc7d4b684a0dc4c3eff43acc2f1daf92caf95f8c68ab91db6d51",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776151,
+          "kind": "call",
+          "oldTargetRva": 11546016,
+          "newTargetRva": 11546320,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 8,
+      "name": "ScheduledPushTail",
+      "operationId": 23,
+      "oldRva": 3776381,
+      "rva": 3776381,
+      "endRva": 3776386,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "9370f7c5de9bda059ba513deeb4d86e6e5a7c776a13b69256faba075604aa7cc",
+      "sha256": "244d025ea675c1146367906541786b08822ca6ca39bfc37d07ae9c3d5fef10b7",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776381,
+          "kind": "call",
+          "oldTargetRva": 11546016,
+          "newTargetRva": 11546320,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 9,
+      "name": "ScheduledSetItem",
+      "operationId": 23,
+      "oldRva": 3776472,
+      "rva": 3776472,
+      "endRva": 3776477,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "6a01b68e241e565c60694f5d9ae829b38c9ffe55364c6049c3e5ffd8ac99debe",
+      "sha256": "369e53dcbdae3c81e15ac1168d4f3fa64a91542933ad7d30867bb04963b4945f",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776472,
+          "kind": "call",
+          "oldTargetRva": 10371712,
+          "newTargetRva": 10372016,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 10,
+      "name": "ScheduledRemoveAdvance",
+      "operationId": 23,
+      "oldRva": 3776408,
+      "rva": 3776408,
+      "endRva": 3776413,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "7f85842c7409f33899a85c845746f0ab6bd4afe2fbe4031689f3bb1a09cb7d7a",
+      "sha256": "643f10946a1017f057e132fa349d6a79a7a5bec4e0f4f9874ee77315535e84ed",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776408,
+          "kind": "call",
+          "oldTargetRva": 10342096,
+          "newTargetRva": 10342400,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 11,
+      "name": "ScheduledRemoveTail",
+      "operationId": 23,
+      "oldRva": 3776506,
+      "rva": 3776506,
+      "endRva": 3776511,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "374a11449ab65684f38125f0e8b8ea8a82a3090abd7fc59bac1839709e6f401f",
+      "sha256": "b7c01d27c2bd18c84b486b1922d623cfbea36e818b0c02bca2325ef5bc4c7f84",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776506,
+          "kind": "call",
+          "oldTargetRva": 10342096,
+          "newTargetRva": 10342400,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 12,
+      "name": "ScheduledRemoveCurrent",
+      "operationId": 23,
+      "oldRva": 3776556,
+      "rva": 3776556,
+      "endRva": 3776561,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "98b7391b989f4f9d0df47b15209b85f86da47e5fc6e4de5d51e2c3d361ba961d",
+      "sha256": "55476095449c9b0484f4915f537cd5c2679c77c8a9ae6fc7cc1a0562bcd4c290",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3776556,
+          "kind": "call",
+          "oldTargetRva": 10342096,
+          "newTargetRva": 10342400,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 13,
+      "name": "TailDeadDecision",
+      "operationId": 23,
+      "oldRva": 3774004,
+      "rva": 3774004,
+      "endRva": 3774017,
+      "width": 13,
+      "instructionWidths": [
+        2,
+        2,
+        3,
+        6
+      ],
+      "oldSha256": "8cf16ed9f1c9b7d7c55795c160b3550a3bf47842f15db69fddf431232166e3f1",
+      "sha256": "8cf16ed9f1c9b7d7c55795c160b3550a3bf47842f15db69fddf431232166e3f1",
+      "sameBytes": true,
+      "deadContinuationRva": 3774030,
+      "targets": [
+        {
+          "instructionRva": 3774006,
+          "kind": "jne",
+          "oldTargetRva": 3774079,
+          "newTargetRva": 3774079,
+          "scope": "decoded"
+        },
+        {
+          "instructionRva": 3774011,
+          "kind": "je",
+          "oldTargetRva": 3776700,
+          "newTargetRva": 3776700,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 14,
+      "name": "PlayingExecuteFront",
+      "operationId": 23,
+      "oldRva": 3773914,
+      "rva": 3773914,
+      "endRva": 3773919,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "b8d57feea95a612da50c148fdddf41c7e30aef314288b43bf6ea23515e1f6e2f",
+      "sha256": "b8d57feea95a612da50c148fdddf41c7e30aef314288b43bf6ea23515e1f6e2f",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3773914,
+          "kind": "call",
+          "oldTargetRva": 3763776,
+          "newTargetRva": 3763776,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 15,
+      "name": "PlayingExecuteExisting",
+      "operationId": 23,
+      "oldRva": 3774341,
+      "rva": 3774341,
+      "endRva": 3774346,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "7335bca3a6868b68312f4ab87e9424c4d099ed22d8a8ef1f0ace9d7f277499d4",
+      "sha256": "7335bca3a6868b68312f4ab87e9424c4d099ed22d8a8ef1f0ace9d7f277499d4",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3774341,
+          "kind": "call",
+          "oldTargetRva": 3763776,
+          "newTargetRva": 3763776,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 16,
+      "name": "PlayingExecuteAppend",
+      "operationId": 23,
+      "oldRva": 3775926,
+      "rva": 3775926,
+      "endRva": 3775931,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "8f2d6acb911eecd541c579602ef1c725dc56a2ccbc77f276fdfb6e85a0602c3f",
+      "sha256": "8f2d6acb911eecd541c579602ef1c725dc56a2ccbc77f276fdfb6e85a0602c3f",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3775926,
+          "kind": "call",
+          "oldTargetRva": 3763776,
+          "newTargetRva": 3763776,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 17,
+      "name": "UpdateOnStartFront",
+      "operationId": 23,
+      "oldRva": 3773797,
+      "rva": 3773797,
+      "endRva": 3773802,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "e97b76a0e1018804ab59ee2923bcc391839eaebbc60d9fa3645f1bb8ca9d541e",
+      "sha256": "818675d08d17901fd2a7d0138c1d1d188fe3c151ed52e0ea680ca16ec2c879ab",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3773797,
+          "kind": "call",
+          "oldTargetRva": 22430432,
+          "newTargetRva": 22430736,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 18,
+      "name": "UpdateOnStartAppend",
+      "operationId": 23,
+      "oldRva": 3775809,
+      "rva": 3775809,
+      "endRva": 3775814,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "63c4cca9463d0079efea6a0ea94ea18f76fe4d1d029468e685c2c1a26467ec00",
+      "sha256": "1e49288b1a860561812e98f4dc9d0624a82f0374205bedfacc1b8cfea87efa14",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3775809,
+          "kind": "call",
+          "oldTargetRva": 22430432,
+          "newTargetRva": 22430736,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 19,
+      "name": "PlayOnStart",
+      "operationId": 20,
+      "oldRva": 3758056,
+      "rva": 3758056,
+      "endRva": 3758061,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "38462920991a2ded32796ec6519e2b99b63a32d44e32ee44d303821fbe178d84",
+      "sha256": "de91720d7ccd92ca405202eef8e2441a83ccfec1aa80d973b64c9676a680b8c9",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3758056,
+          "kind": "call",
+          "oldTargetRva": 22430432,
+          "newTargetRva": 22430736,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 20,
+      "name": "PlayOnComplete",
+      "operationId": 20,
+      "oldRva": 3759440,
+      "rva": 3759440,
+      "endRva": 3759445,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "032834ae89643a1187af36f28521edee78f4ab36f02a39948557dd764c8ee0f2",
+      "sha256": "98aba1617df6cc09a0a43e508233732c71111e1fcc606f7f68e5208c6f807795",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3759440,
+          "kind": "call",
+          "oldTargetRva": 22430432,
+          "newTargetRva": 22430736,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "source",
+      "id": 21,
+      "name": "ExecuteOnComplete",
+      "operationId": 22,
+      "oldRva": 3769538,
+      "rva": 3769538,
+      "endRva": 3769543,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "58900686bfcc40ff44d5c395330caba50d32d999b880b58fa408c18e8cb688d3",
+      "sha256": "84efd6ae762eee4b5f87e3e17a2d30f7799af9c60bb3d1b2e8e69cf4e6ca7648",
+      "sameBytes": false,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 3769538,
+          "kind": "call",
+          "oldTargetRva": 22430432,
+          "newTargetRva": 22430736,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 0,
+      "name": "Mid",
+      "operationId": 25,
+      "oldRva": 12324999,
+      "rva": 12325303,
+      "endRva": 12325312,
+      "width": 9,
+      "instructionWidths": [
+        9
+      ],
+      "oldSha256": "7916b888b27671144046d6e3198540775731573e9dc9a3aad7f08fb0d8472d36",
+      "sha256": "7916b888b27671144046d6e3198540775731573e9dc9a3aad7f08fb0d8472d36",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 1,
+      "name": "PreIndirect0",
+      "operationId": 25,
+      "oldRva": 12325127,
+      "rva": 12325431,
+      "endRva": 12325437,
+      "width": 6,
+      "instructionWidths": [
+        6
+      ],
+      "oldSha256": "fae93cb1b7566f59d2f5d396c081e06ef2398fceee3f08ad114011563353fa66",
+      "sha256": "fae93cb1b7566f59d2f5d396c081e06ef2398fceee3f08ad114011563353fa66",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325431,
+          "kind": "call",
+          "scope": "runtime_indirect",
+          "register": "rax",
+          "displacement": 408,
+          "operandBytes": 8
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 2,
+      "name": "Post0",
+      "operationId": 25,
+      "oldRva": 12325133,
+      "rva": 12325437,
+      "endRva": 12325446,
+      "width": 9,
+      "instructionWidths": [
+        2,
+        2,
+        5
+      ],
+      "oldSha256": "c117289f54a931f572ed82da17bfc6961ce2d10624f261f59563aa5cdf2dbbd7",
+      "sha256": "c117289f54a931f572ed82da17bfc6961ce2d10624f261f59563aa5cdf2dbbd7",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325441,
+          "kind": "jmp",
+          "oldTargetRva": 12325008,
+          "newTargetRva": 12325312,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 3,
+      "name": "PreDirect",
+      "operationId": 25,
+      "oldRva": 12325213,
+      "rva": 12325517,
+      "endRva": 12325522,
+      "width": 5,
+      "instructionWidths": [
+        5
+      ],
+      "oldSha256": "7ec2e11beb37b6878155bb43c948ba5d04ef54c8ede0bff22ce88fabd9d3e9a9",
+      "sha256": "7ec2e11beb37b6878155bb43c948ba5d04ef54c8ede0bff22ce88fabd9d3e9a9",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325517,
+          "kind": "call",
+          "oldTargetRva": 22341040,
+          "newTargetRva": 22341344,
+          "scope": "external"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 4,
+      "name": "Post1",
+      "operationId": 25,
+      "oldRva": 12325218,
+      "rva": 12325522,
+      "endRva": 12325531,
+      "width": 9,
+      "instructionWidths": [
+        2,
+        2,
+        5
+      ],
+      "oldSha256": "089d1340b56c6b1f8941e7ced3ceb1f3c450ab89a42106eea98e8f2663811662",
+      "sha256": "089d1340b56c6b1f8941e7ced3ceb1f3c450ab89a42106eea98e8f2663811662",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325526,
+          "kind": "jmp",
+          "oldTargetRva": 12325008,
+          "newTargetRva": 12325312,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 5,
+      "name": "PreIndirect2",
+      "operationId": 25,
+      "oldRva": 12325403,
+      "rva": 12325707,
+      "endRva": 12325713,
+      "width": 6,
+      "instructionWidths": [
+        6
+      ],
+      "oldSha256": "bbe55e3e1ada841ada70dd3131eb805e9e2f8951e44a929ebd49b1bfb8684193",
+      "sha256": "bbe55e3e1ada841ada70dd3131eb805e9e2f8951e44a929ebd49b1bfb8684193",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325707,
+          "kind": "call",
+          "scope": "runtime_indirect",
+          "register": "rax",
+          "displacement": 376,
+          "operandBytes": 8
+        }
+      ],
+      "incomingEdges": []
+    },
+    {
+      "family": "single",
+      "id": 6,
+      "name": "Post2",
+      "operationId": 25,
+      "oldRva": 12325409,
+      "rva": 12325713,
+      "endRva": 12325722,
+      "width": 9,
+      "instructionWidths": [
+        2,
+        2,
+        5
+      ],
+      "oldSha256": "d24b2060da3812b64f97eec80ae9e79e22e95aab1b3ca4d67ccb0e8c9fc3bf78",
+      "sha256": "d24b2060da3812b64f97eec80ae9e79e22e95aab1b3ca4d67ccb0e8c9fc3bf78",
+      "sameBytes": true,
+      "deadContinuationRva": null,
+      "targets": [
+        {
+          "instructionRva": 12325717,
+          "kind": "jmp",
+          "oldTargetRva": 12325008,
+          "newTargetRva": 12325312,
+          "scope": "decoded"
+        }
+      ],
+      "incomingEdges": []
+    }
+  ],
+  "singleReturnRvas": [
+    12325437,
+    12325522,
+    12325713
+  ],
+  "singleRuntimeFunctions": [
+    [
+      12325152,
+      12325274,
+      30729120
+    ],
+    [
+      12325274,
+      12325765,
+      30729140
+    ],
+    [
+      12325765,
+      12325793,
+      30729176
+    ],
+    [
+      12325793,
+      12325799,
+      30729212
+    ]
+  ],
+  "singleMidReturnRva": 12325308,
+  "singleLoopContinuationRva": 12325312,
+  "singleDirectTargetRva": 22341344,
+  "switchTables": [
+    {
+      "rva": 3761256,
+      "dispatchLoadRva": 3758133,
+      "entryCount": 16,
+      "sha256": "7c7b42c2b6bed437eaa19b3a9f2652f039ff2bce8664dd949b1d3b64cdc75d13",
+      "targets": [
+        3758145,
+        3758243,
+        3758341,
+        3758403,
+        3758501,
+        3758571,
+        3758726,
+        3758783,
+        3758896,
+        3758896,
+        3758982,
+        3761140,
+        3759078,
+        3759116,
+        3759214,
+        3759214
+      ]
+    },
+    {
+      "rva": 3761320,
+      "dispatchLoadRva": 3759544,
+      "entryCount": 16,
+      "sha256": "6888178f6d29c2c0e5834137a7121641d15244b7287ada57ce8b5732883f34a4",
+      "targets": [
+        3759556,
+        3759664,
+        3759773,
+        3759883,
+        3759995,
+        3760065,
+        3760322,
+        3760379,
+        3760592,
+        3760592,
+        3760678,
+        3761197,
+        3760778,
+        3760816,
+        3760928,
+        3760928
+      ]
+    },
+    {
+      "rva": 3769620,
+      "dispatchLoadRva": 3764146,
+      "entryCount": 16,
+      "sha256": "1f0c84ce2d7c088c4f6dfc5dd8f8d823b72cd8ca2686f019ff47d208ad5a8bbe",
+      "targets": [
+        3764158,
+        3764641,
+        3765082,
+        3765449,
+        3765890,
+        3766179,
+        3766490,
+        3766705,
+        3766994,
+        3766994,
+        3767570,
+        3769561,
+        3768079,
+        3768363,
+        3768804,
+        3768804
+      ]
+    },
+    {
+      "rva": 3776788,
+      "dispatchLoadRva": 3772367,
+      "entryCount": 16,
+      "sha256": "97db43ce3f45588a2a1e2c344cf74662ee65947f815620d799a485d98866e243",
+      "targets": [
+        3772380,
+        3772489,
+        3772580,
+        3772644,
+        3772738,
+        3772802,
+        3772924,
+        3772988,
+        3773077,
+        3773077,
+        3773141,
+        3776611,
+        3776611,
+        3773243,
+        3773334,
+        3773334
+      ]
+    },
+    {
+      "rva": 3776852,
+      "dispatchLoadRva": 3774319,
+      "entryCount": 16,
+      "sha256": "45bce2089bc01c7af39f930fd8e6c3ccd7e316bb3a47109cce86c45453b1124e",
+      "targets": [
+        3774519,
+        3774665,
+        3774744,
+        3774842,
+        3774937,
+        3775012,
+        3775152,
+        3775213,
+        3775312,
+        3775312,
+        3775400,
+        3776706,
+        3776706,
+        3775565,
+        3775660,
+        3775660
+      ]
+    }
+  ],
+  "externalDirectTargets": [
+    {
+      "oldRva": 2506592,
+      "newRva": 2506592,
+      "oldRuntimeFunction": null,
+      "newRuntimeFunction": null,
+      "methodSignatures": [],
+      "metadataIdentity": "unverified"
+    },
+    {
+      "oldRva": 10342096,
+      "newRva": 10342400,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          10342096,
+          10342236,
+          30297648
+        ],
+        "bodySha256": "0655c2661d535ca81a4e59187f102a6f7d9cfcb655e6db1f5efc2a961c051662"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          10342400,
+          10342540,
+          30297648
+        ],
+        "bodySha256": "ccad98fd57b5de7906e501850de176268349ca69c4d87d11a051a3cc9068f01c"
+      },
+      "methodSignatures": [],
+      "metadataIdentity": "unverified"
+    },
+    {
+      "oldRva": 10371712,
+      "newRva": 10372016,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          10371712,
+          10371815,
+          30298056
+        ],
+        "bodySha256": "10616cde3a23a3340de6b8aa223c1429773d776c5e89a3978595cd46d3e85ae6"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          10372016,
+          10372119,
+          30298056
+        ],
+        "bodySha256": "80ce4cd73c4b0a575488ff5049f6ff8bb9002e6eff08b29043b94fc0c44f5b95"
+      },
+      "methodSignatures": [],
+      "metadataIdentity": "unverified"
+    },
+    {
+      "oldRva": 11546016,
+      "newRva": 11546320,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          11546016,
+          11546034,
+          30297400
+        ],
+        "bodySha256": "80b54685a49f7ba040122abd194ebeb9c6b2795bc43866609a411a01e2843be0"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          11546320,
+          11546338,
+          30297400
+        ],
+        "bodySha256": "80b54685a49f7ba040122abd194ebeb9c6b2795bc43866609a411a01e2843be0"
+      },
+      "methodSignatures": [],
+      "metadataIdentity": "unverified"
+    },
+    {
+      "oldRva": 11551328,
+      "newRva": 11551632,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          11551328,
+          11551346,
+          30297400
+        ],
+        "bodySha256": "c20c66adbd20d3458dc7b7ecd842760dd4d805f604d974f95ddd0145d7e55fe3"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          11551632,
+          11551650,
+          30297400
+        ],
+        "bodySha256": "c20c66adbd20d3458dc7b7ecd842760dd4d805f604d974f95ddd0145d7e55fe3"
+      },
+      "methodSignatures": [],
+      "metadataIdentity": "unverified"
+    },
+    {
+      "oldRva": 22341040,
+      "newRva": 22341344,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          22341040,
+          22341210,
+          30297376
+        ],
+        "bodySha256": "f0375877501c2f0254df678ff1494a112d00321c610208631f48493da20d66ee"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          22341344,
+          22341514,
+          30297376
+        ],
+        "bodySha256": "27d9fb9530613ad293a096ebdf7620931c91e188311a6e8650db33d03d9c8152"
+      },
+      "methodSignatures": [
+        [
+          "UnityEngine.Events.InvokableCall$$Invoke",
+          "System_Void UnityEngine_Events_InvokableCall__Invoke (System_Object_array args, const MethodInfo* method);"
+        ],
+        [
+          "UnityEngine.Events.InvokableCall$$Invoke",
+          "System_Void UnityEngine_Events_InvokableCall__Invoke (const MethodInfo* method);"
+        ]
+      ],
+      "metadataIdentity": "shared_signatures"
+    },
+    {
+      "oldRva": 22430432,
+      "newRva": 22430736,
+      "oldRuntimeFunction": {
+        "runtimeFunction": [
+          22430432,
+          22431054,
+          31145908
+        ],
+        "bodySha256": "93cdca64f2c4a6605ba42604f1b1f23034aae31a506ee8cdd88e17f789abbe1b"
+      },
+      "newRuntimeFunction": {
+        "runtimeFunction": [
+          22430736,
+          22431358,
+          31145908
+        ],
+        "bodySha256": "643a0a6615ec2e40251a209d03a0a97f4554eeca15a3671ce7f496e7d5d075fa"
+      },
+      "methodSignatures": [
+        [
+          "UnityEngine.Events.UnityEvent$$Invoke",
+          "System_Void UnityEngine_Events_UnityEvent__Invoke (const MethodInfo* method);"
+        ]
+      ],
+      "metadataIdentity": "unique"
+    }
+  ],
+  "gameCodeExecuted": false,
+  "productionAdmissionVerified": false,
+  "limitations": [
+    "Closes instruction boundaries and direct edges only in the scoped functions and five switch tables.",
+    "Indirect operands establish register and slot only. Runtime callees and arbitrary incoming edges remain unproved.",
+    "Static evidence for candidate generation. Native publication, replay behavior and OS unwind are untested here."
+  ]
+}
