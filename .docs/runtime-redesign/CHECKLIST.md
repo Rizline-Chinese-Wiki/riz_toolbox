@@ -86,6 +86,7 @@ R01→R02 表示实现顺序，**两项作为同一切片联合签收**。R02只
 ## Phase 4: 可交付预览
 
 - [ ] **R07 诊断副本外置和成本验收** → [SPEC.md#diagnostics-and-budget](SPEC.md#diagnostics-and-budget)
+  - 12-03 实际游戏主线程更新间隔已按标题、选曲和游玩分段。默认控制探针改按状态变化读钟，已定位首次安装和首曲播放源接管的长停顿。[场景对照](../../docs/validation/stock-playback-20261128/official-frame-pacing-20261203.md)
   - 12 月 3 日，Steam 命令行用候选 `05683606` 开局《Pastel Lines》EASY。在四个诊断开关下，取得和接管播放源的各步骤累计 16.751 秒，其中 60 次原生文件校验共 9.186 秒，开局仍有明显停顿。相同源码的普通游玩成本需单独采样。[阶段计时和配置](../../docs/validation/stock-playback-20261128/official-cli-seek-20261203.md)
   - 当前：有界单消费者日志、固定 cutoff/逐次 Flush 结果、有限 Dispose/实际 Completion、最多两份宿主状态、后台分位数/JSON、Standard 输入门禁及实际控制阶段观测已实现。当前十套688、原生25模式1608、导出26通过；诊断22、性能16、Loader23。同机60秒成本及全部实机检查待验，不能整体勾完。见[报告](../../docs/2026-11-18_playback-channel-diagnostics-report.md)。
   - 依赖：R02；最终验收包含 R03–R06 的当前候选。
