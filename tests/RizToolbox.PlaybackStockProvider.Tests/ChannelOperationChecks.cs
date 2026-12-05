@@ -699,10 +699,10 @@ internal static partial class StockProviderChecks
                             "The native POD case failed the whole capture instead of isolating the final optional playback fence.");
                     }, narrow: false);
                     Check(beforeInterference is not null && afterInterference is not null
-                        && beforeInterference.DspReads == failure.Before.DspReads + 2
+                        && beforeInterference.DspReads == failure.Before.DspReads + 3
                         && beforeInterference.PitchReads == failure.Before.PitchReads + 1
                         && beforeInterference.MediaReads == failure.Before.MediaReads + 1,
-                        "Final graph interference did not follow one actual independent playback sample.");
+                        "Final graph interference did not follow the SDK DSP read and one independent playback sample.");
                     var finalInterference = afterInterference!;
                     Check(failure.After.DspReads == finalInterference.DspReads && failure.After.PitchReads == finalInterference.PitchReads
                         && failure.After.MediaReads == finalInterference.MediaReads && failure.After.AudioDspReads == finalInterference.AudioDspReads

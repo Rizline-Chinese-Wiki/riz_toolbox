@@ -170,3 +170,9 @@ python scripts/diagnostics/inspect_tween_span_port.py --old-assembly "$old/GameA
 ./scripts/Build.ps1 -Steam27110683GameAssembly "$new/GameAssembly.dll" -DistributionOutputDirectory $preview -PackageKind Runtime,Basic -SkipTests
 ./scripts/Install.ps1 -GameDirectory $new -DistributionDirectory "$preview/basic"
 ```
+
+## 暂停变速的重复校验
+
+变速准备由事务中的音频参与者核对暂停基线。私有音高写入者在完整读取暂停状态后进入原生写入，继续验证同一局、同一音源和连续写入回执。受控原生夹具的单次变速由 837 次时钟校验降至 749 次，音高仍只写入一次。15 个原生场景的 850 项检查通过，覆盖同值或往返的外部写入、读回失败恢复和授权撤销。Game、Runtime、Gameplay 共 791 项检查通过。
+
+Steam 27110683 的隔离副本同一局通过《Pastel Lines》EASY 首帧、开局、暂停、0.75 倍速、恢复和结算。恢复起点来自原生 PlayScheduled，两个同修订的实际媒体位置均与该时刻和倍率吻合。变速准备 2.69 秒、提交 3.09 秒、确认 0.78 秒，最长宿主更新间隔 6.66 秒。相比前一轮 6.22 秒，本轮未观测到实机长帧改善。标题最后的入口提交及启用校验占同一帧 3.89 秒。计时来自 Developer 探针。 [夹具对照及同局实测](rate-validation-boundaries.json)
