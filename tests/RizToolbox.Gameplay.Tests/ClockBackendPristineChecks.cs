@@ -73,7 +73,8 @@ internal static partial class ClockCodeProfileChecks
                         && capture.ClockSourceIdentity is { Pause: 0 } source && source.Chart == api.MappedClockChart.ToInt64(),
                         "The new read profile omitted chart identity or published unverified conversion or pause state.");
                     ExpectClockUnsupported(() => capture.ConvertTime(conversion));
-                    Ensure(provider.Captures == 0 && api.ClockConverterCalls == 0, "The new clock read entered a native control or converter path.");
+                    Ensure(provider.Captures == 2 && api.ClockConverterCalls == 0,
+                        "Each of the two clock scopes should capture the optional lease once, with no converter call.");
                 }
                 else
                 {
@@ -116,7 +117,7 @@ internal static partial class ClockCodeProfileChecks
                         "A restored chart did not restore the mapped snapshot.");
                 }
 
-                Ensure(provider.Captures == 0 && api.ClockConverterCalls == 0 && api.GameplayCommandCalls == 0
+                Ensure(api.ClockConverterCalls == 0 && api.GameplayCommandCalls == 0
                     && api.GameplayPitchWrites == 0, "Read-only profiling acquired playback ownership or ran a writer.");
                 Reject(() => new GameplayClockNativeProfile(api.GameplayApi, api.GameplayApi.ObjectClass(api.GameplayInformation)));
             }
@@ -131,7 +132,8 @@ internal static partial class ClockCodeProfileChecks
         using var scope = capture.BeginClockRead();
         var sample = capture.ReadClock(field);
         Ensure(sample.Available && sample.Unit == GameplayClockUnit.RawGameUnits
-            && sample.UnitEvidence?.Contains(reason, StringComparison.Ordinal) == true, "Invalid clock metadata/code supplied unit evidence.");
+            && sample.UnitEvidence?.Contains(reason, StringComparison.Ordinal) == true,
+            $"Expected raw {field} with '{reason}', found {sample.Unit}: {sample.UnitEvidence}");
     }
 
     private static void ExpectClockUnsupported(Action action)
@@ -147,9 +149,10 @@ internal static partial class ClockCodeProfileChecks
     private sealed class ReadBackendProvider : INativePlaybackRateProvider, INativePlaybackGetTimeHookProvider
     {
         internal int Captures;
+        internal NativePlaybackGetTimeHookLease? Hook;
         public NativePlaybackRateProviderProbe Probe() => new(false, "Read-only fixture.");
         public INativePlaybackRateSource Capture(NativePlaybackRateOrigin origin) => throw new InvalidOperationException("Unexpected rate capture.");
-        public NativePlaybackGetTimeHookLease? CaptureGetTimeHook() { Captures++; return null; }
+        public NativePlaybackGetTimeHookLease? CaptureGetTimeHook() { Captures++; return Hook; }
     }
 }
 
@@ -221,6 +224,19 @@ sealed partial class FakeNative
         var layout = Marshal.PtrToStructure<HookTargetValidation.MethodInfo2022>(method);
         layout.MethodPointer = IntPtr.Add(module, rva);
         Marshal.StructureToPtr(layout, method, false);
+    }
+
+    internal VerifiedHookTarget CreateMappedClockHookTarget()
+    {
+        var metadata = Marshal.PtrToStructure<HookTargetValidation.MethodInfo2022>(GameplayGetTimeMethod);
+        var returnType = GameplayAllocate(16);
+        Marshal.Copy(new byte[16], 0, returnType, 16);
+        Marshal.WriteInt32(returnType, 8, 0x0c0000); // Il2CppType::R4
+        _types.Add(returnType, _types[Single]);
+        _gameplayMethods[GameplayGetTimeMethod] = _gameplayMethods[GameplayGetTimeMethod] with { Return = returnType };
+        metadata.ReturnType = returnType;
+        Marshal.StructureToPtr(metadata, GameplayGetTimeMethod, false);
+        return new("mapped-stock-clock", metadata.MethodPointer, GameplayGetTimeMethod, metadata.Class, ExactHookAbi.InstanceSingleReturn0);
     }
 
     private IntPtr AddMappedClockMethod(IntPtr type, string name, IntPtr returns, IntPtr module, int rva, params IntPtr[] parameters)

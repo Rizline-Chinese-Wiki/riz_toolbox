@@ -17,7 +17,11 @@ if (args.Length == 3 && args[0] == "--mapped-clock-backend-checks")
     return ClockCodeProfileChecks.RunMappedReadBackend(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
 if (args.Length == 3 && args[0] == "--native-clock-metadata-checks")
     return ClockCodeProfileChecks.RunNativeClockMetadata(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+if (args.Length == 4 && args[0] == "--native-steam-clock-broker-checks")
+    return ClockCodeProfileChecks.RunNativeClockMetadata(args[1], 27110683, args[2], args[3]);
 if (args.Length == 5 && args[0] == "--mapped-clock-hook-checks") return ClockCodeProfileChecks.RunHooked(args[1], args[2], args[3], args[4]);
+if (args.Length == 5 && args[0] == "--mapped-steam-clock-broker-checks")
+    return ClockCodeProfileChecks.RunMappedSteamClockBroker(args[1], args[2], args[3], args[4]);
 
 if (args.Length == 1 && args[0] == "--control-observation-checks")
 {

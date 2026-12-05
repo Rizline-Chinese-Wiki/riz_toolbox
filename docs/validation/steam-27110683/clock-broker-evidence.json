@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "getTime": {
+    "entryRva": "0x3FBC40",
+    "originalBodyLength": 626,
+    "originalBodySha256": "baaa810d6f73e1c6c31535bf5f7a9d7af6eae87245f5f5952c1a4578c5383b1f",
+    "progressUpdateCallRva": "0x401348",
+    "progressUpdateCallReturnRva": "0x40134D"
+  },
+  "mappedBackend": {
+    "successModes": ["normal", "head", "tail", "original", "consumer"],
+    "normalMode": [
+      "The backend adopts a late registered lease and accepts its exact owner on startup.",
+      "A copied lease is refused. Replacing the registered lease is sticky.",
+      "A missing lease stops typed clock reads. Withdrawal cannot recover through pristine verification.",
+      "A controlled paused-rate policy publishes and restores through the real Single-return bridge."
+    ],
+    "mutationModes": "Changed entry, body tail, Dobby trampoline or consumer call bytes revoke the lease. Restoring bytes cannot revive the owner.",
+    "gameAssemblyDllMainCalled": false,
+    "gameMethodsCalled": false
+  },
+  "realMetadata": {
+    "isolatedIl2CppInitialization": true,
+    "stockMethodMetadataVerified": true,
+    "realDobbyOriginalAccepted": true,
+    "withdrawnReceiptRefused": true,
+    "gameMethodsCalled": false
+  },
+  "regression": {
+    "gameplayPrimitivePassed": 297,
+    "gameplayPrimitiveTotal": 297,
+    "pristineMapped25977441": 9,
+    "pristineMapped27110683": 10,
+    "mappedBackend25977441And27110683Passed": true
+  },
+  "gameLaunched": false,
+  "productionPlaybackGroupAdmitted": false
+}
