@@ -14,6 +14,25 @@ var tests = new (string Name, Action Run)[] {
             Check(JudgementSourceResolver.Find(frame.ReturnAddress+1,0x10000000) is null);
         }
         Check(sources.TapReads == 2 && sources.DragReads == 3 && sources.HoldReads == 2 && sources.OwnerChecks == 12 && sources.NoteChecks == 12);
+
+        var image = NativeFirstInstallImageProfile.FromHash(NativeFirstInstallImageProfile.Steam27110683);
+        var sites = JudgementSourceResolver.ForImage(image);
+        var expected = new uint[] { 0x3fd860, 0x3fd894, 0x3fe2bb, 0x3fe39a, 0x3fe4a8, 0x3feb3d,
+            0x3ff0bf, 0x3ff3d8, 0x3ff69e, 0x3ff871, 0x402e0c, 0x4034bd };
+        Check(sites.Select(site => site.ReturnRva).SequenceEqual(expected));
+        var source = new SourceReader();
+        foreach (var site in sites)
+        {
+            var frame = Frame(site);
+            var original = JudgementSourceResolver.Sites.Single(entry => entry.Id == site.Id);
+            Check(JudgementSourceResolver.Find(Frame(original).ReturnAddress, 0x10000000, sites) is null);
+            Check(JudgementSourceResolver.Find(frame.ReturnAddress, 0x10000000) is null);
+            Check(JudgementSourceResolver.Find(frame.ReturnAddress, 0x10000000, sites) == site
+                && JudgementSourceResolver.Resolve(site, frame, source) == new JudgementNoteSourceValue(50, 60));
+        }
+        Check(image.CoroutineStartRva(false) == 0x153d4b0 && image.CoroutineStartRva(true) == 0x153d5c0);
+        Check(CoroutineStopProfile.All.Select(image.CoroutineStopRva).SequenceEqual(
+            new[] { 0x153da30, 0x153d920, 0x153d7f0, 0x153d880, 0x153d830, 0x153d8d0 }));
     }),
     ("Unknown caller invalid list index sentinel and nonfinite deltas do not synthesize a note", () => {
         var source = new SourceReader(); var site = JudgementSourceResolver.Sites[2]; var frame = Frame(site);

@@ -5,7 +5,8 @@ namespace RizToolbox.Runtime;
 
 internal sealed partial class NativeRuntime
 {
-    internal VerifiedHookTarget ResolveCoroutineStartHook(IntPtr module, bool automaticAlias = false, bool named = false)
+    internal VerifiedHookTarget ResolveCoroutineStartHook(IntPtr module, bool automaticAlias = false, bool named = false,
+        NativeFirstInstallImageProfile? image = null)
     {
         VerifyAccess(); if (module == IntPtr.Zero) throw new UnsupportedSignatureException("No validated game module.");
         var cls = Class("UnityEngine.CoreModule.dll", "UnityEngine", "MonoBehaviour");
@@ -13,7 +14,7 @@ internal sealed partial class NativeRuntime
         var name = automaticAlias ? "StartCoroutine_Auto" : "StartCoroutine";
         var method = InspectDeclaredMethod(cls, name, new[] { named ? "System.String" : "System.Collections.IEnumerator" }, "UnityEngine.Coroutine", module);
         var input = Describe(_parameterType(method.MethodInfo, 0)); var output = Describe(_returnType(method.MethodInfo));
-        var rva = named ? 0x153D490 : 0x153D380;
+        var rva = (image ?? NativeFirstInstallImageProfile.Original).CoroutineStartRva(named);
         if (method.Entry?.Rva != rva || (method.Flags & (0x10 | 0x400)) != 0 || method.GenericMethod || method.InflatedMethod
             || input is not { Kind: NativeValueKind.Reference, Size: 8, ByRef: false }
             || output is not { Kind: NativeValueKind.Reference, Size: 8, ByRef: false } || output.Class == IntPtr.Zero)

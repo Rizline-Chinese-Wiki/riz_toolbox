@@ -15,6 +15,8 @@ internal sealed class NativeFirstInstallImageProfile
 
     internal string ImageSha256 { get; }
     internal int Displacement { get; }
+    internal int CoroutineStartRva(bool named) => (named ? 0x153d490 : 0x153d380) + Displacement;
+    internal int CoroutineStopRva(CoroutineStopDeclaration declaration) => declaration.Rva + Displacement;
     internal int UnityUnwindRva => 0x1db3fb4;
     internal int UnityRva => 0x15642e0 + Displacement;
     internal int UnityEndRva => 0x156454e + Displacement;

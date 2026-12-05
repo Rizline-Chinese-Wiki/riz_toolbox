@@ -30,15 +30,21 @@ internal static class JudgementSourceResolver
         new JudgementCallSite(0x402cdc,"hold.continuous-miss",JudgementNoteSource.HoldCoroutine,JudgementDeltaKind.Sentinel,1),
         new JudgementCallSite(0x40338d,"hold.end",JudgementNoteSource.HoldCoroutine,JudgementDeltaKind.Sentinel,-2)
     });
-    internal static JudgementCallSite? Find(ulong returnAddress, ulong moduleBase)
+    private static readonly IReadOnlyList<JudgementCallSite> UpdatedSites = Array.AsReadOnly(
+        Sites.Select(site => site with { ReturnRva = site.ReturnRva + 0x130 }).ToArray());
+
+    internal static IReadOnlyList<JudgementCallSite> ForImage(NativeFirstInstallImageProfile image)
+        => image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedSites : Sites;
+
+    internal static JudgementCallSite? Find(ulong returnAddress, ulong moduleBase, IReadOnlyList<JudgementCallSite>? sites = null)
     {
         if (moduleBase == 0 || returnAddress < moduleBase || returnAddress - moduleBase > uint.MaxValue) return null;
         var rva = (uint)(returnAddress - moduleBase);
-        return Sites.FirstOrDefault(x => x.ReturnRva == rva);
+        return (sites ?? Sites).FirstOrDefault(x => x.ReturnRva == rva);
     }
     internal static JudgementNoteSourceValue Resolve(JudgementCallSite site, NativeJudgeFrame frame, IJudgementNoteSourceReader reader)
     {
-        if (!Sites.Contains(site) || !float.IsFinite(frame.Delta)
+        if ((!Sites.Contains(site) && !UpdatedSites.Contains(site)) || !float.IsFinite(frame.Delta)
             || site.Sentinel is float sentinel && BitConverter.SingleToInt32Bits(sentinel) != BitConverter.SingleToInt32Bits(frame.Delta))
             throw new InvalidOperationException("The caller or raw delta differs from the pinned judgement source.");
         var owner = unchecked((long)(site.NoteSource is JudgementNoteSource.RbxRdi or JudgementNoteSource.HoldCoroutine ? frame.Rdi : frame.Rbx));

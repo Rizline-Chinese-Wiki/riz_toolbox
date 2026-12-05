@@ -12,7 +12,6 @@ namespace RizToolbox.Adapter.Judgements;
 
 internal sealed partial class JudgementModule : IAdapterModule
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api; private readonly IMainThreadDispatcher _main; private readonly ILogger _log;
     private readonly AdapterBuildProfile _profile; private readonly GameEventState _state; private readonly EventHub _events;
     private readonly string _dobby, _helper;
@@ -36,26 +35,34 @@ internal sealed partial class JudgementModule : IAdapterModule
     public ModuleProbe Probe()
     {
         _main.VerifyAccess(); if (_coordinator is not null) return ModuleProbe.Available;
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.UnityVersion != "2022.3.62f2"
+            || _profile.GameAssemblySha256 is not (NativeFirstInstallImageProfile.Steam25977441 or NativeFirstInstallImageProfile.Steam27110683))
             return ModuleProbe.Unsupported("UnsupportedBuild: judgement identity requires the pinned Windows x64 build.");
         if (!File.Exists(_helper)) return ModuleProbe.Unsupported("Native judge context helper is absent from the package.");
         var timer = Stopwatch.StartNew();
-        using var file = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!,"GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != Fingerprint)
-            return ModuleProbe.Unsupported("UnsupportedBuild: judgement identity GameAssembly fingerprint differs.");
-        var fingerprintMs = timer.ElapsedMilliseconds;
         var module = GetModuleHandle("GameAssembly.dll");
+        if (module == IntPtr.Zero) return ModuleProbe.Unsupported("The judgement image is not loaded.");
+        using (var file = File.OpenRead(NativePlaybackExecutableSeal.ModulePath(module)))
+        using (var sha = SHA256.Create())
+            if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != _profile.GameAssemblySha256)
+                return ModuleProbe.Unsupported("UnsupportedBuild: judgement identity GameAssembly fingerprint differs.");
+        var fingerprintMs = timer.ElapsedMilliseconds;
+        var image = NativeFirstInstallImageProfile.FromHash(_profile.GameAssemblySha256);
+        var sites = JudgementSourceResolver.ForImage(image);
+        // These entries and the twelve callers move on this exact update; the
+        // scoring receiver's entry stays at the same RVA.
+        var outerRva = 0x3e8030 + image.Displacement;
+        var moveRva = 0x402670 + image.Displacement;
         var outer = _api.ResolveExactHook("framework.judgements.caller",module,_api.Class("Assembly-CSharp.dll","InLevel","GetJudgeControl"),
-            "GetJudge",new[] { "System.Int32","System.Single" },0x3e8030,ExactHookAbi.InstanceInt32SingleVoid);
+            "GetJudge",new[] { "System.Int32","System.Single" },outerRva,ExactHookAbi.InstanceInt32SingleVoid);
         var inner = _api.ResolveExactHook("framework.judgements.inner",module,_api.Class("Assembly-CSharp.dll","","NormalModeInLevelController"),
             "GetJudge",new[] { "InLevelController.JudgeType","System.Single" },0x3c0310,ExactHookAbi.InstanceEnum32SingleVoid);
         var hold = _api.ResolveExactHook("framework.judgements.hold-context",module,
             _api.NestedClass(_api.Class("Assembly-CSharp.dll","InLevel","NoteJudgeControl"),"<CheckHold>d__32"),
-            "MoveNext",Array.Empty<string>(),0x402670,ExactHookAbi.InstanceBooleanReturn0);
-        var holdStart = _api.ResolveCoroutineStartHook(module);
-        var holdStartAlias = _api.ResolveCoroutineStartHook(module, automaticAlias: true);
-        ValidateCallSites(module);
+            "MoveNext",Array.Empty<string>(),moveRva,ExactHookAbi.InstanceBooleanReturn0);
+        var holdStart = _api.ResolveCoroutineStartHook(module, image: image);
+        var holdStartAlias = _api.ResolveCoroutineStartHook(module, automaticAlias: true, image: image);
+        ValidateCallSites(module, outerRva, sites);
         var targetsReadyMs = timer.ElapsedMilliseconds;
         var generation = ++_generation;
         var backend = new NativeJudgementBackend(_api,_state);
@@ -67,7 +74,7 @@ internal sealed partial class JudgementModule : IAdapterModule
                 var status = _coordinator?.Status();
                 if (status?.Sources.First(x => x.Id == dto.SourceId).CapturedCalls <= 2)
                     _log.Log(LogLevel.Info,"Judgement identity sample: " + System.Text.Json.JsonSerializer.Serialize(dto));
-            });
+            }, sites);
         var broker = new ExactHookBroker(_dobby,_main,_log);
         try
         {
@@ -75,7 +82,7 @@ internal sealed partial class JudgementModule : IAdapterModule
             var backendReadyMs = timer.ElapsedMilliseconds;
             backend.InitializeHoldLifecycle(_main);
             var lifecycleReadyMs = timer.ElapsedMilliseconds;
-            TryInstallHoldStops(broker, module, backend);
+            TryInstallHoldStops(broker, module, backend, image);
             var stopsReadyMs = timer.ElapsedMilliseconds;
             // Native owns the first MoveNext patch and delivers the raw AL
             // result; its capture also retains synchronous GetJudge context.
@@ -96,12 +103,14 @@ internal sealed partial class JudgementModule : IAdapterModule
                     $"resolveAndValidate={targetsReadyMs - fingerprintMs}, backendSetup={backendReadyMs - targetsReadyMs}, " +
                     $"holdLifecycle={lifecycleReadyMs - backendReadyMs}, holdStops={stopsReadyMs - lifecycleReadyMs}, " +
                     $"observers={observersReadyMs - stopsReadyMs}.");
-            _log.Log(LogLevel.Info,"Judgement identity installed: native caller@3E8030; inner@3C0310; Hold Start@153D380 and raw MoveNext@402670. Stop request availability is separate; engine cancellation and full Hold coverage remain unconfirmed.");
+            _log.Log(LogLevel.Info, $"Judgement identity installed: caller@{outerRva:X}; inner@3C0310; " +
+                $"Hold Start@{image.CoroutineStartRva(false):X}; MoveNext@{moveRva:X}; Stop observers={_holdStops.Count(binding => binding is not null)}/6.");
             return ModuleProbe.Available;
         }
         catch { Release(); throw; }
     }
-    private void TryInstallHoldStops(ExactHookBroker broker, IntPtr module, NativeJudgementBackend backend)
+    private void TryInstallHoldStops(ExactHookBroker broker, IntPtr module, NativeJudgementBackend backend,
+        NativeFirstInstallImageProfile image)
     {
         try
         {
@@ -110,7 +119,7 @@ internal sealed partial class JudgementModule : IAdapterModule
             foreach (var row in CoroutineStopProfile.All)
             {
                 var operation = row.Operation;
-                var target = _api.ResolveCoroutineStopHook(module, operation);
+                var target = _api.ResolveCoroutineStopHook(module, operation, image);
                 _holdStops[(int)operation] = broker.BindNativeOperationObservation(target, row.Kind,
                     frame => backend.CaptureHoldStop(operation, frame), backend.CompleteHoldStop,
                     (frame, reason) => backend.ObserveHoldStopFault(operation, frame, reason));
@@ -136,13 +145,13 @@ internal sealed partial class JudgementModule : IAdapterModule
         }
         if (failures is not null) throw new AggregateException("Hold Stop binding withdrawal is unknown.", failures);
     }
-    private static void ValidateCallSites(IntPtr module)
+    private static void ValidateCallSites(IntPtr module, int outerRva, IReadOnlyList<JudgementCallSite> sites)
     {
-        foreach (var site in JudgementSourceResolver.Sites)
+        foreach (var site in sites)
         {
             var callRva = checked((int)site.ReturnRva - 5); var address = IntPtr.Add(module,callRva);
             HookTargetValidation.VerifyExecutable(address,module); HookTargetValidation.VerifyReadable(address,5);
-            if (Marshal.ReadByte(address) != 0xe8 || (long)site.ReturnRva + Marshal.ReadInt32(address,1) != 0x3e8030)
+            if (Marshal.ReadByte(address) != 0xe8 || (long)site.ReturnRva + Marshal.ReadInt32(address,1) != outerRva)
                 throw new UnsupportedSignatureException("The native judgement caller profile changed: " + site.Id);
         }
     }

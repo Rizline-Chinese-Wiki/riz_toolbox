@@ -1,0 +1,741 @@
+{
+  "hashes": [
+    "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "4c878c69f40ce48cf878333b79509971d89a512bdcb0b5b967297a580f406529"
+  ],
+  "targets": {
+    "outer": {
+      "old": {
+        "start": 4096048,
+        "end": 4096219,
+        "unwind": 30322276,
+        "bytes": 171,
+        "sha256": "ce34a82628a537b19a4fad45e454d4451dd34bae8c0e1e681a549c92b723a4ef",
+        "prefix": "48895c2408574883ec30803da8f8bb01"
+      },
+      "new": {
+        "start": 4096352,
+        "end": 4096523,
+        "unwind": 30322276,
+        "bytes": 171,
+        "sha256": "4c6a9f040fa909cfdfe9eb77d447b6615fc544cd7f72655d9a60aac347773227",
+        "prefix": "48895c2408574883ec30803db8f7bb01"
+      },
+      "signatures": [
+        [
+          "InLevel.GetJudgeControl$$GetJudge",
+          "System_Void InLevel_GetJudgeControl__GetJudge (System_Int32 judgeType, System_Single deltaTime, const MethodInfo* method);"
+        ]
+      ]
+    },
+    "inner": {
+      "old": {
+        "start": 3932944,
+        "end": 3935088,
+        "unwind": 30313128,
+        "bytes": 2144,
+        "sha256": "db995955e150855870ff6b20fa640989d9095cd4bd9aef59d243c90e409b4a13",
+        "prefix": "4056574881ecd8000000803d9674be01"
+      },
+      "new": {
+        "start": 3932944,
+        "end": 3935088,
+        "unwind": 30313128,
+        "bytes": 2144,
+        "sha256": "a1403295830c67f22bcd7d35b3eb00c06852d7538de4b3688ef896fb8c262986",
+        "prefix": "4056574881ecd8000000803dd674be01"
+      },
+      "signatures": [
+        [
+          "NormalModeInLevelController$$GetJudge",
+          "System_Void NormalModeInLevelController__GetJudge (InLevelController_JudgeType judgeType, System_Single deltaTime, const MethodInfo* method);"
+        ]
+      ]
+    },
+    "move": {
+      "old": {
+        "start": 4204144,
+        "end": 4207517,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "90d00a5b5f4c7b0260db14d94f60df2a068c0b7906a183f2719a876772bb3c9d",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "new": {
+        "start": 4204448,
+        "end": 4207821,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "d51326df1a2b9daad2917b1234a8dbdf121659ea45f2f10b67b1a97762143b43",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "signatures": [
+        [
+          "<CheckHold>d__32$$MoveNext",
+          "System_Boolean _CheckHold_d__32__MoveNext (const MethodInfo* method);"
+        ]
+      ]
+    },
+    "start": {
+      "old": {
+        "start": 22270848,
+        "end": 22271105,
+        "unwind": 30297376,
+        "bytes": 257,
+        "sha256": "5966030b49855313ab9694b6cfa961e6e50c2082089396afc7ecf7c12936ec8f",
+        "prefix": "48895c2408574883ec20488bda488bf9"
+      },
+      "new": {
+        "start": 22271152,
+        "end": 22271409,
+        "unwind": 30297376,
+        "bytes": 257,
+        "sha256": "5dbfb7168de831b32a34aa91d8b3c983631af25f7edb672cbb837f6a22f1f707",
+        "prefix": "48895c2408574883ec20488bda488bf9"
+      },
+      "signatures": [
+        [
+          "UnityEngine.MonoBehaviour$$StartCoroutine",
+          "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine (System_Collections_IEnumerator routine, const MethodInfo* method);"
+        ],
+        [
+          "UnityEngine.MonoBehaviour$$StartCoroutine_Auto",
+          "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine_Auto (System_Collections_IEnumerator routine, const MethodInfo* method);"
+        ]
+      ]
+    },
+    "startNamed": {
+      "old": {
+        "start": 22271120,
+        "end": 22271389,
+        "unwind": 30297376,
+        "bytes": 269,
+        "sha256": "d09abb61c0dfcd98af11a71f741e31a73e8bbc5ae762e03c488fda0118397e10",
+        "prefix": "48895c2408574883ec20488bfa488bd9"
+      },
+      "new": {
+        "start": 22271424,
+        "end": 22271693,
+        "unwind": 30297376,
+        "bytes": 269,
+        "sha256": "e5f3f6c840126f5a008768cbd659e25073bdef8dd6af33afb871fff01df60fdd",
+        "prefix": "48895c2408574883ec20488bfa488bd9"
+      },
+      "signatures": [
+        [
+          "UnityEngine.MonoBehaviour$$StartCoroutine",
+          "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine (System_String methodName, const MethodInfo* method);"
+        ]
+      ]
+    }
+  },
+  "sites": [
+    {
+      "label": "auto.normal",
+      "oldReturn": 4183856,
+      "return": 4184160,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [
+        [
+          "InLevel.NoteJudgeControl$$<Update>b__29_0",
+          "System_Boolean InLevel_NoteJudgeControl__<Update>b__29_0 (InLevel_NoteInformation n, const MethodInfo* method);"
+        ]
+      ],
+      "oldCaller": {
+        "start": 4183056,
+        "end": 4184539,
+        "unwind": 30324128,
+        "bytes": 1483,
+        "sha256": "48b5991c63d9eca271858a6c40c02d8a9dffa672e3f9d397f7875c856a493474",
+        "prefix": "48895c241848897c242055488d6c24a9"
+      },
+      "newCaller": {
+        "start": 4183360,
+        "end": 4184843,
+        "unwind": 30324128,
+        "bytes": 1483,
+        "sha256": "aa709bafea12682cfc073a62132501b0e2c7b327ec81dec5d3c8ea7ec86a0b71",
+        "prefix": "48895c241848897c242055488d6c24a9"
+      },
+      "instructions": [
+        "003fd80d: mov rax, qword ptr [rcx + 8]",
+        "003fd811: test rax, rax",
+        "003fd814: je 0x3fdb05",
+        "003fd81a: mov r9, qword ptr [rax + 0x28]",
+        "003fd81e: xor edx, edx",
+        "003fd820: movss xmm2, dword ptr [rip + 0x13c73e8]",
+        "003fd828: mov rcx, qword ptr [rax + 0x40]",
+        "003fd82c: call qword ptr [rax + 0x18]",
+        "003fd82f: mov rcx, qword ptr [rdi + 0x20]",
+        "003fd833: test rcx, rcx",
+        "003fd836: je 0x3fdb05",
+        "003fd83c: mov rcx, qword ptr [rcx + 0x60]",
+        "003fd840: test rcx, rcx",
+        "003fd843: je 0x3fdb05",
+        "003fd849: movss xmm2, dword ptr [rdi + 0x64]",
+        "003fd84e: xor r9d, r9d",
+        "003fd851: subss xmm2, dword ptr [rbx + 0x34]",
+        "003fd856: mov edx, 1",
+        "003fd85b: call 0x3e8160",
+        "003fd860: jmp 0x3fda8d"
+      ]
+    },
+    {
+      "label": "auto.challenge-max",
+      "oldReturn": 4183908,
+      "return": 4184212,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [
+        [
+          "InLevel.NoteJudgeControl$$<Update>b__29_0",
+          "System_Boolean InLevel_NoteJudgeControl__<Update>b__29_0 (InLevel_NoteInformation n, const MethodInfo* method);"
+        ]
+      ],
+      "oldCaller": {
+        "start": 4183056,
+        "end": 4184539,
+        "unwind": 30324128,
+        "bytes": 1483,
+        "sha256": "48b5991c63d9eca271858a6c40c02d8a9dffa672e3f9d397f7875c856a493474",
+        "prefix": "48895c241848897c242055488d6c24a9"
+      },
+      "newCaller": {
+        "start": 4183360,
+        "end": 4184843,
+        "unwind": 30324128,
+        "bytes": 1483,
+        "sha256": "aa709bafea12682cfc073a62132501b0e2c7b327ec81dec5d3c8ea7ec86a0b71",
+        "prefix": "48895c241848897c242055488d6c24a9"
+      },
+      "instructions": [
+        "003fd840: test rcx, rcx",
+        "003fd843: je 0x3fdb05",
+        "003fd849: movss xmm2, dword ptr [rdi + 0x64]",
+        "003fd84e: xor r9d, r9d",
+        "003fd851: subss xmm2, dword ptr [rbx + 0x34]",
+        "003fd856: mov edx, 1",
+        "003fd85b: call 0x3e8160",
+        "003fd860: jmp 0x3fda8d",
+        "003fd865: mov rax, qword ptr [rdi + 0x20]",
+        "003fd869: test rax, rax",
+        "003fd86c: je 0x3fdb05",
+        "003fd872: mov rcx, qword ptr [rax + 0x60]",
+        "003fd876: test rcx, rcx",
+        "003fd879: je 0x3fdb05",
+        "003fd87f: movaps xmm2, xmm0",
+        "003fd882: xor r9d, r9d",
+        "003fd885: subss xmm2, dword ptr [rbx + 0x34]",
+        "003fd88a: mov edx, 4",
+        "003fd88f: call 0x3e8160",
+        "003fd894: mov rax, qword ptr [rbx + 0x20]"
+      ]
+    },
+    {
+      "label": "tap-hold.timeout-normal",
+      "oldReturn": 4186507,
+      "return": 4186811,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003fe271: mov rcx, qword ptr [rbx + 0x40]",
+        "003fe275: test rcx, rcx",
+        "003fe278: je 0x3ffbdf",
+        "003fe27e: mov r8, qword ptr [rip + 0x1a646db]",
+        "003fe285: mov edx, edi",
+        "003fe287: mov rsi, qword ptr [rax + 0x60]",
+        "003fe28b: call 0x9a41e0",
+        "003fe290: test rax, rax",
+        "003fe293: je 0x3ffbdf",
+        "003fe299: movzx eax, byte ptr [rax + 0x56]",
+        "003fe29d: neg al",
+        "003fe29f: sbb edx, edx",
+        "003fe2a1: and edx, 5",
+        "003fe2a4: test rsi, rsi",
+        "003fe2a7: je 0x3ffbdf",
+        "003fe2ad: xor r9d, r9d",
+        "003fe2b0: movaps xmm2, xmm6",
+        "003fe2b3: mov rcx, rsi",
+        "003fe2b6: call 0x3e8160",
+        "003fe2bb: jmp 0x3fe2ee"
+      ]
+    },
+    {
+      "label": "tap-hold.timeout-challenge",
+      "oldReturn": 4186730,
+      "return": 4187034,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003fe350: mov rcx, qword ptr [rbx + 0x40]",
+        "003fe354: test rcx, rcx",
+        "003fe357: je 0x3ffbdf",
+        "003fe35d: mov r8, qword ptr [rip + 0x1a645fc]",
+        "003fe364: mov edx, edi",
+        "003fe366: mov rsi, qword ptr [rsi + 0x60]",
+        "003fe36a: call 0x9a41e0",
+        "003fe36f: test rax, rax",
+        "003fe372: je 0x3ffbdf",
+        "003fe378: movzx eax, byte ptr [rax + 0x56]",
+        "003fe37c: neg al",
+        "003fe37e: sbb edx, edx",
+        "003fe380: and edx, 5",
+        "003fe383: test rsi, rsi",
+        "003fe386: je 0x3ffbdf",
+        "003fe38c: xor r9d, r9d",
+        "003fe38f: movaps xmm2, xmm6",
+        "003fe392: mov rcx, rsi",
+        "003fe395: call 0x3e8160",
+        "003fe39a: mov rcx, qword ptr [rbx + 0x40]"
+      ]
+    },
+    {
+      "label": "drag.timeout",
+      "oldReturn": 4187000,
+      "return": 4187304,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003fe45e: mov rcx, qword ptr [rbx + 0x48]",
+        "003fe462: test rcx, rcx",
+        "003fe465: je 0x3ffbdf",
+        "003fe46b: mov r8, qword ptr [rip + 0x1a644ee]",
+        "003fe472: mov edx, edi",
+        "003fe474: mov rsi, qword ptr [rax + 0x60]",
+        "003fe478: call 0x9a41e0",
+        "003fe47d: test rax, rax",
+        "003fe480: je 0x3ffbdf",
+        "003fe486: movzx eax, byte ptr [rax + 0x56]",
+        "003fe48a: neg al",
+        "003fe48c: sbb edx, edx",
+        "003fe48e: and edx, 5",
+        "003fe491: test rsi, rsi",
+        "003fe494: je 0x3ffbdf",
+        "003fe49a: xor r9d, r9d",
+        "003fe49d: movaps xmm2, xmm6",
+        "003fe4a0: mov rcx, rsi",
+        "003fe4a3: call 0x3e8160",
+        "003fe4a8: mov rcx, qword ptr [rbx + 0x48]"
+      ]
+    },
+    {
+      "label": "tap-hold.head-max",
+      "oldReturn": 4188685,
+      "return": 4188989,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003feae3: cmp byte ptr [rcx + 0xbc], 0",
+        "003feaea: je 0x3fee98",
+        "003feaf0: movss xmm1, dword ptr [rax + 0x34]",
+        "003feaf5: subss xmm1, dword ptr [rbx + 0x64]",
+        "003feafa: movss xmm0, dword ptr [rbx + 0x58]",
+        "003feaff: andps xmm1, xmm10",
+        "003feb03: comiss xmm0, xmm1",
+        "003feb06: jb 0x3fee92",
+        "003feb0c: mov rax, rcx",
+        "003feb0f: test rcx, rcx",
+        "003feb12: je 0x3ffbdf",
+        "003feb18: mov rcx, qword ptr [rcx + 0x60]",
+        "003feb1c: test rcx, rcx",
+        "003feb1f: je 0x3ffbdf",
+        "003feb25: movss xmm2, dword ptr [rbx + 0x64]",
+        "003feb2a: xor r9d, r9d",
+        "003feb2d: subss xmm2, dword ptr [r14 + 0x34]",
+        "003feb33: mov edx, 4",
+        "003feb38: call 0x3e8160",
+        "003feb3d: nop dword ptr [rax]"
+      ]
+    },
+    {
+      "label": "tap-hold.bad",
+      "oldReturn": 4190095,
+      "return": 4190399,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003ff063: mov rcx, rsi",
+        "003ff066: mov qword ptr [rsp + 0x20], rax",
+        "003ff06b: movss dword ptr [rbp - 0x2c], xmm1",
+        "003ff070: movss dword ptr [rbp - 0x28], xmm6",
+        "003ff075: movss dword ptr [rsp + 0x60], xmm7",
+        "003ff07b: movss dword ptr [rsp + 0x64], xmm8",
+        "003ff082: movss dword ptr [rsp + 0x68], xmm9",
+        "003ff089: movdqa xmmword ptr [rsp + 0x50], xmm2",
+        "003ff08f: call 0x379d90",
+        "003ff094: mov rcx, qword ptr [rbx + 0x20]",
+        "003ff098: test rcx, rcx",
+        "003ff09b: je 0x3ffbdf",
+        "003ff0a1: mov rcx, qword ptr [rcx + 0x60]",
+        "003ff0a5: test rcx, rcx",
+        "003ff0a8: je 0x3ffbdf",
+        "003ff0ae: xor r9d, r9d",
+        "003ff0b1: movaps xmm2, xmm13",
+        "003ff0b5: mov edx, 0xffffffff",
+        "003ff0ba: call 0x3e8160",
+        "003ff0bf: movss xmm8, dword ptr [rip + 0x13c5b48]"
+      ]
+    },
+    {
+      "label": "tap-hold.head",
+      "oldReturn": 4190888,
+      "return": 4191192,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003ff388: subss xmm0, dword ptr [rbx + 0x64]",
+        "003ff38d: comiss xmm0, xmm12",
+        "003ff391: setb dl",
+        "003ff394: add edx, 2",
+        "003ff397: mov rcx, qword ptr [rax + 0x60]",
+        "003ff39b: test rcx, rcx",
+        "003ff39e: je 0x3ffbdf",
+        "003ff3a4: jmp 0x3ff3c5",
+        "003ff3a6: mov rcx, qword ptr [rbx + 0x20]",
+        "003ff3aa: test rcx, rcx",
+        "003ff3ad: je 0x3ffbdf",
+        "003ff3b3: mov rcx, qword ptr [rcx + 0x60]",
+        "003ff3b7: test rcx, rcx",
+        "003ff3ba: je 0x3ffbdf",
+        "003ff3c0: mov edx, 1",
+        "003ff3c5: movss xmm2, dword ptr [rbx + 0x64]",
+        "003ff3ca: subss xmm2, dword ptr [r14 + 0x34]",
+        "003ff3d0: xor r9d, r9d",
+        "003ff3d3: call 0x3e8160",
+        "003ff3d8: jmp 0x3fedca"
+      ]
+    },
+    {
+      "label": "drag.success-challenge",
+      "oldReturn": 4191598,
+      "return": 4191902,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003ff646: call 0x9a41e0",
+        "003ff64b: test rax, rax",
+        "003ff64e: je 0x3ffbdf",
+        "003ff654: cmp byte ptr [rax + 0x56], 0",
+        "003ff658: je 0x3ff847",
+        "003ff65e: mov rax, qword ptr [rbx + 0x20]",
+        "003ff662: test rax, rax",
+        "003ff665: je 0x3ffbdf",
+        "003ff66b: cmp byte ptr [rax + 0xbc], 0",
+        "003ff672: je 0x3ff847",
+        "003ff678: test rax, rax",
+        "003ff67b: je 0x3ffbdf",
+        "003ff681: mov rcx, qword ptr [rax + 0x60]",
+        "003ff685: test rcx, rcx",
+        "003ff688: je 0x3ffbdf",
+        "003ff68e: xor r9d, r9d",
+        "003ff691: movaps xmm2, xmm6",
+        "003ff694: mov edx, 4",
+        "003ff699: call 0x3e8160",
+        "003ff69e: mov rcx, qword ptr [rbx + 0x48]"
+      ]
+    },
+    {
+      "label": "drag.success-normal",
+      "oldReturn": 4192065,
+      "return": 4192369,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [],
+      "oldCaller": {
+        "start": 4184844,
+        "end": 4192949,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "17779b53365f04da44adb12c05afbe87e8131437d9dccee4a1f7db9894b5a041",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "newCaller": {
+        "start": 4185148,
+        "end": 4193253,
+        "unwind": 30324048,
+        "bytes": 8105,
+        "sha256": "411b30e9bc86136470c9ac0334791273fc677d4fd3454ed4fec1b6297eaa9ee1",
+        "prefix": "4889b424380200004889bc2440020000"
+      },
+      "instructions": [
+        "003ff816: je 0x3ffbdf",
+        "003ff81c: movss dword ptr [rsp + 0x70], xmm6",
+        "003ff822: lea r9, [rsp + 0x70]",
+        "003ff827: movss dword ptr [rsp + 0x74], xmm7",
+        "003ff82d: lea r8, [rbp - 0x70]",
+        "003ff831: movss dword ptr [rsp + 0x78], xmm8",
+        "003ff838: movsd qword ptr [rbp - 0x70], xmm9",
+        "003ff83e: mov dword ptr [rbp - 0x68], r14d",
+        "003ff842: jmp 0x3ffa15",
+        "003ff847: mov rax, qword ptr [rbx + 0x20]",
+        "003ff84b: test rax, rax",
+        "003ff84e: je 0x3ffbdf",
+        "003ff854: mov rcx, qword ptr [rax + 0x60]",
+        "003ff858: test rcx, rcx",
+        "003ff85b: je 0x3ffbdf",
+        "003ff861: xor r9d, r9d",
+        "003ff864: movaps xmm2, xmm6",
+        "003ff867: mov edx, 1",
+        "003ff86c: call 0x3e8160",
+        "003ff871: mov rcx, qword ptr [rbx + 0x48]"
+      ]
+    },
+    {
+      "label": "hold.continuous-miss",
+      "oldReturn": 4205788,
+      "return": 4206092,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [
+        [
+          "<CheckHold>d__32$$MoveNext",
+          "System_Boolean _CheckHold_d__32__MoveNext (const MethodInfo* method);"
+        ]
+      ],
+      "oldCaller": {
+        "start": 4204144,
+        "end": 4207517,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "90d00a5b5f4c7b0260db14d94f60df2a068c0b7906a183f2719a876772bb3c9d",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "newCaller": {
+        "start": 4204448,
+        "end": 4207821,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "d51326df1a2b9daad2917b1234a8dbdf121659ea45f2f10b67b1a97762143b43",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "instructions": [
+        "00402dbc: mov rax, qword ptr [rsi + 0x28]",
+        "00402dc0: test rax, rax",
+        "00402dc3: je 0x4034c7",
+        "00402dc9: cmp byte ptr [rax + 0x55], r12b",
+        "00402dcd: je 0x4028c7",
+        "00402dd3: mov rax, qword ptr [rdi + 0x20]",
+        "00402dd7: test rax, rax",
+        "00402dda: je 0x4034c7",
+        "00402de0: mov rcx, qword ptr [rax + 0x60]",
+        "00402de4: mov rax, qword ptr [rsi + 0x28]",
+        "00402de8: movzx eax, byte ptr [rax + 0x56]",
+        "00402dec: neg al",
+        "00402dee: sbb edx, edx",
+        "00402df0: and edx, 5",
+        "00402df3: test rcx, rcx",
+        "00402df6: je 0x4034c7",
+        "00402dfc: movss xmm2, dword ptr [rip + 0x13c1df0]",
+        "00402e04: xor r9d, r9d",
+        "00402e07: call 0x3e8160",
+        "00402e0c: mov rcx, qword ptr [rsi + 0x28]"
+      ]
+    },
+    {
+      "label": "hold.end",
+      "oldReturn": 4207501,
+      "return": 4207805,
+      "callTarget": 4096352,
+      "sameOperandLayout": true,
+      "sameCallerInstructionShape": true,
+      "caller": [
+        [
+          "<CheckHold>d__32$$MoveNext",
+          "System_Boolean _CheckHold_d__32__MoveNext (const MethodInfo* method);"
+        ]
+      ],
+      "oldCaller": {
+        "start": 4204144,
+        "end": 4207517,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "90d00a5b5f4c7b0260db14d94f60df2a068c0b7906a183f2719a876772bb3c9d",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "newCaller": {
+        "start": 4204448,
+        "end": 4207821,
+        "unwind": 30324172,
+        "bytes": 3373,
+        "sha256": "d51326df1a2b9daad2917b1234a8dbdf121659ea45f2f10b67b1a97762143b43",
+        "prefix": "488974242055574154488d6c24b94881"
+      },
+      "instructions": [
+        "00403478: cmp byte ptr [rax + 0xbc], r12b",
+        "0040347f: je 0x403496",
+        "00403481: test rax, rax",
+        "00403484: je 0x4034c7",
+        "00403486: mov rcx, qword ptr [rax + 0x60]",
+        "0040348a: test rcx, rcx",
+        "0040348d: je 0x4034c7",
+        "0040348f: mov edx, 2",
+        "00403494: jmp 0x4034ad",
+        "00403496: mov rax, qword ptr [rdi + 0x20]",
+        "0040349a: test rax, rax",
+        "0040349d: je 0x4034c7",
+        "0040349f: mov rcx, qword ptr [rax + 0x60]",
+        "004034a3: test rcx, rcx",
+        "004034a6: je 0x4034c7",
+        "004034a8: mov edx, 1",
+        "004034ad: movss xmm2, dword ptr [rip + 0x13c19af]",
+        "004034b5: xor r9d, r9d",
+        "004034b8: call 0x3e8160",
+        "004034bd: dec dword ptr [rdi + 0x50]"
+      ]
+    }
+  ],
+  "executableSectionDirectCalls": {
+    "verifiedDirectCallSites": [
+      "0x3fd860",
+      "0x3fd894",
+      "0x3fe2bb",
+      "0x3fe39a",
+      "0x3fe4a8",
+      "0x3feb3d",
+      "0x3ff0bf",
+      "0x3ff3d8",
+      "0x3ff69e",
+      "0x3ff871",
+      "0x402e0c",
+      "0x4034bd"
+    ],
+    "unclassifiedBytePatterns": []
+  },
+  "imageRoles": [
+    "GameAssembly.dll 25977441",
+    "GameAssembly.dll 27110683",
+    "IL2CPP method export 27110683"
+  ]
+}
