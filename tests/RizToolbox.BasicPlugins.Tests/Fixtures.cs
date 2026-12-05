@@ -160,7 +160,13 @@ internal sealed class HostFixture : IDisposable
         { SessionId = "offline-session", SceneGeneration = generation, Revision = generation });
     }
 
-    internal void F8() => Input.Dispatch(new[] { new InputBinding(InputDeviceKind.Keyboard, "F8") }, InputActionContext.Menu);
+    internal void F8() => Input.Dispatch(new[] { new InputBinding(InputDeviceKind.Keyboard, "F8") },
+        Scenes.Snapshot.Scene switch
+        {
+            "GameStart" => InputActionContext.None,
+            "Level" => InputActionContext.Gameplay,
+            _ => InputActionContext.Menu
+        });
     internal PluginStatus Status(string id) => Host.Statuses.Single(row => row.Id == id);
     internal PluginResourceCounts Counts(string id) => Host.GetResourceCounts().Single(row => row.PluginId == id);
     internal ControlledWindow Window(string owner, string localId) => Ui.Windows.Single(window =>

@@ -37,7 +37,7 @@ public sealed class SongScoresPlugin : IRizPlugin
     {
         var runtime = _runtime!;
         // Copying the native catalog and creating controls are synchronous Unity work.
-        if (!runtime.HasScene || runtime.InGameplay) return;
+        if (!runtime.HasScene || runtime.DefersAutomaticPanels) return;
         if (_window is not null && !_window.IsAlive) ReleaseWindow();
         if (_window is null && runtime.Now >= _nextWindowAttempt)
         {

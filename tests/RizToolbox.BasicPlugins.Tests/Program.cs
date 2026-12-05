@@ -14,6 +14,7 @@ internal static class Program
             ("Song pages and filters persist while copied scores avoid frame recapture", SongPaginationAndSavedFilter),
             ("Invalid song configuration is preserved until an explicit valid reload", InvalidSongConfigurationAndReload),
             ("A failed explicit score refresh invalidates the previous displayed snapshot", FailedSongRefreshInvalidatesCache),
+            ("The stock title defers initial panel work to the menu or an explicit F8", TitleDefersAutomaticPanels),
             ("Gameplay defers automatic panels and score reads while preserving on-demand F8", GameplayDefersAutomaticPanels),
             ("Theme disable restores another owner's layer and then the game baseline", ThemeDisableRestoresRemainingLayer),
             ("Theme scene withdrawal restores an adopted baseline and uses a new target generation", ThemeSceneRestoresAndRebinds),
@@ -210,6 +211,29 @@ internal static class Program
         Check.Contains(f.SongWindow.Text("rows"), "Best 70001  raw completion 0.9911", "Explicit retry displays the new snapshot");
         Check.Excludes(f.SongWindow.Text("rows"), "snapshot is unavailable", "Successful retry clears stale display failure");
         Check.Equal(3, f.Catalog.Reads, "Only the initial capture and two explicit refreshes read catalog");
+    }
+
+    private static void TitleDefersAutomaticPanels()
+    {
+        using var f = new HostFixture();
+        f.ChangeScene("GameStart", 2);
+        f.Start(new SongScoresPlugin());
+        f.Start(new QuickPanelPlugin());
+        Check.Equal(0, f.Ui.Windows.Count, "The initial title allocates no Basic windows");
+        Check.Equal(0, f.Catalog.Reads, "The title doesn't start the automatic song capture");
+        Check.Equal(0, f.Scores.Reads, "The title doesn't start the automatic score capture");
+
+        f.F8();
+        f.Tick(5);
+        var quick = f.QuickWindow;
+        Check.True(quick.IsAlive, "The global F8 can open the title panel on demand");
+
+        f.ChangeScene("MainMenu", 3);
+        f.Tick(6);
+        Check.True(!quick.IsAlive && f.QuickWindow.IsAlive, "The main menu restores its own window scope");
+        Check.Equal(1, f.Catalog.Reads, "The main menu performs the first catalog capture");
+        Check.Equal(1, f.Scores.Reads, "The main menu performs the first score capture");
+        Check.Contains(f.SongWindow.Text("rows"), "Best 12345", "The first menu shows the copied score");
     }
 
     private static void GameplayDefersAutomaticPanels()

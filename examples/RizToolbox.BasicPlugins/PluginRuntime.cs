@@ -28,7 +28,7 @@ internal sealed class PluginRuntime : IDisposable
     internal string Scene { get; private set; } = "Unavailable";
     internal long SceneGeneration { get; private set; }
     internal bool HasScene { get; private set; }
-    internal bool InGameplay => Scene == "Level";
+    internal bool DefersAutomaticPanels => Scene is "GameStart" or "Level";
     internal bool IsActive => !_disposed && !Context.Lifetime.IsCancellationRequested;
 
     internal void Start(Action pulse, Action sceneChanged, Action cleanup)
