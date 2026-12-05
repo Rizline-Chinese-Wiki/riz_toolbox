@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "mode": "Isolated Windows player, Developer logging, standard tick audits",
+  "before": {
+    "runtimeSourceCommit": "ecfbc693dccd89a76718884b6b9a490884f6840b",
+    "runId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+    "firstPauseTaskMilliseconds": {
+      "prepare": 4284.8,
+      "arm": 3610.6,
+      "publish": 1844.5
+    },
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3082.42,
+      "SetSpeed.prepare": 2825.4302,
+      "managed-update": 6858.6063,
+      "update-arrival-interval": 6859.8515
+    }
+  },
+  "after": {
+    "runtimeSourceCommit": "c23658ff69a5e071ef319df842da25660f6385cf",
+    "packageManifestSha256": "42bffc90f928b1398a5d1c1d5148e3ee84be5ba7d549b2b4bdcde533f09beee8",
+    "adapterSha256": "29a464a768b19b9cce42afd930dd09d9e4ca61d432ef998bfae4f6307132105b",
+    "verifiedInstalledFiles": 21,
+    "processId": 11016,
+    "firstHostTickSequence": 1,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "runId": "3ea63e3f413f453e88606c13604cbdc3",
+    "firstPauseTasks": {
+      "prepare": {
+        "milliseconds": 3270.6,
+        "fullImageAudits": 181
+      },
+      "arm": {
+        "milliseconds": 3661.6,
+        "fullImageAudits": 112
+      },
+      "publish": {
+        "milliseconds": 1828.6,
+        "fullImageAudits": 112
+      }
+    },
+    "pauseObserved": true,
+    "rateReadBack": 0.75,
+    "resumeObserved": true,
+    "resumeSchedule": {
+      "sourceEpoch": 1,
+      "role": "Resume",
+      "rootSequence": 7,
+      "clockRevision": 3,
+      "argumentBits": "0x405ade098ead65b8",
+      "startDsp": 107.46933333333334,
+      "readDsp": 105.216,
+      "media": 7.952313,
+      "pitch": 0.75
+    },
+    "postResumeDspMediaRate": 0.7500003795234534,
+    "postResumeSamples": [
+      {
+        "sessionId": "edf1d27b29ee4a3196c48794b9bc4c8f",
+        "runId": "3ea63e3f413f453e88606c13604cbdc3",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 15,
+        "hostTick": 8386,
+        "controlGeneration": 2,
+        "clockRunId": "3ea63e3f413f453e88606c13604cbdc3",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 103.4520728,
+        "readMilliseconds": 407.7852,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 8.976312819868326,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 108.97066666666667,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 109.07733333333333,
+        "mediaSeconds": 9.158312797546387,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      },
+      {
+        "sessionId": "edf1d27b29ee4a3196c48794b9bc4c8f",
+        "runId": "3ea63e3f413f453e88606c13604cbdc3",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 15,
+        "hostTick": 8390,
+        "controlGeneration": 2,
+        "clockRunId": "3ea63e3f413f453e88606c13604cbdc3",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 104.4923695,
+        "readMilliseconds": 458.462,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 9.744312468916178,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 110.016,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 110.12266666666666,
+        "mediaSeconds": 9.942313194274902,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      }
+    ],
+    "sameRunResultObserved": true,
+    "runEndReason": "Failed",
+    "gameClosedGracefully": true,
+    "replayTested": false,
+    "seekTested": false,
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3063.7532,
+      "SetSpeed.prepare": 2221.6583,
+      "managed-update": 6152.0176,
+      "update-arrival-interval": 6153.4107
+    }
+  },
+  "controlledClockChecks": {
+    "prepare-audit": {
+      "mode": "prepare-audit",
+      "passed": true,
+      "checks": 9,
+      "preparationAudits": 4,
+      "preparationImages": 44,
+      "milliseconds": 19.2552
+    },
+    "prepare-audit-source-loss": {
+      "mode": "prepare-audit-source-loss",
+      "passed": true,
+      "checks": 6
+    },
+    "staged-first-pause": {
+      "mode": "staged-first-pause",
+      "passed": true,
+      "checks": 13,
+      "gameExecuted": false,
+      "productionAdmission": false
+    },
+    "staged-first-pause-run-loss": {
+      "mode": "staged-first-pause-run-loss",
+      "passed": true,
+      "checks": 14,
+      "gameExecuted": false,
+      "productionAdmission": false
+    }
+  }
+}
