@@ -37,7 +37,7 @@ internal sealed partial class ExactHookBroker
     {
         private object? _stockFreshOwner;
         private NativePlaybackSingleReturnBridge.FreshSourceReceipt? _stockFreshReceipt;
-        internal void RequireStockFreshSource(NativeRuntime.NativePlaybackStockTargets stock)
+        private void RequireStockFreshSource(NativeRuntime.NativePlaybackStockTargets stock)
         {
             VerifyStockIdentity(stock);
             if (OwnedFixture || _foundation is null || FoundationEpoch == 0 || !_targets.HasUnityBacking
@@ -60,7 +60,6 @@ internal sealed partial class ExactHookBroker
 
 internal sealed partial class PlaybackSourceGroupLease
 {
-    internal void RequireStockFreshSource(NativeRuntime.NativePlaybackStockTargets stock) => _owner.RequireStockFreshSource(stock);
     internal NativePlaybackSingleReturnBridge.FreshSourceReceipt StageStockFreshSource(object owner, NativeRuntime api,
         NativeRuntime.NativePlaybackStockTargets stock, NativeRuntime.RootHandle player, NativeRuntime.RootHandle source,
         NativeRuntime.RootHandle progress, NativeRuntime.RootHandle clip)

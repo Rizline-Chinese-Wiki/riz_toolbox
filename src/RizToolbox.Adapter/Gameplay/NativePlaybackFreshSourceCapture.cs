@@ -38,14 +38,22 @@ internal sealed partial class NativePlaybackFreshSourceCapture : IDisposable
         ArgumentNullException.ThrowIfNull(stock); ArgumentNullException.ThrowIfNull(group);
         // CapturePlaybackRun rejects the observer's uncommitted Poll mutation;
         // this rechecks that same real host-issued association before rooting.
-        run.VerifyHostCurrent(); group.RequireStockFreshSource(stock);
-        timing.Complete("admission");
+        run.VerifyHostCurrent();
         var capture = new NativePlaybackFreshSourceCapture(api, run, stock, group);
         try
         {
-            capture.RetainGraph();
-            timing.Complete("retainRoots");
-            capture.VerifyGraph();
+            // Admission and the initial root read share one full verification.
+            // Close it before staging the native watches and check again after staging.
+            using (capture.EnterRead())
+            using (var verification = group.BeginSourceVerification())
+            {
+                verification.RequireStockProtocol(stock);
+                timing.Complete("admission");
+                capture.RetainGraph();
+                timing.Complete("retainRoots");
+                capture.VerifyGraph(verification);
+            }
+            run.VerifyHostCurrent(); capture.Open();
             timing.Complete("beforeStage");
             capture._withdrawal = run.OnHostWithdrawn(capture.HostWithdrawn);
             capture._stageStarted = true;
@@ -127,7 +135,7 @@ internal sealed partial class NativePlaybackFreshSourceCapture : IDisposable
         }
         catch (Exception error) { Invalidate("The observed fresh source identity failed: " + error.Message); throw; }
     }
-    internal void VerifyInstallationCurrent()
+    private void VerifyInstallationCurrent()
     {
         Open(); using var read = EnterRead();
         if (!_claimed || _binding is null || _origin is null)
