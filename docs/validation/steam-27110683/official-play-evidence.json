@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "packageManifestSha256": "03ebec1347ffc549e3a20273e946c702e4766e4c98b7fabca5d4722d481dff81",
+  "processId": 46736,
+  "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+  "runId": "948f410a00864f2ab64de9a8559ffcbe",
+  "firstHostTickSequence": 1,
+  "hostSceneAtStart": "Level",
+  "gameplayStartedAtUtc": "2026-12-05T03:02:43.1466706+00:00",
+  "resultOriginAccepted": true,
+  "hostSceneAtResult": "LevelOver",
+  "runEndedAtUtc": "2026-12-05T03:04:38.7690745+00:00",
+  "gameplayRunEndedInSameRun": true,
+  "frameObservation": {
+    "source": "host update arrival, Windows presentation times unavailable",
+    "measuredUnderConcurrentOfflineFixture": true,
+    "countOfPeriodicStatusSnapshots": 30,
+    "inSongObservationAt": "2026-12-05T11:03:43.0445242+08:00",
+    "p50p95p99CoverLastWindowSamples": true,
+    "maximumCoversSessionToObservation": true,
+    "series": [
+      {
+        "Owner": "basic.quick-panel",
+        "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+        "WindowSamples": 2048,
+        "P50Milliseconds": 0.0007,
+        "P95Milliseconds": 0.0012,
+        "P99Milliseconds": 0.0212,
+        "MaximumMilliseconds": 552.7897
+      },
+      {
+        "Owner": "host",
+        "Operation": "managed-update",
+        "WindowSamples": 2048,
+        "P50Milliseconds": 0.5772,
+        "P95Milliseconds": 4.5601,
+        "P99Milliseconds": 13.4837,
+        "MaximumMilliseconds": 569.5489
+      },
+      {
+        "Owner": "host",
+        "Operation": "update-arrival-interval",
+        "WindowSamples": 2048,
+        "P50Milliseconds": 16.6632,
+        "P95Milliseconds": 17.0262,
+        "P99Milliseconds": 17.5617,
+        "MaximumMilliseconds": 576.2929
+      }
+    ]
+  },
+  "controlActionsTested": []
+}
