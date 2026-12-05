@@ -130,8 +130,6 @@ internal sealed partial class NativePlaybackStockClockRouter
                 if (_seek || _pitchWriter is not null || _timeWriter is not null)
                     throw new GameplayStateException(ErrorCode.Conflict, "This captured rate source already has a prepared pitch writer.");
                 var receipt = _receipt;
-                if (!receipt.ReadOperationPhysicalExit() || receipt.Role is not (NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.ProgressPlay))
-                    throw new GameplayStateException(ErrorCode.NotReady, "A continuous writer requires the actual completed Pause receipt.");
                 _pitchWriter = _rooted.PreparePausedPitchWrite(receipt, VerifyPitchOperationSourceIdentity);
                 _receipt = _pitchWriter.ObserveReadbackIdentity();
                 try { VerifyAuthority(); }
@@ -282,7 +280,6 @@ internal sealed partial class NativePlaybackStockClockRouter
                     _source.VerifyAuthority();
                     if (!ReferenceEquals(_source._pitchWriter, _writer))
                         throw new GameplayStateException(ErrorCode.TargetExpired, "This writer no longer owns its captured source receipt.");
-                    _writer.VerifyOperationIdentity();
                 }
                 public void Write(float pitch)
                 {

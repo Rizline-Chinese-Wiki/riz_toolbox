@@ -33,9 +33,9 @@ internal sealed partial class NativePlaybackStockRootedSource
         {
             BeginValueWriterPreparation(); preparing = true;
             verifySourceOperation?.Invoke();
-            expected.VerifyCurrent();
-            if (!ReferenceEquals(_current, expected) || !expected.PhysicalExited
-                || expected.Role is not (NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.ProgressPlay))
+            if (!ReferenceEquals(_current, expected)
+                || expected.Role is not (NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.ProgressPlay)
+                || !expected.ReadOperationPhysicalExit())
                 throw new GameplayStateException(ErrorCode.NotReady, "A pitch writer requires this source's exact physically completed Pause receipt.");
             var baseline = expected.Read().Sample;
             RequirePausedSeek(baseline);
@@ -152,7 +152,9 @@ internal sealed partial class NativePlaybackStockRootedSource
             _busy = true;
             try
             {
-                VerifyCurrent(); _ = Read();
+                // Read brackets the complete graph and fence checks around the actual
+                // paused baseline before the native writer may enter.
+                _ = Read();
                 WriteNativeAndRead(pitch);
             }
             finally { _busy = false; }

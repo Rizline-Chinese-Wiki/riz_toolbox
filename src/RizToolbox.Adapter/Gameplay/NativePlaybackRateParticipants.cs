@@ -94,10 +94,8 @@ internal static class NativePlaybackRateParticipants
                     || baselineClock.MediaAnchorSeconds != first.AudioPositionSeconds)
                     throw new GameplayStateException(ErrorCode.Conflict, "The clock, actual audio pitch/time, and clip baseline do not agree.");
                 pitchWrite = access.PreparePitchWrite();
-                var plan = new Plan(access, change, pitchWrite, first);
-                plan.VerifyNative(first.Pitch);
-                change.VerifyBaseline();
-                return plan;
+                // Prepare verifies the Audio participant immediately after taking ownership.
+                return new Plan(access, change, pitchWrite, first);
             }
             catch
             {
