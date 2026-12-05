@@ -124,7 +124,7 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw 'Judgements legacy listing failed.' }
                 try { $legacyCases = @(ConvertFrom-Json -InputObject ($listingText -join [Environment]::NewLine) -ErrorAction Stop) }
                 catch { throw 'Judgements legacy listing is not valid JSON.' }
-                $expectedLegacyCaseCount = 329
+                $expectedLegacyCaseCount = 332
                 if ($legacyCases.Count -ne $expectedLegacyCaseCount) { throw "Judgements legacy listing has $($legacyCases.Count) entries; expected $expectedLegacyCaseCount." }
                 $legacyNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
                 $expectedLegacyIndex = 1
