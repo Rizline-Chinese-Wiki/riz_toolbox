@@ -448,14 +448,14 @@ internal sealed partial class NativePlaybackStockRootedSource : IDisposable
             using var operation = _owner.EnterOperation();
             return _owner.ReadVerifiedReceipt(this, _writer?.SchedulingSequence ?? _execution.SchedulingSequence);
         }
-        internal (NativePlaybackRateSample Sample, double StartDsp) ReadScheduledBaseline()
+        internal (NativePlaybackRateSample Sample, double StartDsp, ulong ArgumentBits) ReadScheduledBaseline()
         {
             if (ActualScheduleBits is not ulong bits)
                 throw new GameplayStateException(ErrorCode.ObservationUnavailable, "The actual completed stock schedule has no leaf parameter.");
             var startDsp = BitConverter.Int64BitsToDouble(unchecked((long)bits));
             var (sample, afterDsp) = Read();
             VerifyScheduledReadback(Role, startDsp, Sample.AudioPositionSeconds, sample, afterDsp);
-            return (sample, startDsp);
+            return (sample, startDsp, bits);
         }
         internal NativePlaybackStockOccurrenceProducer.ContinuationReceipt WriteNative(NativePlaybackStockOccurrenceProducer producer, float pitch)
         {

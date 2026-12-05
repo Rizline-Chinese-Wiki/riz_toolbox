@@ -18,8 +18,10 @@ internal sealed partial class NativePlaybackFreshSourceCapture
             if (_clock is not null)
                 throw new GameplayStateException(ErrorCode.Conflict, "This exact adopted source already registered its Clock ticket.");
             using var read = _capture.EnterRead();
-            VerifyRouter(_router);
             var execution = baseline.FreshClockExecution(this, _source!);
+            // A Pause getter may reenter. Recheck the exact session and receipt
+            // after the read before registering the ticket with the native hook.
+            _router.VerifyFreshClockCandidate(session, this, baseline, hook);
             // This is the original claimed native source ticket. No projection,
             // second claim, new roots, or new watch can authorize publication.
             _clock = hook.PrepareFreshClock(_capture._ticket!, execution, initial);

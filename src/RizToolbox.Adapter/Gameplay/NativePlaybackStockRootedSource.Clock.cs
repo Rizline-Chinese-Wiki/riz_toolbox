@@ -74,14 +74,13 @@ internal sealed partial class NativePlaybackStockRootedSource
         {
             if (!ReferenceEquals(_owner, source) || !ReferenceEquals(_owner._freshAdoption, adoption) || _writer is not null)
                 throw new GameplayStateException(ErrorCode.TargetExpired, "Fresh Clock requires this adopted source's original stock execution.");
-            adoption.VerifySource(_owner);
-            VerifyCurrent();
+            adoption.VerifySourceRegistration(_owner);
+            // Read checks the claimed graph and native fences before and after the sample.
             var sample = Read().Sample;
-            if (!PhysicalExited || Role is not (NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.ProgressPlay)
+            if (!ReadOperationPhysicalExit() || Role is not (NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.ProgressPlay)
                 || !sample.Paused || sample.AudioPlaying || sample.ProgressPlaying || sample.Preparing || !sample.TimeReady
                 || sample.LevelOver || sample.Crashed || sample.HasStockOrigin)
                 throw new GameplayStateException(ErrorCode.NotReady, "Fresh Clock requires the exact physically exited ready Pause and seven-root API baseline.");
-            VerifyCurrent();
             return _execution;
         }
     }

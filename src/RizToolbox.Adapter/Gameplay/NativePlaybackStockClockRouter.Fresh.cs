@@ -8,15 +8,16 @@ internal sealed partial class NativePlaybackStockClockRouter
 {
     private readonly NativePlaybackFreshSourceCapture? _freshCapture;
     private NativePlaybackFreshSourceCapture.Adoption? _freshAdoption;
+    private readonly ILogger? _scheduleLog;
     internal static NativePlaybackStockClockRouter AdoptFresh(NativeRuntime api, NativePlaybackFreshSourceCapture capture,
-        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing)
-        => new(api, capture, run, group, timing);
+        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing, ILogger scheduleLog)
+        => new(api, capture, run, group, timing, scheduleLog);
     private NativePlaybackStockClockRouter(NativeRuntime api, NativePlaybackFreshSourceCapture capture,
-        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing)
+        GameEventState.PlaybackRunAssociation run, PlaybackSourceGroupLease group, FreshSourceStartupTiming timing, ILogger scheduleLog)
     {
         ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(capture);
         ArgumentNullException.ThrowIfNull(run); ArgumentNullException.ThrowIfNull(group);
-        _api = api; _run = run; _group = group; _freshCapture = capture;
+        _api = api; _run = run; _group = group; _freshCapture = capture; _scheduleLog = scheduleLog;
         _registeredOwner = this; _binding = null!; _origin = null!;
         try
         {
