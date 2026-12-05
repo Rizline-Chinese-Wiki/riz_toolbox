@@ -52,14 +52,17 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal bool ProductionAdmission => false;
 
     internal NativePlaybackStockSourceHub(string path, string sha256, Action<NativePlaybackSourceFault> faultOwner,
-        Action<NativePlaybackSourceFault>? synchronousFault = null)
+        Action<NativePlaybackSourceFault>? synchronousFault = null, Action<string>? installationTrace = null)
     {
         ArgumentNullException.ThrowIfNull(faultOwner);
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || !Path.IsPathFullyQualified(path))
             throw new UnsupportedSignatureException("The typed source bridge requires a hashed Windows x64 helper at an absolute path.");
         _path = Path.GetFullPath(path); _faultOwner = faultOwner; _synchronousFault = synchronousFault;
+        installationTrace?.Invoke("source helper library load entering.");
         _library = NativeLibrary.Load(_path);
+        installationTrace?.Invoke("source helper image validation entering.");
         _image = NativePlaybackExecutableSeal.Capture(_library, sha256);
+        installationTrace?.Invoke("source helper protocol and owner capture entering.");
         if (Marshal.SizeOf<NativePlaybackSourceFrame>() != 168 || Marshal.SizeOf<NativePlaybackSourceInformation>() != 136
             || Export<VersionNative>("RtPlaybackSourceVersion")() != 4)
             throw new UnsupportedSignatureException("The independent typed source helper wire differs from v4.");

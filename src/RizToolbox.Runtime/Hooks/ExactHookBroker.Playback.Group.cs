@@ -1,3 +1,5 @@
+using RizToolbox.Sdk;
+
 namespace RizToolbox.Runtime.Hooks;
 
 internal sealed partial class ExactHookBroker
@@ -98,7 +100,7 @@ internal sealed partial class ExactHookBroker
                 lock (group.InstallationGate)
                 {
                     var initializing = prepareAcrossFrames
-                        ? group.RecordInstallationResponsibility(PlaybackSourceInstallGroup.InstallationStepKind.Initialize)
+                        ? group.RecordInstallationResponsibility(PlaybackSourceInstallGroup.InstallationStepKind.ReserveAddresses)
                         : null;
                     if (adopted is null) Entries.Add(targets.GetTime.Address, SourceGroupEntry(targets.GetTime, dobby));
                     foreach (var role in targets.Roles)
@@ -107,12 +109,12 @@ internal sealed partial class ExactHookBroker
                         var target = targets.SourceTarget(role);
                         Entries.Add(target.Address, SourceGroupEntry(target, dobby, role == NativePlaybackSourceRole.ProgressPlay));
                     }
-                    group.Initialize(dobby, getTimeHelperPath, getTimeHelperSha256, sourceHelperPath, sourceHelperSha256,
-                        readClock, getTimeFault, sourceFault, sourceBefore, sourceAfter, getTimeBefore, getTimeAfter, adopted, existingGetTime);
-                    if (initializing is not null)
+                    initializing?.Complete();
+                    var pending = group.Initialize(dobby, getTimeHelperPath, getTimeHelperSha256, sourceHelperPath, sourceHelperSha256,
+                        readClock, getTimeFault, sourceFault, sourceBefore, sourceAfter, getTimeBefore, getTimeAfter, adopted, existingGetTime,
+                        prepareAcrossFrames ? _main : null);
+                    if (pending is not null)
                     {
-                        initializing.Complete();
-                        var pending = new PlaybackSourceInstallGroup.Preparation(group, _main);
                         pendingOwnsTrace = true;
                         return (null, pending);
                     }
@@ -252,18 +254,42 @@ internal sealed partial class ExactHookBroker
             ? owner : throw new UnsupportedSignatureException("The group has no such private physical source member.");
         internal PlaybackSourceInstallGroup(ulong epoch, PlaybackSourceGroupTargets targets, NativeFirstInstall.PlaybackMembership? foundation)
             => (Epoch, _targets, _foundation) = (epoch, targets, foundation);
-        internal void Initialize(DobbyDetourEngine engine, string getTimeHelper, string getTimeHelperHash,
+        internal Preparation? Initialize(DobbyDetourEngine engine, string getTimeHelper, string getTimeHelperHash,
             string sourceHelper, string sourceHelperHash, Func<NativePlaybackSingleReturnSample> readClock,
             Action<NativePlaybackSingleReturnFault> getTimeFault, Action<NativePlaybackSourceFault> sourceFault,
             Action<NativePlaybackSourceObservation>? sourceBefore, Action<NativePlaybackSourceCompletion>? sourceAfter,
             Action<NativePlaybackSingleReturnFrame>? getTimeBefore,
             Action<NativePlaybackSingleReturnFrame, NativePlaybackSingleReturnCompletion>? getTimeAfter,
-            PlaybackOwner? adopted, NativePlaybackGetTimeHookLease? adoptedLease)
+            PlaybackOwner? adopted, NativePlaybackGetTimeHookLease? adoptedLease, IMainThreadDispatcher? stagedOwner)
         {
-            _installationTrace?.Invoke("group member preflight entering.");
+            var memberSteps = new Step[]
+            {
+                new(InstallationStepKind.ReferenceMembers, () => CaptureReferenceMembers(engine)),
+                new(InstallationStepKind.GetTimePreflight, () => PreflightGetTime(engine, getTimeHelper, getTimeHelperHash,
+                    readClock, getTimeFault, getTimeBefore, getTimeAfter, adopted, adoptedLease)),
+                new(InstallationStepKind.SourceHub, () => InitializeSourceHub(sourceHelper, sourceHelperHash, sourceFault, sourceBefore, sourceAfter)),
+                new(InstallationStepKind.SourcePreflight, () => PreflightSourceMembers(engine, sourceBefore, sourceAfter))
+            };
+            if (stagedOwner is not null) return new Preparation(this, stagedOwner, memberSteps);
+            foreach (var step in memberSteps) step.Run();
+            return null;
+        }
+
+        private void CaptureReferenceMembers(DobbyDetourEngine engine)
+        {
+            _installationTrace?.Invoke("reference member preflight entering.");
             VerifySealIssuer(Module); _targets.VerifyCurrent();
             _referenceMembers = ReferenceImageMembers.Capture(Module);
             _engine = engine;
+            _installationTrace?.Invoke("reference member preflight complete.");
+        }
+
+        private void PreflightGetTime(DobbyDetourEngine engine, string getTimeHelper, string getTimeHelperHash,
+            Func<NativePlaybackSingleReturnSample> readClock, Action<NativePlaybackSingleReturnFault> getTimeFault,
+            Action<NativePlaybackSingleReturnFrame>? getTimeBefore, Action<NativePlaybackSingleReturnFrame, NativePlaybackSingleReturnCompletion>? getTimeAfter,
+            PlaybackOwner? adopted, NativePlaybackGetTimeHookLease? adoptedLease)
+        {
+            _installationTrace?.Invoke("GetTime member preflight entering.");
             _getTime = adopted ?? PlaybackOwner.PreflightGroup(this, _targets.GetTime, Module, ImageSha256,
                 _targets.GetTimeBodyLength, _targets.GetTimeBodySha256, engine, getTimeHelper, getTimeHelperHash,
                 readClock, getTimeFault, getTimeBefore, getTimeAfter);
@@ -276,6 +302,13 @@ internal sealed partial class ExactHookBroker
             }
             else if (!PlaybackInstallations.TryAdd(_getTime.TargetAddress, _getTime))
                 throw new UnsupportedSignatureException("The group GetTime address already retains another installation owner.");
+            _installationTrace?.Invoke("GetTime member preflight complete.");
+        }
+
+        private void InitializeSourceHub(string sourceHelper, string sourceHelperHash, Action<NativePlaybackSourceFault> sourceFault,
+            Action<NativePlaybackSourceObservation>? sourceBefore, Action<NativePlaybackSourceCompletion>? sourceAfter)
+        {
+            _installationTrace?.Invoke("source helper preflight entering.");
             if (_publishedDormantPlay)
             {
                 _dormantStockBefore = sourceBefore;
@@ -283,7 +316,14 @@ internal sealed partial class ExactHookBroker
                 _dormantStockFault = sourceFault;
                 VerifyDormantPlay();
             }
-            else _hub = new NativePlaybackStockSourceHub(sourceHelper, sourceHelperHash, sourceFault, fault => Fault(fault.Reason));
+            else _hub = new NativePlaybackStockSourceHub(sourceHelper, sourceHelperHash, sourceFault,
+                fault => Fault(fault.Reason), _installationTrace);
+            _installationTrace?.Invoke("source helper preflight complete.");
+        }
+
+        private void PreflightSourceMembers(DobbyDetourEngine engine, Action<NativePlaybackSourceObservation>? sourceBefore,
+            Action<NativePlaybackSourceCompletion>? sourceAfter)
+        {
             foreach (var role in _targets.Roles)
             {
                 if (_publishedDormantPlay && role == NativePlaybackSourceRole.ProgressPlay) continue;

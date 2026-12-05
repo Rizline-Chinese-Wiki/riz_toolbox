@@ -46,10 +46,37 @@ internal static partial class SourceGroupChecks
         long ReadActiveAudit() => (long)activeAudit.GetValue(group)!;
         var activeAudits = PreparationField(group.GetType(), "_fullOperationAudits");
         long ReadActiveAudits() => (long)activeAudits.GetValue(group)!;
+        object? ReadInitializationMember(string field) => PreparationField(group.GetType(), field).GetValue(group);
+        Check(ReadInitializationMember("_referenceMembers") is null && ReadInitializationMember("_getTime") is null
+            && ReadInitializationMember("_hub") is null && broker.ReadActualPlaybackDobbyCallCounts() == (0, 0),
+            "Address reservation did work assigned to the later member preflight frames.");
+        pending.PrepareNext();
+        Check(ReadInitializationMember("_referenceMembers") is not null && ReadInitializationMember("_getTime") is null,
+            "Reference preflight must finish on its own frame.");
+        pending.PrepareNext();
+        Check(ReadInitializationMember("_getTime") is not null && ReadInitializationMember("_hub") is null,
+            "GetTime preflight must finish before loading the source hub.");
+        pending.PrepareNext();
+        Check(ReadInitializationMember("_hub") is not null && broker.ReadActualPlaybackDobbyCallCounts() == (0, 0),
+            "Hub preflight must register the dormant native owner before any Dobby work.");
+        Reject(() => group.SourceOwner(NativePlaybackSourceRole.Pause), "Hub preflight created source members early.");
+        if (mode == "prepare-source-cancel-members")
+        {
+            var pause = targets.SourceTarget(NativePlaybackSourceRole.Pause);
+            var before = Bytes(pause.Address, targets.SourceBodyLength(NativePlaybackSourceRole.Pause));
+            pending.Dispose();
+            Check(!pending.IsOpen && !pending.IsPrepared && !group.IsActive &&
+                broker.ReadActualPlaybackDobbyCallCounts() == (0, 0), "Cancelling member preflight prepared or activated a hook.");
+            Reject(pending.PrepareNext, "Cancelled member preflight could still advance.");
+            Reject(() => pending.CommitNext(), "Cancelled member preflight allowed a commit.");
+            Check(before.SequenceEqual(Bytes(pause.Address, before.Length)), "Cancelling member preflight changed the original Pause body.");
+            Console.WriteLine(JsonSerializer.Serialize(new { kind = "owned-playback-source-preparation", mode, passed = true, checks = _checks }));
+            return 0;
+        }
+        pending.PrepareNext();
         var owners = targets.Roles.Select(group.SourceOwner).Where(owner => !owner.IsNativePitchPairMember).ToArray();
         Check(owners.Length == 19 && owners[0].Role == NativePlaybackSourceRole.SetPitch && targets.SourceRoleCount == 22,
             "The test needs all nineteen ordinary roles and the native family.");
-        object? ReadInitializationMember(string field) => PreparationField(group.GetType(), field).GetValue(group);
         Check(ReadInitializationMember("_nativePitchPair") is null && ReadInitializationMember("_image") is null
             && ReadInitializationMember("_lowerImage") is null, "Source preflight must leave native family and image capture work for later frames.");
         pending.PrepareNext(); // Native family preflight
