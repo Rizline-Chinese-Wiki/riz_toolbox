@@ -8,10 +8,12 @@ internal sealed partial class ExactHookBroker
     {
         internal enum InstallationStepKind
         {
-            Initialize, NativeFamilyPreflight, GameAssemblyImage, LowerImage, GetTime, NativeFamily, Source, Configure, CommitGetTime, CommitSource, CommitNativeFamily, CommitAndArm, Withdraw
+            ReserveAddresses, ReferenceMembers, GetTimePreflight, SourceHub, SourcePreflight,
+            NativeFamilyPreflight, GameAssemblyImage, LowerImage, GetTime, NativeFamily, Source, Configure,
+            CommitGetTime, CommitSource, CommitNativeFamily, CommitAndArm, Withdraw
         }
 
-        private sealed record Step(InstallationStepKind Kind, Action Run, NativePlaybackSourceRole? SourceRole = null);
+        internal sealed record Step(InstallationStepKind Kind, Action Run, NativePlaybackSourceRole? SourceRole = null);
 
         internal sealed class InstallationResponsibility
         {
@@ -241,23 +243,22 @@ internal sealed partial class ExactHookBroker
             private readonly IMainThreadDispatcher _main;
             private readonly int _managedThread = Environment.CurrentManagedThreadId;
             private readonly uint _osThread = NativeTweenSourceReferences.CurrentThreadId();
-            private readonly Step[] _steps;
-            private readonly Step[] _commitSteps;
+            private Step[] _steps;
+            private Step[]? _commitSteps;
             private int _next;
             private int _nextCommit;
             private volatile bool _closed;
             private bool _insideStep;
 
-            internal Preparation(PlaybackSourceInstallGroup group, IMainThreadDispatcher main)
+            internal Preparation(PlaybackSourceInstallGroup group, IMainThreadDispatcher main, Step[] memberSteps)
             {
                 if (!Monitor.IsEntered(group.InstallationGate) || !Monitor.IsEntered(Gate)
                     || group._currentPreparation is not null || group._preparationRetired || group.IsActive
                     || group._installationResponsibilities.Count != 1
-                    || group._installationResponsibilities[0] is not { Kind: InstallationStepKind.Initialize, Completed: true })
+                    || group._installationResponsibilities[0] is not { Kind: InstallationStepKind.ReserveAddresses, Completed: true })
                     throw new UnsupportedSignatureException("A playback group issues one exact preparation under its original broker locks.");
                 (_registered, _group, _main) = (this, group, main);
-                _steps = Steps().ToArray();
-                _commitSteps = group.CommitSteps(acrossFrames: true).ToArray();
+                _steps = memberSteps;
                 group._currentPreparation = this;
             }
 
@@ -277,7 +278,7 @@ internal sealed partial class ExactHookBroker
             }
 
             internal bool IsOpen => !_closed;
-            internal bool IsPrepared => IsOpen && _next == _steps.Length;
+            internal bool IsPrepared => IsOpen && _commitSteps is not null && _next == _steps.Length;
             internal bool WaitingForDormantPlay { get; private set; }
 
             internal void PrepareNext()
@@ -300,6 +301,13 @@ internal sealed partial class ExactHookBroker
                     step.Run();
                     responsibility.Complete();
                     ++_next;
+                    if (_next == _steps.Length && _commitSteps is null)
+                    {
+                        // Build hook steps only after all actual members are retained.
+                        _steps = Steps().ToArray();
+                        _commitSteps = _group.CommitSteps(acrossFrames: true).ToArray();
+                        _next = 0;
+                    }
                 });
             }
 
@@ -307,7 +315,7 @@ internal sealed partial class ExactHookBroker
             {
                 VerifyOpen();
                 if (!IsPrepared) throw new UnsupportedSignatureException("All playback preparation steps must finish before the physical commit.");
-                var step = _commitSteps[_nextCommit];
+                var step = _commitSteps![_nextCommit];
                 PlaybackSourceGroupLease? lease = null;
                 Run(() =>
                 {
@@ -387,6 +395,8 @@ internal sealed partial class ExactHookBroker
             private void Close()
             {
                 _closed = true;
+                _steps = Array.Empty<Step>();
+                _commitSteps = null;
                 _group._installationTrace = null;
             }
         }
