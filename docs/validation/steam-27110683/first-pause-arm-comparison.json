@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "mode": "Isolated Windows player, Developer logging, standard tick audits",
+  "before": {
+    "runtimeSourceCommit": "c23658ff69a5e071ef319df842da25660f6385cf",
+    "runId": "3ea63e3f413f453e88606c13604cbdc3",
+    "firstPauseTasks": {
+      "prepare": {
+        "milliseconds": 3270.6,
+        "fullImageAudits": 181
+      },
+      "arm": {
+        "milliseconds": 3661.6,
+        "fullImageAudits": 112
+      },
+      "publish": {
+        "milliseconds": 1828.6,
+        "fullImageAudits": 112
+      }
+    },
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3063.7532,
+      "SetSpeed.prepare": 2221.6583,
+      "managed-update": 6152.0176,
+      "update-arrival-interval": 6153.4107
+    },
+    "titleInstallationTrace": {
+      "memberPreflightToFirstSourceMilliseconds": 56.2,
+      "targetValidationToStartObserverMilliseconds": 870.4
+    }
+  },
+  "after": {
+    "runtimeSourceCommit": "6867213ca5c2333891de60cf5de9e92d22b0f65a",
+    "packageManifestSha256": "1c904116e23e25cdef092d990382245dbd2208d190f1a574eddc786aad392adf",
+    "adapterSha256": "c0712b5280bf2c8c22ce40202b58dc27c8b3de5b02a479eb65f0c7d7d692c193",
+    "verifiedInstalledFiles": 21,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "processId": 18604,
+    "firstHostTickSequence": 1,
+    "runId": "91518225f3874b51aa301e9e92bcea71",
+    "firstPauseTasks": {
+      "prepare": {
+        "milliseconds": 3428.6,
+        "fullImageAudits": 181
+      },
+      "arm": {
+        "milliseconds": 2188.6,
+        "fullImageAudits": 56
+      },
+      "publish": {
+        "milliseconds": 1894.8,
+        "fullImageAudits": 112
+      }
+    },
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3215.6048,
+      "SetSpeed.prepare": 2951.7046,
+      "managed-update": 10768.4903,
+      "update-arrival-interval": 10772.8627
+    },
+    "actualSchedule": {
+      "sourceEpoch": 1,
+      "rootSequence": 7,
+      "role": "Resume",
+      "clockRevision": 3,
+      "argumentBits": "0x405fd11111111111",
+      "dspSeconds": 127.26666666666667,
+      "readDspSeconds": 125.01333333333334,
+      "mediaSeconds": 8.402109,
+      "pitch": 0.75
+    },
+    "postResumeSamples": [
+      {
+        "sessionId": "8cd014b368c14f0db12546abd56e4cbf",
+        "runId": "91518225f3874b51aa301e9e92bcea71",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 14,
+        "hostTick": 11070,
+        "controlGeneration": 2,
+        "clockRunId": "91518225f3874b51aa301e9e92bcea71",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 119.9852702,
+        "readMilliseconds": 401.093,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 9.474108878523111,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 128.832,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 128.91733333333335,
+        "mediaSeconds": 9.640109062194824,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      },
+      {
+        "sessionId": "8cd014b368c14f0db12546abd56e4cbf",
+        "runId": "91518225f3874b51aa301e9e92bcea71",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 14,
+        "hostTick": 11075,
+        "controlGeneration": 2,
+        "clockRunId": "91518225f3874b51aa301e9e92bcea71",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 121.1159138,
+        "readMilliseconds": 389.95,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 10.338109198957682,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 129.94133333333335,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 130.048,
+        "mediaSeconds": 10.488109588623047,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      }
+    ],
+    "postResumeDspMediaRate": 0.750000465591006,
+    "runEndReason": "Failed",
+    "gameClosedGracefully": true,
+    "replayTested": false,
+    "seekTested": false,
+    "titleInstallationTrace": {
+      "memberPreflightToFirstSourceMilliseconds": 9439.3,
+      "targetValidationToStartObserverMilliseconds": 10572.4,
+      "playbackMaintenanceHostTick3Milliseconds": 10581.4
+    }
+  },
+  "controlledClockChecks": [
+    {
+      "mode": "arm-baseline-retry",
+      "passed": true,
+      "checks": 12
+    },
+    {
+      "mode": "arm-baseline-lost-after-commit",
+      "passed": true,
+      "checks": 11
+    },
+    {
+      "mode": "prepare-audit",
+      "passed": true,
+      "checks": 9,
+      "preparationAudits": 4,
+      "preparationImages": 44,
+      "milliseconds": 18.785
+    },
+    {
+      "mode": "prepare-audit-source-loss",
+      "passed": true,
+      "checks": 6
+    },
+    {
+      "mode": "staged-first-pause",
+      "passed": true,
+      "checks": 13,
+      "gameExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "mode": "staged-first-pause-run-loss",
+      "passed": true,
+      "checks": 14,
+      "gameExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "kind": "stock-final-clock-native-bootstrap-checks",
+      "mode": "transition-dormant",
+      "passed": true,
+      "checks": 12,
+      "readerCalls": 0,
+      "completions": 2,
+      "RootedDspReads": 16,
+      "RootedPitchReads": 7,
+      "ActiveRoots": 0,
+      "actualPrepare": 12,
+      "actualCommit": 12,
+      "metadataSynthetic": true,
+      "uniqueFinalClock": true,
+      "completeProvider": false,
+      "crossRunHandoff": false,
+      "productionAdmission": false,
+      "gameExecuted": false,
+      "installed": false
+    },
+    {
+      "kind": "stock-final-clock-native-bootstrap-checks",
+      "mode": "normal",
+      "passed": true,
+      "checks": 28,
+      "readerCalls": 3,
+      "completions": 5,
+      "RootedDspReads": 104,
+      "RootedPitchReads": 55,
+      "ActiveRoots": 0,
+      "actualPrepare": 12,
+      "actualCommit": 12,
+      "metadataSynthetic": true,
+      "uniqueFinalClock": true,
+      "completeProvider": false,
+      "crossRunHandoff": false,
+      "productionAdmission": false,
+      "gameExecuted": false,
+      "installed": false
+    }
+  ]
+}
