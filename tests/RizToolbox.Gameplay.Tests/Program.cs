@@ -9,6 +9,12 @@ if (args.Length == 2 && args[0] == "--mapped-steam-occurrence-checks")
     return NativePlaybackStockMetadataChecks.RunMappedSteamOccurrenceChecks(args[1]);
 if (args.Length == 2 && args[0] == "--native-steam-occurrence-checks")
     return NativePlaybackStockMetadataChecks.RunNativeSteamOccurrenceChecks(args[1]);
+if (args.Length == 3 && args[0] == "--native-stock-audio-profile-checks")
+    return NativePlaybackStockMetadataChecks.RunNativeStockAudioProfileChecks(args[1],
+        int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+if (args.Length == 3 && args[0] == "--mapped-stock-audio-profile-checks")
+    return NativePlaybackStockMetadataChecks.RunMappedStockAudioProfileChecks(args[1],
+        int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
 if (args.Length == 6 && args[0] == "--mapped-playback-stock-group-checks")
     return NativePlaybackStockMetadataChecks.RunGroupMapped(args[1], args[2], args[3], args[4], args[5]);
 if (args.Length == 5 && args[0] == "--mapped-gettime-consumer-operation-checks")
