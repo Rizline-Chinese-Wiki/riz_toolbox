@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "candidateSourceCommit": "7dde16c8",
+  "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+  "package": {
+    "previewZipSha256": "0b52f977e30b7bfedaeb08b4875ae81d73c9ea7b1c41faa3c904f83de6649270",
+    "manifestSha256": "32fd07f110040f0a506b9f5a3c6d26a774fb3c009a9d70aab613f16698fa0d9d",
+    "installedPayloadsMatched": 21,
+    "originalGameFilesPreserved": 4
+  },
+  "offlineBasicPluginChecks": {
+    "passed": 17,
+    "total": 17
+  },
+  "previousVisibleRun": {
+    "processId": 32132,
+    "runId": "101ca437eb6d4aba8f01845ef6a409ca",
+    "secondsUntilFirstHostTickObserved": 51.034,
+    "titleObservations": 3,
+    "titleUntilLastSampleMaximumArrivalIntervalMs": 603.3568,
+    "titleUntilLastSampleMaximumQuickPanelFrameCallbackMs": 579.0176,
+    "inSongObservationSecondsAfterPlay": 60.956,
+    "inSongArrivalIntervalWindow": {
+      "WindowSamples": 2048,
+      "P50Milliseconds": 16.6582,
+      "P95Milliseconds": 17.1293,
+      "P99Milliseconds": 17.7422
+    },
+    "startupToInSongObservationMaximumArrivalIntervalMs": 603.3568,
+    "songAndScoreCaptureScenes": [
+      "MainMenu",
+      "LevelList",
+      "LevelOver"
+    ],
+    "sameRunResultOriginAccepted": true,
+    "isolatedProcessClosed": true
+  },
+  "candidateVisibleRun": {
+    "processId": 44836,
+    "runId": "fa5c8954f6154c95933cae0f74819981",
+    "secondsUntilFirstHostTickObserved": 45.908,
+    "titleObservations": 3,
+    "titleUntilLastSampleMaximumArrivalIntervalMs": 379.6631,
+    "titleUntilLastSampleMaximumQuickPanelFrameCallbackMs": 8.6925,
+    "inSongObservationSecondsAfterPlay": 58.999,
+    "inSongArrivalIntervalWindow": {
+      "WindowSamples": 2048,
+      "P50Milliseconds": 16.6637,
+      "P95Milliseconds": 17.2623,
+      "P99Milliseconds": 18.5595
+    },
+    "startupToInSongObservationMaximumArrivalIntervalMs": 598.9931,
+    "songAndScoreCaptureScenes": [
+      "MainMenu",
+      "LevelList"
+    ],
+    "sameRunResultOriginAccepted": true,
+    "isolatedProcessClosed": true
+  },
+  "metrics": "Update arrivals and Basic callback durations. Windows presentation was not measured.",
+  "testBoundary": "Same machine and isolated build with one visible run per configuration. An offline native fixture was running. F8 behavior is verified by the host fixture. This is not a production performance gate."
+}
