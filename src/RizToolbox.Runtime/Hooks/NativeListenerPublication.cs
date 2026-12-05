@@ -54,8 +54,9 @@ internal static class NativeListenerPublication
         _ => throw new ArgumentOutOfRangeException(nameof(site))
     };
 
-    internal static bool HasShapeV7Prefix(NativeFirstInstallInformationV2 info, NativeFirstInstallImageProfile imageProfile)
+    internal static bool HasShapeV7Prefix(NativeFirstInstallInformationV2 info, NativeFirstInstallImageProfile? imageProfile = null)
     {
+        imageProfile ??= NativeFirstInstallImageProfile.Original;
         var common = info.Common;
         if (!NativeFirstInstall.ReadyCommonShape(common, 7, 2528, 64) || info.CapabilityVersion != 1
             || info.ListenerSlot != common.VoidSlot || info.ListenerEpoch == 0 || info.PreEntry == IntPtr.Zero
