@@ -14,7 +14,8 @@ internal sealed class JudgementCoordinator : IDisposable
     private readonly Func<string?> _observedRunId;
     private readonly Action<GameplayJudgementObservation> _publish;
     private readonly ulong _module;
-    private readonly Dictionary<string,long> _sources = JudgementSourceResolver.Sites.ToDictionary(x => x.Id,_ => 0L);
+    private readonly IReadOnlyList<JudgementCallSite> _sites;
+    private readonly Dictionary<string,long> _sources;
     private RuntimeNoteRegistry? _registry;
     private JudgementRunCapture? _run;
     private OuterScope? _current;
@@ -22,13 +23,18 @@ internal sealed class JudgementCoordinator : IDisposable
     private bool _disposed;
     private long _observations, _unassociated;
     internal JudgementCoordinator(IJudgementBackend backend,IMainThreadDispatcher main,ILogger log,
-        ulong module,Func<int> depth,Func<string?> observedRunId,Action<GameplayJudgementObservation> publish)
-        => (_backend,_main,_log,_module,_depth,_observedRunId,_publish) = (backend,main,log,module,depth,observedRunId,publish);
+        ulong module,Func<int> depth,Func<string?> observedRunId,Action<GameplayJudgementObservation> publish,
+        IReadOnlyList<JudgementCallSite>? sites = null)
+    {
+        (_backend,_main,_log,_module,_depth,_observedRunId,_publish) = (backend,main,log,module,depth,observedRunId,publish);
+        _sites = sites ?? JudgementSourceResolver.Sites;
+        _sources = _sites.ToDictionary(site => site.Id, _ => 0L);
+    }
     internal JudgementObserverStatus Status()
     {
         _main.VerifyAccess();
         return new(!_disposed,_registry is { IsRetired:false },_run?.Run.RunId,_observations,_unassociated,
-            Array.AsReadOnly(JudgementSourceResolver.Sites.Select(x => new JudgementSourceStatus(x.Id,x.DeltaKind,_sources[x.Id])).ToArray()),_reason);
+            Array.AsReadOnly(_sites.Select(x => new JudgementSourceStatus(x.Id,x.DeltaKind,_sources[x.Id])).ToArray()),_reason);
     }
     internal void Tick()
     {
@@ -61,7 +67,7 @@ internal sealed class JudgementCoordinator : IDisposable
         {
             var run = EnsureRun();
             if (run is null) { _unassociated++; return null; }
-            var site = JudgementSourceResolver.Find(frame.ReturnAddress,_module);
+            var site = JudgementSourceResolver.Find(frame.ReturnAddress, _module, _sites);
             if (site is null) throw new InvalidOperationException("A judgement caller is outside the pinned twelve-source profile.");
             source = _backend.CaptureNote(_run!,site,frame);
             var acquired = _registry!.Acquire(run,source.Note,source.Data,() => _backend.RetainNote(source.Note));

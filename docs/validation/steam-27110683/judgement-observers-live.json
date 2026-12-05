@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "installation": {
+    "sourceCommit": "eab0581fe191d82975c6f963961dac93e7667156",
+    "packageManifestSha256": "6b6469ef7d1a3edb27639503985c86b84ef86d473ad5bf5a8b540ed470e28f5f",
+    "runtimeSha256": "cc0a57ad62624dc702c01d609452ebf9ae417138dbefefd0644994404c4ed6c2",
+    "adapterSha256": "2deebbe3cb4bdb32a901428d6550518a4cec6b5ff8e397c553bb0b2829202487",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 23900,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "runId": "4d982d345e8b4f0086574dc406204733",
+    "firstHostTickSequence": 1,
+    "attached": "2026-12-05T14:23:23.4892074+00:00 [Info] Judgement identity installed: caller@3E8160; inner@3C0310; Hold Start@153D4B0; MoveNext@4027A0; Stop observers=6/6. ",
+    "activationMilliseconds": {
+      "fingerprint": 134,
+      "resolveAndValidate": 10,
+      "backendSetup": 6,
+      "holdLifecycle": 1,
+      "holdStops": 920,
+      "observers": 69
+    },
+    "judgementSamples": [
+      {
+        "Invocation": 1,
+        "RawJudgeType": 0,
+        "RawDelta": 1,
+        "NoteId": "c6dc53b32fbb4b6c992c1c671bd79772/4d982d345e8b4f0086574dc406204733/1",
+        "IdentitySource": "retained-runtime-note",
+        "DeltaUnit": 1,
+        "Evidence": "Exact caller source and rooted note/graph; actual NormalMode original returned. Measured sources retain raw units pending runtime time calibration; counter snapshots do not assert score acceptance.",
+        "RuntimeNote": {
+          "SessionId": "c6dc53b32fbb4b6c992c1c671bd79772",
+          "ObservedRunId": "4d982d345e8b4f0086574dc406204733",
+          "Sequence": 1
+        },
+        "ChartNote": {
+          "LineOrdinal": 32,
+          "NoteOrdinal": 0
+        },
+        "ChartAssociation": 1,
+        "DeltaKind": 2,
+        "SourceId": "tap-hold.timeout-challenge",
+        "SceneGeneration": 4,
+        "LifecycleRevisionAtEntry": 12,
+        "OriginalReturned": true,
+        "CountersBefore": {
+          "Bad": 0,
+          "Miss": 0,
+          "Perfect": 0,
+          "Early": 0,
+          "Late": 0,
+          "MaxPerfect": 0,
+          "ChallengeTimeMiss": 0
+        },
+        "CountersAfter": {
+          "Bad": 0,
+          "Miss": 1,
+          "Perfect": 0,
+          "Early": 0,
+          "Late": 0,
+          "MaxPerfect": 0,
+          "ChallengeTimeMiss": 0
+        }
+      }
+    ],
+    "seek": {
+      "positionSeconds": 20.0,
+      "previousError": {
+        "code": 17,
+        "message": "Seek requires the installed judgement and Hold observers for this song.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 17
+      },
+      "currentError": {
+        "code": 5,
+        "message": "UnsupportedSignature: The target-state image differs from the pinned source evidence.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 5
+      }
+    },
+    "normalExit": true
+  },
+  "verification": {
+    "legacyCaseCount": 332,
+    "passedTargetedCases": [
+      1,
+      2,
+      3,
+      308,
+      309,
+      310,
+      311,
+      312,
+      313,
+      314,
+      315,
+      316
+    ]
+  }
+}
