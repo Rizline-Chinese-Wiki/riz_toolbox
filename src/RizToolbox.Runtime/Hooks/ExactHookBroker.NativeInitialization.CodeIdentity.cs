@@ -10,16 +10,18 @@ internal sealed partial class ExactHookBroker
     internal const int LevelStartBodyRva = 0x3ea580, LevelStartBodyLength = 10656;
     internal const string LevelStartBodySha256 = "5d707459325a512d56a5fbca0f9ca20f5755ee253b9dc75945b903ec5508bc80";
     internal const int UpdatedLevelStartBodyRva = 0x3ea6b0;
-    private const int UpdatedLevelStartBodyLength = 10644;
-    private const string UpdatedLevelStartBodySha256 = "4a15a29ce0692685406a82f8ebdb0a8038375e99e1126b430324d2b885a178bc";
+    internal const int UpdatedLevelStartBodyLength = 10644;
+    internal const string UpdatedLevelStartBodySha256 = "4a15a29ce0692685406a82f8ebdb0a8038375e99e1126b430324d2b885a178bc";
 
     // No callback authority is issued. An installed Start may supply its exact
     // captured original bytes only after verifying the permanent broker owner.
-    internal static bool TryVerifyLevelStartOriginalBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
+    internal static bool TryVerifyLevelStartOriginalBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass,
+        int startRva = LevelStartBodyRva)
     {
-        if (module == IntPtr.Zero || methodInfo == IntPtr.Zero || declaringClass == IntPtr.Zero)
+        if (module == IntPtr.Zero || methodInfo == IntPtr.Zero || declaringClass == IntPtr.Zero
+            || startRva is not (LevelStartBodyRva or UpdatedLevelStartBodyRva))
             throw new UnsupportedSignatureException("LevelControl.Start body verification requires its exact module and method metadata.");
-        var address = IntPtr.Add(module, LevelStartBodyRva);
+        var address = IntPtr.Add(module, startRva);
         lock (Gate)
         {
             if (!Entries.TryGetValue(address, out var entry) && !ReferenceCodeInstallations.ContainsKey(address))
@@ -231,10 +233,13 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("The registered initialization detour is not LevelControl.Start.");
             var verifiedImages = new HashSet<NativePlaybackExecutableSeal>(ReferenceEqualityComparer.Instance);
             Verify(verifiedImages);
-            var live = NativePlaybackExecutableSeal.RangeSeal.Capture(Address, LevelStartBodyLength, Module, true, true);
+            var updated = _site == UpdatedStart;
+            var length = updated ? UpdatedLevelStartBodyLength : LevelStartBodyLength;
+            var sha256 = updated ? UpdatedLevelStartBodySha256 : LevelStartBodySha256;
+            var live = NativePlaybackExecutableSeal.RangeSeal.Capture(Address, length, Module, true, true);
             var original = (byte[])live.Bytes.Clone();
             _before.Bytes.AsSpan(0, PatchLength).CopyTo(original);
-            if (!Convert.ToHexString(SHA256.HashData(original)).Equals(LevelStartBodySha256, StringComparison.OrdinalIgnoreCase))
+            if (!Convert.ToHexString(SHA256.HashData(original)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("A complete target-state source body changed: LevelControl.Start");
             live.Verify();
             Verify(verifiedImages);

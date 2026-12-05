@@ -1,0 +1,784 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "staticLayout": {
+    "fields": [
+      {
+        "cls": "LevelControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "levelControl",
+        "type": "InLevel.LevelControl",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "progressControl",
+        "type": "InLevel.ProgressControl",
+        "old": 40,
+        "new": 40
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "noteControl",
+        "type": "InLevel.NoteControl",
+        "old": 64,
+        "new": 64
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "holdControl",
+        "type": "InLevel.HoldControl",
+        "old": 72,
+        "new": 72
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "noteJudgeControl",
+        "type": "InLevel.NoteJudgeControl",
+        "old": 88,
+        "new": 88
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "chart",
+        "type": "InLevel.Chart",
+        "old": 136,
+        "new": 136
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "allComboNum",
+        "type": "System.Int32",
+        "old": 144,
+        "new": 144
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "challengeTimeComboNum",
+        "type": "System.Int32",
+        "old": 148,
+        "new": 148
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "speed",
+        "type": "System.Single",
+        "old": 152,
+        "new": 152
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "offset",
+        "type": "System.Single",
+        "old": 156,
+        "new": 156
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "judgeTime",
+        "type": "System.Single",
+        "old": 160,
+        "new": 160
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "maxPerfectJudgeTimeInChallengeTime",
+        "type": "System.Single",
+        "old": 164,
+        "new": 164
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "normalPerfectJudgeTimeInChallengeTime",
+        "type": "System.Single",
+        "old": 168,
+        "new": 168
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "badTime",
+        "type": "System.Single",
+        "old": 172,
+        "new": 172
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "nowTime",
+        "type": "System.Single",
+        "old": 176,
+        "new": 176
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "nowRealTime",
+        "type": "System.Single",
+        "old": 180,
+        "new": 180
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "nowSyncedTime",
+        "type": "System.Single",
+        "old": 184,
+        "new": 184
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "challengeCompletely",
+        "type": "System.Boolean",
+        "old": 188,
+        "new": 188
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "inChallengeTime",
+        "type": "System.Boolean",
+        "old": 189,
+        "new": 189
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "levelOver",
+        "type": "System.Boolean",
+        "old": 192,
+        "new": 192
+      },
+      {
+        "cls": "LevelInformation",
+        "name": "sceneWidth",
+        "type": "System.Single",
+        "old": 196,
+        "new": 196
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "prepared",
+        "type": "System.Boolean",
+        "old": 65,
+        "new": 65
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "isPlaying",
+        "type": "System.Boolean",
+        "old": 66,
+        "new": 66
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "_offset",
+        "type": "System.Double",
+        "old": 72,
+        "new": 72
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "_nowTime",
+        "type": "System.Double",
+        "old": 80,
+        "new": 80
+      },
+      {
+        "cls": "ProgressControl",
+        "name": "timeReady",
+        "type": "System.Boolean",
+        "old": 101,
+        "new": 101
+      },
+      {
+        "cls": "Chart",
+        "name": "chartDelayMs",
+        "type": "System.Int32",
+        "old": 20,
+        "new": 20
+      },
+      {
+        "cls": "Chart",
+        "name": "challengeTimes",
+        "type": "System.Collections.Generic.List<InLevel.ChallengeTime>",
+        "old": 40,
+        "new": 40
+      },
+      {
+        "cls": "ChallengeTime",
+        "name": "checkPoint",
+        "type": "System.Single",
+        "old": 16,
+        "new": 16
+      },
+      {
+        "cls": "ChallengeTime",
+        "name": "start",
+        "type": "System.Single",
+        "old": 20,
+        "new": 20
+      },
+      {
+        "cls": "ChallengeTime",
+        "name": "end",
+        "type": "System.Single",
+        "old": 24,
+        "new": 24
+      },
+      {
+        "cls": "ChallengeTime",
+        "name": "transTime",
+        "type": "System.Single",
+        "old": 28,
+        "new": 28
+      },
+      {
+        "cls": "NoteControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "NoteControl",
+        "name": "notes",
+        "type": "InLevel.NoteInformation[]",
+        "old": 40,
+        "new": 40
+      },
+      {
+        "cls": "NoteControl",
+        "name": "allNotes",
+        "type": "InLevel.NoteInformation[]",
+        "old": 48,
+        "new": 48
+      },
+      {
+        "cls": "Note",
+        "name": "type",
+        "type": "System.Int32",
+        "old": 16,
+        "new": 16
+      },
+      {
+        "cls": "Note",
+        "name": "time",
+        "type": "System.Single",
+        "old": 20,
+        "new": 20
+      },
+      {
+        "cls": "Note",
+        "name": "otherInformations",
+        "type": "System.Collections.Generic.List<System.Single>",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "lineInformation",
+        "type": "InLevel.LineInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "noteData",
+        "type": "InLevel.Note",
+        "old": 40,
+        "new": 40
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "isActive",
+        "type": "System.Boolean",
+        "old": 48,
+        "new": 48
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "destroyed",
+        "type": "System.Boolean",
+        "old": 49,
+        "new": 49
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "realTime",
+        "type": "System.Single",
+        "old": 52,
+        "new": 52
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "holdEndRealTime",
+        "type": "System.Single",
+        "old": 56,
+        "new": 56
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "holdEndFlag",
+        "type": "UnityEngine.Transform",
+        "old": 64,
+        "new": 64
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "holdLine",
+        "type": "UnityEngine.Transform",
+        "old": 72,
+        "new": 72
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "lastFrameHoldLineLength",
+        "type": "System.Single",
+        "old": 80,
+        "new": 80
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "isStaticNote",
+        "type": "System.Boolean",
+        "old": 84,
+        "new": 84
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "missed",
+        "type": "System.Boolean",
+        "old": 85,
+        "new": 85
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "inChallengeTime",
+        "type": "System.Boolean",
+        "old": 86,
+        "new": 86
+      },
+      {
+        "cls": "NoteInformation",
+        "name": "fingerIds",
+        "type": "System.Collections.Generic.List<System.Int32>",
+        "old": 88,
+        "new": 88
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "notes",
+        "type": "System.Collections.Generic.List<InLevel.NoteInformation>",
+        "old": 56,
+        "new": 56
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "tapNotesWaitingForJudge",
+        "type": "System.Collections.Generic.List<InLevel.NoteInformation>",
+        "old": 64,
+        "new": 64
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "dragNotesWaitingForJudge",
+        "type": "System.Collections.Generic.List<InLevel.NoteInformation>",
+        "old": 72,
+        "new": 72
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "holdOnJudgeCount",
+        "type": "System.Int32",
+        "old": 80,
+        "new": 80
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_judgeTime",
+        "type": "System.Single",
+        "old": 84,
+        "new": 84
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_maxPerfectJudgeTimeInChallengeTime",
+        "type": "System.Single",
+        "old": 88,
+        "new": 88
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_normalPerfectJudgeTimeInChallengeTime",
+        "type": "System.Single",
+        "old": 92,
+        "new": 92
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "badTime",
+        "type": "System.Single",
+        "old": 96,
+        "new": 96
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_nowTime",
+        "type": "System.Single",
+        "old": 100,
+        "new": 100
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_sceneWidth",
+        "type": "System.Single",
+        "old": 104,
+        "new": 104
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "_instantiateReady",
+        "type": "System.Boolean",
+        "old": 108,
+        "new": 108
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "<InstantiateBadHit>k__BackingField",
+        "type": "System.Boolean",
+        "old": 120,
+        "new": 120
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "<AutoPlay>k__BackingField",
+        "type": "System.Boolean",
+        "old": 121,
+        "new": 121
+      },
+      {
+        "cls": "NoteJudgeControl",
+        "name": "<FreeHold>k__BackingField",
+        "type": "System.Boolean",
+        "old": 122,
+        "new": 122
+      },
+      {
+        "cls": "HoldControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "old": 32,
+        "new": 32
+      },
+      {
+        "cls": "HoldControl",
+        "name": "holdNotes",
+        "type": "System.Collections.Generic.List<InLevel.NoteInformation>",
+        "old": 40,
+        "new": 40
+      },
+      {
+        "cls": "HoldControl",
+        "name": "runningHoldNotes",
+        "type": "System.Collections.Generic.List<InLevel.NoteInformation>",
+        "old": 48,
+        "new": 48
+      },
+      {
+        "cls": "HoldControl",
+        "name": "_nowTime",
+        "type": "System.Single",
+        "old": 56,
+        "new": 56
+      },
+      {
+        "cls": "HoldControl",
+        "name": "_speed",
+        "type": "System.Single",
+        "old": 60,
+        "new": 60
+      },
+      {
+        "cls": "HoldControl",
+        "name": "_holdLineLength",
+        "type": "System.Single",
+        "old": 64,
+        "new": 64
+      }
+    ],
+    "methods": [
+      {
+        "name": "LevelControl.Start",
+        "old": 4105600,
+        "start": 4105904,
+        "end": 4116560,
+        "length": 10656,
+        "runtimeFunctionEnd": 4116548,
+        "sha256": "ccee4c49750688b27ae67853122aa727bcb0205b866f1622e8b576461cc7e498",
+        "signature": "System_Void InLevel_LevelControl__Start (const MethodInfo* method);",
+        "decodedInstructionCount": [
+          2338,
+          2338
+        ],
+        "normalizedEqual": true,
+        "allBytesDecoded": true
+      },
+      {
+        "name": "NoteJudgeControl.Update",
+        "old": 4184544,
+        "start": 4184848,
+        "end": 4193264,
+        "length": 8416,
+        "runtimeFunctionEnd": 4185148,
+        "sha256": "f43df982fc7754dec04b4a1678733c3f130a6b83220a63e25af96aad0440dae7",
+        "signature": "System_Void InLevel_NoteJudgeControl__Update (const MethodInfo* method);",
+        "decodedInstructionCount": [
+          1867,
+          1867
+        ],
+        "normalizedEqual": true,
+        "allBytesDecoded": true
+      },
+      {
+        "name": "HoldControl.Update",
+        "old": 4096224,
+        "start": 4096528,
+        "end": 4100144,
+        "length": 3616,
+        "runtimeFunctionEnd": 4100136,
+        "sha256": "bd8a49bd34b58bf91e69d35a86bada25c23a46828f0289be39715ade11359f89",
+        "signature": "System_Void InLevel_HoldControl__Update (const MethodInfo* method);",
+        "decodedInstructionCount": [
+          777,
+          777
+        ],
+        "normalizedEqual": true,
+        "allBytesDecoded": true
+      },
+      {
+        "name": "ProgressControl.ChartTimeToRealTime",
+        "old": 4195328,
+        "start": 4195632,
+        "end": 4196256,
+        "length": 624,
+        "runtimeFunctionEnd": 4196245,
+        "sha256": "a7d7e81119e38e4006e825f9788a922aa88d078d0d574b14bdd45b2211721244",
+        "signature": "System_Single InLevel_ProgressControl__ChartTimeToRealTime (System_Double thisNowTime, const MethodInfo* method);",
+        "decodedInstructionCount": [
+          151,
+          151
+        ],
+        "normalizedEqual": true,
+        "allBytesDecoded": true
+      },
+      {
+        "name": "ProgressControl.RealTimeToChartTime",
+        "old": 4197504,
+        "start": 4197808,
+        "end": 4198432,
+        "length": 624,
+        "runtimeFunctionEnd": 4198425,
+        "sha256": "aa56d67b948fb4ed19e93815107172c801cdd7f16202dae3f6b8e85ce755a916",
+        "signature": "System_Single InLevel_ProgressControl__RealTimeToChartTime (System_Double thisRealTime, const MethodInfo* method);",
+        "decodedInstructionCount": [
+          148,
+          148
+        ],
+        "normalizedEqual": true,
+        "allBytesDecoded": true
+      }
+    ],
+    "constants": [
+      {
+        "name": "SortAndHold.DoubleEpsilon",
+        "rva": 24923072,
+        "normalizedBytes": "8dedb5a0f7c6b03e",
+        "candidates": [
+          24923072
+        ]
+      },
+      {
+        "name": "SortAndHold.FloatAbsMask",
+        "rva": 24923248,
+        "normalizedBytes": "ffffff7fffffff7fffffff7fffffff7f",
+        "candidates": [
+          24923248
+        ]
+      }
+    ]
+  },
+  "mappedStartChecks": [
+    {
+      "mode": "seek-start-observer-body",
+      "passed": true,
+      "fingerprint": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+      "startRva": 4105600,
+      "checks": 49,
+      "gameExecuted": false
+    },
+    {
+      "mode": "seek-start-observer-body",
+      "passed": true,
+      "fingerprint": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+      "startRva": 4105904,
+      "checks": 49,
+      "gameExecuted": false
+    }
+  ],
+  "installation": {
+    "sourceCommit": "17bd7d591204d798cf19f3fbfae395c45b206171",
+    "packageManifestSha256": "d0b44c8b09286a300f660bdfebd0b97445ca94b44ec2c64ad8fb0f5f9073a4dd",
+    "runtimeSha256": "5445c3a5cd228663388ae85a286650030ea54fe6dfe02f518f1c8a3493291201",
+    "adapterSha256": "835c02ca001836284f6b7f99d6167dfd7b7e7d4083f47f7d2ca11965d3319a28",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 6480,
+    "runId": "a30b1cee9e624b97a872f9c331317093",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "error": {
+      "code": 5,
+      "message": "UnsupportedSignature: The Hold source image differs from the pinned evidence.",
+      "capabilityId": "riz.gameplay.controls",
+      "targetId": "gameplay.controller/2/Seek",
+      "retryable": false,
+      "knownCode": 5
+    },
+    "normalExit": true
+  },
+  "nextHoldListMetadata": {
+    "imageSha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+    "methods": {
+      "Add": {
+        "rva": "0x9d7840",
+        "slot": 11,
+        "actualParameterCount": 1,
+        "flags": 486
+      },
+      "Clear": {
+        "rva": "0x980220",
+        "slot": 22,
+        "actualParameterCount": 0,
+        "flags": 486
+      }
+    }
+  },
+  "nextHoldListCode": [
+    {
+      "name": "Clear",
+      "old": "0x9800f0",
+      "new": "0x980220",
+      "length": 34,
+      "sha256": "6a2c4b70d127ba1bfb0988c205d8bb210cb4e622a967501a667a3d17d61fe951",
+      "normalizedInstructions": 10,
+      "edges": [
+        "0x980241",
+        "0xf296c0"
+      ]
+    },
+    {
+      "name": "Add",
+      "old": "0x9d7710",
+      "new": "0x9d7840",
+      "length": 97,
+      "sha256": "fd7b9667a9728163425c0d0dee6a688361690452bf47a554d6526047493cc288",
+      "normalizedInstructions": 26,
+      "edges": [
+        "0x263f60",
+        "0x264fe0",
+        "0x264ff0",
+        "0x9d7520",
+        "0x9d7872",
+        "0x9d7895",
+        "0x9d789b"
+      ]
+    },
+    {
+      "name": "AddWithResize",
+      "old": "0x9d73f0",
+      "new": "0x9d7520",
+      "length": 213,
+      "sha256": "8fa9c1edad0069d0b9d06e9a940c38255c9f6d8b938ac22a43e5aa1d2ed99126",
+      "normalizedInstructions": 57,
+      "edges": [
+        "0xb1600",
+        "0x263f60",
+        "0x264fe0",
+        "0x264ff0",
+        "0x9d756f",
+        "0x9d758f",
+        "0x9d7592",
+        "0x9d75b1",
+        "0x9d75e9",
+        "0x9d75ef"
+      ]
+    },
+    {
+      "name": "SetCapacity",
+      "old": "0xb1600",
+      "new": "0xb1600",
+      "length": 280,
+      "sha256": "14f5d965b3d0ffe2697253d8d9a1e56a564437768eaa33656ea3900e57c63588",
+      "normalizedInstructions": 73,
+      "edges": [
+        "0xb162e",
+        "0xb1664",
+        "0xb1675",
+        "0xb1695",
+        "0xb16a7",
+        "0xb16ac",
+        "0xb16bc",
+        "0xb16d1",
+        "0xb1705",
+        "0xb1712",
+        "0x263f60",
+        "0x263fe0",
+        "0x264ff0",
+        "0x2650a0",
+        "0x269b70",
+        "0xf29ea0",
+        "0xf38c10"
+      ]
+    },
+    {
+      "name": "ArrayClear",
+      "old": "0xf29590",
+      "new": "0xf296c0",
+      "length": 390,
+      "sha256": "094f18f4dff17f9c9f9b498ce55eba9a72203f432893dc055338dada38a8493a",
+      "normalizedInstructions": 98,
+      "edges": [
+        "0x264d20",
+        "0x264f90",
+        "0x264fb0",
+        "0x2944e0",
+        "0x294e40",
+        "0xe95b10",
+        "0xf15860",
+        "0xf29722",
+        "0xf2976b",
+        "0xf297b4",
+        "0xf297fd",
+        "0xf2bf60"
+      ]
+    }
+  ]
+}

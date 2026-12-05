@@ -39,6 +39,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     private readonly List<NativeMetadataMethod> _methods = new();
     private readonly List<NativeExactReadField> _fields = new();
     private readonly NativeMetadataMethod _levelStart;
+    private readonly CodeProfile _code;
     private int _checking, _faulted;
     public IntPtr ChartClass => _chart.ChartClass;
     public IntPtr ProgressClass => _chart.ProgressClass;
@@ -63,8 +64,17 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The target-state image differs from the pinned source evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _code = fingerprint switch
+            {
+                Fingerprint => OriginalCode,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedCode,
+                _ => throw new UnsupportedSignatureException("The target-state image differs from the pinned source evidence.")
+            };
+            if (_chart is IGameplayClockReadProfile clock && clock.BuildFingerprint != fingerprint)
+                throw new UnsupportedSignatureException("The chart clock and target-state code belong to different game images.");
+        }
         _chart.VerifyCurrent();
         InformationClass = Class("LevelInformation");
         NoteClass = Class("NoteInformation");
@@ -76,11 +86,11 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         var noteControl = Class("NoteControl");
         RequireClass(ChartClass, "InLevel.Chart"); RequireClass(ProgressClass, "InLevel.ProgressControl");
         CaptureFields(level, noteData, noteControl);
-        _levelStart = Bind(level, "Start", ExactHookBroker.LevelStartBodyRva);
-        Bind(JudgeClass, "Update", 0x3fd9e0);
-        Bind(HoldClass, "Update", 0x3e80e0);
-        Bind(ProgressClass, "ChartTimeToRealTime", "System.Single", 0x400400, "System.Double");
-        Bind(ProgressClass, "RealTimeToChartTime", "System.Single", 0x400c80, "System.Double");
+        _levelStart = Bind(level, "Start", _code.LevelStart);
+        Bind(JudgeClass, "Update", _code.JudgeUpdate);
+        Bind(HoldClass, "Update", _code.HoldUpdate);
+        Bind(ProgressClass, "ChartTimeToRealTime", "System.Single", _code.ChartToReal, "System.Double");
+        Bind(ProgressClass, "RealTimeToChartTime", "System.Single", _code.RealToChart, "System.Double");
         VerifyCurrent();
     }
 
@@ -177,13 +187,13 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     }
     private void Field(IntPtr cls, string name, string type, int offset)
         => _fields.Add(_api.InspectExactDeclaredReadField(cls, name, type, false, offset));
-    private NativeMetadataMethod Bind(IntPtr cls, string name, int rva)
-        => Bind(cls, name, "System.Void", rva);
-    private NativeMetadataMethod Bind(IntPtr cls, string name, string returns, int rva, params string[] parameters)
+    private NativeMetadataMethod Bind(IntPtr cls, string name, Body body)
+        => Bind(cls, name, "System.Void", body);
+    private NativeMetadataMethod Bind(IntPtr cls, string name, string returns, Body body, params string[] parameters)
     {
         var method = _api.InspectDeclaredMethod(cls, name, parameters, returns, _module);
-        if (method.Entry?.Rva != rva || method.GenericMethod || method.InflatedMethod
-            || (method.Flags & 0x10) != 0 || !Bodies.Any(body => body.Rva == rva))
+        if (method.Entry?.Rva != body.Rva || method.GenericMethod || method.InflatedMethod
+            || (method.Flags & 0x10) != 0)
             throw new UnsupportedSignatureException("Target-state method metadata/entry differs: " + name);
         _methods.Add(method);
         return method;
@@ -215,9 +225,11 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
                     || current.ImplementationFlags != expected.ImplementationFlags || current.GenericMethod || current.InflatedMethod)
                     throw new UnsupportedSignatureException("Target-state method metadata changed: " + expected.Name);
             }
-            VerifyLevelStartBody(_module, _levelStart.MethodInfo, _levelStart.DeclaringClass.Class);
-            foreach (var body in Bodies)
-                if (body != LevelStartBody) VerifyUnmodifiedBody(_module, body);
+            VerifyLevelStartBody(_module, _levelStart.MethodInfo, _levelStart.DeclaringClass.Class, _code.LevelStart);
+            VerifyUnmodifiedBody(_module, _code.JudgeUpdate);
+            VerifyUnmodifiedBody(_module, _code.HoldUpdate);
+            VerifyUnmodifiedBody(_module, _code.ChartToReal);
+            VerifyUnmodifiedBody(_module, _code.RealToChart);
             foreach (var constant in Constants)
             {
                 var expected = Convert.FromHexString(constant.HexBytes);
@@ -233,10 +245,15 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         finally { Volatile.Write(ref _checking, 0); }
     }
 
-    internal static void VerifyLevelStartBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
+    internal static void VerifyLevelStartBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass,
+        NativeFirstInstallImageProfile image)
+        => VerifyLevelStartBody(module, methodInfo, declaringClass,
+            image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedCode.LevelStart : OriginalCode.LevelStart);
+
+    private static void VerifyLevelStartBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, Body body)
     {
-        if (!ExactHookBroker.TryVerifyLevelStartOriginalBody(module, methodInfo, declaringClass))
-            VerifyUnmodifiedBody(module, LevelStartBody);
+        if (!ExactHookBroker.TryVerifyLevelStartOriginalBody(module, methodInfo, declaringClass, body.Rva))
+            VerifyUnmodifiedBody(module, body);
     }
 
     private static void VerifyUnmodifiedBody(IntPtr module, Body body)
@@ -264,16 +281,23 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     // Full next-metadata spans include each complete image runtime-function body.
     // The producer remains the wrapped clock profile's responsibility. Converter
     // metadata is rechecked here too, so a redirected MethodInfo cannot bypass it.
-    private static readonly Body LevelStartBody = new("LevelControl.Start", ExactHookBroker.LevelStartBodyRva,
-        ExactHookBroker.LevelStartBodyLength, ExactHookBroker.LevelStartBodySha256);
-    internal static IReadOnlyList<Body> Bodies { get; } = Array.AsReadOnly(new Body[]
-    {
-        LevelStartBody,
+    private sealed record CodeProfile(Body LevelStart, Body JudgeUpdate, Body HoldUpdate, Body ChartToReal, Body RealToChart);
+
+    private static readonly CodeProfile OriginalCode = new(
+        new("LevelControl.Start", ExactHookBroker.LevelStartBodyRva,
+            ExactHookBroker.LevelStartBodyLength, ExactHookBroker.LevelStartBodySha256),
         new("NoteJudgeControl.Update", 0x3fd9e0, 8416, "8d9b7cf9dc1995d2a304f8532c4bc935e3291b9af3b724d7c6449b26d9ac7e98"),
         new("HoldControl.Update", 0x3e80e0, 3616, "127370acc502e038ad3a37a9409856303698b3da8b5d3b37b2a913292b5089fe"),
         new("ProgressControl.ChartTimeToRealTime", 0x400400, 624, "0a9e0327261de3d598c27d21a77f72adfbc5e9d587644b506a198008124efef2"),
-        new("ProgressControl.RealTimeToChartTime", 0x400c80, 624, "198a612876421ca443fd64d8248f196f731b81764dcbbcd3dbc48021331b8d2c"),
-    });
+        new("ProgressControl.RealTimeToChartTime", 0x400c80, 624, "198a612876421ca443fd64d8248f196f731b81764dcbbcd3dbc48021331b8d2c"));
+
+    private static readonly CodeProfile UpdatedCode = new(
+        new("LevelControl.Start", ExactHookBroker.UpdatedLevelStartBodyRva,
+            ExactHookBroker.UpdatedLevelStartBodyLength, ExactHookBroker.UpdatedLevelStartBodySha256),
+        new("NoteJudgeControl.Update", 0x3fdb10, 8416, "f43df982fc7754dec04b4a1678733c3f130a6b83220a63e25af96aad0440dae7"),
+        new("HoldControl.Update", 0x3e8210, 3616, "bd8a49bd34b58bf91e69d35a86bada25c23a46828f0289be39715ade11359f89"),
+        new("ProgressControl.ChartTimeToRealTime", 0x400530, 624, "a7d7e81119e38e4006e825f9788a922aa88d078d0d574b14bdd45b2211721244"),
+        new("ProgressControl.RealTimeToChartTime", 0x400db0, 624, "aa56d67b948fb4ed19e93815107172c801cdd7f16202dae3f6b8e85ce755a916"));
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }
