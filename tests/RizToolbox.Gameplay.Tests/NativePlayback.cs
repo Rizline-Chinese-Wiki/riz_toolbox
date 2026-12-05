@@ -167,11 +167,6 @@ internal static class NativePlaybackChecks
     private static void NullMethodInfoProfile()
     {
         const long module = 0x180000000;
-        Check(NativePlaybackGetTimeCallProfile.MatchesPinnedProgressReturn(module, module + 0x40121d)
-            && !NativePlaybackGetTimeCallProfile.MatchesPinnedProgressReturn(module, module + 0x40121c)
-            && !NativePlaybackGetTimeCallProfile.MatchesPinnedProgressReturn(module, module + 0x401218)
-            && !NativePlaybackGetTimeCallProfile.MatchesPinnedProgressReturn(0, 0x40121d)
-            && !NativePlaybackGetTimeCallProfile.MatchesPinnedProgressReturn(long.MaxValue, 0x40121d), "Null-MI widened beyond exact fixed return.");
         var clock = Clock(); var bridge = new NativePlaybackGetTimeBridge(clock, Source);
         Check(!bridge.TryReplace(Source, 14, 0, module + 0x40121d, true, Bits(4), 100, out var raw) && raw == Bits(4),
             "Matching integer address without actual native profile authorized null MI.");

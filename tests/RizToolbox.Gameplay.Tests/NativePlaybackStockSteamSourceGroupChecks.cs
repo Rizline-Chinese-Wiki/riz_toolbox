@@ -27,8 +27,12 @@ internal static partial class NativePlaybackStockMetadataChecks
             "The isolated native foundation did not publish Ready.");
         var foundation = NativeFirstInstall.RequireReady().RequirePlaybackGroupAdoptionEvidence();
         using var metadata = new MetadataFixture(module, steam27110683: true);
-        var stock = metadata.CreateReadableRuntime().ResolvePlaybackStockTargets(module);
+        metadata.ConfigureClockMetadata(module, steam27110683: true);
+        var api = metadata.CreateReadableRuntime();
+        var stock = api.ResolvePlaybackStockTargets(module);
         var code = new NativePlaybackStockCodeProfile(module);
+        var control = new GameplayClockNativeProfile(api, metadata.ClockInformationClass);
+        var consumer = new NativePlaybackGetTimeCallProfile(control);
         var targets = PlaybackSourceGroupTargets.FromStock(stock);
         Check(targets.ImageSha256 == foundation.ImageSha256 && targets.SourceRoleCount == 22
             && targets.GetTimeBodyLength == 626 && targets.HasLowerTime && targets.HasEnginePitch
@@ -53,15 +57,47 @@ internal static partial class NativePlaybackStockMetadataChecks
         var originals = NativePlaybackStockCodeProfile.Steam27110683HookBodies
             .Select(body => (IntPtr.Add(module, body.Rva), body.Sha256, body.Length)).ToArray();
         Check(group.MatchesOriginalBodies(originals), "The group did not retain the modern complete source spans.");
-        code.AttachSourceGroup(group, stock, requireFreshSourceProtocol: true);
-        var clock = GameplayClockCodeProfile.ReadCode.Open(module);
-        clock.VerifyGetTimeOriginal(getTime, stock.GetTime.MethodInfo);
-        clock.VerifyCurrent(getTime, stock.GetTime.MethodInfo);
+        control.AttachStockSourceGroup(group, code, stock);
+        var readClock = GameplayClockCodeProfile.ReadCode.Open(module);
+        readClock.VerifyGetTimeOriginal(getTime, stock.GetTime.MethodInfo);
+        readClock.VerifyCurrent(getTime, stock.GetTime.MethodInfo);
+        var caller = consumer.ProgressUpdateReturnAddress;
+        Check(consumer.MethodInfo == stock.GetTime.MethodInfo && caller == IntPtr.Add(module, 0x40134d)
+            && consumer.AllowsNull(caller.ToInt64())
+            && !consumer.AllowsNull(IntPtr.Add(module, 0x40121d).ToInt64())
+            && !consumer.AllowsNull(IntPtr.Add(caller, -1).ToInt64())
+            && !consumer.AllowsCall(IntPtr.Add(consumer.MethodInfo, 1).ToInt64(), caller.ToInt64()),
+            "The attached consumer accepted a foreign build, adjacent address or MethodInfo.");
+        consumer.VerifyPreparedSource(getTime);
         group.VerifyCurrent(stock);
         Check(!group.ProductionAdmission && callbacks == 0
             && getTime.ReadHealth() is { Known: true, OriginalCalls: 0, InFlight: 0, AuthorityActive: false }
             && group.ReadSourceHealth() is { Entered: 0, Exited: 0, InFlight: 0 },
             "Mapping and verification must leave the game and authority callbacks untouched.");
+
+        // The binding supplies a deterministic paused baseline to the actual
+        // group publication. No stock method or game receiver is dispatched.
+        var binding = new NativePlaybackBinding("steam-27110683-group-clock", 1, 1, 1,
+            0x201, 0x202, 0x203, 0x204, 0x205, 0x206, stock.GetTime.MethodInfo.ToInt64());
+        var initial = new NativePlaybackClockState(binding, 1, NativePlaybackPhase.Paused, 100, 4, 1, 120);
+        var publication = new NativePlaybackClockPublication(getTime, initial, caller,
+            () => control.VerifyWithSourceGroup(group, code));
+        var clock = new NativePlaybackClock(binding, 100, 4, 1, 120, publication);
+        Check(publication.IsCurrent(clock.Capture()) && getTime.ReadCurrent().Authority is { Rate: 1, Revision: 1 },
+            "The registered grouped clock did not publish the paused baseline.");
+        using (var rate = clock.PreparePausedRate(binding, 2))
+        {
+            rate.Commit();
+            Check(rate.Confirm() && getTime.ReadCurrent().Authority is { Rate: 2, Revision: 2 },
+                "The attached native clock did not retain the committed rate.");
+            rate.Restore();
+            Check(rate.ConfirmRestored() && getTime.ReadCurrent().Authority is { Rate: 1, Revision: 3 },
+                "The attached native clock did not restore the original rate.");
+        }
+        publication.Withdraw("The isolated grouped clock check completed.");
+        Check(!getTime.ReadCurrent().Active && group.IsActive
+            && getTime.ReadHealth() is { Known: true, OriginalCalls: 0, InFlight: 0 },
+            "Clock withdrawal lost the physical group or called a stock method.");
         group.Dispose();
         Check(!group.IsActive && !getTime.IsActive && members.All(member => !member.IsActive)
             && callbacks == 0 && foundation.ImageRanges().Length == 64,
@@ -76,6 +112,8 @@ internal static partial class NativePlaybackStockMetadataChecks
             commitCalls = installedCalls.Item2,
             fixedGameBodies = originals.Length,
             fixedClockConsumerReadBack = true,
+            fixedClockReturnRva = caller.ToInt64() - module.ToInt64(),
+            nativeClockRevisions = new[] { 1, 2, 3 },
             foundationRanges = 64,
             groupWithdrawn = true,
             callbacks,

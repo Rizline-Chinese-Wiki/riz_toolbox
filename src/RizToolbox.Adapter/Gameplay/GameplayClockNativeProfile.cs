@@ -9,20 +9,21 @@ namespace RizToolbox.Adapter.Gameplay;
 internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile, IGameplayClockReadProfile
 {
     internal const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
-    internal const string Evidence = "Pinned GameAssembly " + Fingerprint + "; ProgressControl.Update writes progress seconds to nowRealTime/nowSyncedTime and maps nowTime through RealTimeToChartTime. Chart conversions use BPM/60 and bpmShift segments. Static consumer evidence; runtime calibration is unverified.";
     private readonly IntPtr _module;
     internal IntPtr ModuleBase => _module;
+    internal int ProgressUpdateReturnRva => _code.ProgressUpdateReturnRva;
     internal IntPtr GetTimeMethodInfo { get; }
     internal VerifiedHookTarget GetTimeHookTarget { get; }
     private readonly GameplayClockCodeProfile _code;
     internal IntPtr InformationClass { get; }
     internal IntPtr ProgressClass { get; }
     internal IntPtr ChartClass { get; }
+    internal string UnitEvidence { get; }
     IntPtr IGameplayClockReadProfile.InformationClass => InformationClass;
     IntPtr IGameplayClockReadProfile.ProgressClass => ProgressClass;
     IntPtr IGameplayClockReadProfile.ChartClass => ChartClass;
-    string IGameplayClockReadProfile.BuildFingerprint => Fingerprint;
-    string IGameplayClockReadProfile.UnitEvidence => Evidence;
+    string IGameplayClockReadProfile.BuildFingerprint => _code.ImageSha256;
+    string IGameplayClockReadProfile.UnitEvidence => UnitEvidence;
 
     IntPtr ISeekChartNativeProfile.ChartClass => ChartClass;
     IntPtr ISeekChartNativeProfile.ProgressClass => ProgressClass;
@@ -37,20 +38,22 @@ internal sealed class GameplayClockNativeProfile : ISeekChartNativeProfile, IGam
         NativePlaybackFilePreparation.PreparedFiles? preparedFiles = null)
     {
         _module = RequireMappedModule();
+        _code = GameplayClockCodeProfile.ForMetadata(_module, preparedFiles);
+        UnitEvidence = $"Pinned GameAssembly {_code.ImageSha256}. ProgressControl.Update writes progress seconds to nowRealTime/nowSyncedTime and maps nowTime through RealTimeToChartTime. Chart conversions use BPM/60 and bpmShift segments. Runtime calibration is unverified.";
         InformationClass = information;
         ProgressClass = api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl");
         ChartClass = api.Class("Assembly-CSharp.dll", "InLevel", "Chart");
         VerifyFieldLayouts(api, information, ProgressClass, ChartClass);
-        RequireMethod(api, ProgressClass, "RealTimeToChartTime", new[] { "System.Double" }, "System.Single", 0x400c80);
-        RequireMethod(api, ProgressClass, "ChartTimeToRealTime", new[] { "System.Double" }, "System.Single", 0x400400);
-        RequireMethod(api, ProgressClass, "Update", Array.Empty<string>(), "System.Void", 0x400fe0);
-        RequireMethod(api, ChartClass, "get_ChartDelay", Array.Empty<string>(), "System.Single", 0x3e5670);
+        RequireMethod(api, ProgressClass, "RealTimeToChartTime", new[] { "System.Double" }, "System.Single", _code.RealToChartRva);
+        RequireMethod(api, ProgressClass, "ChartTimeToRealTime", new[] { "System.Double" }, "System.Single", _code.ChartToRealRva);
+        RequireMethod(api, ProgressClass, "Update", Array.Empty<string>(), "System.Void", _code.UpdateRva);
+        RequireMethod(api, ChartClass, "get_ChartDelay", Array.Empty<string>(), "System.Single", _code.ChartDelayRva);
         var player = api.Class("Assembly-CSharp.dll", "Pigeon.MUGToolkit.Core", "MUGMusicPlayer");
-        GetTimeMethodInfo = RequireMethod(api, player, "GetTime", Array.Empty<string>(), "System.Single", GameplayClockCodeProfile.GetTimeRva);
-        GetTimeHookTarget = new("gameplay.music-player.GetTime", IntPtr.Add(_module, GameplayClockCodeProfile.GetTimeRva),
+        GetTimeMethodInfo = RequireMethod(api, player, "GetTime", Array.Empty<string>(), "System.Single", _code.GetTimeEntryRva);
+        GetTimeHookTarget = new("gameplay.music-player.GetTime", IntPtr.Add(_module, _code.GetTimeEntryRva),
             GetTimeMethodInfo, player, ExactHookAbi.InstanceSingleReturn0);
-        _code = new GameplayClockCodeProfile(_module, getTimeHook, GetTimeMethodInfo, preparedFiles);
-        // Code profile construction has just completed the fixed body audit.
+        if (getTimeHook is null) _code.VerifyCurrent();
+        else _code.AttachGetTimeHook(getTimeHook, GetTimeMethodInfo);
         VerifyModule();
     }
 

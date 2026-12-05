@@ -27,7 +27,8 @@ internal static partial class ClockCodeProfileChecks
             var profile = new GameplayReadClockProfile(api, information, controller);
             if (dobby is not null && helper is not null)
                 return CheckNativeSteamClockBroker(module, api, profile, dobby, helper);
-            verify = profile.VerifyCurrent;
+            var formal = new GameplayClockNativeProfile(api, information);
+            verify = () => { formal.VerifyCurrent(); profile.VerifyCurrent(); };
         }
         else
         {

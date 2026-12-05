@@ -41,12 +41,15 @@ internal static partial class ClockCodeProfileChecks
             var fingerprint = newBuild ? GameplayClockCodeProfile.Steam27110683Fingerprint : GameplayClockNativeProfile.Fingerprint;
             using var backend = new GameplayNativeBackend(api.GameplayApi, main, provider, gameAssemblyFingerprint: fingerprint);
             using var capture = backend.Capture();
+            GameplayClockNativeProfile? formal = null;
 
             if (newBuild)
             {
                 api.SetMappedClockFieldOffset("info.nowRealTime", 0xB0);
                 ExpectRaw(capture, "nowRealTime", "pinned instance layout");
                 api.SetMappedClockFieldOffset("info.nowRealTime", 0xB4);
+                formal = new GameplayClockNativeProfile(api.GameplayApi, api.GameplayApi.ObjectClass(api.GameplayInformation));
+                Ensure(formal.ProgressUpdateReturnRva == 0x40134d, "The mapped control profile selected another build's caller.");
             }
             // A recovered read must use the selected file identity even when the
             // first live check failed. No later read can reopen this fixture.
@@ -119,7 +122,7 @@ internal static partial class ClockCodeProfileChecks
 
                 Ensure(api.ClockConverterCalls == 0 && api.GameplayCommandCalls == 0
                     && api.GameplayPitchWrites == 0, "Read-only profiling acquired playback ownership or ran a writer.");
-                Reject(() => new GameplayClockNativeProfile(api.GameplayApi, api.GameplayApi.ObjectClass(api.GameplayInformation)));
+                formal!.VerifyCurrent();
             }
             Console.WriteLine($"Mapped build {build}: normal clock reads and read-only fences passed. Game code calls=0; DllMain calls=0.");
             return 0;

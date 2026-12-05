@@ -262,11 +262,11 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         }
         else
         {
-            var caller = IntPtr.Add(_group.Module, NativePlaybackGetTimeCallProfile.ProgressUpdateReturnRva);
-            if (callProfile is null || callProfile.MethodInfo.ToInt64() != _binding.GetTimeMethod || !callProfile.AllowsNull(caller.ToInt64()))
+            if (callProfile is null || callProfile.MethodInfo.ToInt64() != _binding.GetTimeMethod
+                || !callProfile.AllowsNull(callProfile.ProgressUpdateReturnAddress.ToInt64()))
                 throw new GameplayStateException(ErrorCode.NotReady, "A stock image requires the original private fixed consumer profile attached to the actual GetTime lease.");
             callProfile.VerifyOperation(_group.GetTimeLease);
-            permittedNullCaller = caller;
+            permittedNullCaller = callProfile.ProgressUpdateReturnAddress;
         }
         _callProfile = callProfile;
         // This preparation already audited the exact group. Read verifies its

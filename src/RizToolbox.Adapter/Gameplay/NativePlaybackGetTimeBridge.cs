@@ -59,20 +59,17 @@ internal sealed class NativePlaybackGetTimeBridge
 /// remains part of the rooted binding; incoming RDX stays null when passed to the original.</summary>
 internal sealed class NativePlaybackGetTimeCallProfile
 {
-    internal const int ProgressUpdateCallRva = 0x401218;
-    internal const int ProgressUpdateReturnRva = 0x40121d;
-    private readonly IntPtr _module;
     private readonly GameplayClockNativeProfile _profile;
     private readonly NativePlaybackGetTimeCallProfile _registered;
     private readonly int _thread = Environment.CurrentManagedThreadId;
     internal IntPtr MethodInfo => _profile.GetTimeMethodInfo;
+    internal IntPtr ProgressUpdateReturnAddress => IntPtr.Add(_profile.ModuleBase, _profile.ProgressUpdateReturnRva);
     internal NativePlaybackGetTimeCallProfile(GameplayClockNativeProfile profile)
     {
         // Capture before installing the GetTime return detour. At callback time the original
         // GetTime head is intentionally patched and is instead owned by the exact hook broker.
         profile.VerifyCurrent();
         _profile = profile;
-        _module = profile.ModuleBase;
         _registered = this;
     }
     internal bool AllowsNull(long callerReturnAddress)
@@ -81,7 +78,7 @@ internal sealed class NativePlaybackGetTimeCallProfile
     {
         VerifyRegistration();
         if (methodInfo != MethodInfo.ToInt64()
-            && (methodInfo != 0 || !MatchesPinnedProgressReturn(_module.ToInt64(), callerReturnAddress))) return false;
+            && (methodInfo != 0 || callerReturnAddress != ProgressUpdateReturnAddress.ToInt64())) return false;
         // First admission and the standalone return bridge retain the complete
         // consumer audit. Subsequent source reads check the attached lease below.
         _profile.VerifyCurrent();
@@ -105,7 +102,4 @@ internal sealed class NativePlaybackGetTimeCallProfile
         if (!ReferenceEquals(_registered, this) || _thread != Environment.CurrentManagedThreadId)
             throw new UnsupportedSignatureException("The fixed GetTime consumer belongs to its original registered owner thread.");
     }
-    internal static bool MatchesPinnedProgressReturn(long moduleBase, long callerReturnAddress)
-        => moduleBase > 0 && moduleBase <= long.MaxValue - ProgressUpdateReturnRva
-            && callerReturnAddress == moduleBase + ProgressUpdateReturnRva;
 }
