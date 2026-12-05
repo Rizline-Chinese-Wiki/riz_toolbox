@@ -82,8 +82,9 @@ def verify_clear_body(pe, functions, clear_rva, array_clear_rva):
 
 def verify_profile(clear_rva, previous_rva, slot, code, array_clear):
     source = PROFILE.read_text(encoding="utf-8-sig")
+    original = source.split("private static readonly CodeProfile OriginalCode", 1)[1].split("private static readonly CodeProfile UpdatedCode", 1)[0]
     pins = [(name, int(rva, 16), int(size), digest) for name, rva, size, digest in re.findall(
-        r'new\("([^"]+)", (0x[0-9a-f]+), (\d+), "([0-9a-f]{64})"\)', source)]
+        r'new\("([^"]+)", (0x[0-9a-f]+), (\d+), "([0-9a-f]{64})"\)', original)]
     require([pin for pin in pins if pin[1] == clear_rva] == [
         ("ClosedNoteList.Clear", clear_rva, len(code), sha256(code))], "Full Clear body pin differs from disk")
     require(all(pin[1] != previous_rva for pin in pins), "The rejected Clear candidate remains pinned")
@@ -93,8 +94,8 @@ def verify_profile(clear_rva, previous_rva, slot, code, array_clear):
     for binding in (
         f"private const int ClearRva = {clear_rva:#x};",
         f"private const ushort ClearSlot = {slot};",
-        'InspectListMethod("Clear", ClearRva, Array.Empty<string>(), ClearSlot)',
-        "VerifyMethod(_clear, ClearRva, ClearSlot)",
+        'InspectListMethod("Clear", _code.ClearRva, Array.Empty<string>(), ClearSlot)',
+        "VerifyMethod(_clear, _code.ClearRva, ClearSlot)",
         "InspectListMethod(expected.Name, pinnedRva, expected.ParameterTypes.ToArray(), pinnedSlot)",
         "if (entry.Rva != pinnedRva)",
         "if (pinnedSlot is ushort expectedSlot && entry.MethodInfoSlot != expectedSlot)",
