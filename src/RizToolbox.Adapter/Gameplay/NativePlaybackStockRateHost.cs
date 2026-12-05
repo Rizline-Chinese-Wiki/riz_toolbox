@@ -519,7 +519,9 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         var now = Stopwatch.GetTimestamp();
         if (now < _nextInstallProbe) return;
         _nextInstallProbe = now + Stopwatch.Frequency;
-        if (_profile.GameAssemblySha256 != GameplayClockNativeProfile.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+        var fingerprint = _profile.GameAssemblySha256;
+        if (fingerprint is not (NativeFirstInstallImageProfile.Steam25977441 or NativeFirstInstallImageProfile.Steam27110683)
+            || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Playback support requires the pinned game build and Unity version.");
         var directory = Path.GetDirectoryName(typeof(NativePlaybackStockRateHost).Assembly.Location)!;
         var getTime = Path.Combine(directory, "RizToolbox.SingleReturn.Prototype.dll");
@@ -531,13 +533,15 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
             return;
         }
         var module = GameplayClockNativeProfile.RequireMappedModule();
-        _filePreparation = new(NativePlaybackExecutableSeal.ModulePath(module), GameplayClockNativeProfile.Fingerprint, getTime, source);
+        _filePreparation = new(NativePlaybackExecutableSeal.ModulePath(module), fingerprint, getTime, source);
     }
 
     private void BeginPhysicalPreparation(NativePlaybackFilePreparation.PreparedFiles files)
     {
         _log.Log(LogLevel.Debug, "Playback installation: foundation capture entering.");
         var foundation = NativeFirstInstall.RequireReady().RequirePlaybackGroupAdoptionEvidence();
+        if (foundation.ImageSha256 != files.StockSha256 || files.StockSha256 != _profile.GameAssemblySha256)
+            throw new UnsupportedSignatureException("The playback foundation, prepared file and selected game build disagree.");
         _log.Log(LogLevel.Debug, "Playback installation: stock target capture entering.");
         var broker = new ExactHookBroker(_dobby, _main, _log);
         var retained = broker.ReadDormantPlaybackTargets(foundation.Module);

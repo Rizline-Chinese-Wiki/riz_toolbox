@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "inputReceipt": "dsp-clock-evidence.json",
+  "levelStart": {
+    "entryRva": "0x3ea6b0",
+    "bodyBytes": 10644,
+    "bodySha256": "4a15a29ce0692685406a82f8ebdb0a8038375e99e1126b430324d2b885a178bc",
+    "metadataVerifiedInIsolatedIl2Cpp": true
+  },
+  "mappedHost": {
+    "exitCode": 0,
+    "filePreparationObserved": true,
+    "runtimePreparationObserved": true,
+    "levelStartAttached": true,
+    "getTimeOriginalBytes": 626,
+    "waitingForActualRun": true,
+    "originalGetTimeCalls": 0,
+    "hostWithdrawn": true
+  },
+  "regression": {
+    "legacyStartObserverPassed": 48,
+    "runtimePassed": 401,
+    "gameplayPassed": 297,
+    "releaseSolutionErrors": 0
+  }
+}

@@ -1,11 +1,15 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using RizToolbox.Adapter;
 using RizToolbox.Adapter.Gameplay;
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
+using RizToolbox.Sdk;
 
 internal static partial class NativePlaybackStockMetadataChecks
 {
-    internal static int RunSteamSourceGroupMapped(string gameDirectory, string dobby, string getTimeHelper, string sourceHelper)
+    internal static int RunSteamSourceGroupMapped(string gameDirectory, string dobby, string getTimeHelper, string sourceHelper,
+        bool exerciseHost = false)
     {
         gameDirectory = RequireIsolatedAudioDirectory(gameDirectory);
         var gamePath = Path.Combine(gameDirectory, "GameAssembly.dll");
@@ -29,7 +33,9 @@ internal static partial class NativePlaybackStockMetadataChecks
         using var metadata = new MetadataFixture(module, steam27110683: true);
         metadata.ConfigureClockMetadata(module, steam27110683: true);
         metadata.ConfigureDspClockMetadata(module, steam27110683: true);
+        if (exerciseHost) metadata.ConfigureUpdatedLevelStart(module);
         var api = metadata.CreateReadableRuntime();
+        if (exerciseHost) return VerifySteamHost(api, foundation, dobby);
         var stock = api.ResolvePlaybackStockTargets(module);
         var code = new NativePlaybackStockCodeProfile(module);
         var control = new GameplayClockNativeProfile(api, metadata.ClockInformationClass);
@@ -128,5 +134,72 @@ internal static partial class NativePlaybackStockMetadataChecks
             productionAdmission = false
         }));
         return 0;
+    }
+
+    private static int VerifySteamHost(NativeRuntime api, NativeFirstInstall.PlaybackMembership foundation, string dobby)
+    {
+        var profile = new AdapterBuildProfile("steam-27110683", foundation.ImageSha256, "Steam build 27110683",
+            "2022.3.62f2", "gameManager", "Update", new Dictionary<string, TypeBinding>());
+        var log = new SteamHostLog();
+        using var host = new NativePlaybackStockRateHost(api, new GroupMain(), log, new GameEventState(), profile, dobby);
+        Check(host.PlaybackPreparation == GameplayPlaybackPreparationStage.Pending && host.CaptureReadClockHook() is null,
+            "The dormant host installed controls before a request.");
+        var sawFilePreparation = false;
+        var sawRuntimePreparation = false;
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        while (host.PlaybackPreparation is not (GameplayPlaybackPreparationStage.Ready or GameplayPlaybackPreparationStage.Unavailable)
+            && time.Elapsed < TimeSpan.FromMinutes(5))
+        {
+            host.PumpCompleted();
+            sawFilePreparation |= host.PlaybackPreparation == GameplayPlaybackPreparationStage.CheckingFiles;
+            sawRuntimePreparation |= host.PlaybackPreparation == GameplayPlaybackPreparationStage.PreparingRuntime;
+            Thread.Sleep(20);
+        }
+        Check(sawFilePreparation && sawRuntimePreparation && host.PlaybackPreparation == GameplayPlaybackPreparationStage.Ready
+            && host.Stage == NativePlaybackStockHostStage.WaitingForRun && log.LevelStartAttached,
+            "The stock host did not finish staged preparation and attach LevelControl.Start: " + host.Detail);
+        var hook = host.CaptureReadClockHook() ?? throw new InvalidOperationException("The prepared host did not retain GetTime.");
+        Check(hook is { OriginalBodyLength: 626, IsActive: true } && !host.FrameworkReady
+            && hook.ReadHealth() is { Known: true, OriginalCalls: 0, AuthorityActive: false }
+            && foundation.ImageRanges().Length == 64,
+            "An observed song is required before the physical group can publish a logical clock.");
+        host.Dispose();
+        NativePlaybackStockRateHost.PumpRetired();
+        Check(host.Stage == NativePlaybackStockHostStage.Withdrawn && !hook.IsActive,
+            "Closing the staged host left the playback group active.");
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            build = 27110683,
+            filePreparation = sawFilePreparation,
+            runtimePreparation = sawRuntimePreparation,
+            levelStartAttached = log.LevelStartAttached,
+            getTimeOriginalBytes = hook.OriginalBodyLength,
+            waitingForActualRun = true,
+            originalCalls = 0,
+            hostWithdrawn = true
+        }));
+        return 0;
+    }
+
+    private sealed class SteamHostLog : ILogger
+    {
+        internal bool LevelStartAttached { get; private set; }
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            LevelStartAttached |= message == "Playback LevelControl.Start observer attached.";
+            if (level >= LogLevel.Warning)
+                Console.Error.WriteLine(message + " " + exception);
+        }
+    }
+
+    private sealed partial class MetadataFixture
+    {
+        internal void ConfigureUpdatedLevelStart(IntPtr module)
+        {
+            var level = Class(_gameImage, "InLevel", "LevelControl", out _);
+            var infoType = Types.Keys.Single(type => Base.ClassOf(type) == ClockInformationClass);
+            ClockField(level, "levelInformation", infoType, 0x20);
+            Add("LevelControlStart", level, "Start", 0x3ea6b0, module);
+        }
     }
 }

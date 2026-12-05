@@ -22,8 +22,10 @@ internal sealed partial class NativePlaybackStockRateHost
             _api.RequireInstanceFieldLayout(level, "levelInformation", "InLevel.LevelInformation", 0x20);
             _api.RequireInstanceFieldLayout(information, "progressControl", "InLevel.ProgressControl", 0x28);
             _api.RequireInstanceFieldLayout(progress, "levelInformation", "InLevel.LevelInformation", 0x20);
+            var startRva = _profile.GameAssemblySha256 == NativeFirstInstallImageProfile.Steam27110683
+                ? ExactHookBroker.UpdatedLevelStartBodyRva : ExactHookBroker.LevelStartBodyRva;
             var target = _api.ResolveExactHook("local.initialization.start", module, level,
-                "Start", Array.Empty<string>(), 0x3ea580, ExactHookAbi.InstanceVoid);
+                "Start", Array.Empty<string>(), startRva, ExactHookAbi.InstanceVoid);
             _levelStartObserver = broker.ObserveLevelStart(target,
                 self => !_stopped && _api.ObjectClass(self) == level,
                 self => CaptureLevelStart(self, level, information, progress), ObserveLevelStartReturned);

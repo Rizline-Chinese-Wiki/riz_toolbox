@@ -25,6 +25,10 @@ internal static partial class ClockCodeProfileChecks
         {
             var controller = api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
             var profile = new GameplayReadClockProfile(api, information, controller);
+            var level = api.Class("Assembly-CSharp.dll", "InLevel", "LevelControl");
+            api.RequireInstanceFieldLayout(level, "levelInformation", "InLevel.LevelInformation", 0x20);
+            _ = api.ResolveExactHook("local.initialization.start", module, level, "Start", Array.Empty<string>(),
+                ExactHookBroker.UpdatedLevelStartBodyRva, ExactHookAbi.InstanceVoid);
             if (dobby is not null && helper is not null)
                 return CheckNativeSteamClockBroker(module, api, profile, dobby, helper);
             var formal = new GameplayClockNativeProfile(api, information);
