@@ -16,11 +16,13 @@ internal sealed partial class NativePlaybackLowerPitchTarget
     internal NativeRuntime.NativePlaybackStockTargets? StockIssuer => _stock;
     private readonly PinnedImageFile _wrapperFile, _lowerFile;
     private readonly NativePlaybackExecutableSeal _image;
+    private readonly StockAudioLayout? _stockAudio;
     private NativePlaybackEnginePitchPatchPair? _enginePitchPair;
     private readonly NativePlaybackExecutableSeal.RangeSeal _cache;
     private readonly List<NativePlaybackExecutableSeal.RangeSeal> _registration = new();
     private readonly NativePlaybackSourceTrampolineProof.SourceFunctionSeal _functions;
     private readonly NativePlaybackSourceTrampolineProof.SourceFunctionSeal? _registrationFunction;
+    private readonly NativePlaybackSourceTrampolineProof.SourceFunctionSeal? _stockPitchFunctions;
     internal IntPtr WrapperModule { get; }
     internal IntPtr Module { get; }
     internal IntPtr Address { get; }
@@ -43,12 +45,14 @@ internal sealed partial class NativePlaybackLowerPitchTarget
             throw new UnsupportedSignatureException("The fixed lower target requires its exact distinct, already loaded two-image issuer.");
         (WrapperModule, Module, OwnedFixture, _stock) = (wrapper, lower, fixture, stock);
         OwnedLowerTimeProfile = fixture && lowerTimeProfile;
-        WrapperImageSha256 = fixture ? lowerTimeProfile ? OwnedWrapperImageSha256 : LegacyOwnedWrapperImageSha256 : PlaybackSourceGroupTargets.StockImageSha256;
+        WrapperImageSha256 = fixture ? lowerTimeProfile ? OwnedWrapperImageSha256 : LegacyOwnedWrapperImageSha256 : stock!.ImageSha256;
+        _stockAudio = fixture ? null : StockAudioLayout.Select(WrapperImageSha256);
         ImageSha256 = fixture ? lowerTimeProfile ? OwnedLowerImageSha256 : LegacyOwnedLowerImageSha256 : UnityPlayerSha256;
         _wrapperFile = new(wrapper, WrapperImageSha256); _lowerFile = new(lower, ImageSha256);
         if (OwnedLowerTimeProfile) OwnedPlaybackFixtureProfile.RequireExports(wrapper, lower);
         Address = fixture ? NativeLibrary.GetExport(lower, "StockLowerSetPitch") : IntPtr.Add(lower, 0x1d7740);
-        CacheAddress = fixture ? NativeLibrary.GetExport(wrapper, "StockLowerPitchCache") : IntPtr.Add(wrapper, 0x1fb0650);
+        var cacheRva = fixture ? OwnedLowerTimeProfile ? OwnedPlaybackFixtureProfile.PitchCacheRva : 0x9f18u : _stockAudio!.Pitch.CacheRva;
+        CacheAddress = fixture ? NativeLibrary.GetExport(wrapper, "StockLowerPitchCache") : IntPtr.Add(wrapper, checked((int)cacheRva));
         HookTargetValidation.VerifyExecutable(Address, lower);
         if (fixture && (Address != IntPtr.Add(lower, OwnedLowerTimeProfile ? OwnedPlaybackFixtureProfile.LowerPitchRva : 0x1640)
             || NativeLibrary.GetExport(lower, "StockLowerSetPitchEnd") != IntPtr.Add(Address, BodyLength)))
@@ -67,7 +71,7 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         _cache = NativePlaybackExecutableSeal.RangeSeal.Capture(CacheAddress, IntPtr.Size, wrapper, true);
         if ((_cache.StartProtection & 0xff) is not (4 or 8))
             throw new UnsupportedSignatureException("The fixed resolver cache is not writable image data.");
-        _wrapperFile.RequireZeroFill(fixture ? OwnedLowerTimeProfile ? OwnedPlaybackFixtureProfile.PitchCacheRva : 0x9f18u : 0x1fb0650u, IntPtr.Size);
+        _wrapperFile.RequireZeroFill(cacheRva, IntPtr.Size);
         if (fixture)
         {
             Marker(wrapper, "StockLowerPitchWrapperMarker", "owned-native-engine-pitch-wrapper-v2");
@@ -82,6 +86,16 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         }
         else
         {
+            var pitch = _stockAudio!.Pitch;
+            var pitchAddress = IntPtr.Add(wrapper, checked((int)pitch.Rva));
+            if (stock!.PitchStatic.Address != pitchAddress || stock.PitchInstance.Address != pitchAddress)
+                throw new UnsupportedSignatureException("The lower pitch receipt requires both exact wrapper aliases.");
+            PinStockWrapper(_wrapperFile, pitch, NativePlaybackSourceRole.SetPitch, out var tail, out var resolverName);
+            _registration.Add(tail); _registration.Add(resolverName);
+            PinSingleRuntimeFunction(_wrapperFile, wrapper, pitch.Rva, 67, 0x1ce57a4,
+                Convert.FromHexString("011504001568020006520230"), _registration);
+            _stockPitchFunctions = new(pitchAddress, 67, 6, NativePlaybackSourceRole.SetPitch);
+
             RegistrationTables(IntPtr.Add(lower, 0x1935d10), IntPtr.Add(lower, 0x1936680), 302, 38,
                 IntPtr.Add(lower, 0x1932470));
             var registrationBody = _lowerFile.FileBytes(0xfd9440, 173);
@@ -111,8 +125,6 @@ internal sealed partial class NativePlaybackLowerPitchTarget
     internal static NativePlaybackLowerPitchTarget ResolveStock(NativeRuntime.NativePlaybackStockTargets stock)
     {
         ArgumentNullException.ThrowIfNull(stock);
-        if (stock.ImageSha256 != PlaybackSourceGroupTargets.StockImageSha256)
-            throw new UnsupportedSignatureException("This stock metadata image has no lower pitch profile.");
         stock.VerifyCurrent();
         var lower = GetModuleHandle("UnityPlayer.dll");
         if (lower == IntPtr.Zero || GetModuleHandle("GameAssembly.dll") != stock.Module)
@@ -159,7 +171,7 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         // files, cache, registration and function evidence are always fresh.
         _wrapperFile.Verify(); _lowerFile.Verify();
         _cache.VerifyMemoryIdentity();
-        _functions.Verify(); _registrationFunction?.Verify();
+        _functions.Verify(); _registrationFunction?.Verify(); _stockPitchFunctions?.Verify();
         foreach (var seal in _registration) seal.Verify();
         var before = Marshal.ReadIntPtr(CacheAddress); var after = Marshal.ReadIntPtr(CacheAddress);
         if (before != after || before != IntPtr.Zero && before != Address)
@@ -192,7 +204,7 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         // current cache, registration and function evidence required by its
         // native child; complete two-image audits stay in VerifyCurrent.
         _cache.VerifyMemoryIdentity();
-        _functions.Verify(); _registrationFunction?.Verify();
+        _functions.Verify(); _registrationFunction?.Verify(); _stockPitchFunctions?.Verify();
         foreach (var seal in _registration) seal.Verify();
         var before = Marshal.ReadIntPtr(CacheAddress); var after = Marshal.ReadIntPtr(CacheAddress);
         if (before != after || before != IntPtr.Zero && before != Address)

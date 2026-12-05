@@ -11,13 +11,10 @@ internal sealed partial class NativePlaybackLowerPitchTarget
     /// neither installs a hook nor issues a source or native-write authority.</summary>
     internal sealed class ScheduledPitchPreflight
     {
-        private const uint WrapperRva = 0x15116d0;
-        private const uint CacheRva = 0x1fb0660;
         private const uint NativePlayRva = 0x1d7ae0;
         private const uint SchedulerRva = 0xbb74c0;
         private const uint ReapplyRva = 0xbb6f20;
         private const uint EngineRva = 0xbbad20;
-        private const int WrapperLength = 96;
         private const int NativePlayLength = 305;
         private const int SchedulerLength = 2072;
         private const int ReapplyBodyLength = 196;
@@ -46,17 +43,20 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         private ScheduledPitchPreflight(EnginePitchPreflight engine)
         {
             _lower = engine.Parent;
+            var layout = _lower._stockAudio ?? throw new UnsupportedSignatureException("The scheduled pitch path requires a stock audio profile.");
+            var wrapper = layout.Scheduled;
+            var wrapperRva = wrapper.Rva;
             var game = _lower.WrapperModule;
             var unity = _lower.Module;
-            ScheduledTarget = IntPtr.Add(game, checked((int)WrapperRva));
-            PlayCache = IntPtr.Add(game, checked((int)CacheRva));
+            ScheduledTarget = IntPtr.Add(game, checked((int)wrapperRva));
+            PlayCache = IntPtr.Add(game, checked((int)wrapper.CacheRva));
             NativePlayTarget = IntPtr.Add(unity, checked((int)NativePlayRva));
             ReapplyBody = IntPtr.Add(unity, checked((int)ReapplyRva));
             EngineTarget = IntPtr.Add(unity, checked((int)EngineRva));
             ExactEngineCallReturn = IntPtr.Add(unity, 0xbb6f4e);
             var stock = _lower.StockIssuer;
-            if (_lower.WrapperImageSha256 != PlaybackSourceGroupTargets.StockImageSha256
-                || _lower.ImageSha256 != UnityPlayerSha256 || stock is null || stock.Module != game
+            if (_lower.ImageSha256 != UnityPlayerSha256 || stock is null || stock.Module != game
+                || stock.ImageSha256 != _lower.WrapperImageSha256
                 || stock.PlayScheduled.Address != ScheduledTarget
                 || engine.Module != unity || engine.Address != EngineTarget)
                 throw new UnsupportedSignatureException("The scheduled pitch path is not bound to the fixed stock source and engine owners.");
@@ -64,30 +64,15 @@ internal sealed partial class NativePlaybackLowerPitchTarget
             HookTargetValidation.VerifyExecutable(NativePlayTarget, unity);
             HookTargetValidation.VerifyExecutable(ReapplyBody, unity);
 
-            // The source group owns the first six bytes of this 96-byte
-            // wrapper after installation. Only the canonical file supplies
-            // its complete hash; our live seal starts after that prefix.
-            var wrapper = _lower._wrapperFile.CanonicalBytes(WrapperRva, WrapperLength);
-            RequireHash(wrapper, "a85d60f8b5c097c377d0b998c4ea6bd90ce2a51f0b7226b8612ffa1cc2582cef",
-                "PlayScheduled wrapper");
-            NativePlaybackSourcePrologue.ForRole(NativePlaybackSourceRole.PlayScheduled).RequirePrefix(wrapper);
-            _wrapperTail = _lower._wrapperFile.CaptureCanonical(WrapperRva + 6, WrapperLength - 6, executable: true);
+            PinStockWrapper(_lower._wrapperFile, wrapper, NativePlaybackSourceRole.PlayScheduled, out _wrapperTail, out var resolverName);
+            _fixed.Add(resolverName);
             RequireFunctions(_lower._wrapperFile, game, new[]
             {
-                new FunctionSpec(0x15116d0, 0x15116e5, 0x2382d34, 0x1ce50c8, "0106020006520230"),
-                new FunctionSpec(0x15116e5, 0x151171c, 0x2382d40, 0x1db1ae0,
-                    "2105020005680200d0165101e5165101c850ce01", 0),
-                new FunctionSpec(0x151171c, 0x1511722, 0x2382d4c, 0x1db1af4,
-                    "21000000d0165101e5165101c850ce01", 0)
+                new FunctionSpec(wrapperRva, wrapperRva + 0x15, 0x2382d34, 0x1ce50c8, "0106020006520230"),
+                new FunctionSpec(wrapperRva + 0x15, wrapperRva + 0x4c, 0x2382d40, 0x1db1ae0, layout.ScheduleSecondUnwind, 0),
+                new FunctionSpec(wrapperRva + 0x4c, wrapperRva + 0x52, 0x2382d4c, 0x1db1af4, layout.ScheduleTailUnwind, 0)
             });
             _functions.Add(new(ScheduledTarget, 82, 6, NativePlaybackSourceRole.PlayScheduled));
-            RequireRipReference(_lower._wrapperFile, 0x15116de, "488b05", CacheRva);
-            RequireRipReference(_lower._wrapperFile, 0x15116f6, "488d0d", 0x18550d0);
-            RequireCall(_lower._wrapperFile, 0x15116fd, 0x265060);
-            RequireRipReference(_lower._wrapperFile, 0x1511702, "488905", CacheRva);
-            RequireBytes(_lower._wrapperFile, 0x1511719, "48ffe0");
-            CaptureReadOnly(_lower._wrapperFile, 0x18550d0,
-                Encoding.ASCII.GetBytes("UnityEngine.AudioSource::Play(System.Double)\0"));
 
             // The lower receipt already seals the complete 302-entry tables
             // and registrar. Bind this additional index to its exact name and
@@ -144,7 +129,7 @@ internal sealed partial class NativePlaybackLowerPitchTarget
             RequireBytes(_lower._lowerFile, 0xbb6f46, "488bcb");
             RequireCall(_lower._lowerFile, 0xbb6f49, EngineRva);
 
-            _lower._wrapperFile.RequireZeroFill(CacheRva, IntPtr.Size);
+            _lower._wrapperFile.RequireZeroFill(wrapper.CacheRva, IntPtr.Size);
             _cache = NativePlaybackExecutableSeal.RangeSeal.Capture(PlayCache, IntPtr.Size, game, true);
             if ((_cache.StartProtection & 0xff) is not (4 or 8))
                 throw new UnsupportedSignatureException("The fixed PlayScheduled cache is not writable image data.");
@@ -165,9 +150,9 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         private void VerifySupportingEvidenceCore(bool auditFiles)
         {
             var stock = _lower.StockIssuer;
-            if (_lower.OwnedFixture || _lower.WrapperImageSha256 != PlaybackSourceGroupTargets.StockImageSha256
-                || _lower.ImageSha256 != UnityPlayerSha256
+            if (_lower.ImageSha256 != UnityPlayerSha256
                 || stock is null || stock.Module != _lower.WrapperModule
+                || stock.ImageSha256 != _lower.WrapperImageSha256
                 || stock.PlayScheduled.Address != ScheduledTarget
                 || EngineTarget != IntPtr.Add(_lower.Module, checked((int)EngineRva)))
                 throw new UnsupportedSignatureException("The scheduled pitch support lost its exact stock two-image identity.");
@@ -230,15 +215,6 @@ internal sealed partial class NativePlaybackLowerPitchTarget
             var expected = Convert.FromHexString(hex);
             if (!file.CanonicalBytes(rva, expected.Length).AsSpan().SequenceEqual(expected))
                 throw new UnsupportedSignatureException("A fixed scheduled pitch instruction changed.");
-        }
-
-        private static void RequireRipReference(PinnedImageFile file, uint site, string opcode, uint target)
-        {
-            var prefix = Convert.FromHexString(opcode);
-            var bytes = file.CanonicalBytes(site, prefix.Length + 4);
-            if (!bytes.AsSpan(0, prefix.Length).SequenceEqual(prefix)
-                || checked((long)site + bytes.Length + BitConverter.ToInt32(bytes, prefix.Length)) != target)
-                throw new UnsupportedSignatureException("A fixed PlayScheduled RIP-relative resolver reference changed.");
         }
 
         private static void RequireCall(PinnedImageFile file, uint site, uint target)

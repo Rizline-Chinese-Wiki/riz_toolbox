@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "unityPlayerSha256": "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1",
+  "modernInput": "Isolated real IL2CPP declarations and exact GameAssembly and UnityPlayer images",
+  "legacyInput": "Isolated exact mapped GameAssembly and UnityPlayer images with fixture declarations",
+  "runtimeProfiles": [
+    { "wrapper": "SetPitch", "entryRva": "0x15118f0", "cacheRva": "0x1fb0690", "nativeRva": "0x1d7740", "registrationIndex": 38 },
+    { "wrapper": "PlayScheduled", "entryRva": "0x1511800", "cacheRva": "0x1fb06a0", "nativeRva": "0x1d7ae0", "registrationIndex": 40 },
+    { "wrapper": "set_time", "entryRva": "0x1511d30", "cacheRva": "0x1fb06c8", "nativeRva": "0x1d9210", "registrationIndex": 50 }
+  ],
+  "scheduledPreflight": {
+    "scheduledEngineReapplyReturnRva": "0xbb6f4e",
+    "engineSetPitchRva": "0xbbad20",
+    "wrapperRuntimeFunctionsVerified": 3
+  },
+  "resultPerBuild": {
+    "zeroCachesAccepted": 3,
+    "exactNativeTargetsAccepted": 3,
+    "wrongCacheTargetsRejected": 3,
+    "changedWrapperSuffixesRejected": 3,
+    "realResolverInvoked": false
+  },
+  "regression": {
+    "clockProfileReadinessPassed": 14,
+    "gameplayChecksPassed": 297,
+    "gameplayChecksTotal": 297
+  },
+  "stockMethodsCalled": false,
+  "gameLaunched": false,
+  "productionPlaybackGroupAdmitted": false,
+  "dspScheduleObserved": false
+}
