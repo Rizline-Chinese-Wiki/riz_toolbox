@@ -23,7 +23,8 @@ internal sealed partial class NativePlaybackStockRateHost
                 HookTargetValidation.VerifyExecutable(call, group.Module);
                 HookTargetValidation.VerifyReadable(call, 5);
                 var bytes = NativePlaybackExecutableSeal.RangeSeal.Read(call, 5);
-                if (!IsStockRepauseCall(callerRva, _stock.ProgressPlay.Address.ToInt64() - group.Module.ToInt64(), bytes)) trigger = null;
+                var progressPlayRva = _stock.ProgressPlay.Address.ToInt64() - group.Module.ToInt64();
+                if (!IsStockRepauseCall(_stock.ImageSha256, callerRva, progressPlayRva, bytes)) trigger = null;
             }
             catch (UnsupportedSignatureException) { trigger = null; }
         }
@@ -40,7 +41,11 @@ internal sealed partial class NativePlaybackStockRateHost
         _ => null
     };
 
-    internal static bool IsStockRepauseCall(long returnRva, long progressPlayRva, ReadOnlySpan<byte> bytes)
-        => progressPlayRva == 0x400700 && bytes.Length == 5 && bytes[0] == 0xe8
+    internal static bool IsStockRepauseCall(string fingerprint, long returnRva, long progressPlayRva, ReadOnlySpan<byte> bytes)
+    {
+        var expectedRva = PlaybackStockOccurrenceSites.ProgressPlayRvaForImage(fingerprint);
+        return expectedRva != 0 && progressPlayRva == expectedRva && ClassifyStockRepauseCaller(returnRva) is not null
+            && bytes.Length == 5 && bytes[0] == 0xe8
             && returnRva + BinaryPrimitives.ReadInt32LittleEndian(bytes[1..]) == progressPlayRva;
+    }
 }

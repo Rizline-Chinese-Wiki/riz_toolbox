@@ -54,14 +54,16 @@ internal static class PlaybackStockOccurrenceSites
         throw new UnsupportedSignatureException("The pinned Steam 27110683 image has no such parent and leaf call.");
     }
 
+    internal static int ProgressPlayRvaForImage(string fingerprint) => fingerprint switch
+    {
+        NativeFirstInstallImageProfile.Steam25977441 => 0x400700,
+        NativeFirstInstallImageProfile.Steam27110683 => 0x400830,
+        _ => 0
+    };
+
     internal static bool IsResumeCountdownCaller(IntPtr module, string fingerprint, IntPtr caller, IntPtr target)
     {
-        var playRva = fingerprint switch
-        {
-            NativeFirstInstallImageProfile.Steam25977441 => 0x400700,
-            NativeFirstInstallImageProfile.Steam27110683 => 0x400830,
-            _ => 0
-        };
+        var playRva = ProgressPlayRvaForImage(fingerprint);
         return playRva != 0 && target == IntPtr.Add(module, playRva)
             && caller == IntPtr.Add(module, PauseUiResumeReturnRva) && Calls(caller, target);
     }
