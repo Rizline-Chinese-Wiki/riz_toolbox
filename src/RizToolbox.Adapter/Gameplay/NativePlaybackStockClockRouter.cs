@@ -1,3 +1,4 @@
+using RizToolbox.Core.Diagnostics;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -273,7 +274,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         // receipt and graph on both sides of the actual native sample.
         var receipt = ObserveCurrent();
         var sample = receipt.Read().Sample;
-        if (!receipt.PhysicalExited || !IsPausedClockBaseline(receipt, sample))
+        if (!receipt.ReadOperationPhysicalExit() || !IsPausedClockBaseline(receipt, sample))
             throw new GameplayStateException(ErrorCode.NotReady, "Clock admission requires an actual physically completed ready Pause and independent rooted readback.");
         var initial = new NativePlaybackClockState(_binding, _admitted?.AdmittedRevision ?? 1, NativePlaybackPhase.Paused,
             sample.DspSeconds, sample.AudioPositionSeconds, sample.Pitch, sample.ClipLengthSeconds);
@@ -383,7 +384,7 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             => (_owner, _baseline, _initial) = (owner, baseline, initial);
         internal static Session Issue(NativePlaybackStockClockRouter owner, NativePlaybackStockRootedSource.ReadbackReceipt baseline, NativePlaybackClockState initial)
         {
-            if (owner._session is not null || !ReferenceEquals(owner.Current(), baseline))
+            if (owner._session is not null || !ReferenceEquals(owner.ObserveCurrent(), baseline))
                 throw new GameplayStateException(ErrorCode.Conflict, "Only the actual route can issue its first current source session.");
             return new(owner, baseline, initial);
         }
@@ -397,7 +398,8 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
         {
             _owner.Open(); Registered();
             if (_publication is not null) throw new InvalidOperationException("The initial publication may be constructed only once.");
-            _baseline.VerifyCurrent();
+            // Fresh preparation takes its own exact Pause read immediately before it registers the native ticket.
+            if (_owner._freshAdoption is null) _baseline.VerifyCurrent();
             _publication = _owner._freshAdoption is { } fresh
                 ? NativePlaybackClockPublication.PrepareFresh(hook, _initial, caller, verifySource, this, fresh, _baseline,
                     group: _owner._group, verifyOperationSource: _owner.VerifyOperationSource)
@@ -469,9 +471,12 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             }
             else
             {
-                var (sample, startDsp) = receipt.ReadScheduledBaseline();
-                Clock.ObserveScheduled(_initial.Binding, sample.DspSeconds, startDsp,
+                var (sample, startDsp, argumentBits) = receipt.ReadScheduledBaseline();
+                var clock = Clock;
+                clock.ObserveScheduled(_initial.Binding, sample.DspSeconds, startDsp,
                     sample.AudioPositionSeconds, sample.Pitch);
+                _owner._scheduleLog?.TryLog(LogLevel.Debug, FormattableString.Invariant(
+                    $"Playback stock schedule: run={_initial.Binding.RunId} sourceEpoch={_initial.Binding.SourceGeneration} role={receipt.Role} root={receipt.RootSequence} revision={clock.Capture().Revision} argumentBits=0x{argumentBits:x16} startDsp={startDsp:R} readDsp={sample.DspSeconds:R} media={sample.AudioPositionSeconds:R} pitch={sample.Pitch:R}"));
             }
         }
         internal void Withdraw(string reason)

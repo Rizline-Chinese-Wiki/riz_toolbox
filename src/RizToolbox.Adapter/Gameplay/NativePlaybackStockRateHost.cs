@@ -265,6 +265,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     && readyRoute.MaintainsReadySession(readySession, readyObserved)) return;
             }
             var started = Stopwatch.GetTimestamp();
+            var firstPauseAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
             var preparingFreshSource = _route is null;
             if (preparingFreshSource)
             {
@@ -293,7 +294,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                 var issued = _capture.TryIssue(timing);
                 var issueFinished = Stopwatch.GetTimestamp();
                 if (issued)
-                    _route = NativePlaybackStockClockRouter.AdoptFresh(_api, _capture, _run, _group, timing);
+                    _route = NativePlaybackStockClockRouter.AdoptFresh(_api, _capture, _run, _group, timing, _log);
                 ReportSourceTiming(issued ? "adopt" : "waiting", started, sourceChecked, clockChecked, drained, issueFinished, timing);
                 if (!issued) return;
             }
@@ -346,7 +347,7 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
                     _nextProgressPump = 0;
                     SetStage(NativePlaybackStockHostStage.PreparingClock, "Preparing the paused song's playback clock.");
                     _transitionError = new(ErrorCode.NotReady, Detail);
-                    ReportFirstPauseTiming("prepare", started);
+                    ReportFirstPauseTiming("prepare", started, firstPauseAudits);
                     return;
                 }
                 PublishFormalRateHost(_route, _session);
@@ -431,8 +432,9 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         void RunStep(string phase, Action work)
         {
             var started = Stopwatch.GetTimestamp();
+            var audits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
             try { work(); }
-            finally { ReportFirstPauseTiming(phase, started); }
+            finally { ReportFirstPauseTiming(phase, started, audits); }
         }
     }
 
@@ -483,12 +485,13 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         _log.TryLog(LogLevel.Info, $"Playback startup V5 {phase}: {publication}.");
     }
 
-    private void ReportFirstPauseTiming(string phase, long started)
+    private void ReportFirstPauseTiming(string phase, long started, long startedAudits)
     {
         var elapsed = (Stopwatch.GetTimestamp() - started) * 1000d / Stopwatch.Frequency;
         if (elapsed < 100) return;
+        var audits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - startedAudits;
         _log.TryLog(LogLevel.Warning, FormattableString.Invariant(
-            $"Playback first Pause {phase}: elapsedMs={elapsed:F1}."));
+            $"Playback first Pause {phase}: elapsedMs={elapsed:F1} fullImageAudits={audits}."));
     }
 
     private void PreparePhysical()

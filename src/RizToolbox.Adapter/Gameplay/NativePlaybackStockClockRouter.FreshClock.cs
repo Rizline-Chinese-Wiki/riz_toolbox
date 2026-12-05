@@ -8,11 +8,10 @@ internal sealed partial class NativePlaybackStockClockRouter
     internal void VerifyFreshClockCandidate(Session session, NativePlaybackFreshSourceCapture.Adoption adoption,
         NativePlaybackStockRootedSource.ReadbackReceipt baseline, NativePlaybackGetTimeHookLease hook)
     {
-        Open();
+        session.Registered();
         if (!ReferenceEquals(_freshAdoption, adoption) || !ReferenceEquals(_session, session)
-            || !ReferenceEquals(_group!.GetTimeLease, hook) || !ReferenceEquals(Current(), baseline))
+            || !ReferenceEquals(_group!.GetTimeLease, hook) || !ReferenceEquals(ObserveCurrent(), baseline))
             throw new GameplayStateException(ErrorCode.TargetExpired, "Only the registered adopted source session may prepare its original Fresh Clock.");
-        adoption.VerifyRouter(this);
     }
 
     internal sealed partial class Session
