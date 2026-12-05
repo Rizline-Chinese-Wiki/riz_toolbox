@@ -7,11 +7,13 @@ internal sealed class NativeFirstInstallImageProfile
 {
     internal const string Steam25977441 = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     internal const string Steam27110683 = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
-    internal static readonly NativeFirstInstallImageProfile Original = new(0);
-    private static readonly NativeFirstInstallImageProfile Updated = new(0x130);
+    internal static readonly NativeFirstInstallImageProfile Original = new(Steam25977441, 0);
+    private static readonly NativeFirstInstallImageProfile Updated = new(Steam27110683, 0x130);
 
-    private NativeFirstInstallImageProfile(int displacement) => Displacement = displacement;
+    private NativeFirstInstallImageProfile(string imageSha256, int displacement)
+        => (ImageSha256, Displacement) = (imageSha256, displacement);
 
+    internal string ImageSha256 { get; }
     internal int Displacement { get; }
     internal int UnityUnwindRva => 0x1db3fb4;
     internal int UnityRva => 0x15642e0 + Displacement;

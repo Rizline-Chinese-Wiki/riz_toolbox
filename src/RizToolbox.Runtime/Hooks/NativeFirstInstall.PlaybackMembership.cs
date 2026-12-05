@@ -57,8 +57,6 @@ internal sealed partial class NativeFirstInstall
         {
             if (!ReferenceEquals(_owner, this))
                 throw new UnsupportedSignatureException("Foundation adoption requires the actual private loaded FirstInstall producer.");
-            if (!ReferenceEquals(_imageProfile, NativeFirstInstallImageProfile.Original))
-                throw new UnsupportedSignatureException("The advanced playback foundation has no profile for this game build.");
             VerifyReady();
             _playbackMembership ??= PlaybackMembership.Create(this);
             _playbackMembership.VerifyCurrent(); return _playbackMembership;
@@ -74,7 +72,7 @@ internal sealed partial class NativeFirstInstall
         private int _unknown;
         internal IntPtr Module => _producer.Module;
         internal ulong Epoch => _identity.Epoch;
-        internal string ImageSha256 => GameFingerprint;
+        internal string ImageSha256 => _producer._imageProfile.ImageSha256;
 
         private PlaybackMembership(NativeFirstInstall producer, ReadPlaybackAttestation get, ReadPlaybackSnapshot read)
         {
@@ -104,7 +102,7 @@ internal sealed partial class NativeFirstInstall
                 throw new UnsupportedSignatureException("FirstInstall has no complete private 28-original/64-write pre-Prepare playback credentials.");
             var sha = new byte[32]; BitConverter.GetBytes(info.FileSha0).CopyTo(sha, 0); BitConverter.GetBytes(info.FileSha1).CopyTo(sha, 8);
             BitConverter.GetBytes(info.FileSha2).CopyTo(sha, 16); BitConverter.GetBytes(info.FileSha3).CopyTo(sha, 24);
-            if (!Convert.ToHexString(sha).Equals(GameFingerprint, StringComparison.OrdinalIgnoreCase))
+            if (!Convert.ToHexString(sha).Equals(ImageSha256, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("The native private FirstInstall file pin belongs to another image.");
             return info;
         }
