@@ -178,3 +178,9 @@ python scripts/diagnostics/inspect_tween_span_port.py --old-assembly "$old/GameA
 变速准备由事务中的音频参与者核对暂停基线。私有音高写入者在完整读取暂停状态后进入原生写入，继续验证同一局、同一音源和连续写入回执。受控原生夹具的单次变速由 837 次时钟校验降至 749 次，音高仍只写入一次。15 个原生场景的 850 项检查通过，覆盖同值或往返的外部写入、读回失败恢复和授权撤销。Game、Runtime、Gameplay 共 791 项检查通过。
 
 Steam 27110683 的隔离副本同一局通过《Pastel Lines》EASY 首帧、开局、暂停、0.75 倍速、恢复和结算。恢复起点来自原生 PlayScheduled，两个同修订的实际媒体位置均与该时刻和倍率吻合。变速准备 2.69 秒、提交 3.09 秒、确认 0.78 秒，最长宿主更新间隔 6.66 秒。相比前一轮 6.22 秒，本轮未观测到实机长帧改善。标题最后的入口提交及启用校验占同一帧 3.89 秒。计时来自 Developer 探针。 [夹具对照及同局实测](rate-validation-boundaries.json)
+
+## Seek 目标状态配置
+
+Steam 27110683 的目标配置沿用 74 个对照一致的 IL2CPP 字段与两处常量。五段原函数完整解码，去除分支和 RIP 相对位移后指令形状与旧版一致。正式读取按映像选择当前 RVA 与完整正文摘要。LevelControl.Start 已挂接时，经同一 broker 验证实际入口、跳板和重构的原函数。
+
+两版各通过 49 项独立映像检查。实机同一局的 20 游戏秒请求经过目标状态配置，停在 Hold 的旧版指纹。新版封闭 `List<InLevel.NoteInformation>` 的 Clear 和 Add 已用实际 IL2CPP 元数据定位，五段关联正文已有离线对照。 [配置、测试与实机回执](seek-target-profile.json)
