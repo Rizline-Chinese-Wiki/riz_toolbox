@@ -9,6 +9,9 @@ internal sealed partial class ExactHookBroker
 {
     internal const int LevelStartBodyRva = 0x3ea580, LevelStartBodyLength = 10656;
     internal const string LevelStartBodySha256 = "5d707459325a512d56a5fbca0f9ca20f5755ee253b9dc75945b903ec5508bc80";
+    internal const int UpdatedLevelStartBodyRva = 0x3ea6b0;
+    private const int UpdatedLevelStartBodyLength = 10644;
+    private const string UpdatedLevelStartBodySha256 = "4a15a29ce0692685406a82f8ebdb0a8038375e99e1126b430324d2b885a178bc";
 
     // No callback authority is issued. An installed Start may supply its exact
     // captured original bytes only after verifying the permanent broker owner.
@@ -41,6 +44,7 @@ internal sealed partial class ExactHookBroker
         private static readonly Site Start = new(LevelStartBodyRva, "Start", 0, ExactHookAbi.InstanceVoid,
             new byte[] { 0x48, 0x8b, 0xc4, 0x48, 0x89, 0x48, 0x08 },
             "91b194a3295a8d13f96239afe34184f4029962dae2e7973ed3a527ef8ccf42be");
+        private static readonly Site UpdatedStart = Start with { Rva = UpdatedLevelStartBodyRva };
         private static readonly Site Getter = new(0x3bedf0, "GetInsideLevelParams", 1, ExactHookAbi.LocalInitializationReference1,
             new byte[] { 0x40, 0x53, 0x57, 0x48, 0x83, 0xec, 0x78 },
             "999644175601ad558a75caf9ef921cde73032f75a8d06eb1ea4f966699589c75");
@@ -92,16 +96,26 @@ internal sealed partial class ExactHookBroker
         private static (Site Site, IntPtr Module, NativePlaybackExecutableSeal.RangeSeal Before) CaptureSource(
             VerifiedHookTarget target, NativeInitializationKind kind)
         {
+            var module = ReferenceCodeIdentity.Allocation(target.Address);
             var site = kind switch
             {
+                NativeInitializationKind.Start when target.Address == IntPtr.Add(module, UpdatedLevelStartBodyRva) => UpdatedStart,
                 NativeInitializationKind.Start => Start,
                 NativeInitializationKind.Getter => Getter,
                 _ => throw new UnsupportedSignatureException("Unknown typed LOCAL initialization source.")
             };
-            var module = ReferenceCodeIdentity.Allocation(target.Address);
             if (target.Address != IntPtr.Add(module, site.Rva) || target.Abi != site.Abi
                 || target.DeclaringClass == IntPtr.Zero || (target.ReturnClass == IntPtr.Zero) != (kind == NativeInitializationKind.Start))
                 throw new UnsupportedSignatureException("The native LOCAL " + site.Name + " source is at a different fixed RVA or ABI.");
+            if (site == UpdatedStart)
+            {
+                using var file = File.OpenRead(NativePlaybackExecutableSeal.ModulePath(module));
+                using var sha = SHA256.Create();
+                var full = NativePlaybackExecutableSeal.RangeSeal.Capture(target.Address, UpdatedLevelStartBodyLength, module, true, true);
+                if (!Convert.ToHexString(sha.ComputeHash(file)).Equals(NativeFirstInstallImageProfile.Steam27110683, StringComparison.OrdinalIgnoreCase)
+                    || !Convert.ToHexString(SHA256.HashData(full.Bytes)).Equals(UpdatedLevelStartBodySha256, StringComparison.OrdinalIgnoreCase))
+                    throw new UnsupportedSignatureException("The updated stock LevelControl.Start differs from its exact file or complete original body.");
+            }
             var before = NativePlaybackExecutableSeal.RangeSeal.Capture(target.Address, PreimageLength, module, true, true);
             if (!Convert.ToHexString(SHA256.HashData(before.Bytes)).Equals(site.PreimageSha256, StringComparison.OrdinalIgnoreCase)
                 || !before.Bytes.AsSpan(0, site.Prefix.Length).SequenceEqual(site.Prefix))

@@ -81,6 +81,14 @@ Steam 更新当晚加载旧包的游戏进程没有当前宿主记录。新版�
 
 新版使用真实 IL2CPP 声明和确切双映像验证。旧版使用受控声明和确切双映像。两版均拒绝错误缓存、改写的包装或 Unity 跳板和改写的注册槽。23 入口联合测试还检查了其他 IL2CPP Runtime 和组撤销后的读取拒绝。独立测试未调用 Unity 的 DSP getter 或执行实际 PlayScheduled 调度。[测试结果](dsp-clock-evidence.json)
 
+### 官方播放宿主准备
+
+Controls 首次请求发起文件校验和分步安装。新版安装以加载的 GameAssembly 指纹为准，并核对发行配置、文件和 FirstInstall 回执。官方换曲观测使用新版 `LevelControl.Start` 的实际入口 `0x3ea6b0`，安装前检查该文件和 10,644 字节的完整函数原文。
+
+在隔离映射测试中，宿主经过文件检查和运行时准备，装上 Start 观察器，进入等待实际开局的状态。GetTime 原函数可验证，测试关闭宿主后整组授权撤销。这个入口使用测试元数据，实际声明另由独立 IL2CPP 进程核对。实际歌曲和音频调度需要实机复核。[测试结果](official-host-evidence.json)
+
+运行 `RizToolbox.Gameplay.Tests.dll --mapped-steam-playback-host-checks <isolated-game-dir> <dobby.dll> <single-return.dll> <playback-source.dll>` 可复核。在测试程序旁放置对应构建的 `RizToolbox.JudgeContext.dll` 和两份播放组件。
+
 ### 版本与发行包
 
 将变量设为两个版本的正版游戏目录、各自导出的 IL2CPP 文件目录及一个独立的结果目录。操作入口检查会在自己的进程中初始化新版 IL2CPP，读取闭合泛型的元数据。其余命令只读取磁盘文件。
