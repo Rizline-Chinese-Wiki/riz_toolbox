@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "candidateProductionSourceCommit": "04bb3efd",
+  "candidatePackageManifestSha256": "50d0037200e5388b7e3a5a1ce8e1d0cad4aa3d90a98d5feac52e3e8cbaf50713",
+  "candidatePreviewArchiveSha256": "54d2a1fd2b1366e63bf110691bac7e05aecfe4a5ab53ca360b53beab3024fe61",
+  "candidateInstalledFilesVerified": 21,
+  "candidateBasicPluginOfflineChecksPassed": 16,
+  "metricNotes": {
+    "source": "Host Update arrival intervals and plugin callbacks. No Windows display presentation measurement.",
+    "percentiles": "Most recent retained samples per series, up to 2048.",
+    "maximum": "From this process startup through the observation.",
+    "controlsTested": "Navigation into the official song and passive result. Gameplay F8 was exercised in the offline plugin fixture."
+  },
+  "runs": [
+    {
+      "configuration": "Previous Basic with three plugins",
+      "rendering": "Visible",
+      "processId": 46736,
+      "runId": "948f410a00864f2ab64de9a8559ffcbe",
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "firstHostTickSequence": 1,
+      "resultScene": "LevelOver",
+      "inSongSampleAtSecondsAfterRunStart": 60.933,
+      "inSongHostTickSequence": 4216,
+      "numberOfPlayingObservations": 29,
+      "series": [
+        {
+          "Owner": "basic.quick-panel",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 4216,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0007,
+          "P95Milliseconds": 0.0012,
+          "P99Milliseconds": 0.0212,
+          "MaximumMilliseconds": 552.7897,
+          "TotalAllocatedBytes": 5932248
+        },
+        {
+          "Owner": "basic.song-scores",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 3995,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0007,
+          "P95Milliseconds": 0.0013,
+          "P99Milliseconds": 0.0526,
+          "MaximumMilliseconds": 59.0689,
+          "TotalAllocatedBytes": 21577744
+        },
+        {
+          "Owner": "host",
+          "Operation": "managed-update",
+          "TotalSamples": 4216,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.5772,
+          "P95Milliseconds": 4.5601,
+          "P99Milliseconds": 13.4837,
+          "MaximumMilliseconds": 569.5489,
+          "TotalAllocatedBytes": 934863504
+        },
+        {
+          "Owner": "host",
+          "Operation": "update-arrival-interval",
+          "TotalSamples": 4216,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 16.6632,
+          "P95Milliseconds": 17.0262,
+          "P99Milliseconds": 17.5617,
+          "MaximumMilliseconds": 576.2929,
+          "TotalAllocatedBytes": 0
+        },
+        {
+          "Owner": "host-phase",
+          "Operation": "adapter-tick",
+          "TotalSamples": 4217,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0348,
+          "P95Milliseconds": 2.4393,
+          "P99Milliseconds": 11.3915,
+          "MaximumMilliseconds": 300.1547,
+          "TotalAllocatedBytes": 322275528
+        }
+      ]
+    },
+    {
+      "configuration": "Previous Basic with Quick Panel disabled",
+      "rendering": "Visible",
+      "processId": 45924,
+      "runId": "ec736bfc49884fa6aa58adecafee7a7c",
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "firstHostTickSequence": 1,
+      "resultScene": "LevelOver",
+      "inSongSampleAtSecondsAfterRunStart": 60.922,
+      "inSongHostTickSequence": 4221,
+      "numberOfPlayingObservations": 29,
+      "series": [
+        {
+          "Owner": "basic.song-scores",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 3984,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0009,
+          "P95Milliseconds": 0.0014,
+          "P99Milliseconds": 0.0534,
+          "MaximumMilliseconds": 577.5161,
+          "TotalAllocatedBytes": 22304808
+        },
+        {
+          "Owner": "host",
+          "Operation": "managed-update",
+          "TotalSamples": 4221,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.3911,
+          "P95Milliseconds": 4.0123,
+          "P99Milliseconds": 13.7394,
+          "MaximumMilliseconds": 578.072,
+          "TotalAllocatedBytes": 672326296
+        },
+        {
+          "Owner": "host",
+          "Operation": "update-arrival-interval",
+          "TotalSamples": 4221,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 16.6668,
+          "P95Milliseconds": 17.1365,
+          "P99Milliseconds": 17.7644,
+          "MaximumMilliseconds": 583.9898,
+          "TotalAllocatedBytes": 0
+        },
+        {
+          "Owner": "host-phase",
+          "Operation": "adapter-tick",
+          "TotalSamples": 4222,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0319,
+          "P95Milliseconds": 2.2894,
+          "P99Milliseconds": 11.4864,
+          "MaximumMilliseconds": 299.7734,
+          "TotalAllocatedBytes": 315792832
+        }
+      ]
+    },
+    {
+      "configuration": "Candidate Basic with three plugins",
+      "rendering": "Hidden",
+      "processId": 33688,
+      "runId": "ccfa7155a332417c9e46e66d2f7f610f",
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "firstHostTickSequence": 1,
+      "resultScene": "LevelOver",
+      "inSongSampleAtSecondsAfterRunStart": 60.666,
+      "inSongHostTickSequence": 72622,
+      "numberOfPlayingObservations": 58,
+      "series": [
+        {
+          "Owner": "basic.quick-panel",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 72622,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0004,
+          "P95Milliseconds": 0.0005,
+          "P99Milliseconds": 0.0007,
+          "MaximumMilliseconds": 545.0832,
+          "TotalAllocatedBytes": 4522648
+        },
+        {
+          "Owner": "basic.song-scores",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 68339,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0004,
+          "P95Milliseconds": 0.0004,
+          "P99Milliseconds": 0.0007,
+          "MaximumMilliseconds": 66.938,
+          "TotalAllocatedBytes": 14100032
+        },
+        {
+          "Owner": "host",
+          "Operation": "managed-update",
+          "TotalSamples": 72622,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.1039,
+          "P95Milliseconds": 0.1532,
+          "P99Milliseconds": 1.8885,
+          "MaximumMilliseconds": 560.7421,
+          "TotalAllocatedBytes": 2689704560
+        },
+        {
+          "Owner": "host",
+          "Operation": "update-arrival-interval",
+          "TotalSamples": 72622,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.8819,
+          "P95Milliseconds": 1.1713,
+          "P99Milliseconds": 2.7297,
+          "MaximumMilliseconds": 568.2331,
+          "TotalAllocatedBytes": 0
+        },
+        {
+          "Owner": "host-phase",
+          "Operation": "adapter-tick",
+          "TotalSamples": 72623,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.019,
+          "P95Milliseconds": 0.0279,
+          "P99Milliseconds": 0.0607,
+          "MaximumMilliseconds": 295.1535,
+          "TotalAllocatedBytes": 695333752
+        }
+      ],
+      "originAcceptedForSameRun": true,
+      "songAndScoreSnapshotsByScene": [
+        "MainMenu",
+        "LevelList",
+        "LevelOver"
+      ],
+      "secondsUntilPollingObservedFirstHostTick": 48.297
+    },
+    {
+      "configuration": "Candidate Basic with three plugins",
+      "rendering": "Visible",
+      "processId": 32132,
+      "runId": "101ca437eb6d4aba8f01845ef6a409ca",
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "firstHostTickSequence": 1,
+      "resultScene": "LevelOver",
+      "inSongSampleAtSecondsAfterRunStart": 60.956,
+      "inSongHostTickSequence": 4215,
+      "numberOfPlayingObservations": 58,
+      "series": [
+        {
+          "Owner": "basic.quick-panel",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 4215,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0007,
+          "P95Milliseconds": 0.0012,
+          "P99Milliseconds": 0.0054,
+          "MaximumMilliseconds": 579.0176,
+          "TotalAllocatedBytes": 4521488
+        },
+        {
+          "Owner": "basic.song-scores",
+          "Operation": "event:RizToolbox.Sdk.FrameUpdate",
+          "TotalSamples": 3997,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0008,
+          "P95Milliseconds": 0.0013,
+          "P99Milliseconds": 0.0165,
+          "MaximumMilliseconds": 72.9537,
+          "TotalAllocatedBytes": 14099208
+        },
+        {
+          "Owner": "host",
+          "Operation": "managed-update",
+          "TotalSamples": 4215,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.1513,
+          "P95Milliseconds": 3.6265,
+          "P99Milliseconds": 13.762,
+          "MaximumMilliseconds": 597.278,
+          "TotalAllocatedBytes": 490194704
+        },
+        {
+          "Owner": "host",
+          "Operation": "update-arrival-interval",
+          "TotalSamples": 4215,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 16.6582,
+          "P95Milliseconds": 17.1293,
+          "P99Milliseconds": 17.7422,
+          "MaximumMilliseconds": 603.3568,
+          "TotalAllocatedBytes": 0
+        },
+        {
+          "Owner": "host-phase",
+          "Operation": "adapter-tick",
+          "TotalSamples": 4216,
+          "WindowSamples": 2048,
+          "P50Milliseconds": 0.0335,
+          "P95Milliseconds": 2.3687,
+          "P99Milliseconds": 11.6113,
+          "MaximumMilliseconds": 291.9795,
+          "TotalAllocatedBytes": 315758008
+        }
+      ],
+      "originAcceptedForSameRun": true,
+      "songAndScoreSnapshotsByScene": [
+        "MainMenu",
+        "LevelList",
+        "LevelOver"
+      ],
+      "secondsUntilPollingObservedFirstHostTick": 51.034
+    }
+  ]
+}
