@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "mode": "Isolated Windows player, Developer logging, standard tick audits",
+  "before": {
+    "runtimeSourceCommit": "6867213ca5c2333891de60cf5de9e92d22b0f65a",
+    "runId": "91518225f3874b51aa301e9e92bcea71",
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3215.6048,
+      "SetSpeed.prepare": 2951.7046,
+      "managed-update": 10768.4903,
+      "update-arrival-interval": 10772.8627
+    },
+    "titleInstallationTrace": {
+      "memberPreflightToFirstSourceMilliseconds": 9439.3,
+      "targetValidationToStartObserverMilliseconds": 10572.4,
+      "playbackMaintenanceHostTick3Milliseconds": 10581.4
+    }
+  },
+  "after": {
+    "runtimeSourceCommit": "5e3cabec581d1fee86c1bf5fe772358b67b1d6df",
+    "packageManifestSha256": "6e4b802efa150762cf6b48ff57442c46072d584f0d6ba522bcd540f7f02c4908",
+    "runtimeSha256": "570c2780e4edcb5441e5728eae5d511b30b16181f2bf35a76108ee1e004637dc",
+    "adapterSha256": "642326a1fecf689f1536144577ffc4c4917d0244d1544fb685abf4c738f18144",
+    "verifiedInstalledFiles": 21,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "processId": 54356,
+    "firstHostTickSequence": 1,
+    "runId": "51227300364a41f8899515637c30511b",
+    "titlePreflightTrace": {
+      "referenceMemberPreflight": {
+        "elapsedMs": 39.9,
+        "entry": "2026-12-05T13:19:28.0584846+00:00 [Debug] Playback installation: reference member preflight entering. ",
+        "exit": "2026-12-05T13:19:28.0984194+00:00 [Debug] Playback installation: reference member preflight complete. "
+      },
+      "getTimeMemberPreflight": {
+        "elapsedMs": 7.3,
+        "entry": "2026-12-05T13:19:28.1029532+00:00 [Debug] Playback installation: GetTime member preflight entering. ",
+        "exit": "2026-12-05T13:19:28.1102697+00:00 [Debug] Playback installation: GetTime member preflight complete. "
+      },
+      "sourceHelperPreflight": {
+        "elapsedMs": 14.2,
+        "entry": "2026-12-05T13:19:28.1131079+00:00 [Debug] Playback installation: source helper preflight entering. ",
+        "exit": "2026-12-05T13:19:28.1273439+00:00 [Debug] Playback installation: source helper preflight complete. "
+      },
+      "sourceHelperLoad": {
+        "elapsedMs": 3.7,
+        "entry": "2026-12-05T13:19:28.1160462+00:00 [Debug] Playback installation: source helper library load entering. ",
+        "exit": "2026-12-05T13:19:28.1197576+00:00 [Debug] Playback installation: source helper image validation entering. "
+      },
+      "sourceHelperImage": {
+        "elapsedMs": 2.7,
+        "entry": "2026-12-05T13:19:28.1197576+00:00 [Debug] Playback installation: source helper image validation entering. ",
+        "exit": "2026-12-05T13:19:28.1224153+00:00 [Debug] Playback installation: source helper protocol and owner capture entering. "
+      },
+      "sourceHelperProtocolAndOwner": {
+        "elapsedMs": 4.9,
+        "entry": "2026-12-05T13:19:28.1224153+00:00 [Debug] Playback installation: source helper protocol and owner capture entering. ",
+        "exit": "2026-12-05T13:19:28.1273439+00:00 [Debug] Playback installation: source helper preflight complete. "
+      },
+      "firstToLastSourceMemberPreflight": {
+        "elapsedMs": 109.7,
+        "entry": "2026-12-05T13:19:28.1311638+00:00 [Debug] Playback installation: source preflight entering: SetPitch ",
+        "exit": "2026-12-05T13:19:28.2408732+00:00 [Debug] Playback installation: source preflight entering: LowerSetTime "
+      }
+    },
+    "reportedSlowTitleMaintenance": [
+      "2026-12-05T13:19:27.2169828+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=2 elapsedMs=1285.1 allocatedBytes=75305320 outcome=completed. ",
+      "2026-12-05T13:19:38.4684466+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=15 elapsedMs=1421.6 allocatedBytes=1614664 outcome=completed. ",
+      "2026-12-05T13:19:48.6098262+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=22 elapsedMs=1338.0 allocatedBytes=1622680 outcome=completed. ",
+      "2026-12-05T13:19:58.8313840+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=29 elapsedMs=1380.1 allocatedBytes=1635840 outcome=completed. ",
+      "2026-12-05T13:20:09.5652435+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=40 elapsedMs=901.8 allocatedBytes=961128 outcome=completed. ",
+      "2026-12-05T13:20:20.0205227+00:00 [Warning] Slow adapter phase 'playback-maintenance' hostTick=51 elapsedMs=1153.2 allocatedBytes=2337488 outcome=completed. "
+    ],
+    "maximumMilliseconds": {
+      "gameplay-control/SetSpeed.commit": 3094.0851,
+      "gameplay-control/SetSpeed.prepare": 2238.4007,
+      "host/managed-update": 6215.1519,
+      "host/update-arrival-interval": 6216.8682,
+      "host-phase/adapter-tick": 3885.3354
+    },
+    "resumeSchedule": "2026-12-05T13:21:06.0543070+00:00 [Debug] Playback stock schedule: run=51227300364a41f8899515637c30511b sourceEpoch=1 role=Resume root=7 revision=3 argumentBits=0x405b266666666666 startDsp=108.6 readDsp=106.38933333333334 media=7.6676645 pitch=0.75 ",
+    "postResumeSamples": [
+      {
+        "sessionId": "424a52a168584b4c9e6b302decaf3fa6",
+        "runId": "51227300364a41f8899515637c30511b",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 16,
+        "hostTick": 10300,
+        "controlGeneration": 2,
+        "clockRunId": "51227300364a41f8899515637c30511b",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 104.5045965,
+        "readMilliseconds": 384.3218,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 8.675664130598307,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 110.03733333333334,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 110.144,
+        "mediaSeconds": 8.825664520263672,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      },
+      {
+        "sessionId": "424a52a168584b4c9e6b302decaf3fa6",
+        "runId": "51227300364a41f8899515637c30511b",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 16,
+        "hostTick": 10304,
+        "controlGeneration": 2,
+        "clockRunId": "51227300364a41f8899515637c30511b",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 105.569179,
+        "readMilliseconds": 374.8957,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 9.459664527326822,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 111.104,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 111.21066666666667,
+        "mediaSeconds": 9.625664710998535,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      }
+    ],
+    "postResumeDspMediaRate": 0.750000178813937,
+    "runEndReason": "Failed",
+    "gameClosedGracefully": true,
+    "replayTested": false,
+    "seekTested": false
+  },
+  "controlledSourcePreparationChecks": [
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-cancel-members",
+      "passed": true,
+      "checks": 12
+    },
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-audits",
+      "passed": true,
+      "checks": 68,
+      "sourceSteps": 19,
+      "fullImageAudits": 1045,
+      "measurements": [
+        {
+          "Role": "SetPitch",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "Pause",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "Replay",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "Resume",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "PlayScheduled",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "SetClip",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "ProgressPlay",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "PauseLeaf",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "ProgressMusicPlayer",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "SetTime",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "ProgressStartMoveNext",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "PlayerConstructor",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioPlayHelper",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioPlayDelayed",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioPlay",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioStop",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioStopBoolean",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "AudioSetLoop",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        },
+        {
+          "Role": "ProgressClip",
+          "GroupAudits": 3,
+          "FullImageAudits": 55
+        }
+      ],
+      "nativeCommits": [
+        {
+          "Role": "LowerSetPitch",
+          "GroupAudits": 2,
+          "FullImageAudits": 33
+        },
+        {
+          "Role": "EngineSetPitch",
+          "GroupAudits": 2,
+          "FullImageAudits": 33
+        },
+        {
+          "Role": "LowerSetTime",
+          "GroupAudits": 2,
+          "FullImageAudits": 33
+        }
+      ],
+      "armImageAudits": 165,
+      "armActiveAudits": 3,
+      "actualDobbyPrepareCount": 23,
+      "actualDobbyCommitCount": 23,
+      "gameCodeExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-after-reserve",
+      "passed": true,
+      "checks": 26,
+      "checkpointAudits": 2,
+      "AuditAtMutation": 7,
+      "configuredBeforeRefusal": false,
+      "actualDobbyPrepareCount": 4,
+      "actualDobbyCommitCount": 0,
+      "gameCodeExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-after-prepare",
+      "passed": true,
+      "checks": 26,
+      "checkpointAudits": 3,
+      "AuditAtMutation": 8,
+      "configuredBeforeRefusal": false,
+      "actualDobbyPrepareCount": 5,
+      "actualDobbyCommitCount": 0,
+      "gameCodeExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-after-configure",
+      "passed": true,
+      "checks": 25,
+      "checkpointAudits": 3,
+      "AuditAtMutation": 0,
+      "configuredBeforeRefusal": true,
+      "actualDobbyPrepareCount": 5,
+      "actualDobbyCommitCount": 0,
+      "gameCodeExecuted": false,
+      "productionAdmission": false
+    },
+    {
+      "kind": "owned-playback-source-preparation",
+      "mode": "prepare-source-next-frame",
+      "passed": true,
+      "checks": 25,
+      "checkpointAudits": 1,
+      "AuditAtMutation": 0,
+      "configuredBeforeRefusal": true,
+      "actualDobbyPrepareCount": 5,
+      "actualDobbyCommitCount": 0,
+      "gameCodeExecuted": false,
+      "productionAdmission": false
+    }
+  ],
+  "launchAttempts": [
+    {
+      "number": 1,
+      "firstHostTick": false,
+      "exitCode": 0
+    },
+    {
+      "number": 2,
+      "firstHostTick": true,
+      "exitCode": 0
+    }
+  ],
+  "sharedLocalFirstFixtures": [
+    {
+      "passed": true,
+      "mode": "retry",
+      "StockCommitted": 23,
+      "LocalTypedCommits": 2,
+      "DeferredPumps": 2,
+      "LocalPlayClaims": 1,
+      "OriginalCalls": 2,
+      "KnownRetirement": true,
+      "PumpPublishedGroup": true,
+      "GetTimeStayedOriginal": false,
+      "RetainedGetTimeFallback": false,
+      "gameExecuted": false,
+      "mappedGameImage": false,
+      "productionAdmission": false
+    },
+    {
+      "passed": true,
+      "mode": "withdraw",
+      "StockCommitted": 20,
+      "LocalTypedCommits": 2,
+      "DeferredPumps": 2,
+      "LocalPlayClaims": 1,
+      "OriginalCalls": 2,
+      "KnownRetirement": false,
+      "PumpPublishedGroup": false,
+      "GetTimeStayedOriginal": true,
+      "RetainedGetTimeFallback": true,
+      "gameExecuted": false,
+      "mappedGameImage": false,
+      "productionAdmission": false
+    },
+    {
+      "passed": true,
+      "mode": "final-fault",
+      "StockCommitted": 20,
+      "LocalTypedCommits": 2,
+      "DeferredPumps": 2,
+      "LocalPlayClaims": 1,
+      "OriginalCalls": 2,
+      "KnownRetirement": false,
+      "PumpPublishedGroup": false,
+      "GetTimeStayedOriginal": true,
+      "RetainedGetTimeFallback": true,
+      "gameExecuted": false,
+      "mappedGameImage": false,
+      "productionAdmission": false
+    },
+    {
+      "passed": true,
+      "mode": "partial-final-fault",
+      "StockCommitted": 21,
+      "LocalTypedCommits": 2,
+      "DeferredPumps": 2,
+      "LocalPlayClaims": 1,
+      "OriginalCalls": 2,
+      "KnownRetirement": false,
+      "PumpPublishedGroup": false,
+      "GetTimeStayedOriginal": false,
+      "RetainedGetTimeFallback": true,
+      "gameExecuted": false,
+      "mappedGameImage": false,
+      "productionAdmission": false
+    }
+  ],
+  "sharedLocalFirstFixtureCorrection": "The Retry fixture now pumps the separate attachment frame after native commit and arm. Both baseline and candidate reproduced the old single-frame assertion."
+}

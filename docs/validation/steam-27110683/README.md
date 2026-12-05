@@ -131,6 +131,14 @@ Release 构建 0 错误。Game、Runtime、Gameplay 和 Fresh 读取责任合计
 
 Release 解决方案 0 错误。Game、Runtime、Gameplay 及上述时钟夹具共 896 项通过。
 
+### 标题页分步预检
+
+标题预检使用连续的宿主更新完成参考成员、GetTime 入口、原生音频组件和播放器入口检查。地址先保留，随后分别准备成员。首次完整映像校验和原生 Prepare、Commit、Arm 仍在成员齐备之后执行。取消时保持原版入口，已保留的安装状态关闭。
+
+Steam 27110683 隔离副本再次完成《Pastel Lines》EASY 首帧、开局、Pause、0.75 倍速、带原始 DSP 参数的 Resume 和同一局失败结算。首轮在首帧前正常退出，重试通过。新日志记录参考成员 39.9 ms、GetTime 7.3 ms、音频组件 14.2 ms，其中 NativeLibrary.Load 为 3.7 ms。本次未复现此前 9.44 秒的成员预检停顿，尚未定位偶发长帧的具体来源。全程最长宿主更新间隔为 6.22 秒，SetSpeed 准备和提交约 2.24 和 3.09 秒。
+
+Release 0 错误，Game、Runtime、Gameplay、AudioContent 和六个受控源组场景合计 2062 项通过。自制谱先用共享入口的四个场景均通过。重试用例增加独立的消费者配置帧，验证原生激活后仍需下一帧才发布给宿主。[分段日志与验证回执](title-member-preflight.json)
+
 ### 恢复后的再次暂停识别
 
 从安装的 `27110683` 读取三处原版直接调用。三处返回地址保持原值，目标均移到 `ProgressControl.Play` 的 `0x400830`。再次暂停诊断按当前映像指纹选择目标，与恢复倒计时识别共用地址选择。

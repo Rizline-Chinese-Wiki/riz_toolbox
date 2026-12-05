@@ -249,6 +249,10 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
             }
 
             host.PumpCompleted();
+            Check(!PumpPublishedGroup && !pending.IsOpen && host.Stage == NativePlaybackStockHostStage.WaitingForInstallation
+                && Field("_group").GetValue(host) is PlaybackSourceGroupLease { IsActive: true });
+            // The physical arm and consumer profile attachment use separate host updates.
+            host.PumpCompleted();
             Check(PumpPublishedGroup && host.Stage == NativePlaybackStockHostStage.Withdrawn && _group is { IsActive: false });
             KnownRetirement = _group!.ReadActivity() is { Known: true, InFlight: 0 };
             Check(KnownRetirement);
