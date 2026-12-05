@@ -22,6 +22,6 @@ Release 编译通过。新增的新版地址断言并入既有调用点测试，
 
 ## 隔离实测
 
-Steam 27110683 的隔离进程 PID 23900 用新版 Basic 启动并进入《Pastel Lines》EASY。判定模块约 1.14 秒完成注册，其中六个 Stop 观察器约 0.92 秒。同一局记录到 `tap-hold.timeout-challenge`，实际计分原函数返回后，绑定到谱面第 32 条线的音符，Miss 从 0 变成 1。该样本覆盖到判定调用及读回。Hold Start、MoveNext 和 Stop 的实际协程调度仍需要单独的场景覆盖。
+Steam 27110683 的隔离进程 PID 23900 用新版 Basic 启动并进入《Pastel Lines》EASY。判定模块约 1.14 秒完成注册，其中六个 Stop 观察器约 0.92 秒。同一局记录到 `tap-hold.timeout-challenge`，实际计分原函数返回后，绑定到谱面线序号 32、音符序号 0 的记录，Miss 从 0 变成 1。该样本覆盖到判定调用及读回。Hold Start、MoveNext 和 Stop 的实际协程调度仍需要单独的场景覆盖。
 
-暂停时用命令行请求跳至 20 游戏秒。此前因缺少判定及 Hold 观察器返回 17，本轮经过该检查后，由 `NativeSeekTargetNativeProfile` 的旧版目标状态指纹检查返回 5。请求在写入前结束，进程以 0 退出。下一处移植点是 Seek 目标状态的真实布局、函数正文及下游画像。 [同局样本和请求回执](judgement-observers-live.json)
+暂停时用命令行请求跳至 20 游戏秒。此前因缺少判定及 Hold 观察器返回 17，本轮经过该检查后，由 `NativeSeekTargetNativeProfile` 的旧版目标状态指纹检查返回 5。请求在写入前结束，进程以 0 退出。下一处移植点是 Seek 目标状态的真实布局、函数正文及下游配置。 [同局样本和请求回执](judgement-observers-live.json)
