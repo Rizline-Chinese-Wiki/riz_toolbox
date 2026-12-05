@@ -8,7 +8,6 @@ namespace RizToolbox.Adapter.UiInput;
 /// <summary>Framework-only observation after the game's own input processing; never triggers an input update.</summary>
 internal sealed class NativeInputUpdateCapture : IDisposable
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly IMainThreadDispatcher _main;
     private readonly ExactHookBroker.Binding _binding;
     private bool _disposed;
@@ -17,15 +16,19 @@ internal sealed class NativeInputUpdateCapture : IDisposable
         _main = main; main.VerifyAccess();
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) throw new UnsupportedSignatureException("Input update capture requires verified Windows x64.");
         var root = Path.GetDirectoryName(Environment.ProcessPath!)!;
-        if (FileHash.ComputeSha256(Path.Combine(root, "GameAssembly.dll")) != Fingerprint)
-            throw new UnsupportedSignatureException("Input update capture build differs from the pinned profile.");
+        var callbackRva = FileHash.ComputeSha256(Path.Combine(root, "GameAssembly.dll")) switch
+        {
+            NativeFirstInstallImageProfile.Steam25977441 => 0x12FED70,
+            NativeFirstInstallImageProfile.Steam27110683 => 0x12FEEA0,
+            _ => throw new UnsupportedSignatureException("Input update capture build differs from the pinned profiles.")
+        };
         // This player strips Application.get_unityVersion. The exact serialized engine
         // resource is already pinned to Unity 2022.3.62f2; do not require a missing icall.
         if (FileHash.ComputeSha256(Path.Combine(root, "Rizline_Data", "globalgamemanagers")) != "4b43cc1090bd3655287390cfb13d244038f53ced4479cedf92bbcc1f8fbdbeac")
             throw new UnsupportedSignatureException("Input update capture engine resources differ from pinned Unity 2022.3.62f2.");
         var manager = api.Class("Unity.InputSystem.dll", "UnityEngine.InputSystem", "InputManager");
         var target = api.ResolveExactHook("framework.input.after-update", GetModuleHandle("GameAssembly.dll"), manager,
-            "InvokeAfterUpdateCallback", new[] { "UnityEngine.InputSystem.LowLevel.InputUpdateType" }, 0x12FED70, ExactHookAbi.InstanceEnum32Void);
+            "InvokeAfterUpdateCallback", new[] { "UnityEngine.InputSystem.LowLevel.InputUpdateType" }, callbackRva, ExactHookAbi.InstanceEnum32Void);
         var input = api.Class("Unity.InputSystem.dll", "UnityEngine.InputSystem", "InputSystem");
         if (api.DescribeFieldType(input, "s_Manager") != "UnityEngine.InputSystem.InputManager")
             throw new UnsupportedSignatureException("InputSystem manager identity field differs.");
@@ -53,7 +56,7 @@ internal sealed class NativeInputUpdateCapture : IDisposable
                 }
                 catch (Exception ex) { failed(ex); }
             });
-        log.Log(LogLevel.Info, "Raw input capture bound after original InputManager.InvokeAfterUpdateCallback@12FED70; player updates only, bounded copies, SDK dispatch remains on Host FrameUpdate.");
+        log.Log(LogLevel.Info, $"Raw input capture bound after original InputManager.InvokeAfterUpdateCallback@{callbackRva:X}; player updates only, bounded copies, SDK dispatch remains on Host FrameUpdate.");
     }
     public void Dispose() { _main.VerifyAccess(); if (_disposed) return; _disposed = true; _binding.Dispose(); }
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);

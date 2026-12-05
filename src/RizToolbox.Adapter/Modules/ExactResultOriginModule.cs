@@ -11,7 +11,6 @@ namespace RizToolbox.Adapter.Modules;
 /// <summary>Records provenance of actual original ControllerOver returns; never constructs or replaces a result.</summary>
 internal sealed class ExactResultOriginModule : IAdapterModule
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
@@ -42,15 +41,17 @@ internal sealed class ExactResultOriginModule : IAdapterModule
     public ModuleProbe Probe()
     {
         _main.VerifyAccess(); if (_binding is not null) return ModuleProbe.Available;
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.UnityVersion != "2022.3.62f2"
+            || _profile.GameAssemblySha256 is not (NativeFirstInstallImageProfile.Steam25977441 or NativeFirstInstallImageProfile.Steam27110683))
             return ModuleProbe.Unsupported("UnsupportedBuild: result origin requires the verified Windows x64 build.");
         var imagePath = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
         using var stream = File.OpenRead(imagePath); using var hash = SHA256.Create();
-        if (Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
+        if (Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant() != _profile.GameAssemblySha256)
             return ModuleProbe.Unsupported("UnsupportedBuild: result-origin game image fingerprint differs.");
         var cls = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         _api.RequireInstanceFieldLayout(cls, "LevelInformation", "InLevel.LevelInformation", 0x28);
         _api.RequireInstanceFieldLayout(cls, "LevelParams", "InsideLevelParams", 0x20);
+        // ControllerOver retains its entry RVA and instance-reference ABI in both images.
         var target = _api.ResolveExactHook("framework.lifecycle.result-origin", GetModuleHandle("GameAssembly.dll"),
             cls, "ControllerOver", Array.Empty<string>(), 0x3BEA60, ExactHookAbi.InstanceReferenceReturn0);
         if (target.ReturnClass != _api.Class("Assembly-CSharp.dll", "", "InsideLevelResult"))

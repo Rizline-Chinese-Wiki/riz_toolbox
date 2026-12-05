@@ -19,8 +19,7 @@ internal sealed partial class NativeUiInputBackend
     {
         try
         {
-            if (_officialChartBuild is not { GameAssemblySha256: OfficialInputFingerprint, UnityVersion: "2022.3.62f2" }
-                || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
+            if (!HasStockNavigationProfile)
                 throw new UiBackendException(ErrorCode.UnsupportedBuild, "This command requires the pinned Steam Windows x64 build.");
             if (_readingOfficialChart) throw new UiBackendException(ErrorCode.Conflict, "An official chart operation is already in progress.");
             if (target is OpenOfficialLevelList or ContinueStockTitle)
@@ -67,6 +66,22 @@ internal sealed partial class NativeUiInputBackend
     // the live game route, which may include framework-owned observation hooks.
     private IntPtr StockProbeMethod(IntPtr cls, string method, string returns, string[] parameters, int rva, int length, string sha)
     {
+        if (_officialChartBuild?.GameAssemblySha256 == NativeFirstInstallImageProfile.Steam27110683)
+        {
+            // The pinned windows retain their instruction layout and widths.
+            // Bind the new body hashes before invoking any of these methods.
+            (rva, sha) = (method, rva, length) switch
+            {
+                ("OnPointerClick", 0x15D6D50, 0x28) => (0x15D6E80, "9151948e5a1af587547427ade3ec8df4893ec0e4e202847ce868300697d89a6a"),
+                ("get_ClipLength", 0x36B440, 0xB0) => (0x36B440, "e383f992824dd7d30afec196971883564aab4fdd8cedf07752b68069e3c5b30e"),
+                ("GetFilteredButtonArrayIndex", 0x3EFF40, 0xD0) => (0x3F0070, "7c6c02915c9f393a9cd4c6f67e818cdbba9c2241a507f04309b484769b3f88ae"),
+                ("OnButtonClick", 0x3F0790, 0x50) => (0x3F08C0, "9f300bd1e99e21b37c350d17618c0192c0e529e7317065da2cb2f7ed7aa0d4aa"),
+                ("ChangeLevel", 0x3BD770, 0x190) => (0x3BD770, "fa2b2a9750a4b75dc734a6bfc45807d68ab6b1715c7c5f9e4aea5328c5b6bd4c"),
+                ("SetChartIndex", 0x3A6740, 0x170) => (0x3A6740, "96ecd07e8b7f75169b4c463350927e063b5060a959f257b9734995cbf3a4c2e5"),
+                ("TriggerGameStart", 0x3E7260, 0x60) => (0x3E7390, "bea9645bf9d422883c12e310a82331b64541fe135f1cad81b70f6ec1ab8265ef"),
+                _ => throw new UnsupportedSignatureException("The current build has no evidence for this navigation method: " + method)
+            };
+        }
         var module = GameplayClockNativeProfile.RequireMappedModule();
         var info = _api.InspectDeclaredMethod(cls, method, parameters, returns, module);
         var address = IntPtr.Add(module, rva);
