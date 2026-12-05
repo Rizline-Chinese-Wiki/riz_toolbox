@@ -12,11 +12,16 @@ internal static partial class StartChecks
         {
             Check(args.Length == 3, "Expected the mode, copied pinned GameAssembly.dll and inspected Dobby DLL.");
             var path = Path.GetFullPath(args[1]);
-            Check(Path.GetFileName(path).Equals("GameAssembly.dll", StringComparison.OrdinalIgnoreCase)
-                && Hash(path) == NativeSeekTargetNativeProfile.Fingerprint, "The mapped input must have the game's fixed file fingerprint.");
+            Check(Path.GetFileName(path).Equals("GameAssembly.dll", StringComparison.OrdinalIgnoreCase),
+                "Expected an isolated GameAssembly.dll.");
+            var fingerprint = Hash(path);
+            var image = NativeFirstInstallImageProfile.FromHash(fingerprint);
+            var updated = fingerprint == NativeFirstInstallImageProfile.Steam27110683;
+            var startRva = updated ? ExactHookBroker.UpdatedLevelStartBodyRva : ExactHookBroker.LevelStartBodyRva;
+            var bodyLength = updated ? ExactHookBroker.UpdatedLevelStartBodyLength : ExactHookBroker.LevelStartBodyLength;
             var module = SeekProgressLoadLibraryEx(path, IntPtr.Zero, 1); // Never resolve imports, call DllMain or execute a game method.
             Check(module != IntPtr.Zero, "Could not map the pinned source code into this isolated fixture process.");
-            var address = IntPtr.Add(module, ExactHookBroker.LevelStartBodyRva);
+            var address = IntPtr.Add(module, startRva);
             // The game image does not initialize IL2CPP in this child. Provide the exact
             // metadata shape without entering the image. A permanent broker owns these
             // process-lifetime test allocations just as it owns the real detour.
@@ -29,9 +34,9 @@ internal static partial class StartChecks
                 MethodPointer = address, VirtualMethodPointer = address, Name = name,
                 Class = declaringClass, ReturnType = returnType, Flags = 0x81
             }, metadata, false);
-            void Verify() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, metadata, declaringClass);
+            void Verify() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, metadata, declaringClass, image);
 
-            Check(!ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass),
+            Check(!ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass, startRva),
                 "A cold body must not claim a published broker detour.");
             Verify();
             var coldEntry = Marshal.ReadByte(address);
@@ -42,25 +47,29 @@ internal static partial class StartChecks
                 _ => throw new InvalidOperationException("The game must not execute."), _ => throw new InvalidOperationException("The game must not execute."));
             Check(Marshal.ReadByte(address) != coldEntry && broker.ReadActualPlaybackDobbyCallCounts() == (1, 1),
                 "The real broker must install one physical branch through actual Prepare/Commit.");
-            Check(ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass),
+            Check(ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass, startRva),
                 "The broker did not prove its exact installed original.");
+            var other = NativeFirstInstallImageProfile.FromHash(updated
+                ? NativeFirstInstallImageProfile.Steam25977441 : NativeFirstInstallImageProfile.Steam27110683);
+            Reject(() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, metadata, declaringClass, other),
+                "The image admitted the other version's original body proof.");
             Verify();
-            Reject(() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, IntPtr.Add(metadata, 8), declaringClass),
+            Reject(() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, IntPtr.Add(metadata, 8), declaringClass, image),
                 "Another MethodInfo borrowed the installed Start proof.");
-            Reject(() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, metadata, IntPtr.Add(declaringClass, 8)),
+            Reject(() => NativeSeekTargetNativeProfile.VerifyLevelStartBody(module, metadata, IntPtr.Add(declaringClass, 8), image),
                 "Another class borrowed the installed Start proof.");
 
-            var bodyTail = IntPtr.Add(address, ExactHookBroker.LevelStartBodyLength - 1);
+            var bodyTail = IntPtr.Add(address, bodyLength - 1);
             RejectChangedByte(bodyTail, Verify, "A rewrite outside the detour escaped the reconstructed whole-body check.");
             Verify();
             Check(observer.Describe() is { NativeCalls: 0, OriginalCalls: 0 }, "Validation unexpectedly executed a game method.");
             observer.Dispose();
-            Check(ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass),
+            Check(ExactHookBroker.TryVerifyLevelStartOriginalBody(module, metadata, declaringClass, startRva),
                 "The permanent exact branch remains verifiable after logical observer disposal.");
             RejectChangedByte(address, Verify, "An altered installed branch borrowed its old preimage.");
             Reject(Verify, "A failed live branch proof was revived by restoring the entry byte.");
-            Check(Hash(path) == NativeSeekTargetNativeProfile.Fingerprint, "The test changed the game image on disk.");
-            Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false }));
+            Check(Hash(path) == fingerprint, "The test changed the game image on disk.");
+            Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, fingerprint, startRva, checks = _checks, gameExecuted = false }));
             return 0;
         }
         catch (Exception error)
