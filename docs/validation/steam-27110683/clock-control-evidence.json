@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "inputReceipt": "source-group-evidence.json",
+  "build": 27110683,
+  "clockProfile": {
+    "getTimeRva": "0x3fbc40",
+    "getTimeOriginalBytes": 626,
+    "updateRva": "0x401110",
+    "getTimeCallReturnRva": "0x40134d",
+    "realTimeToChartTimeRva": "0x400db0",
+    "chartTimeToRealTimeRva": "0x400530",
+    "chartDelayRva": "0x3e57a0"
+  },
+  "isolatedNativeResult": {
+    "prepareCalls": 23,
+    "commitCalls": 23,
+    "verifiedWithActualGroupLease": true,
+    "rejectedLegacyAndAdjacentReturn": true,
+    "rejectedForeignMethodInfo": true,
+    "clockRevisions": [1, 2, 3],
+    "readBackRates": [1, 2, 1],
+    "clockWithdrawalPreservedPhysicalGroup": true,
+    "groupWithdrawn": true,
+    "nativeGameOriginalCalls": 0,
+    "callbacks": 0,
+    "productionAdmission": false
+  },
+  "regression": {
+    "modernRealIl2CppMetadataWarmChecks": 32,
+    "modernMappedReadBackendPassed": true,
+    "originalMappedReadBackendPassed": true,
+    "originalNativeConsumerChecks": 22,
+    "runtimePassed": 401,
+    "gameplayPassed": 297,
+    "releaseSolutionErrors": 0
+  },
+  "baseline": "Controlled paused clock state with actual native policy publication",
+  "actualDspScheduleObserved": false,
+  "gameLaunched": false
+}

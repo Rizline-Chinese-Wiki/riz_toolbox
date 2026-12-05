@@ -69,6 +69,12 @@ Steam 更新当晚加载旧包的游戏进程没有当前宿主记录。新版�
 
 `RizToolbox.Gameplay.Tests.dll --mapped-steam-playback-source-group-checks <isolated-game-dir> <dobby.dll> <single-return.dll> <playback-source.dll>` 可复核。测试程序旁需放置 27110683 对应的 `RizToolbox.JudgeContext.dll`。
 
+### 正式时钟控制
+
+控制配置按已加载的映像指纹选取新版 GetTime、ProgressControl.Update、时间换算函数和 ChartDelay。GetTime 的空 MethodInfo 只允许来自该配置的固定返回地址。新版联合测试接受 `0x40134d`，拒绝旧版 `0x40121d`、相邻地址及其他 MethodInfo。
+
+同一组的原生时钟从暂停基线发布倍率 1，提交倍率 2，再恢复倍率 1，三次分别读回修订号 1、2、3。撤销时钟授权后，物理组继续有效，随后才撤销整组。独立元数据测试也核对了新版实际 IL2CPP 声明。这组验证使用受控的暂停基线，实际 DSP 开播、播放源交接和实机变速仍待验证。[测试结果](clock-control-evidence.json)
+
 ### 版本与发行包
 
 将变量设为两个版本的正版游戏目录、各自导出的 IL2CPP 文件目录及一个独立的结果目录。操作入口检查会在自己的进程中初始化新版 IL2CPP，读取闭合泛型的元数据。其余命令只读取磁盘文件。

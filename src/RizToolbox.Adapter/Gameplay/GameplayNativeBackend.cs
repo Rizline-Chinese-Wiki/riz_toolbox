@@ -575,7 +575,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             GameplayClockNativeProfile profile)
         {
             RequireMappingGraph(profile);
-            if (source == target) return new(true, value, target, "Identity in the same game-time domain") { UnitEvidence = GameplayClockNativeProfile.Evidence };
+            if (source == target) return new(true, value, target, "Identity in the same game-time domain") { UnitEvidence = profile.UnitEvidence };
             // Calling the actual converter remains an independent native code
             // consumer even when its surrounding field reads share a profile.
             profile.VerifyOperation();
@@ -583,7 +583,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             var converted = _owner._api.Unbox<float>(_owner._api.CallTyped(_progress!.Target, method, new[] { "System.Double" }, A.Value(value)));
             profile.VerifyOperation();
             if (!float.IsFinite(converted)) throw new GameplayStateException(ErrorCode.ObservationUnavailable, "The actual chart conversion returned a nonfinite value.");
-            return new(true, converted, target, "InLevel.ProgressControl." + method + "(System.Double)") { UnitEvidence = GameplayClockNativeProfile.Evidence };
+            return new(true, converted, target, "InLevel.ProgressControl." + method + "(System.Double)") { UnitEvidence = profile.UnitEvidence };
         }
         internal override GameplayTimeConversion ConvertTime(GameplayTimeConversionRequest request)
         {
@@ -591,7 +591,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 throw new GameplayStateException(ErrorCode.OperationUnsupported,
                     "Chart-coordinate conversion is unavailable for this game's read-only clock profile.");
             return new(request, ConvertValue(request.Value, request.SourceUnit, request.TargetUnit, profile),
-                GameplayClockNativeProfile.Evidence);
+                profile.UnitEvidence);
         }
         internal override GameplayClockMappingSnapshot ReadMapping(GameplayClockReading game)
         {

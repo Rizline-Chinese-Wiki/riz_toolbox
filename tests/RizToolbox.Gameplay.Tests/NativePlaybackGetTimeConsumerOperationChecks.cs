@@ -62,8 +62,9 @@ internal static partial class NativePlaybackStockMetadataChecks
             && stages[3].StartsWith("attachMs=") && stages[3].EndsWith($"/{attachAudits}"),
             "Fresh timing must attribute the actual image audit counts once, to the completed stage only.");
         var code = new GameplayClockCodeProfile(module, hook, target.MethodInfo);
-        var fixedReturn = module.ToInt64() + NativePlaybackGetTimeCallProfile.ProgressUpdateReturnRva;
-        Assert(consumer.AllowsCall(target.MethodInfo.ToInt64(), 0) && consumer.AllowsNull(fixedReturn),
+        var fixedReturn = consumer.ProgressUpdateReturnAddress.ToInt64();
+        Assert(fixedReturn - module.ToInt64() == 0x40121d
+            && consumer.AllowsCall(target.MethodInfo.ToInt64(), 0) && consumer.AllowsNull(fixedReturn),
             "The actual full consumer profile rejected metadata or its fixed null return.");
         Assert(!consumer.AllowsNull(fixedReturn - 1) && !consumer.AllowsNull(fixedReturn + 1)
             && !consumer.AllowsCall(target.MethodInfo.ToInt64() + 1, fixedReturn),
@@ -122,7 +123,7 @@ internal static partial class NativePlaybackStockMetadataChecks
             "Consumer operation replaced an actual installed physical member.");
         Console.WriteLine(JsonSerializer.Serialize(new { kind = "mapped-gettime-consumer-operation", mode = "consumer-operation",
             passed = true, checks, before, after, rejected, originalCalls = terminal.OriginalCalls,
-            physicalMemberCount = 1, fixedReturnRva = NativePlaybackGetTimeCallProfile.ProgressUpdateReturnRva,
+            physicalMemberCount = 1, fixedReturnRva = fixedReturn - module.ToInt64(),
             callProfileConstructed = true, standaloneConsumerExecuted = true, groupedConsumerExecuted = false, syntheticMetadata = true,
             fixedGameConsumerExecuted = false, formalFreshSourceScopeCovered = false,
             gameCodeExecuted = false, dllMainExecuted = false, installed = false, productionAdmission = false }));

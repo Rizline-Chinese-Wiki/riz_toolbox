@@ -242,9 +242,10 @@ internal static partial class NativePlaybackStockMetadataChecks
                 preparationProfile.AttachGetTimeHook(group.GetTimeLease);
                 var hook = group.GetTimeLease;
                 var retainedOwner = hook.OwnerForGroupAdoption();
-                var caller = module.ToInt64() + NativePlaybackGetTimeCallProfile.ProgressUpdateReturnRva;
+                var caller = preparationConsumer!.ProgressUpdateReturnAddress.ToInt64();
                 var beforeFull = group.ReadOperationDiagnostics();
-                Assert(preparationConsumer!.AllowsNull(caller), "Initial admission refused its fixed null-MethodInfo return site.");
+                Assert(caller - module.ToInt64() == 0x40121d && preparationConsumer.AllowsNull(caller),
+                    "Initial admission refused its fixed null-MethodInfo return site.");
                 var afterFull = group.ReadOperationDiagnostics();
                 Assert(afterFull.FullAudits > beforeFull.FullAudits && afterFull.FullImageAudits > beforeFull.FullImageAudits,
                     "Initial admission skipped the full installed group and image audits.");
