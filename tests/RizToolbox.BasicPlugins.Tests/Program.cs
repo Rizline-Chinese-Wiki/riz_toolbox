@@ -14,6 +14,7 @@ internal static class Program
             ("Song pages and filters persist while copied scores avoid frame recapture", SongPaginationAndSavedFilter),
             ("Invalid song configuration is preserved until an explicit valid reload", InvalidSongConfigurationAndReload),
             ("A failed explicit score refresh invalidates the previous displayed snapshot", FailedSongRefreshInvalidatesCache),
+            ("Gameplay defers automatic panels and score reads while preserving on-demand F8", GameplayDefersAutomaticPanels),
             ("Theme disable restores another owner's layer and then the game baseline", ThemeDisableRestoresRemainingLayer),
             ("Theme scene withdrawal restores an adopted baseline and uses a new target generation", ThemeSceneRestoresAndRebinds),
             ("F8 conflict keeps its existing owner and later retries through the real broker", QuickPanelF8ConflictAndRecovery),
@@ -209,6 +210,42 @@ internal static class Program
         Check.Contains(f.SongWindow.Text("rows"), "Best 70001  raw completion 0.9911", "Explicit retry displays the new snapshot");
         Check.Excludes(f.SongWindow.Text("rows"), "snapshot is unavailable", "Successful retry clears stale display failure");
         Check.Equal(3, f.Catalog.Reads, "Only the initial capture and two explicit refreshes read catalog");
+    }
+
+    private static void GameplayDefersAutomaticPanels()
+    {
+        using var f = new HostFixture();
+        f.SeedConfiguration(BasicIds.Quick, "quick-panel", new QuickPanelSettings { Visible = true });
+        f.Start(new SongScoresPlugin());
+        f.Start(new QuickPanelPlugin());
+        var scores = f.SongWindow;
+        var quick = f.QuickWindow;
+        scores.Click("refresh");
+
+        f.ChangeScene("Level", 2);
+        f.Tick(5);
+        f.Tick(10);
+        Check.True(!scores.IsAlive && !quick.IsAlive, "Entering gameplay releases the old windows");
+        Check.True(f.Ui.Windows.All(window => !window.IsAlive), "Gameplay does not auto-create either window");
+        Check.Equal(1, f.Catalog.Reads, "A queued refresh waits outside gameplay");
+        Check.Equal(1, f.Scores.Reads, "No periodic score snapshot during gameplay");
+        Check.Equal(1, f.Input.GetBindings().Count, "F8 remains registered in gameplay");
+
+        f.F8();
+        f.Tick(11);
+        Check.True(f.QuickWindow.IsAlive, "F8 opens the quick panel for the current song");
+        f.F8();
+        Check.True(f.OpenWindow(BasicIds.Quick, "quick-panel") is null, "F8 can hide the gameplay panel");
+        Check.True(f.ReadConfiguration<QuickPanelSettings>(BasicIds.Quick, "quick-panel").Visible,
+            "In-song changes do not change the saved menu preference");
+
+        f.Scores.Records[0] = f.Scores.Records[0] with { Score = 70001 };
+        f.ChangeScene("LevelOver", 3);
+        f.Tick(12);
+        Check.Equal(2, f.Catalog.Reads, "The result scene takes one fresh catalog snapshot");
+        Check.Equal(2, f.Scores.Reads, "The result scene takes one fresh score snapshot");
+        Check.Contains(f.SongWindow.Text("rows"), "Best 70001", "The result scene shows the new best score");
+        Check.True(f.QuickWindow.IsAlive, "The result scene honors the saved panel visibility");
     }
 
     private static void ThemeDisableRestoresRemainingLayer()

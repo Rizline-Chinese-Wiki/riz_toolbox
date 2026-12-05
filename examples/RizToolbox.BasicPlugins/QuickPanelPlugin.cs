@@ -9,6 +9,7 @@ public sealed class QuickPanelPlugin : IRizPlugin
     private PluginRuntime? _runtime;
     private QuickPanelSettings _settings = new();
     private bool _configurationReady, _visible;
+    private bool _showDuringGameplay;
     private ScopedWindow? _window;
     private IUiControlHandle? _status, _pathField, _volumeField, _loopButton, _hideButton;
     private IInputActionHandle? _hotkey;
@@ -25,6 +26,7 @@ public sealed class QuickPanelPlugin : IRizPlugin
         _settings = new();
         _configurationReady = false;
         _visible = true;
+        _showDuringGameplay = false;
         _nextWindowAttempt = _nextHotkeyAttempt = 0;
         _audio = new(runtime);
         runtime.Run("configuration-load", ReloadSettings);
@@ -38,8 +40,10 @@ public sealed class QuickPanelPlugin : IRizPlugin
         EnsureHotkey();
         _audio!.Observe();
         if (_window is not null && !_window.IsAlive) ReleaseWindow();
-        // Keep the controls reachable whenever F8 cannot reopen the panel.
-        if (!_visible && _hotkey is not null) { ReleaseWindow(); return; }
+        // During a song, leave window construction to an explicit F8 request.
+        // Elsewhere keep the controls reachable when there is no hotkey.
+        var showWindow = runtime.InGameplay ? _showDuringGameplay : _visible || _hotkey is null;
+        if (!showWindow) { ReleaseWindow(); return; }
         if (_window is null && runtime.Now >= _nextWindowAttempt)
         {
             _nextWindowAttempt = runtime.Now + 5;
@@ -64,7 +68,7 @@ public sealed class QuickPanelPlugin : IRizPlugin
         var actions = runtime.Service<IInputActionService>(runtime.Context, UiInputCapabilityIds.Actions, "input-service");
         if (actions is null) return;
         var registered = actions.Register(new("toggle-panel", new(InputDeviceKind.Keyboard, "F8")),
-            _ => runtime.Run("hotkey-toggle", () => SetVisible(!_visible)));
+            _ => runtime.Run("hotkey-toggle", () => SetVisible(runtime.InGameplay ? !_showDuringGameplay : !_visible)));
         if (!registered.Success || registered.Value is null)
         {
             runtime.Fail("hotkey", registered.Error, UiInputCapabilityIds.Actions, "F8");
@@ -157,14 +161,18 @@ public sealed class QuickPanelPlugin : IRizPlugin
     {
         if (!visible && _hotkey is null) return;
         // A bad settings file remains untouched; the panel can still be shown to explain the failure.
-        if (_configurationReady)
+        if (_runtime!.InGameplay) _showDuringGameplay = visible;
+        else
         {
-            var next = _settings with { Visible = visible };
-            if (_runtime!.Save("quick-panel", next, SettingsValidation.QuickPanel)) _settings = next;
+            if (_configurationReady)
+            {
+                var next = _settings with { Visible = visible };
+                if (_runtime.Save("quick-panel", next, SettingsValidation.QuickPanel)) _settings = next;
+            }
+            _visible = visible;
         }
-        _visible = visible;
         if (!visible) ReleaseWindow();
-        else _nextWindowAttempt = _runtime!.Now + 1;
+        else _nextWindowAttempt = _runtime.Now + 1;
     }
 
     private void ReloadSettings()
@@ -211,6 +219,7 @@ public sealed class QuickPanelPlugin : IRizPlugin
 
     private void OnSceneChanged()
     {
+        _showDuringGameplay = false;
         ReleaseWindow();
         ReleaseHotkey();
         _audio?.Stop();
