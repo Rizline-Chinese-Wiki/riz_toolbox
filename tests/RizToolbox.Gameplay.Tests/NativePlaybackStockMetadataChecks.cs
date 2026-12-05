@@ -265,7 +265,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         private readonly List<IntPtr> _allocations = new();
         private readonly IntPtr _assemblies, _gameImage = new(0x7001), _audioImage = new(0x7002), _gameName, _audioName;
 
-        internal MetadataFixture(IntPtr module)
+        internal MetadataFixture(IntPtr module, bool steam27110683 = false)
         {
             var fields = typeof(FakeNative).GetFields(BindingFlags.Instance | BindingFlags.NonPublic);
             Types = (Dictionary<IntPtr, FakeNative.TypeInfo>)fields.Single(f => f.Name == "_types").GetValue(Base)!;
@@ -302,6 +302,16 @@ internal static partial class NativePlaybackStockMetadataChecks
             ConfigureProgressResourceMetadata(module, progress);
             Add("GetTime", player, "GetTime", 0x3fbb10, module);
             Update("GetTime", row => row.ReturnType = Base.Single);
+            if (steam27110683)
+            {
+                foreach (var key in Rows.Keys.Where(key => key != "PlayerConstructor"))
+                    Layout(key, value =>
+                    {
+                        value.MethodPointer += 0x130;
+                        value.VirtualMethodPointer += 0x130;
+                        return value;
+                    });
+            }
             Export("il2cpp_domain_get", "Ptr0", nameof(Domain));
             Export("il2cpp_domain_get_assemblies", "Ptr2", nameof(Assemblies));
             Export("il2cpp_assembly_get_image", "Ptr1", nameof(Image));

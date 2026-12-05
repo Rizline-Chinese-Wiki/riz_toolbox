@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using RizToolbox.Runtime.Hooks;
 
 namespace RizToolbox.Runtime;
@@ -37,7 +38,9 @@ internal sealed partial class NativeRuntime
         private readonly NativeRuntime _api;
         private readonly NativeMetadataMethod[] _metadata;
         private readonly NativeExactReadField _progressResourceField;
+        private readonly int _displacement;
         internal IntPtr Module { get; }
+        internal string ImageSha256 { get; }
         internal VerifiedHookTarget Pause { get; }
         internal VerifiedHookTarget ReplayScheduled { get; }
         internal VerifiedHookTarget ResumeScheduled { get; }
@@ -60,9 +63,10 @@ internal sealed partial class NativeRuntime
         internal VerifiedHookTarget AudioSetLoop { get; }
         internal VerifiedHookTarget ProgressClip { get; }
 
-        private NativePlaybackStockTargets(NativeRuntime api, IntPtr module, NativeMetadataMethod[] metadata)
+        private NativePlaybackStockTargets(NativeRuntime api, IntPtr module, string imageSha256, int displacement,
+            NativeMetadataMethod[] metadata)
         {
-            _api = api; Module = module; _metadata = metadata;
+            _api = api; Module = module; ImageSha256 = imageSha256; _displacement = displacement; _metadata = metadata;
             Pause = Target(0, "pause", ExactHookAbi.PlaybackVoid0);
             ReplayScheduled = Target(1, "replay-scheduled", ExactHookAbi.PlaybackSingle1Void);
             ResumeScheduled = Target(2, "resume-scheduled", ExactHookAbi.PlaybackSingle1Void);
@@ -85,6 +89,8 @@ internal sealed partial class NativeRuntime
             AudioSetLoop = Target(19, "AudioSetLoop", ExactHookAbi.PlaybackBoolean1Void);
             ProgressClip = Target(20, "progress-clip", ExactHookAbi.PlaybackReference1Void);
             _progressResourceField = RequireProgressResource(api, metadata[20]);
+            if (imageSha256 == NativeFirstInstallImageProfile.Steam27110683)
+                PlaybackStockOccurrenceSites.VerifySteam27110683(this);
         }
 
         private VerifiedHookTarget Target(int index, string id, ExactHookAbi abi)
@@ -99,13 +105,24 @@ internal sealed partial class NativeRuntime
             api.VerifyAccess();
             if (module == IntPtr.Zero || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
                 throw new UnsupportedSignatureException("Stock playback declarations require a mapped Windows x64 module.");
-            return new(api, module, Inspect(api, module));
+            using var image = File.OpenRead(NativePlaybackExecutableSeal.ModulePath(module));
+            using var sha = SHA256.Create();
+            var fingerprint = Convert.ToHexString(sha.ComputeHash(image)).ToLowerInvariant();
+            // This displacement covers these exact declarations. The player's
+            // shared constructor entry was independently verified in place.
+            var displacement = fingerprint switch
+            {
+                NativeFirstInstallImageProfile.Steam25977441 => 0,
+                NativeFirstInstallImageProfile.Steam27110683 => 0x130,
+                _ => throw new UnsupportedSignatureException("The stock playback metadata image has no pinned profile.")
+            };
+            return new(api, module, fingerprint, displacement, Inspect(api, module, displacement));
         }
 
         internal void VerifyCurrent()
         {
             _api.VerifyAccess();
-            var current = Inspect(_api, Module);
+            var current = Inspect(_api, Module, _displacement);
             if (RequireProgressResource(_api, current[20]) != _progressResourceField)
                 throw new UnsupportedSignatureException("The resolved Progress resource field/type identity changed.");
             for (var index = 0; index < current.Length; ++index)
@@ -117,9 +134,11 @@ internal sealed partial class NativeRuntime
                     || before.ImplementationFlags != now.ImplementationFlags || before.Entry != now.Entry)
                     throw new UnsupportedSignatureException("The resolved stock playback metadata identity changed.");
             }
+            if (ImageSha256 == NativeFirstInstallImageProfile.Steam27110683)
+                PlaybackStockOccurrenceSites.VerifySteam27110683(this);
         }
 
-        private static NativeMetadataMethod[] Inspect(NativeRuntime api, IntPtr module)
+        private static NativeMetadataMethod[] Inspect(NativeRuntime api, IntPtr module, int displacement)
         {
             var player = RequireClass(api, "Assembly-CSharp.dll", "Pigeon.MUGToolkit.Core", "MUGMusicPlayer");
             var progress = RequireClass(api, "Assembly-CSharp.dll", "InLevel", "ProgressControl");
@@ -143,7 +162,8 @@ internal sealed partial class NativeRuntime
                         method => Utf8(api._methodName(method)), StringComparer.Ordinal);
                     declarations.Add(cls, methodsByName);
                 }
-                return Require(api, module, cls, typeName, name, rva, isStatic, returns, parameters, methodsByName[name]);
+                var entry = name == ".ctor" ? rva : rva + displacement;
+                return Require(api, module, cls, typeName, name, entry, isStatic, returns, parameters, methodsByName[name]);
             }
             var methods = new[]
             {

@@ -5,6 +5,10 @@ using RizToolbox.Sdk;
 
 if (args.Length == 2 && args[0] == "--mapped-playback-stock-checks")
     return NativePlaybackStockMetadataChecks.RunMapped(args[1]);
+if (args.Length == 2 && args[0] == "--mapped-steam-occurrence-checks")
+    return NativePlaybackStockMetadataChecks.RunMappedSteamOccurrenceChecks(args[1]);
+if (args.Length == 2 && args[0] == "--native-steam-occurrence-checks")
+    return NativePlaybackStockMetadataChecks.RunNativeSteamOccurrenceChecks(args[1]);
 if (args.Length == 6 && args[0] == "--mapped-playback-stock-group-checks")
     return NativePlaybackStockMetadataChecks.RunGroupMapped(args[1], args[2], args[3], args[4], args[5]);
 if (args.Length == 5 && args[0] == "--mapped-gettime-consumer-operation-checks")

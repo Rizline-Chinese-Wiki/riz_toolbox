@@ -8,7 +8,7 @@ namespace RizToolbox.Adapter.Gameplay;
 
 /// <summary>Fixed original bodies for the stock source lane. Metadata and code checks establish
 /// offline evidence only. They cannot grant first-install admission or complete engine-writer coverage.</summary>
-internal sealed class NativePlaybackStockCodeProfile
+internal sealed partial class NativePlaybackStockCodeProfile
 {
     internal const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     internal const int AudioDspGetterRva = 0x15115d0;
@@ -50,6 +50,8 @@ internal sealed class NativePlaybackStockCodeProfile
 
     private readonly IntPtr _module;
     private readonly string _path;
+    private readonly string _fingerprint;
+    private readonly IReadOnlyList<Body> _hookBodies, _readOnlyBodies;
     private PlaybackSourceGroupLease? _group;
     private NativeRuntime.NativePlaybackStockTargets? _targets;
     private int _faulted;
@@ -65,14 +67,23 @@ internal sealed class NativePlaybackStockCodeProfile
         if (count == 0 || count >= path.Capacity)
             throw new UnsupportedSignatureException("The mapped stock playback image path is unavailable.");
         _path = path.ToString();
-        if (preparedFiles is not null) preparedFiles.VerifyStockImage(_path, Fingerprint);
+        if (preparedFiles is not null)
+        {
+            _fingerprint = preparedFiles.StockSha256;
+            preparedFiles.VerifyStockImage(_path, _fingerprint);
+        }
         else
         {
             using var file = File.OpenRead(_path);
-            using var hash = SHA256.Create();
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The stock playback image differs from the pinned fixed evidence.");
+            using var sha = SHA256.Create();
+            _fingerprint = Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant();
         }
+        (_hookBodies, _readOnlyBodies) = _fingerprint switch
+        {
+            Fingerprint => (HookBodies, ReadOnlyBodies),
+            NativeFirstInstallImageProfile.Steam27110683 => (Steam27110683HookBodies, Steam27110683ReadOnlyBodies),
+            _ => throw new UnsupportedSignatureException("The stock playback image differs from the pinned fixed evidence.")
+        };
         if ((group is null) != (targets is null) || targets is not null && targets.Module != module)
             throw new UnsupportedSignatureException("A source group profile requires its exact resolved stock target receipt.");
         if (group is null) VerifyCurrent();
@@ -93,7 +104,7 @@ internal sealed class NativePlaybackStockCodeProfile
         bool requireFreshSourceProtocol, GameplayClockCodeProfile? clock, IntPtr methodInfo)
     {
         ArgumentNullException.ThrowIfNull(group); ArgumentNullException.ThrowIfNull(targets);
-        if (_group is not null || targets.Module != _module || Volatile.Read(ref _faulted) != 0)
+        if (_group is not null || targets.Module != _module || targets.ImageSha256 != _fingerprint || Volatile.Read(ref _faulted) != 0)
             throw new InvalidOperationException("A stock code profile accepts one matching current source group.");
         try
         {
@@ -113,7 +124,7 @@ internal sealed class NativePlaybackStockCodeProfile
         {
             VerifyModule();
             if (_group is { } group) VerifyAttachedBodies(group, _targets!);
-            else VerifyPinnedBodies(HookBodies.Concat(ReadOnlyBodies));
+            else VerifyPinnedBodies(_hookBodies.Concat(_readOnlyBodies));
         }
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
     }
@@ -145,7 +156,7 @@ internal sealed class NativePlaybackStockCodeProfile
         try
         {
             VerifyModule();
-            VerifyPinnedBodies(ReadOnlyBodies);
+            VerifyPinnedBodies(_readOnlyBodies);
         }
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
     }
@@ -166,10 +177,10 @@ internal sealed class NativePlaybackStockCodeProfile
     internal void VerifyAttachedBodies(ExactHookBroker.PlaybackSourceInstallGroup.SourceVerificationScope verification,
         NativeRuntime.NativePlaybackStockTargets targets, bool requireFreshSourceProtocol)
     {
-        var bodies = HookBodies.Select(body => (Address: IntPtr.Add(_module, body.Rva), Hash: body.Sha256, body.Length)).ToArray();
+        var bodies = _hookBodies.Select(body => (Address: IntPtr.Add(_module, body.Rva), Hash: body.Sha256, body.Length)).ToArray();
         if (!verification.MatchesStockOriginalBodies(targets, bodies))
             throw new UnsupportedSignatureException("A source group original body differs from the fixed stock profile.");
-        VerifyPinnedBodies(ReadOnlyBodies);
+        VerifyPinnedBodies(_readOnlyBodies);
         if (requireFreshSourceProtocol) verification.RequireStockProtocol(targets);
     }
 

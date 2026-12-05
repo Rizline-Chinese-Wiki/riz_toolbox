@@ -987,15 +987,14 @@ internal sealed partial class ExactHookBroker
                         .AsSpan().SequenceEqual(new byte[] { 0xff, 0x15, 0x45, 0x3a, 0, 0 });
             }
 
-            const int pauseUiResumePlayReturnRva = 0x3c3ced;
-            if (ImageSha256 != PlaybackSourceGroupTargets.StockImageSha256
-                || caller != IntPtr.Add(Module, pauseUiResumePlayReturnRva)) return false;
-            var call = NativePlaybackExecutableSeal.RangeSeal.Read(IntPtr.Add(caller, -5), 5);
-            return call[0] == 0xe8 && IntPtr.Add(caller, BitConverter.ToInt32(call, 1)) == _targets.ProgressPlay.Address;
+            return PlaybackStockOccurrenceSites.IsResumeCountdownCaller(Module, ImageSha256, caller, _targets.ProgressPlay.Address);
         }
 
         private IntPtr StockLeafCallerCore(NativePlaybackSourceRole parent, NativePlaybackSourceRole leaf)
         {
+            if (!OwnedFixture && ImageSha256 == NativeFirstInstallImageProfile.Steam27110683)
+                return PlaybackStockOccurrenceSites.VerifySteam27110683Leaf(Module, parent, leaf, _targets.SourceTarget(leaf).Address);
+
             // Each owned image has its separately fixed CALL profile. A recipe
             // rebuild or runtime-discovered CALL cannot grant this identity.
             // Separately frozen no-predecessor allocation fixture. Exact image and
@@ -1106,11 +1105,7 @@ internal sealed partial class ExactHookBroker
                 _ => throw new UnsupportedSignatureException("This physical parent/leaf pair has no exact caller profile.")
             };
             if (handoffFixture) rva += 0x110;
-            var caller = IntPtr.Add(Module, rva);
-            var call = NativePlaybackExecutableSeal.RangeSeal.Read(IntPtr.Add(caller, -5), 5);
-            if (call[0] != 0xe8 || IntPtr.Add(caller, BitConverter.ToInt32(call, 1)) != _targets.SourceTarget(leaf).Address)
-                throw new UnsupportedSignatureException("The pinned stock caller is not the exact direct leaf CALL.");
-            return caller;
+            return PlaybackStockOccurrenceSites.VerifyDirectCall(Module, rva, _targets.SourceTarget(leaf).Address);
         }
         internal void PumpCompleted()
         {

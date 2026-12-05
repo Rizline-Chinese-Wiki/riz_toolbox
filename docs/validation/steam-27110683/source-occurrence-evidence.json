@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "metadata": {
+    "isolatedRealIl2CppExports": true,
+    "verifiedDeclarations": 21,
+    "verifiedPhysicalEntries": 20,
+    "pitchUsesDistinctInstanceAndStaticMethodInfo": true,
+    "pitchEntryShared": true,
+    "constructorStayedAtRva": "0x36c3e0"
+  },
+  "mappedEvidence": {
+    "fixedCalls": 11,
+    "fixedBodies": 26,
+    "allCallDisplacementMutationsRejected": true,
+    "allBodyTailMutationsRejected": true,
+    "restoringBodyBytesDoesNotReviveAWithdrawnCodeProfile": true,
+    "gameMethodsCalled": false,
+    "gameDllMainCalled": false
+  },
+  "scheduledReturnRvas": {
+    "replayToPlayScheduled": "0x3fc0da",
+    "resumeToPlayScheduled": "0x3fc35a",
+    "playScheduledTarget": "0x1511800",
+    "pauseUiResumeToProgressPlay": "0x3c3ced",
+    "progressPlayTarget": "0x400830",
+    "progressStartToAudioClip": "0x404c36"
+  },
+  "regression": {
+    "gameplayChecksPassed": 297,
+    "gameplayChecksTotal": 297,
+    "previousStockMetadataAndCodeChecksPassed": 150,
+    "previousStockMetadataAndCodeChecksTotal": 150
+  },
+  "nativeOccurrenceDispatched": false,
+  "gameLaunched": false,
+  "productionPlaybackGroupAdmitted": false
+}

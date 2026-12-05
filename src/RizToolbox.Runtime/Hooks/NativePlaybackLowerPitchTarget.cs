@@ -110,7 +110,10 @@ internal sealed partial class NativePlaybackLowerPitchTarget
 
     internal static NativePlaybackLowerPitchTarget ResolveStock(NativeRuntime.NativePlaybackStockTargets stock)
     {
-        ArgumentNullException.ThrowIfNull(stock); stock.VerifyCurrent();
+        ArgumentNullException.ThrowIfNull(stock);
+        if (stock.ImageSha256 != PlaybackSourceGroupTargets.StockImageSha256)
+            throw new UnsupportedSignatureException("This stock metadata image has no lower pitch profile.");
+        stock.VerifyCurrent();
         var lower = GetModuleHandle("UnityPlayer.dll");
         if (lower == IntPtr.Zero || GetModuleHandle("GameAssembly.dll") != stock.Module)
             throw new UnsupportedSignatureException("Only naturally loaded exact GameAssembly and UnityPlayer images can issue the fixed lower target.");
