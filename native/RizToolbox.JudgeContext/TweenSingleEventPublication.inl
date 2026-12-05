@@ -1,9 +1,14 @@
 // Private implementation included by FirstInstall.cpp in its anonymous namespace.
 // It shares the enclosing write transaction, seals and snapshot lock. No export,
 // caller address, or Ready bit can configure or publish this lane.
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+constexpr auto& singleSpanRva = Profile::SingleSpanRva;
+constexpr auto& singleReturnRva = Profile::SingleReturnRva;
+#else
 constexpr std::uint32_t singleSpanRva[7]{0xbc1087,0xbc1107,0xbc110d,0xbc115d,0xbc1162,0xbc121b,0xbc1221};
-constexpr std::uint32_t singleSpanWidth[7]{9,6,9,5,9,6,9};
 constexpr std::uint32_t singleReturnRva[3]{0xbc110d,0xbc1162,0xbc1221};
+#endif
+constexpr std::uint32_t singleSpanWidth[7]{9,6,9,5,9,6,9};
 constexpr std::size_t singleAllocationSize=4096;
 struct SinglePublicationSeal {
     unsigned char* block{};
@@ -48,7 +53,7 @@ std::uint32_t SingleBlockFailure(const RizFirstInstallInfoV7& packet)
         ||info.allocation!=block||info.allocationSize!=singleAllocationSize||info.midEntry!=RizTweenSingleEventContext_GetMidEntry()
         ||info.preEntry!=RizTweenSingleEventContext_GetPreEntry()||info.postEntry!=RizTweenSingleEventContext_GetPostEntry()
         ||info.midRelay!=block+0x500||info.preRelay!=block+0x520||info.postRelay!=block+0x540
-        ||info.midReturnPc!=base+0xbc108c||info.directTarget!=base+0x154e5b0
+        ||info.midReturnPc!=base+Profile::SingleMidReturnRva||info.directTarget!=base+Profile::ListenerDirectRva
         ||info.functionTable!=block+0x380||info.functionTableBase!=reinterpret_cast<std::uint64_t>(base)||info.registeredFunctionCount!=3
         ||!ReadableRange(block,singleAllocationSize,nullptr,true)||VirtualQuery(block,&memory,sizeof(memory))!=sizeof(memory)
         ||memory.AllocationBase!=block||memory.Type!=MEM_PRIVATE||memory.Protect!=PAGE_EXECUTE_READ
@@ -97,7 +102,7 @@ bool PrepareSingleEvent(RizFirstInstallInfoV7& packet)
     info={};info.capabilityVersion=1;info.byteSize=sizeof(info);info.phase=RizFirstInstallPreparing;
     info.operationId=25;info.kind=3;info.slot=31;info.expectedWrites=7;info.parentEpoch=packet.operations[25].epoch;
     info.midEntry=RizTweenSingleEventContext_GetMidEntry();info.preEntry=RizTweenSingleEventContext_GetPreEntry();info.postEntry=RizTweenSingleEventContext_GetPostEntry();
-    info.directTarget=base+0x154e5b0;info.midReturnPc=base+0xbc108c;
+    info.directTarget=base+Profile::ListenerDirectRva;info.midReturnPc=base+Profile::SingleMidReturnRva;
     SYSTEM_INFO system{};GetSystemInfo(&system);const auto step=static_cast<std::uintptr_t>(system.dwAllocationGranularity);
     if(!step||(step&(step-1)))return false;
     for(std::uintptr_t distance=(Profile::ImageSize+step-1)&~(step-1);distance<0x70000000ull;distance+=step){
@@ -113,8 +118,8 @@ bool PrepareSingleEvent(RizFirstInstallInfoV7& packet)
     auto* functions=reinterpret_cast<RUNTIME_FUNCTION*>(block+0x380);info.functionTable=functions;info.functionTableBase=reinterpret_cast<std::uint64_t>(base);
     for(unsigned site=0;site!=3;++site){
         auto* stub=block+site*0x100;auto* unwind=stub+0x40;
-        if(!Relative(stub,0xe8,info.postRelay)||!SingleConditional(stub+9,0x84,base+0xbc1090)
-            ||!SingleConditional(stub+15,0x85,base+0xbc1090))return false;
+        if(!Relative(stub,0xe8,info.postRelay)||!SingleConditional(stub+9,0x84,base+Profile::SingleLoopRva)
+            ||!SingleConditional(stub+15,0x85,base+Profile::SingleLoopRva))return false;
         const unsigned char replay[]{0xff,0xc6,0x8b,0xce};std::memcpy(stub+5,replay,4);
         std::memcpy(unwind,Profile::Operation25Continuation1Unwind,36);
         const auto rva=reinterpret_cast<std::uintptr_t>(stub)-reinterpret_cast<std::uintptr_t>(base);

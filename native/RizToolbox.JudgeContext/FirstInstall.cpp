@@ -306,10 +306,10 @@ bool FixedGame(HMODULE module, const void* originalInit)
         || !Matches(base + Profile::MidRva - 11, Profile::MidWindow)
         || !Matches(base + 0x1ce4d38, Profile::InitUnwind)
         || !Matches(base + 0x1dd1d24, Profile::RuntimeUnwind)
-        || !Matches(base + 0x1db3fb4, Profile::UnityUnwind)
+        || !Matches(base + Profile::UnityUnwindRva, Profile::UnityUnwind)
         || !FunctionIdentity(base, Profile::InitRva, 0x2841e8, 0x1ce4d38)
         || !FunctionIdentity(base, Profile::RuntimeRva, 0x2af14e, 0x1dd1d24)
-        || !FunctionIdentity(base, Profile::UnityRva, Profile::UnityEndRva, 0x1db3fb4)) return false;
+        || !FunctionIdentity(base, Profile::UnityRva, Profile::UnityEndRva, Profile::UnityUnwindRva)) return false;
     for (std::size_t site = 0; site != 3; ++site) {
         if (std::memcmp(base + Profile::ListenerSourceRva[site], Profile::ListenerSourceBytes[site], Profile::ListenerSourceWidth[site]) != 0
             || std::memcmp(base + Profile::ListenerReturnRva[site], Profile::ListenerPostBytes[site], Profile::ListenerPostWidth[site]) != 0)

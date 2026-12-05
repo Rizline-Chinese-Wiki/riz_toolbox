@@ -34,7 +34,14 @@ if (-not (Test-Path -LiteralPath (Join-Path $gameRoot 'Rizline.exe') -PathType L
 $installationLock = Enter-InstallLock $gameRoot
 try {
 $lock = Get-Content -LiteralPath (Join-Path $repoRoot 'dependencies.lock.json') -Raw | ConvertFrom-Json
-if ((Get-InstallHash (Join-Path $gameRoot 'GameAssembly.dll')) -ne $lock.supportedBuild.gameAssemblySha256) { throw 'Unrecognized game build; add a validated adapter profile before installing.' }
+$gameHash = Get-InstallHash (Join-Path $gameRoot 'GameAssembly.dll')
+$steamBuildId = if ($gameHash -eq $lock.supportedBuild.gameAssemblySha256) { 25977441 } else { Get-InstallSteamBuildId $gameHash }
+if ($gameHash -ne $lock.supportedBuild.gameAssemblySha256 -and ($steamBuildId -ne 27110683 -or $CandidateDirectory)) {
+    throw 'Unrecognized game build; add a validated adapter profile before installing.'
+}
+if ($steamBuildId -eq 27110683 -and !$DistributionDirectory) {
+    throw 'Specify the matching Steam 27110683 preview with -DistributionDirectory.'
+}
 $manifestPath = Get-InstallTarget $gameRoot 'BepInEx\RizToolbox\installation.json'
 $existingManifest = Test-Path -LiteralPath $manifestPath
 if ($existingManifest) {
@@ -88,7 +95,7 @@ $expectedPaths += 'BepInEx/plugins/RizToolbox/RizToolbox.SingleReturn.Prototype.
 $expectedPaths += 'BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll'
 $expectedPaths += 'winhttp.dll','.doorstop_version','BepInEx/plugins/RizToolbox/licenses/doorstop-corresponding-source.zip','BepInEx/plugins/RizToolbox/licenses/UnityDoorstop.LGPL-2.1.txt'
 if($CandidateDirectory){$expectedPaths=@(Get-EngineCandidatePackagePaths)}
-elseif ($package.schemaVersion -eq 2) {
+elseif ($package.schemaVersion -eq 2 -and $steamBuildId -eq 25977441) {
     # Read older owned packages for recovery/update compatibility. New builds use schema 3.
     if ($PackageKind -ne 'Runtime') { throw 'Legacy packages have no Author/Validation identity.' }
     foreach ($pluginId in @('example.panel','example.events','example.color-low','example.color-high','example.scores')) {
@@ -96,9 +103,12 @@ elseif ($package.schemaVersion -eq 2) {
     }
 } elseif ($package.schemaVersion -eq 3) {
     . (Join-Path $PSScriptRoot 'PackageDistribution.Common.ps1')
+    if ((Get-RuntimeDistributionSteamBuildId $package) -ne $steamBuildId) {
+        throw 'The runtime package targets a different Steam build.'
+    }
     Assert-DistributionPathWithoutLinks $packageManifest
     Assert-RuntimeDistribution $packageRoot $package $PackageKind
-    $expectedPaths = @(Get-RuntimeDistributionPaths $package.basicPlugins)
+    $expectedPaths = @(Get-RuntimeDistributionPaths $package.basicPlugins $steamBuildId)
 } else { throw 'Invalid package manifest.' }
 if (-not $CandidateDirectory -and (@($package.files).Count -ne $expectedPaths.Count -or @($package.files.path | Sort-Object -Unique).Count -ne $expectedPaths.Count)) { throw 'Invalid package manifest.' }
 $plan = [Collections.Generic.List[object]]::new()

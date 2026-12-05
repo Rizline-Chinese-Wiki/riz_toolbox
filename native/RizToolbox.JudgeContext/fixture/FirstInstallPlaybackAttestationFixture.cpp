@@ -28,7 +28,13 @@ int wmain(int argc,wchar_t** argv)
     RizFirstInstallPlaybackAttestationV1 info{1,sizeof(info)};
     CHECK(get(&info)==2 && info.token==nullptr && info.state==0);
     auto* base=reinterpret_cast<unsigned char*>(game);
-    if(!std::wcscmp(mode,L"prewrite-foreign"))Change(base+0x401218,base[0x401218]^1);
+    constexpr auto foreignRva =
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+        0x401348;
+#else
+        0x401218;
+#endif
+    if(!std::wcscmp(mode,L"prewrite-foreign"))Change(base+foreignRva,base[foreignRva]^1);
     const auto result=before(GetProcAddress(game,"il2cpp_init"),argv[2]);
     info={1,sizeof(info)}; const auto got=get(&info);
     const auto actualPrepareCount=info.originalCount,actualWriteCount=info.completedWrites;
@@ -75,7 +81,7 @@ int wmain(int argc,wchar_t** argv)
                 if(!std::wcscmp(mode,L"original"))target=const_cast<unsigned char*>(static_cast<const unsigned char*>(rows[7].original));
                 else if(!std::wcscmp(mode,L"unwind"))target=const_cast<unsigned char*>(static_cast<const unsigned char*>(rows[7].functionTable))+128;
                 else if(!std::wcscmp(mode,L"patch"))target=const_cast<unsigned char*>(static_cast<const unsigned char*>(rows[7].address));
-                else if(!std::wcscmp(mode,L"outside"))target=base+0x401218;
+                else if(!std::wcscmp(mode,L"outside"))target=base+foreignRva;
                 else if(!std::wcscmp(mode,L"continuation"))target=const_cast<unsigned char*>(static_cast<const unsigned char*>(rows[7].continuation))+50;
                 CHECK(target); if(target) {
                     const auto value=*target; Change(target,value^1);

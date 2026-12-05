@@ -62,8 +62,9 @@ internal static class NativeSingleEventPublication
     }
 
     internal static bool HasShape(NativeTweenSingleEventPublication value, NativeFirstInstallInformation common,
-        NativeOperationPublicationRow parent)
+        NativeOperationPublicationRow parent, NativeFirstInstallImageProfile? imageProfile = null)
     {
+        imageProfile ??= NativeFirstInstallImageProfile.Original;
         if (value.CapabilityVersion != 1 || value.ByteSize != 416 || value.Phase != 3 || value.Unknown != 0
             || value.OperationId != 25 || value.Kind != 3 || value.Slot != 31 || value.ExpectedWrites != 7
             || value.Epoch == 0 || value.ParentEpoch != parent.Epoch || parent.Id != 25 || parent.Kind != 3 || parent.Slot != 31
@@ -83,13 +84,14 @@ internal static class NativeSingleEventPublication
             || value.MidRelay != IntPtr.Add(value.Allocation, 0x500)
             || value.PreRelay != IntPtr.Add(value.Allocation, 0x520)
             || value.PostRelay != IntPtr.Add(value.Allocation, 0x540)
-            || value.DirectTarget != IntPtr.Add(module, 0x154e5b0) || value.MidReturnPc != IntPtr.Add(module, 0xbc108c)) return false;
+            || value.DirectTarget != IntPtr.Add(module, imageProfile.DirectListenerRva)
+            || value.MidReturnPc != IntPtr.Add(module, imageProfile.SingleMidReturnRva)) return false;
         int[] rvas = { 0xbc1087, 0xbc1107, 0xbc110d, 0xbc115d, 0xbc1162, 0xbc121b, 0xbc1221 };
         uint[] widths = { 9, 6, 9, 5, 9, 6, 9 };
         for (var index = 0; index < 7; ++index)
         {
             var span = Span(value, index);
-            if (span.Pc != IntPtr.Add(module, rvas[index]) || span.Width != widths[index]
+            if (span.Pc != IntPtr.Add(module, rvas[index] + imageProfile.Displacement) || span.Width != widths[index]
                 || !NativeListenerPublication.ExecutableProtection(span.Protection)) return false;
         }
         for (var index = 0; index < 3; ++index)

@@ -79,9 +79,10 @@ internal static class NativeOperationPublication
             _ => throw new ArgumentOutOfRangeException(nameof(index)) };
         return (kind, slot, rva);
     }
-    internal static bool HasShape(NativeFirstInstallInformationV7 info)
+    internal static bool HasShape(NativeFirstInstallInformationV7 info, NativeFirstInstallImageProfile? imageProfile = null)
     {
-        if (!NativeListenerPublication.HasShapeV7Prefix(info.Listener)
+        imageProfile ??= NativeFirstInstallImageProfile.Original;
+        if (!NativeListenerPublication.HasShapeV7Prefix(info.Listener, imageProfile)
             || info.OperationCapabilityVersion != 4 || info.OperationCount != Count || info.ExpectedWrites != 64
             || info.Reserved != 0 || info.ConfiguredMask != CompleteMask || info.PublishedMask != CompleteMask) return false;
         var common = info.Listener.Common; var module = new IntPtr(unchecked((long)common.ModuleBase));
@@ -89,7 +90,8 @@ internal static class NativeOperationPublication
         {
             var row = Row(info, index); var expected = Declaration(index);
             if (row.Id != index || row.Kind != (uint)expected.Kind || row.Slot != expected.Slot || row.Reserved != 0
-                || row.Rva != expected.Rva || row.Target != IntPtr.Add(module, checked((int)row.Rva)) || !row.Identity.IsComplete || row.Target == row.Original
+                || row.Rva != imageProfile.OperationRva(index, expected.Rva)
+                || row.Target != IntPtr.Add(module, checked((int)row.Rva)) || !row.Identity.IsComplete || row.Target == row.Original
                 || row.BodySize == 0 || row.BodySize > 0x10000 || row.Rva >= common.ImageSize
                 || (ulong)row.Rva + row.BodySize > common.ImageSize || row.UnwindRva == 0 || row.UnwindRva >= common.ImageSize
                 || !NativeListenerPublication.ExecutableProtection(row.Protection)) return false;
@@ -100,6 +102,6 @@ internal static class NativeOperationPublication
                     || (other.Kind == row.Kind && other.Slot == row.Slot)) return false;
             }
         }
-        return NativeSingleEventPublication.HasShape(info.SingleEvent, info.Listener.Common, info.Row25);
+        return NativeSingleEventPublication.HasShape(info.SingleEvent, info.Listener.Common, info.Row25, imageProfile);
     }
 }

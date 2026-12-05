@@ -30,11 +30,26 @@ foreach ($path in @($source, $vcvarsPath, $helperDll, $gameDll, $dobbyDll)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required existing file is missing: $path" }
 }
 $expectedGame = '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79'
+$newGame = '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba'
+$singleSpanRvas = '12324999,12325127,12325133,12325213,12325218,12325403,12325409'
 $expectedDobby = '8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded'
 $beforeGame = (Get-FileHash -LiteralPath $gameDll -Algorithm SHA256).Hash.ToLowerInvariant()
 $beforeDobby = (Get-FileHash -LiteralPath $dobbyDll -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($beforeGame -ne $expectedGame -or $beforeDobby -ne $expectedDobby) {
+if ($beforeGame -notin @($expectedGame, $newGame) -or $beforeDobby -ne $expectedDobby) {
     throw 'UnsupportedBuild: the mapped publication fixture requires the exact inspected GameAssembly and Dobby images.'
+}
+if ($beforeGame -eq $newGame) {
+    $evidencePath = Join-Path $repoRoot 'docs/validation/steam-27110683/tween-span-port.json'
+    $spanEvidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+    $singleSpanRvas = ($spanEvidence.spans | Where-Object family -CEQ 'single' | ForEach-Object rva) -join ','
+    if ($SinglePartialProof) { throw 'The supplied partial fixture proof applies to the old image only.' }
+    $build = Get-Content -LiteralPath (Join-Path $HelperDirectory 'native-manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+    $dllRow = @($build.files | Where-Object path -EQ $helperDll)
+    if ($build['targetSteamBuildId'] -ne 27110683 -or $build['targetGameAssemblySha256'] -ne $beforeGame -or
+        $build.passed -ne $true -or $build.inputHashesUnchanged -ne $true -or
+        $dllRow.Count -ne 1 -or (Get-FileHash -LiteralPath $helperDll -Algorithm SHA256).Hash -ne $dllRow[0].sha256) {
+        throw 'Expected a matching Steam 27110683 production helper build receipt.'
+    }
 }
 $partialPublication=$null
 if($SinglePartialProof){
@@ -73,9 +88,23 @@ if(Test-Path -LiteralPath $nativeOutput){throw 'Preserve earlier native fixture 
 New-Item -ItemType Directory -Path $nativeOutput | Out-Null
 $fixture = Join-Path $nativeOutput 'FirstInstallMapped.Fixture.exe'
 $cmdPath = Join-Path $nativeOutput 'build-first-install-mapped-fixture.cmd'
+$profileOptions = ''
+if ($beforeGame -eq $newGame) {
+    $generated = Join-Path $nativeOutput 'local-profile'
+    $python = Get-RizPythonPath
+    & $python -B (Join-Path $PSScriptRoot 'generate-steam-27110683-first-install.py') --game-assembly $gameDll --output $generated
+    if ($LASTEXITCODE) { throw 'Could not regenerate the fixed Steam 27110683 fixture profile.' }
+    foreach ($file in Get-ChildItem -LiteralPath $generated -File) {
+        $rows = @($build.generatedProfile | Where-Object name -CEQ $file.Name)
+        if ($rows.Count -ne 1 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $rows[0].sha256) {
+            throw 'Regenerated profile differs from the native helper compilation inputs.'
+        }
+    }
+    $profileOptions = "/DRIZ_FIRST_INSTALL_STEAM_27110683 /I`"$generated`" "
+}
 $commands = @(
     '@echo off', "call `"$vcvarsPath`" >nul", 'if errorlevel 1 exit /b 1',
-    "cl /nologo /std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallMappedFixture.obj`" /Fd`"$nativeOutput\FirstInstallMappedFixture.compiler.pdb`" `"$source`" /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallMapped.Fixture.pdb`" /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF", 'if errorlevel 1 exit /b 1'
+    "cl /nologo ${profileOptions}/std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallMappedFixture.obj`" /Fd`"$nativeOutput\FirstInstallMappedFixture.compiler.pdb`" `"$source`" /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallMapped.Fixture.pdb`" /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF", 'if errorlevel 1 exit /b 1'
 )
 [IO.File]::WriteAllLines($cmdPath, $commands, [Text.UTF8Encoding]::new($false))
 & $env:ComSpec /d /c $cmdPath 2>&1 | Tee-Object -FilePath (Join-Path $nativeOutput 'build.log')
@@ -141,7 +170,7 @@ try {
             $single.allocationSize -ne 4096 -or $single.registeredFunctionCount -ne 3 -or $single.lookupChecks -ne 15 -or $single.boundaryChecks -ne 15 -or
             $modeResult.singleSourceBytesVerified -ne $true -or $modeResult.singleBlockBytesVerified -ne 4096 -or $modeResult.singleUnwindVerified -ne $true -or
             $modeResult.singleCountersZero -ne $true -or $modeResult.singleSyntheticBoundaryChecks -ne 15){throw 'The actual Single publication evidence is incomplete.'}
-        if(($single.spanRvas -join ',') -cne '12324999,12325127,12325133,12325213,12325218,12325403,12325409' -or
+        if(($single.spanRvas -join ',') -cne $singleSpanRvas -or
             ($single.spanWidths -join ',') -cne '9,6,9,5,9,6,9' -or ($single.stubSizes -join ',') -cne '21,21,21' -or ($single.unwindSizes -join ',') -cne '36,36,36'){
             throw 'The actual seven Single span declarations differ.'}
         $span=-1;$byte=-1;$block=-1;$protection=-1

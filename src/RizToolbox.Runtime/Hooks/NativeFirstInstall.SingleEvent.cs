@@ -7,10 +7,11 @@ internal sealed partial class NativeFirstInstall
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate IntPtr ReadSingleEntryNative();
 
-    private static void VerifySingleEventMemory(NativeFirstInstallInformationV7 packet, IntPtr helper, IntPtr module)
+    private static void VerifySingleEventMemory(NativeFirstInstallInformationV7 packet, IntPtr helper, IntPtr module,
+        NativeFirstInstallImageProfile imageProfile)
     {
         var value = packet.SingleEvent;
-        if (!NativeSingleEventPublication.HasShape(value, packet.Listener.Common, packet.Row25))
+        if (!NativeSingleEventPublication.HasShape(value, packet.Listener.Common, packet.Row25, imageProfile))
             throw new UnsupportedSignatureException("The Single event publication has no complete current identity.");
         foreach (var entry in new[] {
             ("RizTweenSingleEventContext_GetMidEntry", value.MidEntry),
@@ -35,6 +36,8 @@ internal sealed partial class NativeFirstInstall
         // only code headers would miss altered xdata, RF rows or unused bytes.
         var expected = Enumerable.Repeat((byte)0xcc, 4096).ToArray();
         var unwind = Convert.FromHexString("21000A0000E4070000C4080000740F0000640E0000340D00F00FBC006A10BC00A0E3D401");
+        Int32At(unwind, 24, 0xbc0ff0 + imageProfile.Displacement);
+        Int32At(unwind, 28, 0xbc106a + imageProfile.Displacement);
         void Int32At(byte[] bytes, int offset, long number)
             => BitConverter.GetBytes(checked((int)number)).CopyTo(bytes, offset);
         void UInt32At(byte[] bytes, int offset, ulong number)
@@ -51,7 +54,7 @@ internal sealed partial class NativeFirstInstall
             BitConverter.GetBytes(target.ToInt64()).CopyTo(expected, offset + 6);
         }
         Relay(0x500, value.MidEntry); Relay(0x520, value.PreEntry); Relay(0x540, value.PostEntry);
-        var loop = IntPtr.Add(module, 0xbc1090);
+        var loop = IntPtr.Add(module, imageProfile.SingleLoopRva);
         for (var index = 0; index < 3; ++index)
         {
             var site = NativeSingleEventPublication.Site(value, index); var offset = index * 0x100;

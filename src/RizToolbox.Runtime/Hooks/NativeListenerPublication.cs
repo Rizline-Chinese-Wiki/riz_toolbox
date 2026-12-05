@@ -54,7 +54,7 @@ internal static class NativeListenerPublication
         _ => throw new ArgumentOutOfRangeException(nameof(site))
     };
 
-    internal static bool HasShapeV7Prefix(NativeFirstInstallInformationV2 info)
+    internal static bool HasShapeV7Prefix(NativeFirstInstallInformationV2 info, NativeFirstInstallImageProfile imageProfile)
     {
         var common = info.Common;
         if (!NativeFirstInstall.ReadyCommonShape(common, 7, 2528, 64) || info.CapabilityVersion != 1
@@ -65,7 +65,7 @@ internal static class NativeListenerPublication
             || info.Reserved2 != 0 || info.AllocationSize != 4096 || info.DirectTarget0 == IntPtr.Zero
             || info.DirectTarget0 != info.DirectTarget1) return false;
         var module = new IntPtr(unchecked((long)common.ModuleBase));
-        if (info.DirectTarget0 != IntPtr.Add(module, 0x154e5b0)) return false;
+        if (info.DirectTarget0 != IntPtr.Add(module, imageProfile.DirectListenerRva)) return false;
         var block = unchecked((ulong)info.PostStub0.ToInt64());
         if (block <= common.ModuleBase || (block & 0xfff) != 0 || block - common.ModuleBase > uint.MaxValue - 4096UL
             || info.FunctionTable != IntPtr.Add(info.PostStub0, 0x380) || info.PreRelay != IntPtr.Add(info.PostStub0, 0x500)
@@ -74,7 +74,7 @@ internal static class NativeListenerPublication
         for (uint index = 0; index < 3; ++index)
         {
             var site = Site(info, index); var width = index == 2 ? 6u : 5u;
-            if (site.SourcePc != IntPtr.Add(module, sourceRvas[index]) || site.SourceWidth != width
+            if (site.SourcePc != IntPtr.Add(module, sourceRvas[index] + imageProfile.Displacement) || site.SourceWidth != width
                 || site.SourceReturnPc != IntPtr.Add(site.SourcePc, checked((int)width))
                 || site.PostWidth != (index == 0 ? 6u : 9u) || site.PostStub == IntPtr.Zero
                 || site.PostTransportReturnPc == IntPtr.Zero || site.UnwindInfo == IntPtr.Zero
