@@ -47,10 +47,10 @@ internal sealed partial class NativePlaybackFreshSourceCapture
         router.RegisterFreshAdoption(this, adoption);
         try
         {
-            VerifyInstallationCurrent();
-            // These immutable projections have no intervening native consumer.
-            // Returning them grants no admission beyond this actual adoption;
-            // construction and every accessor retain their own fresh checks.
+            VerifyCurrent();
+            // The reservation transfers immutable identity only. The producer
+            // verifies its fixed callers, and BorrowRoots checks the full
+            // installation before it hands out any native handles.
             return (adoption, _binding!, _origin!);
         }
         catch { adoption.FinishConstruction(); throw; }

@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "mode": "Isolated Windows player, Developer logging, standard tick audits",
+  "notes": "Two separate runs of the same chart on the same isolated host. Elapsed values sum the individually rounded logged phase durations. Host timings include the Developer CLI probes and do not measure presentation.",
+  "before": {
+    "runtimeSourceCommit": "a76dca4fe51a44b7e716741a677016b101d5cf6c",
+    "runId": "b1099345df44423097338fb6d7444e9b",
+    "fresh": {
+      "capture": {
+        "milliseconds": 2667.3,
+        "fullImageAudits": 194,
+        "steps": {
+          "attachedProfile": {
+            "milliseconds": 543.0,
+            "fullImageAudits": 41
+          },
+          "clockOperation": {
+            "milliseconds": 3.5,
+            "fullImageAudits": 0
+          },
+          "drainAndRun": {
+            "milliseconds": 0.3,
+            "fullImageAudits": 0
+          },
+          "admission": {
+            "milliseconds": 488.6,
+            "fullImageAudits": 29
+          },
+          "retainRoots": {
+            "milliseconds": 5.4,
+            "fullImageAudits": 0
+          },
+          "beforeStage": {
+            "milliseconds": 555.9,
+            "fullImageAudits": 42
+          },
+          "stageWatches": {
+            "milliseconds": 521.2,
+            "fullImageAudits": 40
+          },
+          "afterStage": {
+            "milliseconds": 549.4,
+            "fullImageAudits": 42
+          }
+        }
+      },
+      "adopt": {
+        "milliseconds": 3514.1,
+        "fullImageAudits": 251,
+        "steps": {
+          "attachedProfile": {
+            "milliseconds": 573.5,
+            "fullImageAudits": 41
+          },
+          "clockOperation": {
+            "milliseconds": 2.7,
+            "fullImageAudits": 0
+          },
+          "drainAndRun": {
+            "milliseconds": 0.0,
+            "fullImageAudits": 0
+          },
+          "beforeIssue": {
+            "milliseconds": 543.7,
+            "fullImageAudits": 42
+          },
+          "nativeIssue": {
+            "milliseconds": 1.9,
+            "fullImageAudits": 0
+          },
+          "beforeClaim": {
+            "milliseconds": 543.1,
+            "fullImageAudits": 46
+          },
+          "nativeClaim": {
+            "milliseconds": 0.5,
+            "fullImageAudits": 0
+          },
+          "claimedRead": {
+            "milliseconds": 20.8,
+            "fullImageAudits": 0
+          },
+          "adoptReservation": {
+            "milliseconds": 548.9,
+            "fullImageAudits": 47
+          },
+          "occurrenceCallProfile": {
+            "milliseconds": 466.9,
+            "fullImageAudits": 28
+          },
+          "borrowRoots": {
+            "milliseconds": 562.9,
+            "fullImageAudits": 47
+          },
+          "constructAccessor": {
+            "milliseconds": 39.0,
+            "fullImageAudits": 0
+          },
+          "initialReadbacks": {
+            "milliseconds": 210.2,
+            "fullImageAudits": 0
+          }
+        }
+      },
+      "total": {
+        "milliseconds": 6181.4,
+        "fullImageAudits": 445
+      }
+    }
+  },
+  "after": {
+    "runtimeSourceCommit": "ecfbc693dccd89a76718884b6b9a490884f6840b",
+    "packageManifestSha256": "72f9ac928fb7d5bf71179d902a8196823aa9c7b148c8486d146c4adf61471d04",
+    "adapterSha256": "98720727506ae066962a562034efa1e1136186bb950cfdb6d0a0d40993b8fd02",
+    "verifiedInstalledFiles": 21,
+    "processId": 34484,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "runId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+    "firstHostTickSequence": 1,
+    "levelStartOriginalReturned": true,
+    "fresh": {
+      "capture": {
+        "milliseconds": 2026.4,
+        "fullImageAudits": 166,
+        "steps": {
+          "attachedProfile": {
+            "milliseconds": 503.9,
+            "fullImageAudits": 41
+          },
+          "clockOperation": {
+            "milliseconds": 3.2,
+            "fullImageAudits": 0
+          },
+          "drainAndRun": {
+            "milliseconds": 0.3,
+            "fullImageAudits": 0
+          },
+          "admission": {
+            "milliseconds": 252.6,
+            "fullImageAudits": 24
+          },
+          "retainRoots": {
+            "milliseconds": 4.6,
+            "fullImageAudits": 0
+          },
+          "beforeStage": {
+            "milliseconds": 256.0,
+            "fullImageAudits": 19
+          },
+          "stageWatches": {
+            "milliseconds": 457.5,
+            "fullImageAudits": 40
+          },
+          "afterStage": {
+            "milliseconds": 548.3,
+            "fullImageAudits": 42
+          }
+        }
+      },
+      "adopt": {
+        "milliseconds": 2770.3,
+        "fullImageAudits": 204,
+        "steps": {
+          "attachedProfile": {
+            "milliseconds": 511.4,
+            "fullImageAudits": 41
+          },
+          "clockOperation": {
+            "milliseconds": 1.9,
+            "fullImageAudits": 0
+          },
+          "drainAndRun": {
+            "milliseconds": 0.0,
+            "fullImageAudits": 0
+          },
+          "beforeIssue": {
+            "milliseconds": 525.7,
+            "fullImageAudits": 42
+          },
+          "nativeIssue": {
+            "milliseconds": 2.2,
+            "fullImageAudits": 0
+          },
+          "beforeClaim": {
+            "milliseconds": 523.6,
+            "fullImageAudits": 46
+          },
+          "nativeClaim": {
+            "milliseconds": 0.4,
+            "fullImageAudits": 0
+          },
+          "claimedRead": {
+            "milliseconds": 18.8,
+            "fullImageAudits": 0
+          },
+          "adoptReservation": {
+            "milliseconds": 13.2,
+            "fullImageAudits": 0
+          },
+          "occurrenceCallProfile": {
+            "milliseconds": 438.2,
+            "fullImageAudits": 28
+          },
+          "borrowRoots": {
+            "milliseconds": 514.1,
+            "fullImageAudits": 47
+          },
+          "constructAccessor": {
+            "milliseconds": 39.4,
+            "fullImageAudits": 0
+          },
+          "initialReadbacks": {
+            "milliseconds": 181.4,
+            "fullImageAudits": 0
+          }
+        }
+      },
+      "total": {
+        "milliseconds": 4796.7,
+        "fullImageAudits": 370
+      }
+    },
+    "pauseObserved": true,
+    "rateReadBack": 0.75,
+    "resumeObserved": true,
+    "postResumeDspMediaRate": 0.749999985975382,
+    "postResumeSamples": [
+      {
+        "sessionId": "dc6886baedc24144acea0c39c366d247",
+        "runId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 14,
+        "hostTick": 10704,
+        "controlGeneration": 2,
+        "clockRunId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 105.7137447,
+        "readMilliseconds": 369.9289,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 9.162307921797037,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 111.14666666666666,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 111.232,
+        "mediaSeconds": 9.32830810546875,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      },
+      {
+        "sessionId": "dc6886baedc24144acea0c39c366d247",
+        "runId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+        "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+        "sceneGeneration": 4,
+        "observationRevision": 14,
+        "hostTick": 10709,
+        "controlGeneration": 2,
+        "clockRunId": "3576e8832e9449c5b72cd4fb1a61bfa2",
+        "clockGeneration": 2,
+        "sameRunAndGeneration": true,
+        "hostSeconds": 106.7943935,
+        "readMilliseconds": 368.7825,
+        "paused": false,
+        "playing": true,
+        "LoadOver": true,
+        "TimeReady": true,
+        "CanDoOperation": false,
+        "progressSeconds": 10.01030844822526,
+        "appliedOffsetSeconds": -0.041999999433755875,
+        "chartDelaySeconds": 0,
+        "unityDspSeconds": 112.21333333333334,
+        "playbackAvailable": true,
+        "clockRevision": 3,
+        "playbackPhase": "Scheduled",
+        "sourceDspSeconds": 112.32,
+        "mediaSeconds": 10.144308090209961,
+        "playbackRate": 0.75,
+        "errorCode": null,
+        "error": null
+      }
+    ],
+    "sameRunResultObserved": true,
+    "runEndReason": "Failed",
+    "gameClosedGracefully": true,
+    "actualScheduleArgumentRecorded": false,
+    "seekTested": false,
+    "firstPauseTaskMilliseconds": {
+      "prepare": 4284.8,
+      "arm": 3610.6,
+      "publish": 1844.5
+    },
+    "maximumMilliseconds": {
+      "SetSpeed.commit": 3082.42,
+      "SetSpeed.prepare": 2825.4302,
+      "managed-update": 6858.6063,
+      "update-arrival-interval": 6859.8515
+    }
+  }
+}
