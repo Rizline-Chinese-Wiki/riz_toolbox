@@ -41,6 +41,12 @@ internal sealed partial class NativeRuntime
         private readonly int _displacement;
         internal IntPtr Module { get; }
         internal string ImageSha256 { get; }
+        internal void RequireRuntime(NativeRuntime api)
+        {
+            if (!ReferenceEquals(_api, api))
+                throw new UnsupportedSignatureException("The playback target family belongs to another IL2CPP runtime.");
+            _api.VerifyAccess();
+        }
         internal VerifiedHookTarget Pause { get; }
         internal VerifiedHookTarget ReplayScheduled { get; }
         internal VerifiedHookTarget ResumeScheduled { get; }

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "inputReceipt": "source-group-evidence.json",
+  "wrappers": [
+    { "build": 25977441, "entryRva": "0x15115d0", "cacheRva": "0x1fb05a0", "declarations": "controlled IL2CPP metadata on the exact mapped pair" },
+    { "build": 27110683, "entryRva": "0x1511700", "cacheRva": "0x1fb05e0", "declarations": "real IL2CPP metadata on the exact mapped pair" }
+  ],
+  "unity": {
+    "registrationIndex": 5,
+    "registrationSlotRva": "0x1935d38",
+    "registeredEntryRva": "0x1d4560",
+    "forwardedBodyRva": "0xbacd40",
+    "forwardedBodyBytes": 234
+  },
+  "perBuild": {
+    "emptyResolverCacheAccepted": true,
+    "exactResolvedCacheAccepted": true,
+    "foreignCacheRejected": true,
+    "changedWrapperRejected": true,
+    "changedUnityForwarderRejected": true,
+    "changedRegistrationRejected": true,
+    "restoredProofVerified": true
+  },
+  "modernGroup": {
+    "dobbyPrepare": 23,
+    "dobbyCommit": 23,
+    "dspGetterRetained": true,
+    "scheduledEnginePitchReceiptVerified": true,
+    "foreignMetadataRuntimeRejected": true,
+    "retiredGroupReadRejected": true,
+    "clockRevisions": [1, 2, 3],
+    "callbacks": 0,
+    "productionAdmission": false
+  },
+  "regression": {
+    "runtimePassed": 401,
+    "gameplayPassed": 297,
+    "releaseSolutionErrors": 0
+  },
+  "dspGetterInvoked": false,
+  "actualDspScheduleObserved": false,
+  "gameLaunched": false
+}

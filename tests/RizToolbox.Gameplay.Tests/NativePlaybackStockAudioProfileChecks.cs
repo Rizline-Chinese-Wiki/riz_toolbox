@@ -10,7 +10,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         var (game, api) = ClockCodeProfileChecks.InitializePinnedMetadata(gameDirectory, build);
         var unity = LoadLibraryEx(Path.Combine(gameDirectory, "UnityPlayer.dll"), IntPtr.Zero, 1);
         Check(unity != IntPtr.Zero, "Could not map the isolated UnityPlayer image.");
-        return VerifyStockAudioProfile(api.ResolvePlaybackStockTargets(game), unity, build, "real IL2CPP declarations");
+        return VerifyStockAudioProfile(api, api.ResolvePlaybackStockTargets(game), unity, build, "real IL2CPP declarations");
     }
 
     internal static int RunMappedStockAudioProfileChecks(string gameDirectory, int build)
@@ -20,6 +20,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         var unity = LoadLibraryEx(Path.Combine(gameDirectory, "UnityPlayer.dll"), IntPtr.Zero, 1);
         Check(game != IntPtr.Zero && unity != IntPtr.Zero, "Could not map the isolated stock pair.");
         using var metadata = new MetadataFixture(game, steam27110683: build == 27110683);
+        metadata.ConfigureDspClockMetadata(game, steam27110683: build == 27110683);
         var stock = metadata.Api.ResolvePlaybackStockTargets(game);
         var modern = build == 27110683;
         Check(stock.ImageSha256 == (modern ? NativeFirstInstallImageProfile.Steam27110683 : NativeFirstInstallImageProfile.Steam25977441),
@@ -29,7 +30,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         var cache = IntPtr.Add(game, modern ? 0x1fb0690 : 0x1fb0650);
         Check(Marshal.ReadIntPtr(cache) == IntPtr.Zero, "The isolated pitch cache is not in its initial zero state.");
         Marshal.WriteIntPtr(cache, IntPtr.Zero);
-        return VerifyStockAudioProfile(stock, unity, build, "fixture declarations and mapped stock images");
+        return VerifyStockAudioProfile(metadata.Api, stock, unity, build, "fixture declarations and mapped stock images");
     }
 
     private static string RequireIsolatedAudioDirectory(string gameDirectory)
@@ -40,7 +41,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         return path;
     }
 
-    private static int VerifyStockAudioProfile(NativeRuntime.NativePlaybackStockTargets stock, IntPtr unity, int build, string metadataSource)
+    private static int VerifyStockAudioProfile(NativeRuntime api, NativeRuntime.NativePlaybackStockTargets stock, IntPtr unity, int build, string metadataSource)
     {
         var game = stock.Module;
         var lower = NativePlaybackLowerPitchTarget.ResolveStock(stock);
@@ -71,10 +72,30 @@ internal static partial class NativePlaybackStockMetadataChecks
         WithChangedByte(IntPtr.Add(stock.PitchStatic.Address, 8), () => Reject(pitchRead));
         WithChangedByte(IntPtr.Add(stock.SetTime.Address, 8), () => Reject(timeRead));
         WithChangedByte(IntPtr.Add(stock.PlayScheduled.Address, 8), () => Reject(scheduleRead));
+        var dsp = lower.PrepareStockDspClock(api);
+        Action dspRead = () => lower.VerifyStockDspClock(dsp);
+        Check(dsp.WrapperAddress == IntPtr.Add(game, modern ? 0x1511700 : 0x15115d0)
+            && dsp.CacheAddress == IntPtr.Add(game, modern ? 0x1fb05e0 : 0x1fb05a0)
+            && dsp.NativeAddress == IntPtr.Add(unity, 0x1d4560), "The DSP getter did not select the exact two-image profile.");
+        VerifyCache(dsp.CacheAddress, dsp.NativeAddress, time.Address, dspRead);
+        WithChangedByte(IntPtr.Add(dsp.WrapperAddress, 39), () => Reject(dspRead));
+        WithChangedByte(IntPtr.Add(dsp.NativeAddress, 7), () => Reject(dspRead));
+        WithChangedByte(IntPtr.Add(unity, 0x1935d38), () => Reject(dspRead));
+        dspRead();
         engine.VerifyUninstalled();
         time.VerifyUninstalled();
-        Console.WriteLine($"Build {build}: exact audio receipts accepted with {metadataSource}. Three wrong caches and three wrapper changes refused. No stock methods ran.");
+        Console.WriteLine($"Build {build}: exact audio receipts and DSP getter accepted with {metadataSource}. Four wrong caches and changed code or registration refused. No stock methods ran.");
         return 0;
+    }
+
+    private sealed partial class MetadataFixture
+    {
+        internal void ConfigureDspClockMetadata(IntPtr module, bool steam27110683)
+        {
+            var settings = Class(_audioImage, "UnityEngine", "AudioSettings", out _);
+            Add("AudioDspGetter", settings, "get_dspTime", steam27110683 ? 0x1511700 : 0x15115d0, module);
+            Update("AudioDspGetter", row => { row.Flags = 0x10; row.ReturnType = Double; });
+        }
     }
 
     private static void VerifyCache(IntPtr address, IntPtr expected, IntPtr wrong, Action verify)
