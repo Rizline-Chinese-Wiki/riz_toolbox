@@ -9,6 +9,7 @@ internal sealed partial class NativeUiInputBackend
     internal const string SubmitSelectedOfficialPlay = "game.level-list.submit-selected-play";
     private const string EventSystemType = "UnityEngine.EventSystems.EventSystem";
     private const string EventDataType = "UnityEngine.EventSystems.BaseEventData";
+    private const string PointerDataType = "UnityEngine.EventSystems.PointerEventData";
     private const string ActionReferenceType = "UnityEngine.InputSystem.InputActionReference";
     private const string ActionType = "UnityEngine.InputSystem.InputAction";
     private const float StockMinimumPreviewSeconds = 0.1f;
@@ -108,13 +109,20 @@ internal sealed partial class NativeUiInputBackend
         using var button = HoldOfficialObject(captured.Button.Button, "stock Play Button", metadata.Button, unity: true);
         using var click = HoldOfficialPlayClick(button, metadata);
         if (click.Target != captured.ClickEvent) throw new TargetExpiredException("The stock Play click event changed before dispatch.");
-        // The stock left OnPointerClick tail-calls Press. The same Press owns
-        // active/interactable checks and the original UnityEvent dispatch.
-        var press = StockProbeMethod(metadata.Button, "Press", "System.Void", Array.Empty<string>(), 0x15d6e50, 0x90,
-            "48f96cd06f59a2ab490aa41253963e96b4503b0c9b8d2a2378cd1fc0193c0f54");
+        var pointer = C("UnityEngine.UI.dll", "UnityEngine.EventSystems", "PointerEventData");
+        using var events = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem", _eventSystem, unity: true);
+        using var data = _api.NewExact(pointer, new[] { EventSystemType }, A.Ref(events.Target));
+        if (!_api.IsLeftPointerClick(data))
+            throw UnavailableOfficialChart("The stock PointerEventData did not initialize the left button.");
+        // The verified stock OnPointerClick forwards a left click to the
+        // current Press entry, including the framework's owned-button observer.
+        var clickMethod = StockProbeMethod(metadata.Button, "OnPointerClick", "System.Void", new[] { PointerDataType }, 0x15d6d50, 0x28,
+            "3caf68053dcfa4d2a37a1a85954d24399aee74faecb5e040559f0f9640805054");
         CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
         {
-            try { _api.Invoke(press, button.Target); }
+            if (_api.CallStatic(_eventSystem, "get_current") != events.Target)
+                throw new TargetExpiredException("The EventSystem changed before the stock Play click.");
+            try { _api.Invoke(clickMethod, button.Target, A.Ref(data.Target)); }
             catch (Exception error)
             {
                 throw new UiBackendException(ErrorCode.InternalError, "The original stock Button.Press did not return normally. " + error.Message);

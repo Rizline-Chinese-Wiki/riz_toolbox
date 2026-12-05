@@ -8,7 +8,6 @@ namespace RizToolbox.Adapter.UiInput;
 /// <summary>One pinned read-only Button.Press observation; only framework-created live buttons are routed.</summary>
 internal sealed class OwnedButtonActivation : IDisposable
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
     private readonly bool _developerDiagnostics;
@@ -21,11 +20,15 @@ internal sealed class OwnedButtonActivation : IDisposable
         _main = main; _log = log; _developerDiagnostics = developerDiagnostics; main.VerifyAccess();
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) throw new UnsupportedSignatureException("Owned button activation requires the verified Windows x64 build.");
         var gameRoot = Path.GetDirectoryName(Environment.ProcessPath!)!;
-        if (FileHash.ComputeSha256(Path.Combine(gameRoot, "GameAssembly.dll")) != Fingerprint)
-            throw new UnsupportedSignatureException("Owned button activation build differs from the pinned profile.");
+        var pressRva = FileHash.ComputeSha256(Path.Combine(gameRoot, "GameAssembly.dll")) switch
+        {
+            NativeFirstInstallImageProfile.Steam25977441 => 0x15D6E50,
+            NativeFirstInstallImageProfile.Steam27110683 => 0x15D6F80,
+            _ => throw new UnsupportedSignatureException("Owned button activation build differs from the pinned profiles.")
+        };
         var button = api.Class("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
         var target = api.ResolveExactHook("framework.owned-ui.button.press", GetModuleHandle("GameAssembly.dll"), button,
-            "Press", Array.Empty<string>(), 0x15D6E50, ExactHookAbi.InstanceVoid);
+            "Press", Array.Empty<string>(), pressRva, ExactHookAbi.InstanceVoid);
         var broker = new ExactHookBroker(Path.Combine(gameRoot, "BepInEx", "core", "dobby.dll"), main, log);
         // Capture just this entry's receiver until its after observation. The
         // native original runs exactly once inside the shared process broker.
@@ -46,7 +49,7 @@ internal sealed class OwnedButtonActivation : IDisposable
                 }
             }
         });
-        log.Log(LogLevel.Info, "Owned button activation bound: UnityEngine.UI.Button.Press@15D6E50; routing only framework-owned receivers.");
+        log.Log(LogLevel.Info, $"Owned button activation bound: UnityEngine.UI.Button.Press@{pressRva:X}; routing only framework-owned receivers.");
     }
     internal IDisposable Register(IntPtr button, Action activated)
     {

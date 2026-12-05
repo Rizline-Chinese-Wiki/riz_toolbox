@@ -78,13 +78,27 @@ internal sealed partial class NativeRuntime
         if (field.DeclaringClass != tween || !(field.Name == "easeType" && field.TypeName == "TweenInfo.EaseType"
             || field.Name == "tweenType" && field.TypeName == "TweenInfo.TweenType") || !_isEnum(field.FieldClass))
             throw new UnsupportedSignatureException("The enum observation is not one of the two official TweenInfo fields.");
+        return ReadInt32EnumStorage(value, field);
+    }
+
+    internal bool IsLeftPointerClick(RootHandle owner)
+    {
+        var pointer = Class("UnityEngine.UI.dll", "UnityEngine.EventSystems", "PointerEventData");
+        var field = InspectExactDeclaredReadField(pointer, "<button>k__BackingField",
+            "UnityEngine.EventSystems.PointerEventData.InputButton", false, 0x148);
+        var value = VerifyExactReadOwner(owner, field, false);
+        return ReadInt32EnumStorage(value, field) == 0;
+    }
+
+    private int ReadInt32EnumStorage(IntPtr owner, NativeExactReadField field)
+    {
         var underlying = _enumBase(field.FieldClass);
         if (Describe(field.Type) is not { Kind: NativeValueKind.Enum, Size: 4 }
             || underlying == IntPtr.Zero || _byRef(underlying) || _typeCode(underlying) != 8
             || _typeClass(underlying) != Class("mscorlib.dll", "System", "Int32")
             || MetadataTypeName(underlying) != "System.Int32")
-            throw new UnsupportedSignatureException("TweenInfo enum metadata is not official Int32 storage.");
-        using var output = new Arg(sizeof(int)); _fieldGet(value, field.Field, output.Pointer);
+            throw new UnsupportedSignatureException($"Field '{field.Name}' does not have the declared Int32 enum storage.");
+        using var output = new Arg(sizeof(int)); _fieldGet(owner, field.Field, output.Pointer);
         return Marshal.ReadInt32(output.Pointer);
     }
 

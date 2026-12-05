@@ -1,5 +1,6 @@
 using System.Reflection;
 using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 using UnityEngine.Events;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -8,7 +9,10 @@ namespace RizToolbox.Adapter.UiInput;
 
 internal sealed partial class NativeUiInputBackend
 {
-    private const string OfficialInputFingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+    private const string OfficialInputFingerprint = NativeFirstInstallImageProfile.Steam25977441;
+    private bool HasStockNavigationProfile => OperatingSystem.IsWindows() && IntPtr.Size == 8
+        && _officialChartBuild is { UnityVersion: "2022.3.62f2",
+            GameAssemblySha256: OfficialInputFingerprint or NativeFirstInstallImageProfile.Steam27110683 };
     private const string OfficialPlayMethod = "PlayLevel";
     private const string OfficialPlayListenerType = "LevelCardControl, Assembly-CSharp";
     private const string NormalPlayPath = "Content/Levels/PlayButton";
@@ -43,8 +47,7 @@ internal sealed partial class NativeUiInputBackend
                 Retryable: code == ErrorCode.NavigationUnavailable || (code == ErrorCode.TargetExpired && expected is null)));
 
         if (_disposed) return Fail(ErrorCode.ScopeExpired, "The native UI backend has expired.");
-        if (_officialChartBuild is not { GameAssemblySha256: OfficialInputFingerprint, UnityVersion: "2022.3.62f2" }
-            || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
+        if (!HasStockNavigationProfile)
             return Fail(ErrorCode.UnsupportedBuild, "Official chart access requires the pinned Steam Windows x64 build.");
         if (_readingOfficialChart) return Fail(ErrorCode.Conflict, "An official chart operation is already in progress.");
 
