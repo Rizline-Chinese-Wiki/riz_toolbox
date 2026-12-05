@@ -61,6 +61,14 @@ Steam 更新当晚加载旧包的游戏进程没有当前宿主记录。新版�
 
 `RizToolbox.Runtime.Tests.dll --first-install-mapped-host <GameAssembly.dll> <dobby.dll>` 可复核这批结果。把对应版本的 `RizToolbox.JudgeContext.dll` 放在测试程序旁，使用独立目录中的游戏 DLL。
 
+### 联合播放源组
+
+新版的 20 段游戏原始函数由托管验证和安装器共用一份配置，包含 626 字节的 GetTime 和两个共享尾跳的 Progress setter。恢复播放同时核对 `ProgressControl.Update` 的完整原文及 `0x401423` 返回地址。配套 UnityPlayer 提供三条下层原生入口。
+
+测试在隔离进程映射两份真实 DLL，使用受控的 IL2CPP 声明和实际 Dobby 执行联合安装。23 个入口共享同一 FirstInstall 成员，读回独立原函数、固定时钟调用点和下层音频入口，随后撤销整组授权。实际 DSP 调度、Fresh 对象交接和游戏中的变速与跳转仍待验证。[输入指纹与结果](source-group-evidence.json)
+
+`RizToolbox.Gameplay.Tests.dll --mapped-steam-playback-source-group-checks <isolated-game-dir> <dobby.dll> <single-return.dll> <playback-source.dll>` 可复核。测试程序旁需放置 27110683 对应的 `RizToolbox.JudgeContext.dll`。
+
 ### 版本与发行包
 
 将变量设为两个版本的正版游戏目录、各自导出的 IL2CPP 文件目录及一个独立的结果目录。操作入口检查会在自己的进程中初始化新版 IL2CPP，读取闭合泛型的元数据。其余命令只读取磁盘文件。

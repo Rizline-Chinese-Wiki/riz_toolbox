@@ -17,6 +17,8 @@ if (args.Length == 3 && args[0] == "--mapped-stock-audio-profile-checks")
         int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
 if (args.Length == 6 && args[0] == "--mapped-playback-stock-group-checks")
     return NativePlaybackStockMetadataChecks.RunGroupMapped(args[1], args[2], args[3], args[4], args[5]);
+if (args.Length == 5 && args[0] == "--mapped-steam-playback-source-group-checks")
+    return NativePlaybackStockMetadataChecks.RunSteamSourceGroupMapped(args[1], args[2], args[3], args[4]);
 if (args.Length == 5 && args[0] == "--mapped-gettime-consumer-operation-checks")
     return NativePlaybackStockMetadataChecks.RunGetTimeConsumerOperation(args[1], args[2], args[3], args[4]);
 

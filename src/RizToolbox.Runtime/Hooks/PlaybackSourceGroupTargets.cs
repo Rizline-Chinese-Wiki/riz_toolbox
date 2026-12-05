@@ -55,7 +55,7 @@ internal sealed class PlaybackSourceGroupTargets
         .Concat(HasLowerTime ? new[] { NativePlaybackSourceRole.LowerSetTime } : Array.Empty<NativePlaybackSourceRole>());
     internal int SourceRoleCount => (HasProgressResource ? 19 : HasDirectAudioControls ? 18 : HasPlayerConstructor ? 12 : 11) + (HasLowerPitch ? 2 : 0) + (HasLowerTime ? 1 : 0);
     internal string ImageSha256 { get; }
-    internal int GetTimeBodyLength => 640;
+    internal int GetTimeBodyLength { get; }
     internal string GetTimeBodySha256 { get; }
 
     private PlaybackSourceGroupTargets(IntPtr module, NativeRuntime.NativePlaybackStockTargets? stock, bool fixture, bool constructorFixture = false, bool directAudioFixture = false, bool progressResourceFixture = false, bool unityBackingFixture = false, NativePlaybackLowerPitchTarget? lowerPitch = null, bool lowerTimeFixture = false)
@@ -116,30 +116,19 @@ internal sealed class PlaybackSourceGroupTargets
                 [NativePlaybackSourceRole.AudioSetLoop] = stock.AudioSetLoop,
                 [NativePlaybackSourceRole.ProgressClip] = stock.ProgressClip
             };
-            ImageSha256 = StockImageSha256;
-            GetTimeBodySha256 = "32ee6e9d92f72b234c4003acda0a03336795a3719cd0b7f83debdd0ff58399bc";
-            _pins = new()
+            ImageSha256 = stock.ImageSha256;
+            var bodies = PlaybackStockBodies.ForImage(ImageSha256);
+            var getTimeBody = bodies.Single(body => body.Role is null);
+            VerifyStockBodyEntry(GetTime, getTimeBody);
+            GetTimeBodyLength = getTimeBody.Length;
+            GetTimeBodySha256 = getTimeBody.Sha256;
+            _pins = new();
+            foreach (var body in bodies)
             {
-                [NativePlaybackSourceRole.SetPitch] = (80, "7f6d92b57a6420bd4fa11ecc508c0aaec5dca9f1dfd784cbd826e42ebbc2ea07"),
-                [NativePlaybackSourceRole.Pause] = (160, "6ed02e666fd0f1039a3ec777942542bab66f94ef9c5d4eb2c54bdbf510e14ce0"),
-                [NativePlaybackSourceRole.Replay] = (560, "3eba14c6de352d349c62e582be4d7e0620c4d32eb62d0a762735075328aaee44"),
-                [NativePlaybackSourceRole.Resume] = (720, "34d0bff355b4b4efa623a8b81631cd736146af9dc07e9f1294b7fa4c9047bdca"),
-                [NativePlaybackSourceRole.PlayScheduled] = (96, "a85d60f8b5c097c377d0b998c4ea6bd90ce2a51f0b7226b8612ffa1cc2582cef"),
-                [NativePlaybackSourceRole.ProgressStartMoveNext] = (464, "3eb62e2d6e6e515b3f9d5abe5971eb942b46de3e87c51b74b23728c9a38563f5"),
-                [NativePlaybackSourceRole.SetTime] = (80, "af9ed985ff99f5f8b1c58c0ca92ea565a2de6cac11381c9147dd8cccc4763b63"),
-                [NativePlaybackSourceRole.SetClip] = (80, "72f5e3938703c06d264f6e35bb93c85c0642f7157f1540bf41faf6a70b201e90"),
-                [NativePlaybackSourceRole.ProgressPlay] = (272, "b3514fac283f1f83e31092b96e98c904fc1fe2821bbe37de731fbf530b65b3b3"),
-                [NativePlaybackSourceRole.PauseLeaf] = (64, "6d0bfda80b85ad628d0bc2718bfd1b755e855f645641619805c14b39bff0d825"),
-                [NativePlaybackSourceRole.ProgressMusicPlayer] = (13, "0371e771ad93b0933dac17947821244eaa3537ea4353e77af9c85ef0cdac4dd8"),
-                [NativePlaybackSourceRole.PlayerConstructor] = (64, "d9e5b877d7e952d3747cf8ee177244c56a9d8a6ada8c74d064ab85485a3a8450"),
-                [NativePlaybackSourceRole.AudioPlayHelper] = (80, "06d58d145acd4c5bd2f505dcf45ca8228913149f105a567b42c616d63191cbc4"),
-                [NativePlaybackSourceRole.AudioPlayDelayed] = (80, "af45dbbe257899b158c056270345a029c7d7ff9f4fc6323d715e03d552082b3c"),
-                [NativePlaybackSourceRole.AudioPlay] = (64, "0b33e350a6fe9dc693e9d2f1799774e447e19b59cc5306fa09a16b90cca71a9b"),
-                [NativePlaybackSourceRole.AudioStop] = (64, "b18c02ed81b8e53b1aaa587a82aa10935e7305d53447cd4b67134df91cc97fed"),
-                [NativePlaybackSourceRole.AudioStopBoolean] = (80, "3e4301aaba1399affedb0ac196872763b2b969ac7a378339fb8a597bedda19d3"),
-                [NativePlaybackSourceRole.AudioSetLoop] = (80, "bfd13a768216e2ccec1898e5c831cd4fd6ec1c5a83ff51fcabd808e80c743cf3"),
-                [NativePlaybackSourceRole.ProgressClip] = (13, "bb8036f89480f121c1bd96fd6bcd7c739d4d45f2bb58f562a0fb49b974aab390")
-            };
+                if (body.Role is not { } role) continue;
+                VerifyStockBodyEntry(_sources[role], body);
+                _pins.Add(role, (body.Length, body.Sha256));
+            }
         }
         else
         {
@@ -158,6 +147,7 @@ internal sealed class PlaybackSourceGroupTargets
                     throw new UnsupportedSignatureException("Owned wrapper source body differs from its generated fixed profile.");
                 _sources.Add(role, target); _pins.Add(role, (length, bodyHash));
             }
+            GetTimeBodyLength = 640;
             GetTimeBodySha256 = HashBody(GetTime.Address, GetTimeBodyLength);
             if (LowerPitch is { OwnedLowerTimeProfile: true } && GetTimeBodySha256 != OwnedPlaybackFixtureProfile.BodySha256("StockGetTime"))
                 throw new UnsupportedSignatureException("Owned GetTime body differs from its generated fixed profile.");
@@ -188,11 +178,15 @@ internal sealed class PlaybackSourceGroupTargets
         VerifyCurrent();
     }
 
+    private void VerifyStockBodyEntry(VerifiedHookTarget target, PlaybackStockBody body)
+    {
+        if (target.Address != IntPtr.Add(_module, body.Rva))
+            throw new UnsupportedSignatureException("The stock source declaration differs from the pinned body: " + body.Name);
+    }
+
     internal static PlaybackSourceGroupTargets FromStock(NativeRuntime.NativePlaybackStockTargets stock)
     {
         ArgumentNullException.ThrowIfNull(stock);
-        if (stock.ImageSha256 != StockImageSha256)
-            throw new UnsupportedSignatureException("This stock metadata image has no joint playback installation profile.");
         return new(stock.Module, stock, false);
     }
     internal static PlaybackSourceGroupTargets ResolveOwnedFixture(IntPtr module) => new(module, null, true);

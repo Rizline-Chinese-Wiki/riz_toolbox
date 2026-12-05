@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "command": "RizToolbox.Gameplay.Tests.dll --mapped-steam-playback-source-group-checks <game-dir> <dobby.dll> <single-return.dll> <playback-source.dll>",
+  "input": {
+    "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "unityPlayerSha256": "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1",
+    "judgeContextSha256": "901822f80ce093b58f5f24bbfe1125096f7f11ff6572855283d54a5a594f83ab",
+    "dobbySha256": "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded",
+    "singleReturnNativeSha256": "3b916a1d23ee68056af50a83855a74f280bf202b03a166345206792004090881",
+    "playbackSourceNativeSha256": "288bfbf6b04636b6a0759a6ae70b40129befc65fb7061145c30034efb734e4c2",
+    "declarations": "Controlled IL2CPP metadata on the two exact native image mappings"
+  },
+  "result": {
+    "exitCode": 0,
+    "build": 27110683,
+    "prepareCalls": 23,
+    "commitCalls": 23,
+    "fixedGameBodies": 20,
+    "fixedClockConsumerReadBack": true,
+    "getTimeOriginalBytes": 626,
+    "freshSourceProtocolChecked": true,
+    "foundationRanges": 64,
+    "groupWithdrawn": true,
+    "callbacks": 0,
+    "productionAdmission": false
+  },
+  "destinationResume": {
+    "parent": "ProgressControl.Update",
+    "parentRva": "0x401110",
+    "parentBytes": 1725,
+    "returnRva": "0x401423",
+    "targetRva": "0x3fc190",
+    "wrongTargetAndChangedParentRejected": true
+  },
+  "regression": {
+    "runtimePassed": 401,
+    "gameplayPassed": 297,
+    "originalStockMetadataPassed": 150,
+    "modernStockMappedOccurrenceChecksPassed": true,
+    "modernRealIl2CppDeclarationChecksPassed": true,
+    "releaseSolutionErrors": 0
+  },
+  "il2CppGameMethodsCalledInJointFixture": false,
+  "gameLaunched": false,
+  "actualDspScheduleObserved": false
+}

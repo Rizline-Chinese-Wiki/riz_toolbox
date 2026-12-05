@@ -74,6 +74,13 @@ internal static partial class NativePlaybackStockMetadataChecks
             WithChangedByte(IntPtr.Add(caller, -4), () => Reject(stock.VerifyCurrent));
             stock.VerifyCurrent();
 
+            IntPtr VerifyDestination(IntPtr target)
+                => PlaybackStockOccurrenceSites.VerifyDestinationResumeCaller(module, stock.ImageSha256, target);
+            Check(VerifyDestination(stock.ResumeScheduled.Address) == IntPtr.Add(module, 0x401423),
+                "The exact destination Resume call was not retained.");
+            Reject(() => VerifyDestination(IntPtr.Add(stock.ResumeScheduled.Address, 1)));
+            WithChangedByte(IntPtr.Add(module, 0x40141f), () => Reject(() => VerifyDestination(stock.ResumeScheduled.Address)));
+
             var bodies = NativePlaybackStockCodeProfile.Steam27110683HookBodies.Concat(NativePlaybackStockCodeProfile.Steam27110683ReadOnlyBodies).ToArray();
             Check(bodies.Length == 26, "A source or read-only span was omitted.");
             foreach (var body in bodies)
