@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "command": "RizToolbox.Runtime.Tests.dll --first-install-mapped-host <GameAssembly.dll> <dobby.dll>",
+  "dobbySha256": "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded",
+  "mappedRuns": [
+    {
+      "build": 27110683,
+      "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+      "judgeContextSha256": "46f56d2e5a79df7c468f620a2d643c6c67bd436d7e081f2de8a9f770c6b1f238",
+      "nativeComponent": "Matching standalone attestation build",
+      "exitCode": 0
+    },
+    {
+      "build": 27110683,
+      "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+      "judgeContextSha256": "901822f80ce093b58f5f24bbfe1125096f7f11ff6572855283d54a5a594f83ab",
+      "nativeComponent": "Matching R7 Basic native component",
+      "exitCode": 0
+    },
+    {
+      "build": 25977441,
+      "gameAssemblySha256": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+      "judgeContextSha256": "7c365a65b5556ea2b63ccce3d616ce0d48e7cd12041f109c124da7ab537a6be8",
+      "nativeComponent": "Matching original mapped host component",
+      "exitCode": 0
+    }
+  ],
+  "resultPerRun": {
+    "epoch": 1,
+    "originalsVerified": 28,
+    "rangesVerified": 64,
+    "nativeWrites": 64,
+    "unwindLookupsVerified": 155,
+    "unwindBoundariesVerified": 155,
+    "managedTransportAttached": true,
+    "sameMemberRetainedAfterAttach": true,
+    "installedBodyMatchesFileAndOwnedWrites": true,
+    "mismatchedFileBaselineRejected": true,
+    "differentBuildReceiptRejected": true,
+    "foreignInMemoryEditRejected": true,
+    "invalidatedAfterByteRestoration": true,
+    "inputFilesUnchanged": true,
+    "unityTicks": 0
+  },
+  "regression": {
+    "runtimePassed": 401,
+    "runtimeTotal": 401,
+    "gameplayPassed": 297,
+    "gameplayTotal": 297,
+    "releaseSolutionErrors": 0
+  },
+  "gameLaunched": false,
+  "productionPlaybackGroupAdmitted": false,
+  "actualDspScheduleObserved": false
+}

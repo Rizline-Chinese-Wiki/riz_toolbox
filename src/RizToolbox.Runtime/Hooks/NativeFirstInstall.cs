@@ -24,7 +24,6 @@ internal struct NativeFirstInstallInformation
 internal sealed partial class NativeFirstInstall
 {
     internal const uint ReservedVoidSlot = 31;
-    private const string GameFingerprint = NativeFirstInstallImageProfile.Steam25977441;
     private readonly NativeFirstInstallImageProfile _imageProfile;
     private static readonly object Gate = new();
     private static NativeFirstInstall? _owner;
