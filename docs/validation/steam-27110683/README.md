@@ -89,6 +89,12 @@ Controls 首次请求发起文件校验和分步安装。新版安装以加载�
 
 运行 `RizToolbox.Gameplay.Tests.dll --mapped-steam-playback-host-checks <isolated-game-dir> <dobby.dll> <single-return.dll> <playback-source.dll>` 可复核。在测试程序旁放置对应构建的 `RizToolbox.JudgeContext.dll` 和两份播放组件。
 
+### 官方谱同局实测
+
+新版候选包在独立 Steam 副本通过首帧，装好播放组后用命令行启动《Pastel Lines》EASY。同一局实际进入暂停，倍率事务确认 `0.75×`，随后观察到恢复。恢复后的两次采样共享修订号 3，媒体时间增量除以源 DSP 时间增量为 `0.74999962`。该局结束类型为失败，结算与原开局关联。测试结束后正常关闭了副本。
+
+此轮使用 Developer 日志和标准帧校验。最长宿主更新到达间隔为 7.21 秒。首次暂停后的时钟准备、激活、发布分别耗时约 4.74、3.75、1.95 秒。变速事务的准备和提交分别耗时约 3.06、3.18 秒。这些是当前测试进程的宿主计时。单次 PlayScheduled 原始参数、重播和 Seek 仍待实机验证。[同局回执与计时](official-controls-evidence.json)
+
 ### 版本与发行包
 
 将变量设为两个版本的正版游戏目录、各自导出的 IL2CPP 文件目录及一个独立的结果目录。操作入口检查会在自己的进程中初始化新版 IL2CPP，读取闭合泛型的元数据。其余命令只读取磁盘文件。
