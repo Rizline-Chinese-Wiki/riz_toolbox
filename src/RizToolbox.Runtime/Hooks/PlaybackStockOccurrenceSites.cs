@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace RizToolbox.Runtime.Hooks;
 
@@ -63,6 +64,21 @@ internal static class PlaybackStockOccurrenceSites
         };
         return playRva != 0 && target == IntPtr.Add(module, playRva)
             && caller == IntPtr.Add(module, PauseUiResumeReturnRva) && Calls(caller, target);
+    }
+
+    internal static IntPtr VerifyDestinationResumeCaller(IntPtr module, string fingerprint, IntPtr target)
+    {
+        var (update, returnRva) = fingerprint switch
+        {
+            NativeFirstInstallImageProfile.Steam25977441 => (PlaybackStockBodies.OriginalProgressUpdate, 0x4012f3),
+            NativeFirstInstallImageProfile.Steam27110683 => (PlaybackStockBodies.UpdatedProgressUpdate, 0x401423),
+            _ => throw new UnsupportedSignatureException("This image has no fixed destination Resume caller.")
+        };
+        var body = NativePlaybackExecutableSeal.RangeSeal.Capture(IntPtr.Add(module, update.Rva),
+            update.Length, module, image: true, executable: true);
+        if (!Convert.ToHexString(SHA256.HashData(body.Bytes)).Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new UnsupportedSignatureException("The pinned destination Resume caller body changed.");
+        return VerifyDirectCall(module, returnRva, target);
     }
 
     internal static IntPtr VerifyDirectCall(IntPtr module, int returnRva, IntPtr target)
