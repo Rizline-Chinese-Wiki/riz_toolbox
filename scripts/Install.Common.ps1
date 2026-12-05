@@ -53,20 +53,25 @@ function Get-RunningHostStatus([string]$GameRoot) {
     return $result
 }
 
+function Get-InstallSteamBuildId([string]$Fingerprint) {
+    switch -CaseSensitive ($Fingerprint) {
+        '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79' { 25977441 }
+        '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba' { 27110683 }
+    }
+}
+
 function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLockPath, [switch]$IncludeRunningHost) {
     $gameRoot = (Resolve-Path -LiteralPath $GameDirectory).Path
     if (-not (Test-Path -LiteralPath (Join-Path $gameRoot 'Rizline.exe') -PathType Leaf)) {
         throw 'Rizline.exe not found.'
     }
     $fingerprint = Get-InstallHash (Join-Path $gameRoot 'GameAssembly.dll')
-    $steamBuildId = switch -CaseSensitive ($fingerprint) {
-        '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79' { 25977441 }
-        '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba' { 27110683 }
-    }
+    $steamBuildId = Get-InstallSteamBuildId $fingerprint
     $lock = Get-Content -LiteralPath $DependencyLockPath -Raw | ConvertFrom-Json
     $supported = $steamBuildId -eq 25977441 -and $fingerprint -eq $lock.supportedBuild.gameAssemblySha256
     $status = if ($supported) { 'supported-build' } elseif ($null -eq $steamBuildId) { 'unknown-build' } else { 'unsupported-build' }
     $advancedStatus = if ($supported) { 'requires-runtime-admission' } else { $status }
+    $ordinaryStatus = if ($steamBuildId -eq 27110683) { 'requires-matched-preview' } else { $status }
 
     $result = [ordered]@{
         schemaVersion = 1
@@ -74,7 +79,7 @@ function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLoc
         gameDirectory = $gameRoot
         steamBuildId = $steamBuildId
         gameAssemblySha256 = $fingerprint
-        ordinaryHost = [ordered]@{ status = $status; eligibleByBuild = $supported }
+        ordinaryHost = [ordered]@{ status = $ordinaryStatus; eligibleByBuild = ($supported -or $steamBuildId -eq 27110683) }
         advancedRuntime = [ordered]@{
             status = $advancedStatus
             eligibleByBuild = $supported

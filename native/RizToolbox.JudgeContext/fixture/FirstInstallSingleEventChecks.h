@@ -11,9 +11,9 @@
 namespace RizSingleEventChecks {
 using CheckFn=void(*)(bool,const char*,int);
 #define RIZ_SINGLE_CHECK(value) check(!!(value),#value,__LINE__)
-constexpr unsigned Rvas[7]{0xbc1087,0xbc1107,0xbc110d,0xbc115d,0xbc1162,0xbc121b,0xbc1221};
+constexpr auto& Rvas = RizFirstInstallProfile::SingleSpanRva;
 constexpr unsigned Widths[7]{9,6,9,5,9,6,9};
-constexpr unsigned Returns[3]{0xbc110d,0xbc1162,0xbc1221};
+constexpr auto& Returns = RizFirstInstallProfile::SingleReturnRva;
 struct Snapshot{unsigned char bytes[7][9]{};DWORD protection[7]{};};
 struct Evidence{unsigned sources{},blockBytes{},functions{},boundaries{};bool countersZero{},unwind{};};
 inline Snapshot Capture(const unsigned char* base,CheckFn check)
@@ -54,7 +54,8 @@ inline Evidence Validate(const unsigned char* base,HMODULE helper,const RizFirst
         auto* tail=expected.data()+0x500+entry*0x20;const unsigned char head[]{0xff,0x25,0,0,0,0};
         std::memcpy(tail,head,6);std::memcpy(tail+6,entries+entry,8);
     }
-    RIZ_SINGLE_CHECK(info.midReturnPc==base+0xbc108c&&info.directTarget==base+0x154e5b0&&info.functionTable==block+0x380);
+    RIZ_SINGLE_CHECK(info.midReturnPc==base+RizFirstInstallProfile::SingleMidReturnRva
+        &&info.directTarget==base+RizFirstInstallProfile::ListenerDirectRva&&info.functionTable==block+0x380);
     for(unsigned span=0;span!=7;++span){
         RIZ_SINGLE_CHECK(info.spanPc[span]==base+Rvas[span]&&info.spanWidth[span]==Widths[span]&&info.protection[span]==before.protection[span]);
         MEMORY_BASIC_INFORMATION source{};RIZ_SINGLE_CHECK(VirtualQuery(info.spanPc[span],&source,sizeof(source))==sizeof(source)
@@ -64,14 +65,17 @@ inline Evidence Validate(const unsigned char* base,HMODULE helper,const RizFirst
         Relative(patch+start,base+Rvas[span]+start,target,5,call?0xe8u:0xe9u);
         RIZ_SINGLE_CHECK(std::memcmp(info.spanPc[span],patch,Widths[span])==0&&std::memcmp(before.bytes[span],patch,Widths[span])!=0);++evidence.sources;
     }
-    constexpr unsigned char unwind[]{0x21,0,10,0,0,0xe4,7,0,0,0xc4,8,0,0,0x74,15,0,0,0x64,14,0,0,0x34,13,0,
-        0xf0,0x0f,0xbc,0,0x6a,0x10,0xbc,0,0xa0,0xe3,0xd4,1};
+    constexpr unsigned char unwindPrefix[]{0x21,0,10,0,0,0xe4,7,0,0,0xc4,8,0,0,0x74,15,0,0,0x64,14,0,0,0x34,13,0};
+    constexpr auto& original = RizFirstInstallProfile::Operations[25];
+    const RUNTIME_FUNCTION parent{original.rva,original.endRva,original.unwindRva};
     auto* table=reinterpret_cast<RUNTIME_FUNCTION*>(expected.data()+0x380);
     for(unsigned site=0;site!=3;++site){
         auto* local=expected.data()+site*0x100;const auto* stub=block+site*0x100;
         Relative(local,stub,info.postRelay,5,0xe8);const unsigned char replay[]{0xff,0xc6,0x8b,0xce};std::memcpy(local+5,replay,4);
-        Relative(local+9,stub+9,base+0xbc1090,6,0x84);Relative(local+15,stub+15,base+0xbc1090,6,0x85);
-        std::memcpy(local+0x40,unwind,sizeof(unwind));
+        Relative(local+9,stub+9,base+RizFirstInstallProfile::SingleLoopRva,6,0x84);
+        Relative(local+15,stub+15,base+RizFirstInstallProfile::SingleLoopRva,6,0x85);
+        std::memcpy(local+0x40,unwindPrefix,sizeof(unwindPrefix));
+        std::memcpy(local+0x40+sizeof(unwindPrefix),&parent,sizeof(parent));
         table[site]={static_cast<DWORD>(stub-base),static_cast<DWORD>(stub-base+21),static_cast<DWORD>(stub-base+0x40)};
         RIZ_SINGLE_CHECK(info.sourceReturnPc[site]==base+Returns[site]&&info.postStub[site]==stub&&info.postTransportReturnPc[site]==stub+5
             &&info.unwindInfo[site]==stub+0x40&&info.stubSize[site]==21&&info.unwindSize[site]==36);

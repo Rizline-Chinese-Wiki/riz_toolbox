@@ -15,12 +15,12 @@ function Assert-DistributionBasicPluginIds([string[]]$BasicPluginIds) {
     }
 }
 
-function Get-RuntimeDistributionPaths([string[]]$BasicPluginIds = @()) {
+function Get-RuntimeDistributionPaths([string[]]$BasicPluginIds = @(), [int]$SteamBuildId = 25977441) {
     Assert-DistributionBasicPluginIds $BasicPluginIds
     foreach ($name in @('Sdk','Core','Runtime','Adapter','Hosting','Loader','JudgeContext','EngineNodeKernel','SingleReturn.Prototype','PlaybackSourcePrototype')) {
         "BepInEx/plugins/RizToolbox/RizToolbox.$name.dll"
     }
-    'BepInEx/plugins/RizToolbox/profiles/steam-25977441.json'
+    "BepInEx/plugins/RizToolbox/profiles/steam-$SteamBuildId.json"
     'BepInEx/plugins/RizToolbox/licenses/doorstop-corresponding-source.zip'
     'BepInEx/plugins/RizToolbox/licenses/UnityDoorstop.LGPL-2.1.txt'
     '.doorstop_version'
@@ -29,6 +29,19 @@ function Get-RuntimeDistributionPaths([string[]]$BasicPluginIds = @()) {
         "BepInEx/RizToolbox/mods/$id/plugin.json"
         "BepInEx/RizToolbox/mods/$id/RizToolbox.BasicPlugins.dll"
     }
+}
+
+function Get-RuntimeDistributionSteamBuildId($Manifest) {
+    $entry = if ($Manifest -is [Collections.IDictionary]) { $Manifest['targetSteamBuildId'] }
+        else {
+            $property = $Manifest.PSObject.Properties['targetSteamBuildId']
+            if ($property) { $property.Value }
+        }
+    if ($null -eq $entry) { return 25977441 }
+    if ($entry -isnot [int] -and $entry -isnot [long] -or $entry -ne 27110683) {
+        throw 'Invalid target Steam build in the runtime package.'
+    }
+    return [int]$entry
 }
 
 function Get-DistributionExampleIds {
@@ -141,7 +154,8 @@ function Assert-RuntimeDistribution([string]$PackageRoot, $Manifest, [string]$Pa
         throw 'The package must declare its explicitly selected basic plugins.'
     }
     Assert-DistributionBasicPluginIds $basicIds
-    $expectedPaths = @(Get-RuntimeDistributionPaths $basicIds)
+    $steamBuildId = Get-RuntimeDistributionSteamBuildId $Manifest
+    $expectedPaths = @(Get-RuntimeDistributionPaths $basicIds $steamBuildId)
     $sdkPackageName = $null
     if ($PackageKind -ceq 'Author') {
         $sdkPaths = @($Manifest.resources | Where-Object path -CMatch '^author/sdk/RizToolbox\.Sdk\.[0-9]+\.[0-9]+\.[0-9]+\.nupkg$')
@@ -176,6 +190,14 @@ function Assert-RuntimeDistribution([string]$PackageRoot, $Manifest, [string]$Pa
         $actualCount++
     }
     if ($actualCount -ne $content.Count) { throw 'Missing package content.' }
+    if ($steamBuildId -eq 27110683) {
+        $profile = Get-Content -LiteralPath (Join-Path $PackageRoot 'BepInEx/plugins/RizToolbox/profiles/steam-27110683.json') -Raw |
+            ConvertFrom-Json
+        if ($profile.id -cne 'steam-27110683' -or
+            $profile.gameAssemblySha256 -cne '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+            throw 'The adapter profile differs from the target Steam build.'
+        }
+    }
     if ($PackageKind -ceq 'Author') {
         $sdk = Get-DistributionSdkPackage (Join-Path $PackageRoot 'author/sdk')
         if ($sdk.Name -cne $sdkPackageName) { throw 'The author resource index differs from its SDK feed manifest.' }
@@ -205,7 +227,8 @@ function New-RuntimeDistribution {
         [Parameter(Mandatory)][string]$PlaybackRuntimeOutput,
         [string]$OutputDirectory,
         [string]$SdkDirectory,
-        [string[]]$BasicPluginIds = @()
+        [string[]]$BasicPluginIds = @(),
+        [ValidateSet(25977441, 27110683)][int]$SteamBuildId = 25977441
     )
     $ErrorActionPreference = 'Stop'
     $PackageKind = [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($PackageKind.ToLowerInvariant())
@@ -216,6 +239,24 @@ function New-RuntimeDistribution {
     $publicationRoot = if ($PackageKind -eq 'Runtime') { $artifactRoot } else { Join-Path $artifactRoot $PackageKind.ToLowerInvariant() }
     $packageRoot = Join-Path $publicationRoot 'package'
     $manifestPath = Join-Path $publicationRoot 'package-manifest.json'
+    $nativeHelper = Join-Path ([IO.Path]::GetFullPath($NativeOutputDirectory)) 'RizToolbox.JudgeContext.dll'
+    $nativeManifest = Join-Path $NativeOutputDirectory 'native-manifest.json'
+    $helperHash = $null
+    if (Test-Path -LiteralPath $nativeManifest -PathType Leaf) {
+        Assert-DistributionPathWithoutLinks $nativeManifest
+        $nativeBuild = Get-Content -LiteralPath $nativeManifest -Raw | ConvertFrom-Json -AsHashtable
+        if ($nativeBuild['targetSteamBuildId'] -eq 27110683 -or $SteamBuildId -eq 27110683) {
+            $rows = @($nativeBuild.files | Where-Object path -EQ $nativeHelper)
+            if ($SteamBuildId -ne 27110683 -or $nativeBuild['targetSteamBuildId'] -ne $SteamBuildId -or
+                $nativeBuild['targetGameAssemblySha256'] -cne '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba' -or
+                $nativeBuild.passed -ne $true -or $nativeBuild.inputHashesUnchanged -ne $true -or
+                $rows.Count -ne 1 -or $rows[0].sha256 -cne (Get-DistributionHash $nativeHelper)) {
+                throw 'The native helper does not match the successful build receipt for Steam 27110683.'
+            }
+            $helperHash = $rows[0].sha256
+        }
+    }
+    if ($SteamBuildId -eq 27110683 -and !$helperHash) { throw 'The Steam 27110683 native build receipt is missing.' }
     $runId = [Guid]::NewGuid().ToString('N')
     $stage = Join-Path $publicationRoot "package-stage-$runId"
     Assert-DistributionPathWithoutLinks $stage
@@ -239,12 +280,17 @@ function New-RuntimeDistribution {
     foreach ($name in @('RizToolbox.Sdk','RizToolbox.Core','RizToolbox.Runtime','RizToolbox.Adapter','RizToolbox.Hosting','RizToolbox.Loader')) {
         Copy-DistributionFile (Join-Path $RepoRoot "src/$name/bin/Release/net6.0/$name.dll") "BepInEx/plugins/RizToolbox/$name.dll"
     }
-    Copy-DistributionFile (Join-Path $NativeOutputDirectory 'RizToolbox.JudgeContext.dll') 'BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll'
+    $helperRelative = 'BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll'
+    Copy-DistributionFile $nativeHelper $helperRelative
+    if ($helperHash -and (Get-DistributionHash (Join-Path $stage $helperRelative)) -cne $helperHash) {
+        throw 'The native helper changed during distribution staging.'
+    }
     Copy-DistributionFile (Join-Path $EngineKernelOutput 'RizToolbox.EngineNodeKernel.dll') 'BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll'
     foreach ($name in @('RizToolbox.SingleReturn.Prototype.dll','RizToolbox.PlaybackSourcePrototype.dll')) {
         Copy-DistributionFile (Join-Path $PlaybackRuntimeOutput $name) "BepInEx/plugins/RizToolbox/$name"
     }
-    Copy-DistributionFile (Join-Path $RepoRoot 'src/RizToolbox.Adapter/profiles/steam-25977441.json') 'BepInEx/plugins/RizToolbox/profiles/steam-25977441.json'
+    $profileName = "steam-$SteamBuildId.json"
+    Copy-DistributionFile (Join-Path $RepoRoot "src/RizToolbox.Adapter/profiles/$profileName") "BepInEx/plugins/RizToolbox/profiles/$profileName"
     foreach ($id in $BasicPluginIds) {
         $relative = "BepInEx/RizToolbox/mods/$id"
         Copy-DistributionFile (Join-Path $RepoRoot "examples/basic-packages/$id/plugin.json") "$relative/plugin.json"
@@ -322,6 +368,7 @@ function New-RuntimeDistribution {
         loader='Doorstop modular compatibility host';files=@(Get-DistributionRows $files);resources=@(Get-DistributionRows $resources)
         developmentAssetsInstalled=$false;proofEnabledByPackage=$false
     }
+    if ($SteamBuildId -eq 27110683) { $manifest.targetSteamBuildId = $SteamBuildId }
     Assert-RuntimeDistribution $stage $manifest $PackageKind
     $temporaryManifest = Join-Path $publicationRoot "package-manifest-$runId.tmp"
     $manifest | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $temporaryManifest -Encoding utf8

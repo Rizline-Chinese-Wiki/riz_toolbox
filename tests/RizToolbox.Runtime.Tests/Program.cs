@@ -167,6 +167,8 @@ if (args.Length > 0 && args[0] == RuntimeTickNativeAdmissionRegression.ModeArgum
     return RuntimeTickNativeAdmissionRegression.RunChild(args);
 if (args.Length > 0 && args[0] == NativeFirstInstallMappedRegression.ModeArgument)
     return NativeFirstInstallMappedRegression.RunChild(args);
+if (args.Length == 3 && args[0] == "--first-install-mapped-host")
+    return NativeFirstInstallMappedRegression.RunMappedHost(args[1], args[2]);
 if (args.Length > 0 && args[0] == NativeAdoptedBrokerRegression.ModeArgument)
     return NativeAdoptedBrokerRegression.RunChild(args);
 if (args.Length > 0 && args[0] == NativeListenerManagedRegression.ModeArgument)

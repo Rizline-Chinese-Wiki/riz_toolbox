@@ -54,7 +54,8 @@ function Assert-Compatibility([string]$Directory, $ExpectedBuildId, [string]$Exp
     $fingerprint = (Get-FileHash -LiteralPath (Join-Path $Directory 'GameAssembly.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($first.kind -cne 'game-build-compatibility' -or $first.schemaVersion -ne 1 -or $first.steamBuildId -ne $ExpectedBuildId -or
         $first.ordinaryHost.status -cne $ExpectedHost -or $first.advancedRuntime.status -cne $ExpectedAdvanced -or
-        $first.ordinaryHost.eligibleByBuild -ne $ExpectedEligible -or $first.advancedRuntime.eligibleByBuild -ne $ExpectedEligible -or
+        $first.ordinaryHost.eligibleByBuild -ne ($ExpectedEligible -or $ExpectedBuildId -eq 27110683) -or
+        $first.advancedRuntime.eligibleByBuild -ne $ExpectedEligible -or
         $first.advancedRuntime.readOnlyClockCodeProfileAvailable -ne ($null -ne $ExpectedBuildId) -or
         $first.gameAssemblySha256 -cne $fingerprint) {
         throw "Incorrect compatibility for $Directory."
@@ -135,7 +136,7 @@ Assert-InstallGate $unknown 'Unrecognized game build' 'Unsupported actual game b
 if ($sourceRoots.Count) {
     $results += @(
         (Assert-Compatibility $oldRoot 25977441 'supported-build' 'requires-runtime-admission' $true)
-        (Assert-Compatibility $newRoot 27110683 'unsupported-build' 'unsupported-build' $false)
+        (Assert-Compatibility $newRoot 27110683 'requires-matched-preview' 'unsupported-build' $false)
     )
     $oldCopy = New-GameFixture 'old'
     $newCopy = New-GameFixture 'new'
@@ -143,7 +144,7 @@ if ($sourceRoots.Count) {
     Copy-Item -LiteralPath (Join-Path $newRoot 'GameAssembly.dll') -Destination $newCopy
     [IO.File]::WriteAllText((Join-Path $oldCopy 'winhttp.dll'), 'foreign loader')
     Assert-InstallGate $oldCopy 'Existing loader installation' 'Foreign loader entry refused'
-    Assert-InstallGate $newCopy 'Unrecognized game build' 'Unsupported actual game build'
+    Assert-InstallGate $newCopy 'Specify the matching Steam 27110683 preview' 'Unsupported actual game build'
 }
 
 $originalTrees = foreach ($root in $sourceRoots) {

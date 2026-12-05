@@ -24,7 +24,8 @@ internal struct NativeFirstInstallInformation
 internal sealed partial class NativeFirstInstall
 {
     internal const uint ReservedVoidSlot = 31;
-    private const string GameFingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+    private const string GameFingerprint = NativeFirstInstallImageProfile.Steam25977441;
+    private readonly NativeFirstInstallImageProfile _imageProfile;
     private static readonly object Gate = new();
     private static NativeFirstInstall? _owner;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadNative(ref NativeFirstInstallInformationV7 info);
@@ -74,11 +75,12 @@ internal sealed partial class NativeFirstInstall
     }
     private NativeFirstInstall(string path, IntPtr helper, IntPtr module, ReadNative read,
         ReadListenerNative readListener, ReadOperationNative readOperation, ReadRuntimeNative readRuntime,
-        NativeFirstInstallInformationV7 info)
+        NativeFirstInstallInformationV7 info, NativeFirstInstallImageProfile imageProfile)
     {
         HelperPath = path; HelperModule = helper; Module = module; _read = read; _readListener = readListener;
         _readOperation = readOperation; _readRuntime = readRuntime;
         _operationPublication = info; _publication = info.Listener; _identity = info.Listener.Common;
+        _imageProfile = imageProfile;
     }
     private static NativeFirstInstall ReadLoadedProducer()
     {
@@ -104,20 +106,22 @@ internal sealed partial class NativeFirstInstall
         var readRuntime = Marshal.GetDelegateForFunctionPointer<ReadRuntimeNative>(runtimeAddress);
         var operations = NewInformation();
         var readStatus = read(ref operations);
-        if (readStatus != 0 || !NativeOperationPublication.HasShape(operations))
+        if (readStatus != 0)
             throw new UnsupportedSignatureException("The native pre-init producer has no known complete version 7 Ready receipt. "
                 + DescribePublicationFailure(readStatus, operations.Listener.Common));
         var publication = operations.Listener;
         var info = publication.Common;
         if (info.ModuleBase != unchecked((ulong)module.ToInt64()) || info.ImageSize != ImageSize(module))
             throw new UnsupportedSignatureException("The native producer receipt identifies a different loaded game image.");
+        NativeFirstInstallImageProfile imageProfile;
         using (var stream = File.OpenRead(ModulePath(module)))
         using (var sha = SHA256.Create())
-            if (!string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), GameFingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The loaded game file differs from the native producer's pinned build.");
+            imageProfile = NativeFirstInstallImageProfile.FromHash(Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant());
+        if (!NativeOperationPublication.HasShape(operations, imageProfile))
+            throw new UnsupportedSignatureException("The first-install receipt does not match the loaded game's pinned build.");
         if (info.ImageSize != 0x243c000 || info.Init != IntPtr.Add(module, 0x2841C0)
             || info.RuntimeTarget != IntPtr.Add(module, 0x2AF0E0)
-            || info.UnityTarget != IntPtr.Add(module, 0x15642E0) || info.MidReturnPc != IntPtr.Add(module, 0x1564420))
+            || info.UnityTarget != IntPtr.Add(module, imageProfile.UnityRva) || info.MidReturnPc != IntPtr.Add(module, imageProfile.UnityMidReturnRva))
             throw new UnsupportedSignatureException("The native producer's addresses differ from the pinned image.");
         HookTargetValidation.VerifyExecutable(info.Init, module);
         HookTargetValidation.VerifyExecutable(info.RuntimeTarget, module);
@@ -133,10 +137,10 @@ internal sealed partial class NativeFirstInstall
         var lane = NewListenerInformation();
         if (readListener(publication.ListenerSlot, ref lane) != 0 || !NativeListenerPublication.MatchesLane(lane, publication))
             throw new UnsupportedSignatureException("The native listener lane differs from the producer's actual publication identity.");
-        VerifyListenerMemory(publication, helper, module);
+        VerifyListenerMemory(publication, helper, module, imageProfile);
         VerifyOperationMemory(operations, helper, module, readOperation);
-        VerifySingleEventMemory(operations, helper, module);
-        return new(helperPath, helper, module, read, readListener, readOperation, readRuntime, operations);
+        VerifySingleEventMemory(operations, helper, module, imageProfile);
+        return new(helperPath, helper, module, read, readListener, readOperation, readRuntime, operations, imageProfile);
     }
     // A fresh, complete publication audit. Startup/adoption and explicit
     // Developer Tick audits retain this proof; Standard ticks do not borrow a
@@ -152,14 +156,14 @@ internal sealed partial class NativeFirstInstall
                 || !string.Equals(ModulePath(HelperModule), HelperPath, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("The published helper or game module changed.");
             var status = _read(ref info);
-            if (status != 0 || !NativeOperationPublication.HasShape(info) || !info.Equals(_operationPublication))
+            if (status != 0 || !NativeOperationPublication.HasShape(info, _imageProfile) || !info.Equals(_operationPublication))
                 throw new UnsupportedSignatureException(DescribePublicationFailure(status, info.Listener.Common));
             var listenerStatus = _readListener(info.Listener.ListenerSlot, ref lane);
             if (listenerStatus != 0 || !NativeListenerPublication.MatchesLane(lane, info.Listener))
                 throw new UnsupportedSignatureException($"The published listener lane differs (slot={info.Listener.ListenerSlot}, status={listenerStatus}).");
-            VerifyListenerMemory(info.Listener, HelperModule, Module);
+            VerifyListenerMemory(info.Listener, HelperModule, Module, _imageProfile);
             VerifyOperationMemory(info, HelperModule, Module, _readOperation);
-            VerifySingleEventMemory(info, HelperModule, Module);
+            VerifySingleEventMemory(info, HelperModule, Module, _imageProfile);
             VerifyTweenSourceMemory();
         }
         catch (Exception error) { RememberFailure(nameof(VerifyReady), error.Message); throw; }
@@ -297,7 +301,8 @@ internal sealed partial class NativeFirstInstall
         && info.UnityTarget != IntPtr.Zero && info.UnityOriginal != IntPtr.Zero && info.UnityEntry != IntPtr.Zero && info.UnityEpoch != 0
         && info.MidReturnPc != IntPtr.Zero && info.Relay != IntPtr.Zero && info.WritesStarted == writes;
 
-    private static void VerifyListenerMemory(NativeFirstInstallInformationV2 publication, IntPtr helper, IntPtr module)
+    private static void VerifyListenerMemory(NativeFirstInstallInformationV2 publication, IntPtr helper, IntPtr module,
+        NativeFirstInstallImageProfile imageProfile)
     {
         HookTargetValidation.VerifyExecutable(publication.PreEntry, helper);
         HookTargetValidation.VerifyExecutable(publication.PostEntry, helper);
@@ -330,9 +335,9 @@ internal sealed partial class NativeFirstInstall
             HookTargetValidation.VerifyReadable(site.UnwindInfo, 16);
             if (Marshal.ReadByte(site.UnwindInfo) != 0x21 || Marshal.ReadByte(site.UnwindInfo, 1) != 0
                 || Marshal.ReadByte(site.UnwindInfo, 2) != 0 || Marshal.ReadByte(site.UnwindInfo, 3) != 0
-                || unchecked((uint)Marshal.ReadInt32(site.UnwindInfo, 4)) != 0x15642e0
-                || unchecked((uint)Marshal.ReadInt32(site.UnwindInfo, 8)) != 0x156454e
-                || unchecked((uint)Marshal.ReadInt32(site.UnwindInfo, 12)) != 0x1db3fb4)
+                || Marshal.ReadInt32(site.UnwindInfo, 4) != imageProfile.UnityRva
+                || Marshal.ReadInt32(site.UnwindInfo, 8) != imageProfile.UnityEndRva
+                || Marshal.ReadInt32(site.UnwindInfo, 12) != imageProfile.UnityUnwindRva)
                 throw new UnsupportedSignatureException("The listener post unwind chain differs from the fixed parent.");
             var row = IntPtr.Add(publication.FunctionTable, checked((int)index * 12));
             var begin = unchecked((uint)Marshal.ReadInt32(row)); var end = unchecked((uint)Marshal.ReadInt32(row, 4));

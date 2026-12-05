@@ -4,6 +4,7 @@ param(
     [string]$VcVars = '',
     [string]$OutputDirectory,
     [string]$DobbyPath,
+    [string]$Steam27110683GameAssembly,
     [switch]$SkipFixture,
     [string]$Python = ''
 )
@@ -33,6 +34,14 @@ $buildEvidence=[ordered]@{schemaVersion=1;kind='judge-context-operation-native-b
 try{
     $declared=@(& rg --files $sourceRoot -g '*.cpp' -g '*.h' -g '*.asm' -g '*.inl' -g '!**/out/**' -g '!**/obj/**' -g '!**/bin/**')
     if($LASTEXITCODE){throw 'Native source inventory failed.'}
+    $generator = Join-Path $PSScriptRoot 'generate-steam-27110683-first-install.py'
+    if ($Steam27110683GameAssembly) {
+        $gameAssembly = (Resolve-Path -LiteralPath $Steam27110683GameAssembly).Path
+        $sourceLocks.Add([IO.File]::Open($gameAssembly, 'Open', 'Read', 'Read'))
+        $declared += $generator
+        $declared += Join-Path $repoRoot 'docs/validation/steam-27110683/operation-port.json'
+        $declared += Join-Path $repoRoot 'docs/validation/steam-27110683/tween-span-port.json'
+    }
     $declared=@($declared+@($PSCommandPath,(Join-Path $PSScriptRoot 'verify-judge-context-exports.py'))|Sort-Object -Unique)
     foreach($path in $declared){
         $absolute=[IO.Path]::GetFullPath($path)
@@ -46,6 +55,19 @@ try{
     try{foreach($row in $buildEvidence.sources){$entry=$zip.CreateEntry($row.relativePath,[IO.Compression.CompressionLevel]::Optimal)
         $inputFile=[IO.File]::OpenRead($row.path);$entryStream=$entry.Open();try{$inputFile.CopyTo($entryStream)}finally{$inputFile.Dispose();$entryStream.Dispose()}}}finally{$zip.Dispose()}
     $buildEvidence.sourceArchive=@{path=$archive;sha256=Hash $archive}
+
+$profileCompilerOptions = ''
+if ($Steam27110683GameAssembly) {
+    $generated = Join-Path $nativeOutput 'local-profile'
+    & $Python -B $generator --game-assembly $gameAssembly --output $generated
+    if ($LASTEXITCODE) { throw 'The fixed Steam 27110683 profile could not be generated.' }
+    $profileCompilerOptions = "/DRIZ_FIRST_INSTALL_STEAM_27110683 /I`"$generated`" "
+    $buildEvidence.targetSteamBuildId = 27110683
+    $buildEvidence.targetGameAssemblySha256 = Hash $gameAssembly
+    $buildEvidence.generatedProfile = @(Get-ChildItem -LiteralPath $generated -File | ForEach-Object {
+        @{name=$_.Name;sha256=Hash $_.FullName;bytes=$_.Length}
+    })
+}
 
 $dll = Join-Path $nativeOutput 'RizToolbox.JudgeContext.dll'
 $fixture = Join-Path $nativeOutput 'JudgeContext.Fixture.exe'
@@ -82,6 +104,9 @@ $commands = @(
     "dumpbin /nologo /exports `"$dll`" > `"$nativeOutput\exports.txt`"", 'if errorlevel 1 exit /b 1',
     "dumpbin /nologo /unwindinfo `"$dll`" > `"$nativeOutput\unwindinfo.txt`"", 'if errorlevel 1 exit /b 1'
 )
+if ($profileCompilerOptions) {
+    $commands = $commands -replace '^cl /nologo ', ('cl /nologo ' + $profileCompilerOptions)
+}
 [IO.File]::WriteAllLines($cmdPath, $commands, [Text.UTF8Encoding]::new($false))
 & $env:ComSpec /d /c $cmdPath 2>&1 | Tee-Object -FilePath (Join-Path $nativeOutput 'build.log')
 $buildEvidence.buildExitCode=$LASTEXITCODE
@@ -151,6 +176,11 @@ $buildEvidence.files=@(Get-ChildItem -LiteralPath $nativeOutput -File | Where-Ob
     @{path=$_.FullName;sha256=Hash $_.FullName;bytes=$_.Length}
 })
 foreach($row in $buildEvidence.sources){if((Hash $row.path) -cne $row.sha256){throw 'A native declared source changed during its build.'}}
+if ($Steam27110683GameAssembly) {
+    foreach ($row in $buildEvidence.generatedProfile) {
+        if ((Hash (Join-Path $generated $row.name)) -cne $row.sha256) { throw 'A temporary profile header changed during native compilation.' }
+    }
+}
 $buildEvidence.inputHashesUnchanged=$true;$buildEvidence.passed=$true
 }catch{$buildEvidence.failure=$_.Exception.Message;throw}
 finally{

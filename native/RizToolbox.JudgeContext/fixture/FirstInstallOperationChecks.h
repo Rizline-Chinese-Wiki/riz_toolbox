@@ -1,21 +1,36 @@
 #pragma once
 #include <Windows.h>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include "../FirstInstall.h"
 #include "../OperationContext.h"
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+#include "../FirstInstallCandidate27110683.Table.h"
+#endif
 
 // Independent expected declarations. Only the isolated PE mapping is inspected;
 // these tests never invoke an operation entry, original, or game initializer.
 namespace RizOperationChecks {
 using CheckFn = void(*)(bool, const char*, int);
 #define RIZ_OPERATION_CHECK(value) check(!!(value), #value, __LINE__)
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+constexpr auto OperationRvas()
+{
+    std::array<std::uint32_t, 26> values{};
+    for (unsigned i = 0; i < values.size(); ++i)
+        values[i] = RizFirstInstallCandidate27110683::Table::Operations[i].begin;
+    return values;
+}
+inline constexpr auto Rvas = OperationRvas();
+#else
 inline constexpr std::uint32_t Rvas[26]{
     0x15640a0, 0x15630e0, 0x1563c50, 0x1563b80, 0x15631a0, 0x1563b40,
     0x154ded0, 0x154df90, 0x154e280, 0x154e110, 0x154e050, 0x1550ee0,
     0x154e890, 0x154e930, 0x153d900, 0x153d7f0, 0x153d6c0, 0x153d750, 0x153d700, 0x153d7a0,
     0x3956f0, 0x396be0, 0x396e40, 0x398d60, 0x396cf0, 0xbc0ff0 };
+#endif
 inline constexpr std::uint32_t Kinds[26]{1,1,2,0,0,0,1,1,2,0,0,2,1,1,1,1,0,1,1,1,0,1,1,0,0,3};
 inline constexpr std::uint32_t Slots[26]{31,30,31,31,30,29,29,28,30,28,27,29,27,26,25,24,26,23,22,21,25,20,19,24,23,31};
 struct Snapshot {

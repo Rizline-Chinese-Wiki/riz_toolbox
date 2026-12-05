@@ -6,13 +6,13 @@
 #include "TweenSourcePublication.h"
 #include "TweenSourceProfile.h"
 #include "TweenSourceContext.h"
-#include "FirstInstallTweenProfile.h"
+#include "FirstInstallProfile.h"
 
 namespace {
 namespace P = RizTweenSourceProfile;
 namespace T = RizFirstInstallTweenProfile;
-constexpr DWORD imageSize = 0x243c000, imageTimestamp = 0x6ad0a11b;
-constexpr DWORD pdataRva = 0x225b000, pdataSize = 0x14d75c;
+constexpr DWORD imageSize = RizFirstInstallProfile::ImageSize, imageTimestamp = RizFirstInstallProfile::TimeDateStamp;
+constexpr DWORD pdataRva = RizFirstInstallProfile::PdataRva, pdataSize = RizFirstInstallProfile::PdataSize;
 constexpr std::size_t allocationSize = 0x2000, siteStride = 0x100, tailOffset = 0xc0;
 constexpr std::size_t tableOffset = 0x1800, unwindOffset = 0x1c00, leafUnwindOffset = 0x1cc0;
 constexpr std::size_t flagsUnwindOffset = 0x1c90;
@@ -37,9 +37,11 @@ struct Parent {
 constexpr Parent parents[]{
     {{P::UpdateRva, P::UpdateEndRva, P::UpdateUnwindRva}, T::Operation23Unwind,
         sizeof(T::Operation23Unwind), T::Operation23Bytes, sizeof(T::Operation23Bytes)},
-    {{0x3956f0, 0x3964e8, 0x1ce5f64}, T::Operation20Unwind,
+    {{RizFirstInstallProfile::Operations[20].rva, RizFirstInstallProfile::Operations[20].endRva,
+        RizFirstInstallProfile::Operations[20].unwindRva}, T::Operation20Unwind,
         sizeof(T::Operation20Unwind), T::Operation20Bytes, sizeof(T::Operation20Bytes)},
-    {{0x396e40, 0x398554, 0x1ce5fe0}, T::Operation22Unwind,
+    {{RizFirstInstallProfile::Operations[22].rva, RizFirstInstallProfile::Operations[22].endRva,
+        RizFirstInstallProfile::Operations[22].unwindRva}, T::Operation22Unwind,
         sizeof(T::Operation22Unwind), T::Operation22Bytes, sizeof(T::Operation22Bytes)}
 };
 struct GeneratedFlagsUnwind {

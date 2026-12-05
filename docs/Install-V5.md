@@ -19,7 +19,7 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 ./scripts/Install-EngineTransportCandidate.ps1 -GameDirectory $game -CheckCompatibility
 ```
 
-把路径换成 Steam「浏览本地文件」打开的目录。命令只读取本地游戏指纹和依赖清单，并输出 JSON。使用 Runtime 或 Basic 预览包时，也可在其解压目录运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility`。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查候选包。新版 `27110683` 与未知指纹仍无法安装。
+把路径换成 Steam「浏览本地文件」打开的目录。命令读取本地游戏指纹和依赖清单，并输出 JSON。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查 V5 候选包。Steam 27110683 使用独立的普通 Runtime 或 Basic 预览包，其构建方式见[新版适配记录](validation/steam-27110683/README.md)。
 
 游戏运行时可加 `-IncludeRunningHost`。例如，`-CheckCompatibility -IncludeRunningHost` 会同时显示当前进程的宿主状态。只有当启动记录属于该目录下的游戏进程，且记录时间晚于或等于进程启动时间，结果才显示 `current-report`。看到 `no-current-report` 表示本次启动还没有可核实的宿主记录。
 

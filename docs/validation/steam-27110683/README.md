@@ -1,6 +1,6 @@
 # Steam build 27110683 适配记录
 
-截至 2026-12-04，新版游戏的五段取时代码已通过 SDK 的只读校验。新版宿主安装、判定回调、暂停、变速和 Seek 尚未完成实机验收。旧版中暂停恢复后的慢帧需要在新版成套运行时重新测量。
+截至 2026-12-05，Runtime 和 Basic 预览包已按 Steam build 27110683 构建，Basic 在隔离副本中完成实际游戏首帧。首次观察到首帧完成约为启动后 35 秒，当时离线回归也在运行。首曲、结算、暂停恢复后的帧间隔、变速和 Seek 仍待验证。
 
 ## 两版游戏的差异
 
@@ -37,13 +37,15 @@ SDK 在新版的独立映射上通过 10 项检查，在旧版通过 9 项。覆
 
 ## 安装与宿主
 
-运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility` 可查看该目录中实际 DLL 的 Steam build ID、普通宿主及高级播放的支持状态。该模式可在游戏运行时使用，不下载依赖或写入游戏目录。27110683 已有只读时钟配置，正式安装仍待原生首帧验证。
+运行 `./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility` 可查看游戏 DLL 的 Steam build ID 及支持状态。27110683 的普通宿主状态为 `requires-matched-preview`，需给安装器指定构建出的新版发行目录。旧 V5 候选包依旧只接受自己的游戏指纹。
 
 在独立进程中，Loader 按新版 DLL 指纹选中了宿主配置。六个基础类型和 `GameManager.Update` 的无参数实例方法签名通过元数据校验。在缺少原生预初始化组件时，宿主报告 `AwaitingTransport`，收到的 Unity 帧数为零。Loader 和 Runtime 回归分别通过 35 和 401 项。
 
 Windows 原生校验工具使用同一只读文件的磁盘视图与不可执行映射，核对了 26 个函数的正文和展开记录、3 个链式展开区间和 29 个 Tween 区间。真实旧版和另一份同尺寸输入均被拒绝。JudgeContext 保留原有 88 个导出，检查过程中的发布状态和写入计数均为零。维护者可用 `scripts/Test-FirstInstallCandidateMapped.ps1` 复核。
 
-当晚 Steam 完成了正式安装目录的更新。启动的游戏进程映射了新版 GameAssembly 和旧包的原生组件。命令行按进程路径、PID 和启动时间核对，磁盘上的成功记录来自前一天的游戏。当前会话没有可确认的托管首帧记录。用 `-CheckCompatibility -IncludeRunningHost` 可重查当前游戏。尚未取得新版曲内帧时间。
+Steam 更新当晚加载旧包的游戏进程没有当前宿主记录。新版原生和托管组件成套构建后，在隔离副本分别验证了 28 份原函数记录、64 次原生写入及两版托管消费者。真实游戏 PID 52036 报告 `Ready` 和 `FirstTickReturned`，首帧序号为 1。隔离安装的 21 个发行文件逐项与清单一致，四个原版程序及元数据文件的 SHA-256 未变。用 `-CheckCompatibility -IncludeRunningHost` 可检查实际运行的游戏。
+
+本次首帧之后已发现两项独立迁移工作。原生按键捕获和结果来源仍识别旧版 DLL。基础插件已被发现，F8、成绩及主题操作还需逐项验证。
 
 ## 复核
 
@@ -56,4 +58,9 @@ python scripts/diagnostics/inspect_tween_span_port.py --old-assembly "$old/GameA
 ./scripts/Test-GameplayClockCodeProfile.ps1 -ReadOnlyGameAssemblyPath "$new/GameAssembly.dll" -OutputDirectory "$evidence/clock"
 ```
 
-旧版候选安装器在新版独立目录执行 `-ValidateOnly` 时按实际 DLL 指纹拒绝。新版的安装验收需完成原生启动组件、发布表与托管消费者的配套迁移，再实际启动并核对首帧、首曲、暂停恢复和结算。
+普通预览包的本地构建及安装示例如下。安装路径应指向 Steam build 27110683。
+
+```powershell
+./scripts/Build.ps1 -Steam27110683GameAssembly "$new/GameAssembly.dll" -DistributionOutputDirectory $preview -PackageKind Runtime,Basic -SkipTests
+./scripts/Install.ps1 -GameDirectory $new -DistributionDirectory "$preview/basic"
+```

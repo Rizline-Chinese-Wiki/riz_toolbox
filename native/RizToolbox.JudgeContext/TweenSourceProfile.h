@@ -1,4 +1,7 @@
 #pragma once
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+#include <Steam27110683TweenSource.generated.h>
+#else
 #include <cstdint>
 
 // Fixed GameAssembly image; exact replay spans. No caller-supplied profile.
@@ -76,3 +79,4 @@ inline constexpr Site Sites[SiteCount]{
     { 21,0x3984c2,0x3984c7,0x0,Site21Bytes,sizeof(Site21Bytes) },
 };
 }
+#endif // RIZ_FIRST_INSTALL_STEAM_27110683

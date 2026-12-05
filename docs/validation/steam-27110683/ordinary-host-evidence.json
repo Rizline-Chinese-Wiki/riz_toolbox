@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "build": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "mappedPublication": {
+    "checks": 1398,
+    "operations": 26,
+    "originals": 28,
+    "writes": 64,
+    "engineStarted": false
+  },
+  "managedMappedAdoption": {
+    "buildId": 27110683,
+    "nativeWrites": 64,
+    "managedTransportAttached": true,
+    "differentBuildRejected": true,
+    "unityTicks": 0
+  },
+  "isolatedBasic": {
+    "manifestSha256": "7a64b7ff551e1295a1a56ce864092fe4fa6dc9b54fa09ff61eaa9ff42a5bc942",
+    "helperSha256": "c58179fc82f4e97f9ce2a9b69f6fc43531d383e08c21e2c20a738fe8892df19e",
+    "matchedInstalledPayloads": 21,
+    "processId": 52036,
+    "installationState": "Ready",
+    "hostState": "FirstTickReturned",
+    "firstTickSequence": 1,
+    "observedMillisecondsFromLaunch": 34951.0,
+    "offlineChecksRunningConcurrently": true,
+    "gameplayVerified": false
+  }
+}

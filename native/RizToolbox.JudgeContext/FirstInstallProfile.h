@@ -1,4 +1,7 @@
 #pragma once
+#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)
+#include <Steam27110683FirstInstall.generated.h>
+#else
 #include <cstdint>
 #include "FirstInstallTweenProfile.h"
 
@@ -12,6 +15,9 @@ inline constexpr std::uint32_t UnityUnwindRva = 0x1db3fb4, ListenerDirectRva = 0
 inline constexpr std::uint32_t ListenerSourceRva[3]{ 0x1564470, 0x15644c2, 0x156451f };
 inline constexpr std::uint32_t ListenerReturnRva[3]{ 0x1564475, 0x15644c7, 0x1564525 };
 inline constexpr std::uint32_t ListenerSourceWidth[3]{ 5, 5, 6 }, ListenerPostWidth[3]{ 6, 9, 9 };
+inline constexpr std::uint32_t SingleSpanRva[7]{0xbc1087,0xbc1107,0xbc110d,0xbc115d,0xbc1162,0xbc121b,0xbc1221};
+inline constexpr std::uint32_t SingleReturnRva[3]{0xbc110d,0xbc1162,0xbc1221};
+inline constexpr std::uint32_t SingleMidReturnRva = 0xbc108c, SingleLoopRva = 0xbc1090;
 inline constexpr unsigned char ListenerSourceBytes[3][6]{
     { 0xe8, 0x3b, 0xa1, 0xfe, 0xff, 0 },
     { 0xe8, 0xe9, 0xa0, 0xfe, 0xff, 0 },
@@ -221,3 +227,4 @@ inline constexpr OperationProfile Operations[OperationCount]{
     { 25, 3, 31, 0xbc0ff0, 0xbc106a, 0x1d4e3a0, Operation25Bytes, sizeof(Operation25Bytes), Operation25Unwind, sizeof(Operation25Unwind) }
 };
 }
+#endif // RIZ_FIRST_INSTALL_STEAM_27110683

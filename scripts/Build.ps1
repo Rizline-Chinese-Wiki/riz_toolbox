@@ -4,10 +4,14 @@ param([switch]$SkipTests, [string]$NativeOutputDirectory, [string]$ValidationGam
     [ValidateNotNullOrEmpty()][ValidateSet('Runtime','Basic','Author','Validation')][string[]]$PackageKind = @('Runtime'),
     [string]$DistributionOutputDirectory,
     [string[]]$BasicPluginIds = @(),
+    [string]$Steam27110683GameAssembly,
     [switch]$EngineTransport,
     [string]$EngineTransportProfileSource = '',
     [string]$EngineProductionProfileSource = '')
 $ErrorActionPreference = 'Stop'
+if ($Steam27110683GameAssembly -and ($EngineTransport -or $EngineTransportProfileSource -or $EngineProductionProfileSource)) {
+    throw 'Steam 27110683 currently builds the ordinary host distribution. The engine transport requires its own matched release profile.'
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'PackageDistribution.Common.ps1')
 Assert-DistributionBasicPluginIds $BasicPluginIds
@@ -27,7 +31,9 @@ try {
         $NativeOutputDirectory = Join-Path $DistributionOutputDirectory 'native-judge-context'
         if (Test-Path -LiteralPath $NativeOutputDirectory) { $NativeOutputDirectory += '-' + [Guid]::NewGuid().ToString('N') }
     }
-    & (Join-Path $PSScriptRoot 'Build-JudgeContext.ps1') -OutputDirectory $NativeOutputDirectory -SkipFixture:($SkipTests -and 'Validation' -notin $PackageKind) -DobbyPath (Join-Path $repoRoot '.tools\bepinex-789\BepInEx\core\dobby.dll')
+    $nativeInputs = @{}
+    if ($Steam27110683GameAssembly) { $nativeInputs.Steam27110683GameAssembly = $Steam27110683GameAssembly }
+    & (Join-Path $PSScriptRoot 'Build-JudgeContext.ps1') -OutputDirectory $NativeOutputDirectory -SkipFixture:($SkipTests -and 'Validation' -notin $PackageKind) -DobbyPath (Join-Path $repoRoot '.tools\bepinex-789\BepInEx\core\dobby.dll') @nativeInputs
     $engineKernelOutput = Join-Path $NativeOutputDirectory 'engine-node-kernel'
     & (Join-Path $PSScriptRoot 'Build-EngineNodeKernel.ps1') -OutputDirectory $engineKernelOutput -SkipEntryFixture:($SkipTests -and 'Validation' -notin $PackageKind)
     $playbackRuntimeOutput = Join-Path $NativeOutputDirectory 'playback-runtime'
@@ -232,6 +238,7 @@ try {
         SdkDirectory = $sdkDirectory
         BasicPluginIds = $BasicPluginIds
     }
+    if ($Steam27110683GameAssembly) { $distributionInputs.SteamBuildId = 27110683 }
     foreach ($kind in ($PackageKind | Select-Object -Unique)) {
         if ($kind -eq 'Basic') {
             # The installer treats Basic as a Runtime with all three ordinary plugins selected.

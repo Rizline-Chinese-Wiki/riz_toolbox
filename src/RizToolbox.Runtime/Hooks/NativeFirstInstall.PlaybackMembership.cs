@@ -57,6 +57,8 @@ internal sealed partial class NativeFirstInstall
         {
             if (!ReferenceEquals(_owner, this))
                 throw new UnsupportedSignatureException("Foundation adoption requires the actual private loaded FirstInstall producer.");
+            if (!ReferenceEquals(_imageProfile, NativeFirstInstallImageProfile.Original))
+                throw new UnsupportedSignatureException("The advanced playback foundation has no profile for this game build.");
             VerifyReady();
             _playbackMembership ??= PlaybackMembership.Create(this);
             _playbackMembership.VerifyCurrent(); return _playbackMembership;

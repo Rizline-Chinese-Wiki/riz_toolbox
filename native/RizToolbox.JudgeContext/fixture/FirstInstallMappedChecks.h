@@ -13,8 +13,8 @@
 // the actual producer's registered RF and the fixed mapped parent's xdata.
 namespace RizMappedChecks {
 using CheckFn = void(*)(bool, const char*, int);
-inline constexpr std::uint32_t SourceRva[3]{0x1564470, 0x15644c2, 0x156451f};
-inline constexpr std::uint32_t ReturnRva[3]{0x1564475, 0x15644c7, 0x1564525};
+inline constexpr auto& SourceRva = RizFirstInstallProfile::ListenerSourceRva;
+inline constexpr auto& ReturnRva = RizFirstInstallProfile::ListenerReturnRva;
 inline constexpr std::uint32_t SourceWidth[3]{5, 5, 6}, PostWidth[3]{6, 9, 9};
 inline constexpr unsigned char OriginalSource[3][6]{
     {0xe8, 0x3b, 0xa1, 0xfe, 0xff, 0}, {0xe8, 0xe9, 0xa0, 0xfe, 0xff, 0}, {0xff, 0x90, 0x78, 1, 0, 0}};
@@ -65,7 +65,7 @@ inline BeforeSnapshot CaptureBefore(const unsigned char* base, CheckFn check)
         RIZ_MAPPED_CHECK(std::memcmp(base + SourceRva[site], OriginalSource[site], SourceWidth[site]) == 0);
         RIZ_MAPPED_CHECK(std::memcmp(base + ReturnRva[site], OriginalPost[site], PostWidth[site]) == 0);
         RIZ_MAPPED_CHECK(SourceRva[site] + SourceWidth[site] == ReturnRva[site]);
-        if (site != 2) RIZ_MAPPED_CHECK(RelativeTarget(base + SourceRva[site]) == base + 0x154e5b0);
+        if (site != 2) RIZ_MAPPED_CHECK(RelativeTarget(base + SourceRva[site]) == base + RizFirstInstallProfile::ListenerDirectRva);
         const auto* end = base + ReturnRva[site];
         const auto* loop = site == 0 ? end + 6 + static_cast<signed char>(end[5]) : RelativeTarget(end + 4);
         RIZ_MAPPED_CHECK(loop == base + RizFirstInstallProfile::MidReturnRva);
@@ -120,7 +120,7 @@ inline Evidence ValidatePublished(const unsigned char* base, const RizFirstInsta
     RIZ_MAPPED_CHECK(info.capabilityVersion == 1 && info.listenerSlot == 31 && info.listenerEpoch != 0
         && info.preEntry && info.postEntry && info.reserved2 == 0 && info.allocationSize == 4096);
     RIZ_MAPPED_CHECK(info.registeredFunctionCount == 3 && info.prewriteLookupChecks == 12 && info.prewriteBoundaryChecks == 12);
-    RIZ_MAPPED_CHECK(info.directTarget[0] == base + 0x154e5b0 && info.directTarget[1] == base + 0x154e5b0);
+    RIZ_MAPPED_CHECK(info.directTarget[0] == base + RizFirstInstallProfile::ListenerDirectRva && info.directTarget[1] == info.directTarget[0]);
     RIZ_MAPPED_CHECK(info.functionTableBase == reinterpret_cast<std::uint64_t>(base));
     const auto allocation = Memory(info.preRelay, check).AllocationBase;
     const auto* block = static_cast<const unsigned char*>(allocation);
@@ -131,7 +131,7 @@ inline Evidence ValidatePublished(const unsigned char* base, const RizFirstInsta
     RIZ_MAPPED_CHECK(parent && parentBase == reinterpret_cast<DWORD64>(base));
     if (!parent) return evidence;
     RIZ_MAPPED_CHECK(parent->BeginAddress == RizFirstInstallProfile::UnityRva && parent->EndAddress == RizFirstInstallProfile::UnityEndRva
-        && parent->UnwindData == 0x1db3fb4);
+        && parent->UnwindData == RizFirstInstallProfile::UnityUnwindRva);
     const auto* table = static_cast<const RUNTIME_FUNCTION*>(info.functionTable);
     for (unsigned site = 0; site != 3; ++site) {
         const auto* source = base + SourceRva[site]; const auto* post = base + ReturnRva[site];

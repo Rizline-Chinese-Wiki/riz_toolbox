@@ -21,14 +21,30 @@ $evidence=[ordered]@{schemaVersion=1;kind='first-install-private-preprepare-atte
     headerBytes=120;rangeBytes=184;originalCount=28;writeCount=64;gameCodeExecuted=$false;originalInitInvoked=$false;dllMainInvoked=$false;
     installed=$false;productionFirstWriteAdmission=$false;sources=@();inputs=@();modes=@()}
 try{
-    if((Hash $GameAssemblyPath) -cne '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79' -or
+    $gameHash = Hash $GameAssemblyPath
+    $profileOptions = ''
+    if ($gameHash -ceq '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+        $build = Get-Content -LiteralPath (Join-Path $HelperDirectory 'native-manifest.json') -Raw | ConvertFrom-Json
+        $row = @($build.files | Where-Object path -EQ $helper)
+        if (!$build.passed -or $build.targetSteamBuildId -ne 27110683 -or $build.targetGameAssemblySha256 -cne $gameHash -or
+            $row.Count -ne 1 -or $row[0].sha256 -cne (Hash $helper)) { throw 'Expected a matched Steam 27110683 helper.' }
+        $generated = Join-Path $output 'local-profile'
+        $generator = Join-Path $PSScriptRoot 'generate-steam-27110683-first-install.py'
+        $python = Get-RizPythonPath
+        & $python -B $generator --game-assembly $GameAssemblyPath --output $generated
+        if ($LASTEXITCODE) { throw 'The fixed Steam 27110683 fixture profile could not be regenerated.' }
+        $profileOptions = "/DRIZ_FIRST_INSTALL_STEAM_27110683 /I`"$generated`" "
+    } elseif ($gameHash -cne '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79') {
+        throw 'Only exact inspected game images are supported.'
+    }
+    if(
         (Hash $DobbyPath) -cne '8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded'){throw 'Only exact inspected input images are supported.'}
     $game=Join-Path $output 'GameAssembly.dll';Copy-Item -LiteralPath $GameAssemblyPath -Destination $game
     foreach($path in @($source,$PSCommandPath,(Join-Path $root 'native/RizToolbox.JudgeContext/FirstInstallPlaybackAttestation.h'))){$evidence.sources+=@{path=$path;sha256=Hash $path}}
     foreach($path in @($helper,$game,$DobbyPath)){$evidence.inputs+=@{path=$path;sha256=Hash $path}}
     $fixture=Join-Path $output 'FirstInstallPlaybackAttestation.Fixture.exe'
     $commands=@('@echo off',"call `"$VcVars`" >nul",'if errorlevel 1 exit /b 1',
-        "cl /nologo /std:c++17 /O2 /W4 /WX /EHa /MD /Zi `"$source`" /Fo`"$output/fixture.obj`" /Fd`"$output/compiler.pdb`" /Fe`"$fixture`" /link /PDB:`"$output/fixture.pdb`"",'if errorlevel 1 exit /b 1')
+        "cl /nologo ${profileOptions}/std:c++17 /O2 /W4 /WX /EHa /MD /Zi `"$source`" /Fo`"$output/fixture.obj`" /Fd`"$output/compiler.pdb`" /Fe`"$fixture`" /link /PDB:`"$output/fixture.pdb`"",'if errorlevel 1 exit /b 1')
     $batch=Join-Path $output 'build.cmd';[IO.File]::WriteAllLines($batch,$commands,[Text.UTF8Encoding]::new($false))
     & $env:ComSpec /d /c $batch 2>&1 | Tee-Object -FilePath (Join-Path $output 'build.log')
     $evidence.buildExitCode=$LASTEXITCODE;if($LASTEXITCODE){throw "Attestation fixture build failed: $LASTEXITCODE"}

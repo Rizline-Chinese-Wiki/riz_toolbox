@@ -182,7 +182,8 @@ int wmain(int argc, wchar_t** argv)
     CHECK(FunctionAt(base, Profile::RuntimeRva, &runtimeFunction));
     CHECK(FunctionAt(base, Profile::UnityRva, &unityFunction));
     CHECK(FunctionAt(base, Profile::MidRva, &midFunction));
-    CHECK(unityFunction.BeginAddress == 0x15642e0 && unityFunction.EndAddress == 0x156454e && unityFunction.UnwindData == 0x1db3fb4
+    CHECK(unityFunction.BeginAddress == Profile::UnityRva && unityFunction.EndAddress == Profile::UnityEndRva
+        && unityFunction.UnwindData == Profile::UnityUnwindRva
         && std::memcmp(&unityFunction, &midFunction, sizeof(unityFunction)) == 0);
     CHECK(std::memcmp(base + initFunction.UnwindData, Profile::InitUnwind, sizeof(Profile::InitUnwind)) == 0);
     CHECK(std::memcmp(base + runtimeFunction.UnwindData, Profile::RuntimeUnwind, sizeof(Profile::RuntimeUnwind)) == 0);

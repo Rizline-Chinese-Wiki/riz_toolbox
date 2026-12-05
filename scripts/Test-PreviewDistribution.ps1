@@ -380,6 +380,47 @@ function Invoke-PreviewCase([string]$Name, [scriptblock]$Action) {
 }
 
 try {
+    Invoke-PreviewCase 'runtime-package-binds-new-build-to-native-receipt' {
+        $f = New-PreviewCaseFixture 'runtime-build-binding' 'Runtime'
+        $previousManifest = Get-PreviewHash $f.Distribution.ManifestPath
+        $inputs = @{
+            RepoRoot = $f.RepoRoot
+            NativeOutputDirectory = $f.NativeOutputDirectory
+            DoorstopOutput = $f.DoorstopOutput
+            EngineKernelOutput = $f.EngineKernelOutput
+            PlaybackRuntimeOutput = $f.PlaybackRuntimeOutput
+            OutputDirectory = $f.ArtifactRoot
+        }
+        Expect-PreviewFailure { New-RuntimeDistribution @inputs -SteamBuildId 27110683 } @('native build receipt is missing')
+        $fingerprint = '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba'
+        $receiptPath = Join-Path $f.NativeOutputDirectory 'native-manifest.json'
+        $helper = Join-Path $f.NativeOutputDirectory 'RizToolbox.JudgeContext.dll'
+        $receipt = @{
+            passed = $true
+            inputHashesUnchanged = $true
+            targetSteamBuildId = 27110683
+            targetGameAssemblySha256 = $fingerprint
+            files = @(@{ path = $helper; sha256 = '0' * 64 })
+        }
+        Write-PreviewJson $f.Root $receiptPath $receipt
+        Expect-PreviewFailure { New-RuntimeDistribution @inputs -SteamBuildId 27110683 } @('native helper does not match')
+        $receipt.files[0].sha256 = Get-PreviewHash $helper
+        Write-PreviewJson $f.Root $receiptPath $receipt
+        Expect-PreviewFailure { New-RuntimeDistribution @inputs } @('native helper does not match')
+        Check-Preview ((Get-PreviewHash $f.Distribution.ManifestPath) -ceq $previousManifest) 'An invalid build changed the previous package.'
+
+        Write-PreviewJson $f.Root (Join-Path $f.RepoRoot 'src/RizToolbox.Adapter/profiles/steam-27110683.json') @{
+            id = 'steam-27110683'
+            gameAssemblySha256 = $fingerprint
+        }
+        $f.Distribution = New-RuntimeDistribution @inputs -SteamBuildId 27110683
+        Check-Preview ($f.Distribution.Manifest.targetSteamBuildId -eq 27110683) 'Expected an explicit new build target.'
+        Check-Preview ($f.Distribution.Manifest.files.path -ccontains 'BepInEx/plugins/RizToolbox/profiles/steam-27110683.json') 'Expected the new adapter profile.'
+        Check-Preview ($f.Distribution.Manifest.files.path -cnotcontains 'BepInEx/plugins/RizToolbox/profiles/steam-25977441.json') 'The package included the old adapter profile.'
+        Expect-PreviewFailure { Invoke-PreviewInstall $f } @('runtime package targets a different Steam build')
+        Assert-PreviewTree $f $f.OriginalGameHashes
+    }
+
     foreach ($kind in @('Runtime','Author','Validation')) {
         $prefix = $kind.ToLowerInvariant()
         Invoke-PreviewCase "$prefix-generated-schema3-boundaries" {
