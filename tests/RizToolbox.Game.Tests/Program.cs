@@ -5,6 +5,7 @@ using RizToolbox.Adapter;
 using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Adapter.Modules;
 using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Core;
 using RizToolbox.Sdk;
 
@@ -439,17 +440,27 @@ var checks = new (string Name, Action Run)[]
         Equal(start.RunId, state.RunId); Check(state.IsPlaying && state.LifecycleSnapshot().Paused == false, "Resume changed run or playback state.");
     }),
     ("Re-pause attributes only a fresh matching stock caller and the actual pause edge", () => {
-        foreach (var (rva, reason, label) in new[] {
-            (0x3c2422, StockRepauseTrigger.ApplicationUnfocused, "Application.isFocused=false"),
-            (0x3c4302, StockRepauseTrigger.PauseActionReleased, "released Pause action"),
-            (0x3c46cf, StockRepauseTrigger.TouchSlide, "touch slide") })
+        const string original = NativeFirstInstallImageProfile.Steam25977441;
+        const string updated = NativeFirstInstallImageProfile.Steam27110683;
+        foreach (var (rva, reason, label, updatedCallHex) in new[] {
+            (0x3c2422, StockRepauseTrigger.ApplicationUnfocused, "Application.isFocused=false", "E80EE40300"),
+            (0x3c4302, StockRepauseTrigger.PauseActionReleased, "released Pause action", "E82EC50300"),
+            (0x3c46cf, StockRepauseTrigger.TouchSlide, "touch slide", "E861C10300") })
         {
-            var call = new byte[5]; call[0] = 0xe8;
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(call.AsSpan(1), 0x400700 - rva);
+            var originalCall = new byte[] { 0xe8, 0, 0, 0, 0 };
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(originalCall.AsSpan(1), 0x400700 - rva);
+            var updatedCall = Convert.FromHexString(updatedCallHex);
             Check(NativePlaybackStockRateHost.ClassifyStockRepauseCaller(rva) == reason
-                && NativePlaybackStockRateHost.IsStockRepauseCall(rva, 0x400700, call), "An exact stock call site was missed.");
-            call[1] ^= 1;
-            Check(!NativePlaybackStockRateHost.IsStockRepauseCall(rva, 0x400700, call), "A changed stock call site was admitted.");
+                && NativePlaybackStockRateHost.IsStockRepauseCall(original, rva, 0x400700, originalCall)
+                && NativePlaybackStockRateHost.IsStockRepauseCall(updated, rva, 0x400830, updatedCall),
+                "An exact stock call site was missed.");
+            Check(!NativePlaybackStockRateHost.IsStockRepauseCall(original, rva, 0x400830, updatedCall)
+                && !NativePlaybackStockRateHost.IsStockRepauseCall(updated, rva, 0x400700, originalCall)
+                && !NativePlaybackStockRateHost.IsStockRepauseCall("unknown", rva, 0x400830, updatedCall),
+                "The re-pause classifier admitted a call for the wrong image.");
+            updatedCall[1] ^= 1;
+            Check(!NativePlaybackStockRateHost.IsStockRepauseCall(updated, rva, 0x400830, updatedCall),
+                "A changed stock call site was admitted.");
             var state = BeginStockResume(); var changes = Changes(state); var run = state.RunId;
             state.RecordStockRepauseCall(25, reason);
             Check(changes.Count == 0, "The native caller manufactured a pause event.");
