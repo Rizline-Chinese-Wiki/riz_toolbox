@@ -823,6 +823,12 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         return hook; // Physical identity works before a run or logical Clock exists.
     }
 
+    internal NativePlaybackGetTimeHookLease? CaptureReadClockHook()
+    {
+        VerifyOwner();
+        return _group is null ? null : CaptureGetTimeHook();
+    }
+
     private void Stop(string reason)
     {
         VerifyOwner(); _stopped = true; _failure ??= reason;

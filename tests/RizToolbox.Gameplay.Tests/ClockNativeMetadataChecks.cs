@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
 
 internal static partial class ClockCodeProfileChecks
 {
@@ -15,7 +16,7 @@ internal static partial class ClockCodeProfileChecks
 
     // Run this mode in a dedicated process with an isolated set of stock files.
     // Keep the initialized IL2CPP library for that process's lifetime.
-    internal static int RunNativeClockMetadata(string gameDirectory, int expectedBuild)
+    internal static int RunNativeClockMetadata(string gameDirectory, int expectedBuild, string? dobby = null, string? helper = null)
     {
         var expected = expectedBuild switch
         {
@@ -48,7 +49,9 @@ internal static partial class ClockCodeProfileChecks
         if (expectedBuild == 27110683)
         {
             var controller = api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
-            var profile = new GameplayPristineClockProfile(api, information, controller);
+            var profile = new GameplayReadClockProfile(api, information, controller);
+            if (dobby is not null && helper is not null)
+                return CheckNativeSteamClockBroker(module, api, profile, dobby, helper);
             verify = profile.VerifyCurrent;
         }
         else
@@ -72,6 +75,27 @@ internal static partial class ClockCodeProfileChecks
             gameMethodsExecuted = false,
             hostStarted = false
         }));
+        return 0;
+    }
+
+    private static int CheckNativeSteamClockBroker(IntPtr module, NativeRuntime api, GameplayReadClockProfile profile,
+        string dobby, string helper)
+    {
+        profile.VerifyCurrent();
+        var player = api.Class("Assembly-CSharp.dll", "Pigeon.MUGToolkit.Core", "MUGMusicPlayer");
+        var address = IntPtr.Add(module, 0x3FBC40);
+        var method = GameplayClockNativeProfile.RequireClockMethod(api, module, player, "GetTime",
+            Array.Empty<string>(), "System.Single", 0x3FBC40);
+        var target = new VerifiedHookTarget("isolated-stock-gettime", address, method, player, ExactHookAbi.InstanceSingleReturn0);
+        using var lease = BindMappedSteamClock(new ExactHookBroker(dobby, new Main(), new TestLog()), target, module,
+            helper, _ => throw new InvalidOperationException("The real metadata broker lane faulted."));
+        profile.AttachGetTimeHook(lease);
+        profile.VerifyCurrent();
+        Ensure(lease.ReadHealth().OriginalCalls == 0 && lease.OriginalAddress != IntPtr.Zero,
+            "Expected a genuine retained original without invoking it.");
+        lease.Dispose();
+        Reject(profile.VerifyCurrent);
+        Console.WriteLine("Real Steam 27110683 metadata and Dobby original accepted; withdrawn receipt refused. Stock methods were not called.");
         return 0;
     }
 }

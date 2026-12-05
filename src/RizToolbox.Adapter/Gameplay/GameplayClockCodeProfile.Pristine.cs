@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
 
 namespace RizToolbox.Adapter.Gameplay;
 
@@ -32,18 +33,18 @@ internal sealed partial class GameplayClockCodeProfile
     /// <summary>Verifies pristine mapped clock code and returns the admitted build for static clock evidence.</summary>
     internal static int VerifyPristineReadOnly(IntPtr module)
     {
-        var code = PristineReadCode.Open(module);
+        var code = ReadCode.Open(module);
         code.VerifyCurrent();
         return code.Build;
     }
 
-    internal sealed class PristineReadCode
+    internal sealed class ReadCode
     {
         private readonly string _path;
         private readonly IntPtr _module;
         private readonly PristineEvidence _evidence;
 
-        private PristineReadCode(IntPtr module, string path, PristineEvidence evidence)
+        private ReadCode(IntPtr module, string path, PristineEvidence evidence)
             => (_module, _path, _evidence) = (module, path, evidence);
 
         internal int Build => _evidence.Build;
@@ -53,7 +54,7 @@ internal sealed partial class GameplayClockCodeProfile
         internal int ChartDelayRva => _evidence.ChartDelay.Rva;
         internal int GetTimeRva => _evidence.GetTime.Rva;
 
-        internal static PristineReadCode Open(IntPtr module)
+        internal static ReadCode Open(IntPtr module)
         {
             var path = ReadModulePath(module);
             var evidence = ReadImageFingerprint(path) switch
@@ -65,19 +66,29 @@ internal sealed partial class GameplayClockCodeProfile
             return new(module, path, evidence);
         }
 
-        internal void VerifyCurrent()
+        internal void VerifyCurrent(NativePlaybackGetTimeHookLease? hook = null, IntPtr methodInfo = default)
         {
             VerifyMappedModule(_module, _path);
+            hook?.VerifyOperationCurrent(_module, IntPtr.Add(_module, GetTimeRva), methodInfo);
             var update = Verify("InLevel.ProgressControl.Update", _evidence.Update);
             Verify("InLevel.ProgressControl.RealTimeToChartTime", _evidence.RealToChart);
             Verify("InLevel.ProgressControl.ChartTimeToRealTime", _evidence.ChartToReal);
             Verify("InLevel.Chart.get_ChartDelay", _evidence.ChartDelay);
-            Verify("Pigeon.MUGToolkit.Core.MUGMusicPlayer.GetTime", _evidence.GetTime);
+            if (hook is null)
+                Verify("Pigeon.MUGToolkit.Core.MUGMusicPlayer.GetTime", _evidence.GetTime);
             VerifyDirectCall(update, UpdateRva, _evidence.GetTimeCallRva, GetTimeRva);
             VerifyDirectCall(update, UpdateRva, _evidence.RealToChartCallRva, RealToChartRva);
+            hook?.VerifyOperationCurrent(_module, IntPtr.Add(_module, GetTimeRva), methodInfo);
             VerifyMappedModule(_module, _path);
 
             byte[] Verify(string producer, ClockBody body) => VerifyBodyBytes(_module, producer, body.Rva, body.Length, body.Sha256);
+        }
+
+        internal void VerifyGetTimeOriginal(NativePlaybackGetTimeHookLease hook, IntPtr methodInfo)
+        {
+            var original = _evidence.GetTime;
+            if (!hook.MatchesOriginalBody(_module, IntPtr.Add(_module, original.Rva), methodInfo, original.Sha256, original.Length))
+                throw new UnsupportedSignatureException("The broker GetTime original differs from the pinned clock function.");
         }
     }
 

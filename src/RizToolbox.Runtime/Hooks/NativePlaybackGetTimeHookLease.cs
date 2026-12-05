@@ -31,8 +31,7 @@ internal sealed partial class NativePlaybackGetTimeHookLease : IDisposable
     // their existing complete verification until adopted by a real group.
     internal void VerifyOperationCurrent(IntPtr module, IntPtr address, IntPtr methodInfo)
     {
-        if (!ReferenceEquals(_registered, this) || _thread != Environment.CurrentManagedThreadId)
-            throw new UnsupportedSignatureException("The running GetTime lease belongs to its actual owner thread and private registration.");
+        VerifyRegisteredOwner();
         if (_owner.Module != module || _owner.TargetAddress != address || _owner.MethodInfo != methodInfo)
             throw new UnsupportedSignatureException("The running GetTime consumer identifies another module, target or method.");
         if (_owner.Group is { } group)
@@ -45,7 +44,15 @@ internal sealed partial class NativePlaybackGetTimeHookLease : IDisposable
     }
     internal bool MatchesOriginalBody(string sha256, int length = 640) => _owner.MatchesOriginalBody(sha256, length);
     internal bool MatchesOriginalBody(IntPtr module, IntPtr address, IntPtr methodInfo, string sha256, int length)
-        => _owner.MatchesOriginalBody(module, address, methodInfo, sha256, length);
+    {
+        VerifyRegisteredOwner();
+        return _owner.MatchesOriginalBody(module, address, methodInfo, sha256, length);
+    }
+    private void VerifyRegisteredOwner()
+    {
+        if (!ReferenceEquals(_registered, this) || _thread != Environment.CurrentManagedThreadId)
+            throw new UnsupportedSignatureException("The running GetTime lease belongs to its actual owner thread and private registration.");
+    }
     internal ExactHookBroker.ManagedBoundaryActivity ReadActivity() => _owner.ReadActivity();
     internal NativePlaybackSingleReturnHealth ReadHealth() => _owner.ReadHealth();
     internal (NativePlaybackSingleReturnAuthority? Authority, bool Active) ReadCurrent() => _owner.ReadCurrent();

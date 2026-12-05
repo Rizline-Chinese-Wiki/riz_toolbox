@@ -68,8 +68,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
     private readonly NativeRuntime _api; private readonly IMainThreadDispatcher _main;
     private readonly INativePlaybackRateProvider? _rateProvider;
     private readonly Func<NativeRuntime.RootHandle?>? _observedController;
-    private readonly bool _usePristineClockReads;
-    private GameplayPristineClockProfile? _pristineClock;
+    private readonly GameplayClockProfileCache<GameplayReadClockProfile, NativePlaybackGetTimeHookLease>? _readClockProfiles;
     private readonly IntPtr _resources, _controller, _information, _unityObject;
     private IntPtr _audio, _progress, _pause, _time, _touchBlocker, _windowControl;
     private IntPtr _playerClass, _sourceClass, _clipClass;
@@ -82,7 +81,6 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
         Func<NativeRuntime.RootHandle?>? observedController = null, string? gameAssemblyFingerprint = null)
     {
         _api = api; _main = main; _rateProvider = rateProvider; _observedController = observedController;
-        _usePristineClockReads = gameAssemblyFingerprint == GameplayClockCodeProfile.Steam27110683Fingerprint;
         _resources = api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Resources");
         _unityObject = api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
         _controller = api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
@@ -91,6 +89,12 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             () => (_rateProvider as INativePlaybackGetTimeHookProvider)?.CaptureGetTimeHook(),
             hook => new GameplayClockNativeProfile(_api, _information, hook),
             (profile, hook) => profile.AttachGetTimeHook(hook), profile => profile.VerifyOperation());
+        if (gameAssemblyFingerprint == GameplayClockCodeProfile.Steam27110683Fingerprint)
+            _readClockProfiles = new(
+                () => _rateProvider is NativePlaybackStockRateHost host ? host.CaptureReadClockHook()
+                    : (_rateProvider as INativePlaybackGetTimeHookProvider)?.CaptureGetTimeHook(),
+                hook => new GameplayReadClockProfile(_api, _information, _controller, hook),
+                (profile, hook) => profile.AttachGetTimeHook(hook), profile => profile.VerifyCurrent());
     }
     public GameplayProbe Probe()
         => CurrentProbe(MetadataProbe());
@@ -212,18 +216,11 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
     }
     private IGameplayClockReadProfile? RefreshReadClockProfile(out string? error)
     {
-        if (_usePristineClockReads)
+        if (_readClockProfiles is { } reads)
         {
-            try
-            {
-                // Retain the exact file identity even when the current mapped evidence fails.
-                var profile = _pristineClock ??= new GameplayPristineClockProfile(_api, _information, _controller);
-                profile.VerifyCurrent();
-                _progress = profile.ProgressClass;
-                error = null;
-                return profile;
-            }
-            catch (Exception failure) { error = failure.Message; return null; }
+            error = reads.Refresh();
+            if (reads.Current is { } profile) _progress = profile.ProgressClass;
+            return reads.Current;
         }
         if (_rateProvider is not NativePlaybackStockRateHost host)
             return RefreshClockProfile(out error);
@@ -447,7 +444,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 {
                     if (_clockReads.Read(out evidence) is { } profile)
                     {
-                        if (profile is GameplayPristineClockProfile && _owner._api.ObjectClass(_information.Target) != profile.InformationClass)
+                        if (profile is GameplayReadClockProfile && _owner._api.ObjectClass(_information.Target) != profile.InformationClass)
                             throw new UnsupportedSignatureException("The clock field sample does not have the exact LevelInformation class.");
                         unit = field == "nowTime" ? GameplayClockUnit.ChartCoordinates : GameplayClockUnit.Seconds;
                         evidence = profile.UnitEvidence;
@@ -483,14 +480,14 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 || _owner._api.Read<IntPtr>(_information.Target, "progressControl") != _progress.Target
                 || _owner._api.Read<IntPtr>(_progress.Target, "levelInformation") != _information.Target)
                 throw new GameplayStateException(ErrorCode.NotReady, "The actual progress object does not belong to this captured LevelInformation.");
-            if (profile is GameplayPristineClockProfile pristine)
-                pristine.VerifyReceivers(_controller.Target, _information.Target, _progress.Target);
+            if (profile is GameplayReadClockProfile readOnly)
+                readOnly.VerifyReceivers(_controller.Target, _information.Target, _progress.Target);
         }
         private IntPtr RequireClockChart(IGameplayClockReadProfile profile)
         {
             var api = _owner._api;
             var chart = api.Read<IntPtr>(_information.Target, "chart");
-            if (chart == IntPtr.Zero || (profile is GameplayPristineClockProfile
+            if (chart == IntPtr.Zero || (profile is GameplayReadClockProfile
                 ? api.ObjectClass(chart) != profile.ChartClass : !api.ExactHookReceiverMatches(chart, profile.ChartClass)))
                 throw new GameplayStateException(ErrorCode.NotReady, "The current exact chart source is unavailable.");
             return chart;
@@ -502,7 +499,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             {
                 var profile = RequireReadMapping();
                 var chart = RequireClockChart(profile);
-                if (profile is GameplayPristineClockProfile)
+                if (profile is GameplayReadClockProfile)
                     return new(_progress!.Target.ToInt64(), chart.ToInt64(), 0);
                 if (_owner._api.Read<IntPtr>(_controller.Target, "pauseUIControl") != (_pause?.Target ?? IntPtr.Zero))
                     throw new GameplayStateException(ErrorCode.TargetExpired, "The captured pause state source was replaced.");
