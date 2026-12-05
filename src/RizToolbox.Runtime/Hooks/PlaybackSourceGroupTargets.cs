@@ -9,7 +9,7 @@ namespace RizToolbox.Runtime.Hooks;
 /// member list, replacement body pin, address mask or metadata DTO.</summary>
 internal sealed class PlaybackSourceGroupTargets
 {
-    internal const string StockImageSha256 = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+    internal const string StockImageSha256 = NativeFirstInstallImageProfile.Steam25977441;
     private readonly NativeRuntime.NativePlaybackStockTargets? _stock;
     // Identity projection only; the locked traversal authenticates this actual
     // receipt after a complete VerifyCurrent, never this projection alone.
@@ -189,7 +189,12 @@ internal sealed class PlaybackSourceGroupTargets
     }
 
     internal static PlaybackSourceGroupTargets FromStock(NativeRuntime.NativePlaybackStockTargets stock)
-    { ArgumentNullException.ThrowIfNull(stock); return new(stock.Module, stock, false); }
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        if (stock.ImageSha256 != StockImageSha256)
+            throw new UnsupportedSignatureException("This stock metadata image has no joint playback installation profile.");
+        return new(stock.Module, stock, false);
+    }
     internal static PlaybackSourceGroupTargets ResolveOwnedFixture(IntPtr module) => new(module, null, true);
     internal static PlaybackSourceGroupTargets ResolveOwnedLowerPitchFixture(IntPtr module, IntPtr lower)
         => new(module, null, true, true, true, true, true, NativePlaybackLowerPitchTarget.ResolveOwnedFixture(module, lower));

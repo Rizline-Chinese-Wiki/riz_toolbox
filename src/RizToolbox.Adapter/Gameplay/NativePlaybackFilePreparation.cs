@@ -60,6 +60,7 @@ internal sealed class NativePlaybackFilePreparation : IDisposable
     internal sealed class PreparedFiles : IDisposable
     {
         private readonly HeldDigest _stock, _getTime, _source;
+        internal string StockSha256 => _stock.Sha256;
         internal string GetTimePath => _getTime.Path;
         internal string GetTimeSha256 => _getTime.Sha256;
         internal string SourcePath => _source.Path;
