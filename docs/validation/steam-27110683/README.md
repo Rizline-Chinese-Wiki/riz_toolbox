@@ -184,3 +184,9 @@ Steam 27110683 的隔离副本同一局通过《Pastel Lines》EASY 首帧、开
 Steam 27110683 的目标配置沿用 74 个对照一致的 IL2CPP 字段与两处常量。五段原函数完整解码，去除分支和 RIP 相对位移后指令形状与旧版一致。正式读取按映像选择当前 RVA 与完整正文摘要。LevelControl.Start 已挂接时，经同一 broker 验证实际入口、跳板和重构的原函数。
 
 两版各通过 49 项独立映像检查。实机同一局的 20 游戏秒请求经过目标状态配置，停在 Hold 的旧版指纹。新版封闭 `List<InLevel.NoteInformation>` 的 Clear 和 Add 已用实际 IL2CPP 元数据定位，五段关联正文已有离线对照。 [配置、测试与实机回执](seek-target-profile.json)
+
+## Hold 封闭列表
+
+新版实际 IL2CPP 声明确认 `holdNotes` 与 `runningHoldNotes` 共享同一个 `List<InLevel.NoteInformation>`。Clear 位于 `0x980220`、槽 22，Add 位于 `0x9d7840`、槽 11。原生清空、添加、扩容和清数组的五段正文按游戏指纹选择，真实旧映像仍通过原来的 Clear 复核。
+
+Steam 27110683 隔离进程通过首帧和《Pastel Lines》EASY 开局。暂停后的 20 游戏秒 Seek 已通过新版列表构造与校验，停在 Hold 几何配置的旧映像检查，未进入写入。 [列表、正文和同局回执](seek-hold-list.json)

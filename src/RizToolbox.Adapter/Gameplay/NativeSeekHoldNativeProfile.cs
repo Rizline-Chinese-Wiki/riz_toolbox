@@ -41,6 +41,7 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly IntPtr _module;
     private readonly string _path;
+    private readonly CodeProfile _code;
     private readonly NativeMetadataField _holdNotes, _runningHoldNotes;
     private readonly NativeMetadataClass _listClass, _arrayClass;
     private readonly NativeNoteJudgeListLayout _layout;
@@ -74,8 +75,15 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The Hold source image differs from the pinned evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _code = fingerprint switch
+            {
+                Fingerprint => OriginalCode,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedCode,
+                _ => throw new UnsupportedSignatureException("The Hold source image differs from the pinned evidence.")
+            };
+        }
 
         _target.VerifyCurrent();
         _holdNotes = _api.InspectMetadataFieldClass(HoldClass, "holdNotes", ListType);
@@ -101,8 +109,8 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
         Field(NoteListClass, "_version", "System.Int32", 0x1c);
 
         // Bind both methods to the closed NoteInformation list observed in the stock game.
-        _clear = InspectListMethod("Clear", ClearRva, Array.Empty<string>(), ClearSlot);
-        _add = InspectListMethod("Add", AddRva, new[] { "InLevel.NoteInformation" }, AddSlot);
+        _clear = InspectListMethod("Clear", _code.ClearRva, Array.Empty<string>(), ClearSlot);
+        _add = InspectListMethod("Add", _code.AddRva, new[] { "InLevel.NoteInformation" }, AddSlot);
         VerifyCurrent();
     }
 
@@ -116,7 +124,7 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
             throw new UnsupportedSignatureException($"Hold List.{name} is declared on a different closed class ({method.DeclaringClass.TypeName}).");
         if ((method.Flags & (0x10u | 0x400u)) != 0 || method.GenericMethod && !method.InflatedMethod)
             throw new UnsupportedSignatureException($"Hold List.{name} has incompatible metadata (flags=0x{method.Flags:x}, generic={method.GenericMethod}, inflated={method.InflatedMethod}).");
-        if (!Bodies.Any(body => body.Rva == pinnedRva))
+        if (!_code.Bodies.Any(body => body.Rva == pinnedRva))
             throw new UnsupportedSignatureException($"Hold List.{name} has no pinned body for RVA 0x{pinnedRva:x}.");
         if (method.Entry is not { } entry)
             throw new UnsupportedSignatureException($"Hold List.{name} has no verified entry for pinned RVA 0x{pinnedRva:x}. {method.EntryStatus}");
@@ -151,9 +159,9 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
                 if (_api.InspectExactDeclaredReadField(expected.DeclaringClass, expected.Name, expected.TypeName,
                     false, expected.Offset) != expected)
                     throw new UnsupportedSignatureException("Hold source field metadata changed: " + expected.Name);
-            VerifyMethod(_clear, ClearRva, ClearSlot);
-            VerifyMethod(_add, AddRva, AddSlot);
-            foreach (var body in Bodies)
+            VerifyMethod(_clear, _code.ClearRva, ClearSlot);
+            VerifyMethod(_add, _code.AddRva, AddSlot);
+            foreach (var body in _code.Bodies)
             {
                 var address = IntPtr.Add(_module, body.Rva);
                 HookTargetValidation.VerifyExecutable(address, _module);
@@ -188,14 +196,25 @@ internal sealed class NativeSeekHoldNativeProfile : ISeekHoldNativeProfile
     // Clear is a frameless body through the return at RVA 0x980111. It tail-jumps
     // to the pinned System.Array.Clear for nonempty Lists. The other spans use
     // PE runtime-function bounds. See scripts/verify-seek-hold-clear.py.
-    internal static IReadOnlyList<Body> Bodies { get; } = Array.AsReadOnly(new Body[]
+    private sealed record CodeProfile(int ClearRva, int AddRva, IReadOnlyList<Body> Bodies);
+
+    private static readonly CodeProfile OriginalCode = new(ClearRva, AddRva, Array.AsReadOnly(new Body[]
     {
         new("ClosedNoteList.Clear", 0x9800f0, 34, "6a2c4b70d127ba1bfb0988c205d8bb210cb4e622a967501a667a3d17d61fe951"),
         new("ClosedNoteList.Add", 0x9d7710, 97, "0596c0f5ab09172e65a0b7786a5d7026573dd4175183f2f24a9d4997122f4ea7"),
         new("SharedList.ReferenceAddWithResize", 0x9d73f0, 213, "747508cf69ce0ae7e90041724baebf0dcae60e3759476f458c7e697d035c6477"),
         new("SharedList.ReferenceSetCapacity", 0xb1600, 280, "5bf50a16f106dbbbabd8559378697bbd3b3c3d6634a1efdcfdcd91a54e79600e"),
         new("System.Array.Clear", 0xf29590, 390, "6cb1af4f3bff505b268e84f2567dacba10105a9d346e4ec8d83ca60005ec61ed"),
-    });
+    }));
+
+    private static readonly CodeProfile UpdatedCode = new(0x980220, 0x9d7840, Array.AsReadOnly(new Body[]
+    {
+        new("ClosedNoteList.Clear", 0x980220, 34, "6a2c4b70d127ba1bfb0988c205d8bb210cb4e622a967501a667a3d17d61fe951"),
+        new("ClosedNoteList.Add", 0x9d7840, 97, "fd7b9667a9728163425c0d0dee6a688361690452bf47a554d6526047493cc288"),
+        new("SharedList.ReferenceAddWithResize", 0x9d7520, 213, "8fa9c1edad0069d0b9d06e9a940c38255c9f6d8b938ac22a43e5aa1d2ed99126"),
+        new("SharedList.ReferenceSetCapacity", 0xb1600, 280, "14f5d965b3d0ffe2697253d8d9a1e56a564437768eaa33656ea3900e57c63588"),
+        new("System.Array.Clear", 0xf296c0, 390, "094f18f4dff17f9c9f9b498ce55eba9a72203f432893dc055338dada38a8493a"),
+    }));
 
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
