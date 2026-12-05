@@ -415,16 +415,25 @@ internal sealed partial class NativePlaybackStockClockRouter : IDisposable
             if (_armed) throw new GameplayStateException(ErrorCode.Conflict, "The final Clock is already armed.");
             _baseline.VerifyCurrent();
             if (!_publication!.TryPrepareDormant()) return false;
-            // This slot is assigned once, before the real native activation gate.
-            // Creation verifies the dormant publication; TryArm checks it
-            // again at the activation boundary, including retries.
+            // Build the managed state once. Every activation attempt checks the
+            // dormant publication and samples the exact Pause at the native gate.
             _finalClock ??= _owner._admitted is { } transfer
                 ? NativePlaybackClock.CreateAdmitted(_initial, _publication, transfer)
                 : NativePlaybackClock.CreatePrepared(_initial, _publication);
             if (!_publication.TryArm(this)) return false;
             _armed = true;
-            if (_owner._freshAdoption is null) _owner._group!.BindLogicalHandoff();
-            if (!_publication.IsCurrent(_finalClock.Capture())) { Withdraw("Final Clock arm readback mismatch."); throw new InvalidOperationException("Clock arm failed readback."); }
+            if (_owner._freshAdoption is null)
+            {
+                // This path still changes the group's handoff binding after Arm.
+                _owner._group!.BindLogicalHandoff();
+                if (!_publication.IsCurrent(_finalClock.Capture()))
+                {
+                    Withdraw("Final Clock arm readback mismatch.");
+                    throw new InvalidOperationException("Clock arm failed readback.");
+                }
+            }
+            // Fresh Arm already confirmed the publication and source together.
+            // No native action follows it before marking the session armed.
             return true;
         }
         internal NativePlaybackClock Clock

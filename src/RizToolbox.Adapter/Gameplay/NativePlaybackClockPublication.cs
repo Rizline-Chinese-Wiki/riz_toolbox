@@ -65,12 +65,12 @@ internal sealed partial class NativePlaybackClockPublication : INativePlaybackCl
         PlaybackSourceGroupLease? group = null, Action? verifyOperationSource = null)
         => new(null, hook ?? throw new ArgumentNullException(nameof(hook)), initial, permittedNullCaller, verifySource, true, group, verifyOperationSource);
 
-    internal void VerifyDormant(NativePlaybackClockState initial)
+    private void VerifyDormant()
     {
         lock (_gate)
         {
             VerifyFreshPublicationOwner();
-            if (_withdrawn || _armed || (_bootstrap is null && _transfer is null && !_freshPrepared) || !ReferenceEquals(_current, initial)
+            if (_withdrawn || _armed || (_bootstrap is null && _transfer is null && !_freshPrepared)
                 || _owned is null || !OwnsPublication(_owned))
                 throw new InvalidOperationException("This exact initial publication is not the registered dormant owner.");
             _verifySource();
@@ -84,7 +84,7 @@ internal sealed partial class NativePlaybackClockPublication : INativePlaybackCl
         lock (_gate)
         {
             session.VerifyFinalClock(this, _current);
-            VerifyDormant(_current);
+            VerifyDormant();
             // Keep the same dormant ticket available while the observed paused
             // values differ. No native activation has been attempted yet.
             session.VerifyActivationBaseline(afterCommit: false);
@@ -96,6 +96,7 @@ internal sealed partial class NativePlaybackClockPublication : INativePlaybackCl
                 _armed = true;
                 session.VerifyActivationBaseline(afterCommit: true);
                 if (!NativeMatches(_current)) throw new InvalidOperationException("Armed initial native policy did not read back exactly.");
+                session.VerifyFinalClock(this, _current);
                 return true;
             }
             catch { WithdrawOwned(); throw; }

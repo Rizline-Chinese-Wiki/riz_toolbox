@@ -195,6 +195,45 @@ internal static class StockClockChecks
                 Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks, gameExecuted = false, productionAdmission = false }));
                 return 0;
             }
+            if (mode is "arm-baseline-retry" or "arm-baseline-lost-after-commit")
+            {
+                const int mediaOffset = 24;
+                var original = Marshal.ReadInt64(api.GameplaySource, mediaOffset);
+                var different = BitConverter.DoubleToInt64Bits(BitConverter.Int64BitsToDouble(original) + 0.5);
+                if (mode == "arm-baseline-retry")
+                {
+                    Marshal.WriteInt64(api.GameplaySource, mediaOffset, different);
+                    Reject(() => session.TryArm(), "Arm accepted a different paused media position.");
+                    Check(!group.GetTimeLease.ReadHealth().AuthorityActive, "Rejected pre-activation baseline enabled the native gate.");
+                    Reject(() => _ = session.Clock, "Rejected pre-activation baseline exposed a managed Clock.");
+                    Marshal.WriteInt64(api.GameplaySource, mediaOffset, original);
+                    Check(session.TryArm() && group.GetTimeLease.ReadHealth().AuthorityActive,
+                        "The exact restored baseline could not arm its original dormant ticket.");
+                }
+                else
+                {
+                    var changedAfterArm = false;
+                    api.DuringRootedDspRead = () =>
+                    {
+                        if (changedAfterArm || !group.GetTimeLease.ReadHealth().AuthorityActive) return;
+                        changedAfterArm = true;
+                        // The post-activation sample reads media after its first DSP read.
+                        Marshal.WriteInt64(api.GameplaySource, mediaOffset, different);
+                    };
+                    try { Reject(() => session.TryArm(), "Arm accepted a different post-activation media position."); }
+                    finally { api.DuringRootedDspRead = null; }
+                    Check(changedAfterArm && !group.GetTimeLease.ReadHealth().AuthorityActive,
+                        "The original native activation stayed active after an inconsistent readback.");
+                    Reject(() => _ = session.Clock, "Failed post-activation verification exposed a managed Clock.");
+                }
+                router.Dispose();
+                router.PumpCompleted();
+                Check(router.RootsReleased && api.ActiveRoots == 0, "Failed or retried activation retained the original roots.");
+                group.Dispose();
+                Console.WriteLine(JsonSerializer.Serialize(new { mode, passed = true, checks = _checks }));
+                return 0;
+            }
+
             if(mode=="cancelled-dormant")
             {
                 Check(router.CaptureUnavailableTransitionIdleHint(run) is null, "An armable session skipped admission.");
