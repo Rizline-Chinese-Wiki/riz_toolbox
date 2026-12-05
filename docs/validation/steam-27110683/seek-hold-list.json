@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "metadata": {
+    "imageSha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+    "methods": {
+      "Add": {
+        "rva": "0x9d7840",
+        "slot": 11,
+        "actualParameterCount": 1,
+        "flags": 486
+      },
+      "Clear": {
+        "rva": "0x980220",
+        "slot": 22,
+        "actualParameterCount": 0,
+        "flags": 486
+      }
+    }
+  },
+  "originalBodies": [
+    {
+      "name": "Clear",
+      "old": "0x9800f0",
+      "new": "0x980220",
+      "length": 34,
+      "sha256": "6a2c4b70d127ba1bfb0988c205d8bb210cb4e622a967501a667a3d17d61fe951",
+      "normalizedInstructions": 10,
+      "edges": [
+        "0x980241",
+        "0xf296c0"
+      ]
+    },
+    {
+      "name": "Add",
+      "old": "0x9d7710",
+      "new": "0x9d7840",
+      "length": 97,
+      "sha256": "fd7b9667a9728163425c0d0dee6a688361690452bf47a554d6526047493cc288",
+      "normalizedInstructions": 26,
+      "edges": [
+        "0x263f60",
+        "0x264fe0",
+        "0x264ff0",
+        "0x9d7520",
+        "0x9d7872",
+        "0x9d7895",
+        "0x9d789b"
+      ]
+    },
+    {
+      "name": "AddWithResize",
+      "old": "0x9d73f0",
+      "new": "0x9d7520",
+      "length": 213,
+      "sha256": "8fa9c1edad0069d0b9d06e9a940c38255c9f6d8b938ac22a43e5aa1d2ed99126",
+      "normalizedInstructions": 57,
+      "edges": [
+        "0xb1600",
+        "0x263f60",
+        "0x264fe0",
+        "0x264ff0",
+        "0x9d756f",
+        "0x9d758f",
+        "0x9d7592",
+        "0x9d75b1",
+        "0x9d75e9",
+        "0x9d75ef"
+      ]
+    },
+    {
+      "name": "SetCapacity",
+      "old": "0xb1600",
+      "new": "0xb1600",
+      "length": 280,
+      "sha256": "14f5d965b3d0ffe2697253d8d9a1e56a564437768eaa33656ea3900e57c63588",
+      "normalizedInstructions": 73,
+      "edges": [
+        "0xb162e",
+        "0xb1664",
+        "0xb1675",
+        "0xb1695",
+        "0xb16a7",
+        "0xb16ac",
+        "0xb16bc",
+        "0xb16d1",
+        "0xb1705",
+        "0xb1712",
+        "0x263f60",
+        "0x263fe0",
+        "0x264ff0",
+        "0x2650a0",
+        "0x269b70",
+        "0xf29ea0",
+        "0xf38c10"
+      ]
+    },
+    {
+      "name": "ArrayClear",
+      "old": "0xf29590",
+      "new": "0xf296c0",
+      "length": 390,
+      "sha256": "094f18f4dff17f9c9f9b498ce55eba9a72203f432893dc055338dada38a8493a",
+      "normalizedInstructions": 98,
+      "edges": [
+        "0x264d20",
+        "0x264f90",
+        "0x264fb0",
+        "0x2944e0",
+        "0x294e40",
+        "0xe95b10",
+        "0xf15860",
+        "0xf29722",
+        "0xf2976b",
+        "0xf297b4",
+        "0xf297fd",
+        "0xf2bf60"
+      ]
+    }
+  ],
+  "oldClearCheck": {
+    "passed": true,
+    "gameAssemblySha256": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    "stockResultSha256": "41ee14d84e0d70c2dd82eba0a0f9ce4d58c9baec938ae76727c0ae4ae1fb284d",
+    "clearRva": "0x9800f0",
+    "methodInfoSlot": 22,
+    "bodyLength": 34,
+    "bodySha256": "6a2c4b70d127ba1bfb0988c205d8bb210cb4e622a967501a667a3d17d61fe951",
+    "nonEmptyTailRva": "0xf29590",
+    "tailBodyLength": 390
+  },
+  "installation": {
+    "sourceCommit": "a892256d3ca6e684f92f4a77913acfbef83f06a1",
+    "packageManifestSha256": "54b850eb888b817974cc44c4c7d2eeddd69ccfa3f859b4dde217fdf6146e07af",
+    "runtimeSha256": "5445c3a5cd228663388ae85a286650030ea54fe6dfe02f518f1c8a3493291201",
+    "adapterSha256": "03447afe5e7f7dde0b3a6a5ccbbbff3ca17e5842a67f2a95fffb688d87cf3265",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 23868,
+    "runId": "a6e495ebe95f42caaa00c16cc8bd57f1",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "error": {
+      "code": 5,
+      "message": "UnsupportedSignature: The Hold geometry source image differs from its pinned evidence.",
+      "capabilityId": "riz.gameplay.controls",
+      "targetId": "gameplay.controller/2/Seek",
+      "retryable": false,
+      "knownCode": 5
+    },
+    "preparationMilliseconds": 13699.946,
+    "normalExit": true
+  }
+}
