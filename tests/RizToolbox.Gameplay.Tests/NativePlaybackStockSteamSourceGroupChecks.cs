@@ -28,6 +28,7 @@ internal static partial class NativePlaybackStockMetadataChecks
         var foundation = NativeFirstInstall.RequireReady().RequirePlaybackGroupAdoptionEvidence();
         using var metadata = new MetadataFixture(module, steam27110683: true);
         metadata.ConfigureClockMetadata(module, steam27110683: true);
+        metadata.ConfigureDspClockMetadata(module, steam27110683: true);
         var api = metadata.CreateReadableRuntime();
         var stock = api.ResolvePlaybackStockTargets(module);
         var code = new NativePlaybackStockCodeProfile(module);
@@ -48,6 +49,11 @@ internal static partial class NativePlaybackStockMetadataChecks
             _ => callbacks++, _ => callbacks++, observation => { callbacks++; observation.Dispose(); },
             _ => callbacks++, foundation: foundation);
         var getTime = group.GetTimeLease;
+        var dsp = group.CaptureStockDspClock(api);
+        group.VerifyStockDspClock(dsp);
+        Check(group.HasScheduledEnginePitch && dsp.WrapperAddress == IntPtr.Add(module, 0x1511700)
+            && dsp.NativeAddress == IntPtr.Add(unity, 0x1d4560), "The active group issued the wrong DSP getter.");
+        Reject(() => group.CaptureStockDspClock(metadata.Api));
         var members = targets.Roles.Select(group.SourceLease).ToArray();
         var installedCalls = broker.ReadActualPlaybackDobbyCallCounts();
         Check(installedCalls == (23, 23) && group.IsActive && group.FoundationEpoch == foundation.Epoch
@@ -99,6 +105,7 @@ internal static partial class NativePlaybackStockMetadataChecks
             && getTime.ReadHealth() is { Known: true, OriginalCalls: 0, InFlight: 0 },
             "Clock withdrawal lost the physical group or called a stock method.");
         group.Dispose();
+        Reject(() => group.VerifyStockDspClock(dsp));
         Check(!group.IsActive && !getTime.IsActive && members.All(member => !member.IsActive)
             && callbacks == 0 && foundation.ImageRanges().Length == 64,
             "Withdrawal did not close the whole group while preserving the native foundation.");
@@ -114,6 +121,7 @@ internal static partial class NativePlaybackStockMetadataChecks
             fixedClockConsumerReadBack = true,
             fixedClockReturnRva = caller.ToInt64() - module.ToInt64(),
             nativeClockRevisions = new[] { 1, 2, 3 },
+            stockDspGetterRetained = true,
             foundationRanges = 64,
             groupWithdrawn = true,
             callbacks,

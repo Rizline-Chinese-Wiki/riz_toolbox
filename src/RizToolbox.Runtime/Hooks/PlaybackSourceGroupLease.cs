@@ -99,6 +99,16 @@ internal sealed partial class PlaybackSourceGroupLease : IDisposable
     internal bool ProductionAdmission => false;
     internal void VerifyCurrent(NativeRuntime.NativePlaybackStockTargets targets) => _owner.VerifyStockIdentity(targets);
     internal void VerifyCurrent() => _owner.VerifyCurrent();
+    internal NativePlaybackLowerPitchTarget.StockDspClock CaptureStockDspClock(NativeRuntime api)
+    {
+        VerifyOperationLease();
+        return _owner.RequireStockDspTarget().PrepareStockDspClock(api);
+    }
+    internal void VerifyStockDspClock(NativePlaybackLowerPitchTarget.StockDspClock clock)
+    {
+        VerifyOperationLease();
+        _owner.RequireStockDspTarget().VerifyStockDspClock(clock);
+    }
     internal bool MatchesOriginalBody(IntPtr address, string hash, int length) => _owner.MatchesOriginalBody(address, hash, length);
     internal bool MatchesOriginalBodies(ReadOnlySpan<(IntPtr Address, string Hash, int Length)> bodies) => _owner.MatchesOriginalBodies(bodies);
     internal NativePlaybackSourceHealth ReadSourceHealth() { VerifyCurrent(); return _owner.ReadSourceHealth(); }

@@ -860,6 +860,12 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("The group lease has a different runtime-issued stock target receipt.");
             targets.VerifyCurrent(); VerifyCurrent();
         }
+        internal NativePlaybackLowerPitchTarget RequireStockDspTarget()
+        {
+            if (!IsActive || OwnedFixture || _targets.LowerPitch is not { } lower)
+                throw new UnsupportedSignatureException("DSP readback requires the active stock group and its exact Unity target family.");
+            return lower;
+        }
         internal bool MatchesOriginalBody(IntPtr address, string hash, int length)
         {
             VerifyCurrent();

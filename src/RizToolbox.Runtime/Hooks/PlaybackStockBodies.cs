@@ -10,6 +10,10 @@ internal static class PlaybackStockBodies
         new("ProgressControl.Update", 0x400fe0, 1728, "850dc15418ec4e14c8981d2b56569c6399915fdf0d74a3f557e16f7bd33866c9");
     internal static PlaybackStockBody UpdatedProgressUpdate { get; } =
         new("ProgressControl.Update", 0x401110, 1725, "d65ee7a1c4e6ec56a41dd9c91c1fc0a8705642fb7ed4e70e487e0d273baa8111");
+    internal static PlaybackStockBody OriginalAudioDspGetter { get; } =
+        new("AudioSettings.get_dspTime", 0x15115d0, 48, "8566a8569dcc440d91e2064ac7cd98e1219988c926d2f5f7f4a90d7d43ae0861");
+    internal static PlaybackStockBody UpdatedAudioDspGetter { get; } =
+        new("AudioSettings.get_dspTime", 0x1511700, 48, "f9ef4d6f4be8911e6f7231fcf7404197bd20d937386f507846eddc3e767d8fba");
 
     internal static IReadOnlyList<PlaybackStockBody> ForImage(string fingerprint) => fingerprint switch
     {

@@ -56,7 +56,7 @@ internal sealed partial class NativePlaybackStockRootedSource : IDisposable
         (_api, _binding, _origin, _group, _returned) = (api, binding, origin, group, returned);
         _withdrawn = withdrawn;
         _runAssociation = runAssociation;
-        _actual = new(api, binding, origin.Pause, group.OwnedFixture ? IntPtr.Zero : group.Module);
+        _actual = new(api, binding, origin.Pause, group);
         NativePlaybackStockOccurrenceProducer? producer = null;
         IDisposable? withdrawal = null;
         try
