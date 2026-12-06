@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "prior": {
+    "schemaVersion": 1,
+    "steamBuildId": 27110683,
+    "installation": {
+      "sourceCommit": "51bd3614e3802f8dc3db674b9f8cf47b8ab1127b",
+      "packageManifestSha256": "5ee4d598e9f4081c4bf82c7566c1d6f9cdd388ce20ff9b8bb9b8c7993ccc6e03",
+      "verifiedInstalledFiles": 21,
+      "adapterSha256": "15f8d3edea3cd439318c3193e8e175ce75eaeccb248c9799b8d10d07d41708bc",
+      "runtimeSha256": "ee2c18490014108375553c68af4e8a4554955e817c25b0d39895fee6d0d6a981",
+      "nativeBuild": "7e260b36eb3ac4ecc4ba57a048ef04670a4a0330"
+    },
+    "live": {
+      "processId": 26852,
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "dd38057715244d10a6d48968f40e733e",
+      "requestedGameSeconds": 20.0,
+      "receipt": {
+        "success": false,
+        "error": {
+          "code": 28,
+          "message": "An active child has contradictory renderer ownership or available/dirty membership. plan=0x1655525c100, planPool=0x165554a6b90, poolIndex=0, child=0x164d76c8410, planTargetParent=0x165558244e0, parentPool=0x165554a6b90, childDirty=False, childComponent=0x0, childComponentClass=0x0, memberPool=0x165554a6b90, memberListKind=available, memberList=0x16543cb6330, memberBacking=0x16555410000, memberSlot=39, memberSize=40, memberVersion=42, memberPoolTransform=0x16543cdd340, memberPoolPrefab=0x165557c2000, prefabComponentClass=0x0, matchesPooledTransform=True, childTransform=0x16543cdd2c0, childTransformParent=0x16543cdd340, childLocalPositionBits=(00000000,00000000,00000000), childLocalScaleBits=(00000000,00000000,00000000), childLocalRotationBits=(00000000,00000000,00000000,3f800000) childGameObject=0x164d789aa40, siblingTweens=4, registeredTweenManagers=1, playingMatches=0, scheduledMatches=0, readyMatches=0, subsequentChildReturnCalls=1, rendererBorrowObservation=planned-run, returnedBorrowOrdinal=1, tweenCompletionReturnBorrowOrdinal=1, rendererPlanBorrowOrdinal=1, rendererBorrowNote=0x16555354680, rendererBorrowPlanSlot=0, tweenExecuteReturnedBorrowOrdinal=1, tweenExecuteSequence=39168, tweenExecuteManager=0x16397e77690, tweenExecuteCompletionCaller=0x7ff97bb4150a, rendererStartEventsInlineBorrowOrdinal=1, rendererStartTriggerNoOffsetBorrowOrdinal=1, tweenExecuteManagerRegistered=True, tweenExecuteManagerQueueMatches=0, tweenSiblingsMarkedOver=True, callbackInventory=Mismatch, callbackInventoryReason=ListenerDelegateMismatch, callbackListenerScope=Instance, callbackListenerField=InLevel.EasyPoolChild.Trigger, callbackListenerSlot=1, callbackListenerStage=DeclaredMethod, callbackQuiescence=Unknown",
+          "capabilityId": "riz.gameplay.controls",
+          "targetId": "gameplay.controller/2/Seek",
+          "retryable": false,
+          "knownCode": 28
+        },
+        "value": null
+      },
+      "restored": false,
+      "comparedPositions": {},
+      "stages": [
+        {
+          "operation": "Seek.capture",
+          "milliseconds": 1.1651,
+          "allocatedBytes": 25056
+        },
+        {
+          "operation": "Seek.prepare",
+          "milliseconds": 28076.1764,
+          "allocatedBytes": 349509952
+        },
+        {
+          "operation": "Seek.probe",
+          "milliseconds": 0.02,
+          "allocatedBytes": 1984
+        }
+      ],
+      "normalExit": true
+    }
+  },
+  "current": {
+    "schemaVersion": 1,
+    "steamBuildId": 27110683,
+    "installation": {
+      "sourceCommit": "04ad802b6cb12e14c8a39d48a6242cc0ab5db601",
+      "packageManifestSha256": "4a7f303e403298703742f3f9f8fafb05c85dd2333a349a2426edac7d19afb550",
+      "verifiedInstalledFiles": 21,
+      "adapterSha256": "088c58f5887bcea6a95f841c062df8c12149a67e01c7aedd88c24e4b31421990",
+      "runtimeSha256": "ee2c18490014108375553c68af4e8a4554955e817c25b0d39895fee6d0d6a981",
+      "nativeBuild": "7e260b36eb3ac4ecc4ba57a048ef04670a4a0330"
+    },
+    "live": {
+      "processId": 20376,
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "57e9b094465a4941a6ebc1d75eb3711f",
+      "requestedGameSeconds": 20.0,
+      "receipt": {
+        "success": false,
+        "error": {
+          "code": 28,
+          "message": "An active child has contradictory renderer ownership or available/dirty membership. plan=0x23bd1cb8900, planPool=0x23bd194adc0, poolIndex=0, child=0x23b499e82d0, planTargetParent=0x23bc35bd440, parentPool=0x23bd194adc0, childDirty=False, childComponent=0x0, childComponentClass=0x0, memberPool=0x23bd194adc0, memberListKind=available, memberList=0x23bd1949390, memberBacking=0x23b4a095900, memberSlot=39, memberSize=40, memberVersion=42, memberPoolTransform=0x23b499d0420, memberPoolPrefab=0x23b4a081c80, prefabComponentClass=0x0, matchesPooledTransform=True, childTransform=0x23b499d03a0, childTransformParent=0x23b499d0420, childLocalPositionBits=(00000000,00000000,00000000), childLocalScaleBits=(00000000,00000000,00000000), childLocalRotationBits=(00000000,00000000,00000000,3f800000) childGameObject=0x23b49fdeb00, siblingTweens=4, registeredTweenManagers=1, playingMatches=0, scheduledMatches=0, readyMatches=0, subsequentChildReturnCalls=1, rendererBorrowObservation=planned-run, returnedBorrowOrdinal=1, tweenCompletionReturnBorrowOrdinal=1, rendererPlanBorrowOrdinal=1, rendererBorrowNote=0x23bd2b5d680, rendererBorrowPlanSlot=0, tweenExecuteReturnedBorrowOrdinal=1, tweenExecuteSequence=40795, tweenExecuteManager=0x23a094bf050, tweenExecuteCompletionCaller=0x7ff97bb4150a, rendererStartEventsInlineBorrowOrdinal=1, rendererStartTriggerNoOffsetBorrowOrdinal=1, tweenExecuteManagerRegistered=True, tweenExecuteManagerQueueMatches=0, tweenSiblingsMarkedOver=True, callbackInventory=VerifiedPaired, callbackInventoryReason=Verified, callbackInventoryPrefabEvents=14, callbackInventoryInstanceEvents=14, callbackQuiescence=Unknown",
+          "capabilityId": "riz.gameplay.controls",
+          "targetId": "gameplay.controller/2/Seek",
+          "retryable": false,
+          "knownCode": 28
+        },
+        "value": null
+      },
+      "restored": false,
+      "comparedPositions": {},
+      "stages": [
+        {
+          "operation": "Seek.capture",
+          "milliseconds": 1.0925,
+          "allocatedBytes": 25056
+        },
+        {
+          "operation": "Seek.prepare",
+          "milliseconds": 28387.2165,
+          "allocatedBytes": 398875856
+        },
+        {
+          "operation": "Seek.probe",
+          "milliseconds": 0.0164,
+          "allocatedBytes": 1984
+        }
+      ],
+      "normalExit": true
+    }
+  },
+  "checks": {
+    "targetedRendererPassed": 2,
+    "targetedRendererTotal": 2,
+    "verifiedPrefabEvents": 14,
+    "verifiedInstanceEvents": 14
+  }
+}
