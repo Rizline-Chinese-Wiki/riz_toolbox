@@ -47,6 +47,7 @@ internal sealed partial class NativeFirstInstall
     internal ulong RuntimeEpoch => _identity.RuntimeEpoch;
     internal uint VoidSlot => _identity.VoidSlot;
     internal IntPtr UnityTarget => _identity.UnityTarget;
+    internal NativeFirstInstallImageProfile ImageProfile => _imageProfile;
     internal IntPtr UnityOriginal => _identity.UnityOriginal;
     internal IntPtr UnityEntry => _identity.UnityEntry;
     internal ulong UnityEpoch => _identity.UnityEpoch;

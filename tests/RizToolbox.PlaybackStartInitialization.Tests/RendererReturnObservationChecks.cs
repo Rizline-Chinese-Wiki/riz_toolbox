@@ -31,12 +31,16 @@ internal static partial class StartChecks
 
     private static void CheckMappedRendererReturn(string path, string dobby)
     {
-        Check(Path.GetFileName(path).Equals("GameAssembly.dll", StringComparison.OrdinalIgnoreCase)
-            && Hash(path) == NativeSeekRendererProfile.Fingerprint, "Expected the original renderer image as offline input.");
+        Check(Path.GetFileName(path).Equals("GameAssembly.dll", StringComparison.OrdinalIgnoreCase),
+            "Expected a pinned GameAssembly.dll as offline input.");
+        var image = NativeFirstInstallImageProfile.FromHash(Hash(path));
+        var childSite = ExactHookBroker.RendererChildReturnSite(image);
+        var borrowSite = ExactHookBroker.RendererPoolBorrowSite(image);
+        var appearSite = ExactHookBroker.RendererAppearSite(image);
         var module = SeekProgressLoadLibraryEx(path, IntPtr.Zero, 1);
         Check(module != IntPtr.Zero, "Could not map the original image without imports or DllMain.");
-        CheckMappedRendererTriggerCallers(module);
-        var address = IntPtr.Add(module, ExactHookBroker.StockRendererChildReturnRva);
+        CheckMappedRendererTriggerCallers(module, image);
+        var address = IntPtr.Add(module, childSite.Rva);
         var method = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
         var cls = Marshal.AllocHGlobal(8);
         Marshal.StructureToPtr(new HookTargetValidation.MethodInfo2022
@@ -46,31 +50,31 @@ internal static partial class StartChecks
         }, method, false);
         var target = new VerifiedHookTarget("framework.seek.renderer-return", address, method, cls, ExactHookAbi.InstanceVoid);
         var broker = new ExactHookBroker(Path.GetFullPath(dobby), new Main(), new RendererReturnLogger());
-        Check(!ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls), "A cold image fabricated installed evidence.");
-        RejectChangedByte(address, () => broker.EnsureRendererChildReturnObservationSite(module, target),
+        Check(!ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls, image), "A cold image fabricated installed evidence.");
+        RejectChangedByte(address, () => broker.EnsureRendererChildReturnObservationSite(module, target, image),
             "An unknown cold rewrite passed fixed-body admission.");
-        Reject(() => broker.EnsureRendererChildReturnObservationSite(module, target with { DeclaringClass = IntPtr.Add(cls, 8) }),
+        Reject(() => broker.EnsureRendererChildReturnObservationSite(module, target with { DeclaringClass = IntPtr.Add(cls, 8) }, image),
             "A cold entry accepted foreign metadata before the actual write.");
         var cold = Marshal.ReadByte(address);
-        broker.EnsureRendererChildReturnObservationSite(module, target);
+        broker.EnsureRendererChildReturnObservationSite(module, target, image);
         using (broker.Bind(target, _ => false, (_, _, _, _) => { }))
         {
             Check(Marshal.ReadByte(address) != cold
-                && ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls),
+                && ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls, image),
                 "The actual detour no longer admits the renderer's whole original body.");
-            Reject(() => ExactHookBroker.TryVerifyRendererChildReturnBody(module, IntPtr.Add(method, 8), cls),
+            Reject(() => ExactHookBroker.TryVerifyRendererChildReturnBody(module, IntPtr.Add(method, 8), cls, image),
                 "A different method borrowed the permanent return evidence.");
         }
         var firstPatchedByte = Marshal.ReadByte(address);
-        broker.EnsureRendererChildReturnObservationSite(module, target);
+        broker.EnsureRendererChildReturnObservationSite(module, target, image);
         using var rebound = broker.Bind(target, _ => false, (_, _, _, _) => { });
-        Check(Marshal.ReadByte(address) == firstPatchedByte && ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls)
+        Check(Marshal.ReadByte(address) == firstPatchedByte && ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls, image)
             && broker.ReadActualPlaybackDobbyCallCounts() == (1, 1)
             && rebound.Describe() is { NativeCalls: 0, OriginalCalls: 0 }, "Rebinding disturbed the actual installed branch or called a game method.");
-        var tail = IntPtr.Add(address, ExactHookBroker.StockRendererChildReturnLength - 1);
-        RejectChangedByte(tail, () => ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls),
+        var tail = IntPtr.Add(address, childSite.Length - 1);
+        RejectChangedByte(tail, () => ExactHookBroker.TryVerifyRendererChildReturnBody(module, method, cls, image),
             "A changed stock body suffix escaped complete verification.");
-        var borrowAddress = IntPtr.Add(module, ExactHookBroker.StockRendererPoolBorrowRva);
+        var borrowAddress = IntPtr.Add(module, borrowSite.Rva);
         var borrowMethod = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
         var poolClass = Marshal.AllocHGlobal(8);
         Marshal.StructureToPtr(new HookTargetValidation.MethodInfo2022
@@ -81,13 +85,13 @@ internal static partial class StartChecks
         }, borrowMethod, false);
         var borrowTarget = new VerifiedHookTarget("framework.seek.renderer-borrow", borrowAddress, borrowMethod, poolClass,
             ExactHookAbi.RendererPoolBorrowReference1, cls);
-        Check(!ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls), "Cold GetItem fabricated installed evidence.");
-        RejectChangedByte(borrowAddress, () => broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget),
+        Check(!ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls, image), "Cold GetItem fabricated installed evidence.");
+        RejectChangedByte(borrowAddress, () => broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget, image),
             "An unknown GetItem entry passed fixed-body admission.");
-        broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget);
+        broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget, image);
         using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })))
         {
-            Check(ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls),
+            Check(ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls, image),
                 "GetItem did not verify the complete original body after its real detour.");
             Reject(() => broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })),
                 "A second simultaneous primary borrow observer replaced the original.");
@@ -96,16 +100,16 @@ internal static partial class StartChecks
                 "A later selected child could not share the already observed borrow transport.");
             Reject(() => broker.BindSelectedRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })),
                 "A second selected child exceeded the bounded sharing contract.");
-            Reject(() => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, poolClass),
+            Reject(() => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, poolClass, image),
                 "A foreign returned class borrowed GetItem evidence.");
         }
-        broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget);
+        broker.EnsureRendererPoolBorrowObservationSite(module, borrowTarget, image);
         using (broker.BindRendererPoolBorrow(borrowTarget, new((_, _) => { }, (_, _, _, _) => { })))
             Check(broker.ReadActualPlaybackDobbyCallCounts() == (2, 2), "Rebinding one of the two sites repeated Dobby preparation or commit.");
-        RejectChangedByte(IntPtr.Add(borrowAddress, ExactHookBroker.StockRendererPoolBorrowLength - 1),
-            () => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls),
+        RejectChangedByte(IntPtr.Add(borrowAddress, borrowSite.Length - 1),
+            () => ExactHookBroker.TryVerifyRendererPoolBorrowBody(module, borrowMethod, poolClass, cls, image),
             "GetItem suffix mutation escaped complete original-body verification.");
-        var appearAddress = IntPtr.Add(module, ExactHookBroker.StockRendererAppearRva);
+        var appearAddress = IntPtr.Add(module, appearSite.Rva);
         var appearMethod = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
         Marshal.StructureToPtr(new HookTargetValidation.MethodInfo2022
         {
@@ -113,25 +117,27 @@ internal static partial class StartChecks
             Name = Marshal.StringToHGlobalAnsi("Appear"), ReturnType = Marshal.AllocHGlobal(8), Flags = 0x81
         }, appearMethod, false);
         var appearTarget = new VerifiedHookTarget("framework.seek.renderer-appear", appearAddress, appearMethod, cls, ExactHookAbi.InstanceVoid);
-        Check(!ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls), "Cold Appear fabricated installed evidence.");
-        broker.EnsureRendererAppearObservationSite(module, appearTarget);
-        Check(ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls)
+        Check(!ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls, image), "Cold Appear fabricated installed evidence.");
+        broker.EnsureRendererAppearObservationSite(module, appearTarget, image);
+        Check(ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls, image)
             && broker.ReadActualPlaybackDobbyCallCounts() == (3, 3), "Appear did not retain its exact original and complete body.");
-        RejectChangedByte(IntPtr.Add(appearAddress, ExactHookBroker.StockRendererAppearLength - 1),
-            () => ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls),
+        RejectChangedByte(IntPtr.Add(appearAddress, appearSite.Length - 1),
+            () => ExactHookBroker.TryVerifyRendererAppearBody(module, appearMethod, cls, image),
             "Appear suffix mutation escaped complete original-body verification.");
         var executeProfile = TweenOperationProfile.Get(NativeTweenOperation.ExecuteTween);
         var executeBody = new byte[0x398554 - executeProfile.Rva];
         Marshal.Copy(IntPtr.Add(module, executeProfile.Rva), executeBody, 0, executeBody.Length);
-        Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(executeBody))
-            == "F2A209B87B946F88E6D817F4991A61D38BA056B24E72D62B152CD023EBC48F55",
+        var executeHash = image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683
+            ? "EB0A1A394E14E5140A391E2C0C52D355CA6FC08EF8E45BBBB0E81F3C0A7FD510"
+            : "F2A209B87B946F88E6D817F4991A61D38BA056B24E72D62B152CD023EBC48F55";
+        Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(executeBody)) == executeHash,
             "The entire mapped ExecuteTween original differs from the published native profile.");
         const int callback = 0x3984c2, continuation = callback + 5;
         var callbackOffset = callback - executeProfile.Rva;
-        Check(executeBody[callbackOffset] == 0xe8 && continuation + BitConverter.ToInt32(executeBody, callbackOffset + 1) == 0x15642e0
+        Check(executeBody[callbackOffset] == 0xe8 && continuation + BitConverter.ToInt32(executeBody, callbackOffset + 1) == image.UnityRva
             && executeBody.AsSpan(continuation - executeProfile.Rva, 7).SequenceEqual(new byte[] { 0xc6, 0x86, 0xd8, 0, 0, 0, 1 }),
             "The stock UnityEvent callback does not lead directly to the TweenInfo.isOver store.");
-        Check(Hash(path) == NativeSeekRendererProfile.Fingerprint, "The stock input changed on disk.");
+        Check(Hash(path) == image.ImageSha256, "The stock input changed on disk.");
     }
 
     private sealed class RendererReturnLogger : ILogger

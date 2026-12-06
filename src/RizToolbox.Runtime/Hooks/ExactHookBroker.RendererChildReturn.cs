@@ -26,6 +26,7 @@ internal sealed partial class ExactHookBroker
     {
         internal bool RendererObservationCommitNotStarted;
         internal bool RendererAppearObservation;
+        internal RendererObservationSite? RendererSite;
     }
     [ThreadStatic] private static Entry? _rendererAppearOriginal;
     [ThreadStatic] private static int _rendererGetItemDepth;
@@ -35,22 +36,41 @@ internal sealed partial class ExactHookBroker
     private static bool RendererBodyHashMatches(ReadOnlySpan<byte> bytes, string hash)
         => Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase);
 
-    private sealed record RendererObservationSite(string Name, ExactHookAbi Abi, int Rva, int Length, string Hash, int Parameters);
+    internal sealed record RendererObservationSite(string Name, ExactHookAbi Abi, int Rva, int Length, string Hash, int Parameters);
     private static readonly RendererObservationSite ChildReturnSite = new("ReturnToPool", ExactHookAbi.InstanceVoid,
         StockRendererChildReturnRva, StockRendererChildReturnLength, StockRendererChildReturnSha256, 0);
     private static readonly RendererObservationSite PoolBorrowSite = new("GetItem", ExactHookAbi.RendererPoolBorrowReference1,
         StockRendererPoolBorrowRva, StockRendererPoolBorrowLength, StockRendererPoolBorrowSha256, 1);
     private static readonly RendererObservationSite AppearSite = new("Appear", ExactHookAbi.InstanceVoid,
         StockRendererAppearRva, StockRendererAppearLength, StockRendererAppearSha256, 0);
+    private static readonly RendererObservationSite UpdatedChildReturnSite = ChildReturnSite with
+    {
+        Rva = 0x3f7e10, Hash = "6bf3425c88382a49984c24be97946fce488e12cd78bf401fec7a63bf52066d7b"
+    };
+    private static readonly RendererObservationSite UpdatedPoolBorrowSite = PoolBorrowSite with
+    {
+        Rva = 0x3e58d0, Hash = "4033ddec050930be6ea87e07c41fa673a413e7c016e73dfdf84c730d03701610"
+    };
+    private static readonly RendererObservationSite UpdatedAppearSite = AppearSite with
+    {
+        Rva = 0x3fcef0, Hash = "b092ffb5babadb15cbf0b8fb0d8ab1a98912b3e8f23bcd0a257d194aedd2fbf7"
+    };
 
-    internal static bool TryVerifyRendererChildReturnBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
-        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, ChildReturnSite);
+    internal static RendererObservationSite RendererChildReturnSite(NativeFirstInstallImageProfile? image)
+        => image?.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedChildReturnSite : ChildReturnSite;
+    internal static RendererObservationSite RendererPoolBorrowSite(NativeFirstInstallImageProfile? image)
+        => image?.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedPoolBorrowSite : PoolBorrowSite;
+    internal static RendererObservationSite RendererAppearSite(NativeFirstInstallImageProfile? image)
+        => image?.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedAppearSite : AppearSite;
 
-    internal static bool TryVerifyRendererPoolBorrowBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, IntPtr childClass)
-        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, childClass, PoolBorrowSite);
+    internal static bool TryVerifyRendererChildReturnBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, NativeFirstInstallImageProfile? image = null)
+        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, RendererChildReturnSite(image));
 
-    internal static bool TryVerifyRendererAppearBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass)
-        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, AppearSite);
+    internal static bool TryVerifyRendererPoolBorrowBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, IntPtr childClass, NativeFirstInstallImageProfile? image = null)
+        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, childClass, RendererPoolBorrowSite(image));
+
+    internal static bool TryVerifyRendererAppearBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass, NativeFirstInstallImageProfile? image = null)
+        => TryVerifyRendererObservationBody(module, methodInfo, declaringClass, IntPtr.Zero, RendererAppearSite(image));
 
     private static bool TryVerifyRendererObservationBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass,
         IntPtr returnClass, RendererObservationSite site)
@@ -75,14 +95,14 @@ internal sealed partial class ExactHookBroker
         }
     }
 
-    internal void EnsureRendererChildReturnObservationSite(IntPtr module, VerifiedHookTarget target)
-        => EnsureRendererObservationSite(module, target, ChildReturnSite);
+    internal void EnsureRendererChildReturnObservationSite(IntPtr module, VerifiedHookTarget target, NativeFirstInstallImageProfile? image = null)
+        => EnsureRendererObservationSite(module, target, RendererChildReturnSite(image));
 
-    internal void EnsureRendererPoolBorrowObservationSite(IntPtr module, VerifiedHookTarget target)
-        => EnsureRendererObservationSite(module, target, PoolBorrowSite);
+    internal void EnsureRendererPoolBorrowObservationSite(IntPtr module, VerifiedHookTarget target, NativeFirstInstallImageProfile? image = null)
+        => EnsureRendererObservationSite(module, target, RendererPoolBorrowSite(image));
 
-    internal void EnsureRendererAppearObservationSite(IntPtr module, VerifiedHookTarget target)
-        => EnsureRendererObservationSite(module, target, AppearSite);
+    internal void EnsureRendererAppearObservationSite(IntPtr module, VerifiedHookTarget target, NativeFirstInstallImageProfile? image = null)
+        => EnsureRendererObservationSite(module, target, RendererAppearSite(image));
 
     private void EnsureRendererObservationSite(IntPtr module, VerifiedHookTarget target, RendererObservationSite site)
     {
@@ -101,7 +121,7 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("The original renderer observation body differs from its fixed profile.");
 
             var entry = new Entry { Target = target, Engine = engine, RendererObservationCommitNotStarted = true,
-                RendererAppearObservation = site == AppearSite };
+                RendererSite = site, RendererAppearObservation = site.Name == "Appear" };
             entry.Replacement = site.Parameters == 0
                 ? new InstanceVoid((receiver, method) => InvokeVoid(entry, receiver, method))
                 : new RendererPoolBorrowReference1((receiver, parent, method) => InvokeRendererPoolBorrow(entry, receiver, parent, method));
