@@ -7,6 +7,14 @@ internal sealed partial class NativePlaybackStockRootedSource
 {
     private TimeWrite? _timeWriter;
 
+    internal NativeSeekPcmPosition? ReadSeekPcmPosition()
+    {
+        Open();
+        var position = _actual.ReadSeekPcmPosition();
+        Open();
+        return position;
+    }
+
     internal bool OwnsReservedTimeBefore(NativePlaybackSourceObservation observation)
     {
         VerifyThread();
