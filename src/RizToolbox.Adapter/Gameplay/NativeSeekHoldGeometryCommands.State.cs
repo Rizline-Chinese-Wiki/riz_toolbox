@@ -21,7 +21,13 @@ internal static class SeekHoldGeometryState
             && a.NoteTransform == b.NoteTransform && a.EndFlagTransform == b.EndFlagTransform && a.HoldLineTransform == b.HoldLineTransform
             && a.CanvasParent == b.CanvasParent && a.EndFlagCanvasParent == b.EndFlagCanvasParent
             && a.LineTransform == b.LineTransform && a.EndLineTransform == b.EndLineTransform
-            && a.RingTransform == b.RingTransform && a.RingActive == b.RingActive;
+            && a.RingTransform == b.RingTransform && a.RingActive == b.RingActive
+            && Same(a.StaticLine, b.StaticLine);
+    private static bool Same(SeekHoldGeometryStaticLine? a, SeekHoldGeometryStaticLine? b)
+        => a is { } first && b is { } second
+            ? SeekHoldState.Same(first.StartX, second.StartX) && SeekHoldState.Same(first.EndX, second.EndX)
+                && SeekHoldState.Same(first.EndFloorPosition, second.EndFloorPosition)
+            : a is null && b is null;
     private static T[] Copy<T>(IReadOnlyList<T> input, int maximum, Action guard)
     {
         ArgumentNullException.ThrowIfNull(input); guard(); var count = input.Count; guard();
@@ -121,8 +127,12 @@ internal static class SeekHoldGeometryState
             if (!float.IsFinite(row.HeadChartTime) || !float.IsFinite(row.TailChartTime) || row.TailChartTime < row.HeadChartTime
                 || !float.IsFinite(row.NoteFloorPosition) || !float.IsFinite(row.StartFloorPosition) || !float.IsFinite(row.EndFloorPosition)
                 || new[] { row.NoteTransform, row.EndFlagTransform, row.HoldLineTransform, row.CanvasParent,
-                    row.EndFlagCanvasParent, row.LineTransform, row.EndLineTransform, row.RingTransform }.Any(reference => !transforms.ContainsKey(reference)))
+                    row.EndFlagCanvasParent, row.LineTransform, row.RingTransform }.Any(reference => !transforms.ContainsKey(reference))
+                || ((row.StaticLine is null || row.EndLineTransform != 0) && !transforms.ContainsKey(row.EndLineTransform)))
                 throw new InvalidDataException("An actual Hold has incomplete finite chart data or transform basis.");
+            if (row.StaticLine is { } line && (!float.IsFinite(line.StartX) || !float.IsFinite(line.EndX)
+                || !float.IsFinite(line.EndFloorPosition)))
+                throw new InvalidDataException("A same-canvas Hold has nonfinite line coordinates.");
             if (!full.CanvasTransforms.Contains(row.CanvasParent) || !full.CanvasTransforms.Contains(row.EndFlagCanvasParent))
                 throw new InvalidDataException("A Hold canvas parent is not in the independently retained actual canvas array.");
         }

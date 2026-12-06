@@ -153,6 +153,23 @@ sealed partial class FakeNative
         var values = _seekLists[list].ToArray(); values[1] = value; _seekLists[list] = values;
     }
     internal IntPtr GeometryLineFor(int ordinal) => SeekValue<IntPtr>(HoldStateNotes[ordinal], "lineInformation");
+    internal void GeometrySetSameCanvasLine(int ordinal)
+    {
+        var line = GeometryLineFor(ordinal);
+        var start = SeekValue<IntPtr>(line, "startLinePoint");
+        var end = SeekValue<IntPtr>(line, "endLinePoint");
+        TargetSet(line, "lineIsStatic", true);
+        _noteViewStaticLines[line] = true;
+        CursorRenderArray = CursorArray(_referenceArrays[CursorAllArray].Where(note =>
+            !_noteViewStaticLines[SeekValue<IntPtr>(note, "lineInformation")]).ToArray());
+        SetGameplayField("cursor.render", CursorRenderArray);
+        TargetSet(line, "endTransform", IntPtr.Zero);
+        TargetSet(start, "xPosition", -1f);
+        TargetSet(end, "xPosition", 1f);
+        TargetSet(start, "floorPosition", 2f);
+        TargetSet(end, "floorPosition", 6f);
+        TargetSet(HoldStateData(HoldStateNotes[ordinal]), "floorPosition", 3f);
+    }
     internal IntPtr GeometryGroupFor(int ordinal) => SeekValue<IntPtr>(GeometryLineFor(ordinal), "linesGroup");
     internal void GeometryMetadata(IntPtr owner, string name, int offset)
     { var field = TargetField(owner, name); var prior = _fieldMetadata[field]; _fieldMetadata[field] = (prior.Name, prior.Type, offset); }

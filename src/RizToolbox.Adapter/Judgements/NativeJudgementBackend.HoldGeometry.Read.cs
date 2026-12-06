@@ -55,7 +55,8 @@ internal sealed partial class NativeJudgementBackend
                     foreach (var note in notes)
                     {
                         seeds.UnionWith(new[] { note.NoteTransform, note.EndFlagTransform, note.HoldLineTransform, note.CanvasParent,
-                            note.EndFlagCanvasParent, note.LineTransform, note.EndLineTransform, note.RingTransform });
+                            note.EndFlagCanvasParent, note.LineTransform, note.RingTransform });
+                        if (note.EndLineTransform != 0) seeds.Add(note.EndLineTransform);
                         // Only commanded targets require descendant propagation, not every child of a shared UI ancestor.
                         var pending = new Queue<long>(new[] { note.NoteTransform, note.EndFlagTransform, note.HoldLineTransform });
                         var visited = new HashSet<long>();
@@ -110,7 +111,10 @@ internal sealed partial class NativeJudgementBackend
                     var flag = TransformField(note, nc, "holdEndFlag", 0x40) ?? throw Changed("The actual Hold end flag is absent.");
                     var body = TransformField(note, nc, "holdLine", 0x48) ?? throw Changed("The actual Hold line is absent.");
                     var lineTransform = InvokeReference(_profile.GetTransformMethod, line, true)!;
-                    var endTransform = TransformField(line, _profile.LineClass, "endTransform", 0x40) ?? throw Changed("The actual line end Transform is absent.");
+                    var staticLine = c.ValueField<bool>(line, _profile.LineClass, "lineIsStatic", "System.Boolean", 0x20);
+                    var endTransform = TransformField(line, _profile.LineClass, "endTransform", 0x40);
+                    if (!staticLine && endTransform is null)
+                        throw Changed("The actual cross-canvas line end Transform is absent.");
                     var ring = TransformField(group, _profile.GroupClass, "judgeRingTransform", 0x20) ?? throw Changed("The actual judge ring is absent.");
                     var state = _source.ReadHold(ordinal);
                     var result = new SeekHoldGeometryNoteState(actual.Reference,
@@ -120,7 +124,13 @@ internal sealed partial class NativeJudgementBackend
                         c.ValueField<int>(start, _profile.LinePointClass, "easeType", "System.Int32", 0x1c), values[2],
                         c.ValueField<bool>(note, nc, "isActive", "System.Boolean", 0x30), c.ValueField<bool>(note, nc, "missed", "System.Boolean", 0x55),
                         state.IsStaticNote, state.LastFrameHoldLineLength, Address(head), Address(flag), Address(body), canvases[canvas], canvases[tailCanvas],
-                        Address(lineTransform), Address(endTransform), Address(ring), c.ValueField<bool>(group, _profile.GroupClass, "ringActive", "System.Boolean", 0x29));
+                        Address(lineTransform), Address(endTransform), Address(ring), c.ValueField<bool>(group, _profile.GroupClass, "ringActive", "System.Boolean", 0x29))
+                    {
+                        StaticLine = staticLine ? new SeekHoldGeometryStaticLine(
+                            c.ValueField<float>(start, _profile.LinePointClass, "xPosition", "System.Single", 0x14),
+                            c.ValueField<float>(end, _profile.LinePointClass, "xPosition", "System.Single", 0x14),
+                            c.ValueField<float>(end, _profile.LinePointClass, "floorPosition", "System.Single", 0x24)) : null
+                    };
                     c.VerifyNote(sourceOrdinal); VerifyCurrent(); return result;
                 }
                 private SeekHoldGeometryTransformState[] ReadTransformClosure(IEnumerable<long> seeds)

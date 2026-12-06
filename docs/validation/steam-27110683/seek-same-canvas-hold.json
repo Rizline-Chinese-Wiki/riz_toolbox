@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "nativeInitialization": {
+    "imageSha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "gameMethodsExecuted": false,
+    "constants": [
+      {
+        "name": "widthScale",
+        "reference": "0x3ec4fc",
+        "address": "0x17c4ecc",
+        "bits": "0x40b40000"
+      },
+      {
+        "name": "noteTypeDepth",
+        "reference": "0x3ec522",
+        "address": "0x17c4bb0",
+        "bits": "0x3d4ccccd"
+      },
+      {
+        "name": "noteDepthOffset",
+        "reference": "0x3ec52a",
+        "address": "0x17c4bcc",
+        "bits": "0x3f000000"
+      }
+    ],
+    "initialization": [
+      {
+        "rva": "0x3eb0f3",
+        "bytes": "f3440f10ba98000000",
+        "instruction": "movss xmm15, dword ptr [rdx + 0x98]"
+      },
+      {
+        "rva": "0x3eb426",
+        "bytes": "e845781800",
+        "instruction": "call 0x572c70"
+      },
+      {
+        "rva": "0x3ec197",
+        "bytes": "488b8c2478010000",
+        "instruction": "mov rcx, qword ptr [rsp + 0x178]"
+      },
+      {
+        "rva": "0x3ec1cc",
+        "bytes": "e81fd21b00",
+        "instruction": "call 0x5a93f0"
+      },
+      {
+        "rva": "0x3ec2c0",
+        "bytes": "4c896f20",
+        "instruction": "mov qword ptr [rdi + 0x20], r13"
+      },
+      {
+        "rva": "0x3ec3e5",
+        "bytes": "41807d2000",
+        "instruction": "cmp byte ptr [r13 + 0x20], 0"
+      },
+      {
+        "rva": "0x3ec3ea",
+        "bytes": "7535",
+        "instruction": "jne 0x3ec421"
+      },
+      {
+        "rva": "0x3ec40a",
+        "bytes": "e8a16fc1ff",
+        "instruction": "call 0x33b0"
+      },
+      {
+        "rva": "0x3ec41c",
+        "bytes": "e94c010000",
+        "instruction": "jmp 0x3ec56d"
+      },
+      {
+        "rva": "0x3ec42e",
+        "bytes": "4d8b4d38",
+        "instruction": "mov r9, qword ptr [r13 + 0x38]"
+      },
+      {
+        "rva": "0x3ec43b",
+        "bytes": "4d8b4530",
+        "instruction": "mov r8, qword ptr [r13 + 0x30]"
+      },
+      {
+        "rva": "0x3ec467",
+        "bytes": "f3410f107114",
+        "instruction": "movss xmm6, dword ptr [r9 + 0x14]"
+      },
+      {
+        "rva": "0x3ec46d",
+        "bytes": "f3450f104814",
+        "instruction": "movss xmm9, dword ptr [r8 + 0x14]"
+      },
+      {
+        "rva": "0x3ec473",
+        "bytes": "f30f107a18",
+        "instruction": "movss xmm7, dword ptr [rdx + 0x18]"
+      },
+      {
+        "rva": "0x3ec478",
+        "bytes": "f3450f105024",
+        "instruction": "movss xmm10, dword ptr [r8 + 0x24]"
+      },
+      {
+        "rva": "0x3ec47e",
+        "bytes": "f3450f104124",
+        "instruction": "movss xmm8, dword ptr [r9 + 0x24]"
+      },
+      {
+        "rva": "0x3ec49c",
+        "bytes": "f3410f5cf1",
+        "instruction": "subss xmm6, xmm9"
+      },
+      {
+        "rva": "0x3ec4a1",
+        "bytes": "f3450f5cc2",
+        "instruction": "subss xmm8, xmm10"
+      },
+      {
+        "rva": "0x3ec4a6",
+        "bytes": "f3410f5cfa",
+        "instruction": "subss xmm7, xmm10"
+      },
+      {
+        "rva": "0x3ec4ab",
+        "bytes": "f3410f5ef8",
+        "instruction": "divss xmm7, xmm8"
+      },
+      {
+        "rva": "0x3ec4b9",
+        "bytes": "e832b3ffff",
+        "instruction": "call 0x3e77f0"
+      },
+      {
+        "rva": "0x3ec4ee",
+        "bytes": "f3410f5cf4",
+        "instruction": "subss xmm6, xmm12"
+      },
+      {
+        "rva": "0x3ec4f3",
+        "bytes": "f30f59f0",
+        "instruction": "mulss xmm6, xmm0"
+      },
+      {
+        "rva": "0x3ec4f7",
+        "bytes": "f3410f58f4",
+        "instruction": "addss xmm6, xmm12"
+      },
+      {
+        "rva": "0x3ec505",
+        "bytes": "f3410f59f2",
+        "instruction": "mulss xmm6, xmm10"
+      },
+      {
+        "rva": "0x3ec50a",
+        "bytes": "f30f104118",
+        "instruction": "movss xmm0, dword ptr [rcx + 0x18]"
+      },
+      {
+        "rva": "0x3ec50f",
+        "bytes": "f30f5c4024",
+        "instruction": "subss xmm0, dword ptr [rax + 0x24]"
+      },
+      {
+        "rva": "0x3ec514",
+        "bytes": "f3410f59c7",
+        "instruction": "mulss xmm0, xmm15"
+      },
+      {
+        "rva": "0x3ec522",
+        "bytes": "f30f590d86863d01",
+        "instruction": "mulss xmm1, dword ptr [rip + 0x13d8686]"
+      },
+      {
+        "rva": "0x3ec52a",
+        "bytes": "f30f103d9a863d01",
+        "instruction": "movss xmm7, dword ptr [rip + 0x13d869a]"
+      },
+      {
+        "rva": "0x3ec532",
+        "bytes": "f30f5ccf",
+        "instruction": "subss xmm1, xmm7"
+      },
+      {
+        "rva": "0x3ec568",
+        "bytes": "e893581701",
+        "instruction": "call 0x1561e00"
+      }
+    ],
+    "dynamicNoteConsumer": [
+      {
+        "rva": "0x3fcaf3",
+        "bytes": "488b5140",
+        "instruction": "mov rdx, qword ptr [rcx + 0x40]"
+      },
+      {
+        "rva": "0x3fcaf7",
+        "bytes": "4885d2",
+        "instruction": "test rdx, rdx"
+      },
+      {
+        "rva": "0x3fcafa",
+        "bytes": "0f844b030000",
+        "instruction": "je 0x3fce4b"
+      },
+      {
+        "rva": "0x3fce4b",
+        "bytes": "e8a081e6ff",
+        "instruction": "call 0x264ff0"
+      }
+    ]
+  },
+  "targetedChecks": {
+    "passed": 4,
+    "total": 4
+  },
+  "installation": {
+    "sourceCommit": "a91e1dacffff02303ba91b41acb570d9d81dba92",
+    "packageManifestSha256": "a39c6ffdd20b6e20cb2ddeb7084d77401e276ee167c7b5db8f198866a8e49aeb",
+    "runtimeSha256": "d76fcef1468bb4311f573d98617002cf81dfbe21e70b0e72a140bf47d7d77906",
+    "adapterSha256": "510e13b8555f798f9402b29275e6e19e00ff9a861d900ed06f08d74620b53118",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 43968,
+    "runId": "17523287fb3441f2adcdcc91e61c1399",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "firstHostTickSequence": 1,
+    "receipt": {
+      "success": false,
+      "error": {
+        "code": 15,
+        "message": "Value transaction failed; all prepared original game/audio state was read back as restored. Actual audio, progress and selected rate differ from this Seek stage. native.seek.hold-epoch: The original stopped iterators were rescheduled only after audio, progress and game-state recovery, with independent original iterator, input and counter readback.; native-seek/audio-time: The original actual audio/progress values and selected pitch were independently read after recovery.; native-seek/progress-time: Independent readback of the complete original progress caches and unchanged applied offset.; native.seek.game-state: The unattempted original game-state preparation still has its independently verified baseline.; native-seek/media-clock: Seek failed before clock publication; the exact original paused policy remains current.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 15
+      },
+      "value": null
+    },
+    "performance": [
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.capture",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 1.0927,
+        "P95Milliseconds": 1.0927,
+        "P99Milliseconds": 1.0927,
+        "MaximumMilliseconds": 1.0927,
+        "TotalAllocatedBytes": 25056,
+        "MaximumAllocatedBytes": 25056,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.commit",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 76053.8628,
+        "P95Milliseconds": 76053.8628,
+        "P99Milliseconds": 76053.8628,
+        "MaximumMilliseconds": 76053.8628,
+        "TotalAllocatedBytes": 16565858968,
+        "MaximumAllocatedBytes": 16565858968,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.prepare",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 264308.0699,
+        "P95Milliseconds": 264308.0699,
+        "P99Milliseconds": 264308.0699,
+        "MaximumMilliseconds": 264308.0699,
+        "TotalAllocatedBytes": 49927546880,
+        "MaximumAllocatedBytes": 49927546880,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.probe",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 0.0184,
+        "P95Milliseconds": 0.0184,
+        "P99Milliseconds": 0.0184,
+        "MaximumMilliseconds": 0.0184,
+        "TotalAllocatedBytes": 1984,
+        "MaximumAllocatedBytes": 1984,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.release",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 25.7043,
+        "P95Milliseconds": 25.7043,
+        "P99Milliseconds": 25.7043,
+        "MaximumMilliseconds": 25.7043,
+        "TotalAllocatedBytes": 12488,
+        "MaximumAllocatedBytes": 12488,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.restore",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 50382.4569,
+        "P95Milliseconds": 50382.4569,
+        "P99Milliseconds": 50382.4569,
+        "MaximumMilliseconds": 50382.4569,
+        "TotalAllocatedBytes": 11782498320,
+        "MaximumAllocatedBytes": 11782498320,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.restore-readback",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 63390.4854,
+        "P95Milliseconds": 63390.4854,
+        "P99Milliseconds": 63390.4854,
+        "MaximumMilliseconds": 63390.4854,
+        "TotalAllocatedBytes": 11617260960,
+        "MaximumAllocatedBytes": 11617260960,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "host",
+        "Operation": "update-arrival-interval",
+        "TotalSamples": 8948,
+        "WindowSamples": 2048,
+        "P50Milliseconds": 0.6952,
+        "P95Milliseconds": 0.9796,
+        "P99Milliseconds": 1.3605,
+        "MaximumMilliseconds": 5738.3093,
+        "TotalAllocatedBytes": 0,
+        "MaximumAllocatedBytes": 0,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      }
+    ],
+    "sampledStacks": {
+      "seek-thread-1796537662.log": {
+        "timestamp": "2026-12-06T06:14:22.9930019+00:00 PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekTargetNativeProfile.VerifyCurrent()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+<>c__DisplayClass117_0.<TargetConvert>b__0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess.Native(class System.Func`1<!!0>)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess.TargetConvert(class System.String,float64,class RizToolbox.Adapter.Gameplay.ISeekChartNativeProfile)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+TargetChartReader.ChartTimeToGameSeconds(float64)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekChartPlan.Convert(class RizToolbox.Adapter.Gameplay.IRetainedSeekChartReader,float32)"
+        ]
+      },
+      "seek-thread-1796537706.log": {
+        "timestamp": "2026-12-06T06:15:06.2274669+00:00 PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekCanvasNativeProfile.VerifyCurrent()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource.<VerifyAccess>b__32_0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource.N(class System.Func`1<!!0>)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource.VerifyAccess()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource.ReadSnapshot()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekCanvasTargetCapture.Read()"
+        ]
+      },
+      "seek-thread-1796537762.log": {
+        "timestamp": "2026-12-06T06:16:02.3759121+00:00 PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader+<>c__DisplayClass96_0.<TransformReference>b__0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.N(class System.Func`1<!!0>)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.TransformReference(class System.String,class RootHandle,bool)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.ReadEndpoint(int64)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekLineEndpointCommands+<>c__DisplayClass54_0.<ReadOnce>b__0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.WithVerifiedEndpointRead(class System.Func`1<!!0>)"
+        ]
+      },
+      "seek-thread-1796537808.log": {
+        "timestamp": "2026-12-06T06:16:48.5254548+00:00 PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekTargetNativeProfile.VerifyCurrent()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekHoldNativeProfile.VerifyCurrent()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekHoldGeometryProfile.VerifyCurrent()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+HoldAccess.<VerifyCurrent>b__32_0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+HoldAccess.VerifyCurrent(bool)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+HoldAccess+<>c__DisplayClass41_0.<ReadHold>b__0()"
+        ]
+      },
+      "seek-thread-1796537854.log": {
+        "timestamp": "2026-12-06T06:17:34.6922330+00:00 PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.NativeFirstInstall+PlaybackMembership.VerifyCurrent()",
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.NativeFirstInstall+PlaybackMembership+VerificationScope.Dispose()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekProgressParticipant.Origin()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekProgressParticipant.VerifyGraph()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekProgressParticipant.<VerifyPrepared>b__54_0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekProgressParticipant+<>c__DisplayClass63_0.<Operation>b__0()"
+        ]
+      },
+      "seek-thread-1796537951.log": {
+        "timestamp": "2026-12-06T06:19:11.2297917Z PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.N(class System.Func`1<!!0>)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.VerifyWriterProfile(bool)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.ReadParent(int64)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekLineEndpointCommands+<>c__DisplayClass56_0.<ReadGraphOnce>b__0()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.WithVerifiedEndpointRead(class System.Func`1<!!0>)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekLineEndpointCommands.ReadGraphOnce(class RizToolbox.Adapter.Gameplay.IRetainedSeekLineEndpointAccess)"
+        ]
+      },
+      "seek-thread-1796538031.log": {
+        "timestamp": "2026-12-06T06:20:31.8855037Z PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.ExactHookBroker+PlaybackSourceInstallGroup.VerifyCurrentMembers(class VerificationTraversal)",
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.ExactHookBroker+PlaybackOwner.MatchesOriginalBody(int,int,int,class System.String,int32)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayClockCodeProfile.VerifyHookBody(class RizToolbox.Runtime.Hooks.NativePlaybackGetTimeHookLease,int)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayNativeBackend+CaptureValue+<>c__DisplayClass63_1.<PrepareSeek>g__VerifyOrigin|1()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayPreparedValueControl.ConfirmRestored()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativePlaybackSeekParticipants+SeekControl.ConfirmRestored()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayService+<>c__DisplayClass88_0.<ExecuteReserved>g__FailedCommit|1(class System.Exception,bool,value class <>c__DisplayClass88_1&)"
+        ]
+      }
+    },
+    "normalExit": true
+  },
+  "currentSteamCompatibility": {
+    "schemaVersion": 1,
+    "observedUtc": "2026-12-06T14:21:02.9625467+08:00",
+    "steam": {
+      "rizline": {
+        "buildid": 27110683,
+        "TargetBuildID": 27110683,
+        "StateFlags": 4,
+        "BytesDownloaded": 61246800,
+        "BytesToDownload": 61246800
+      },
+      "soundtrack": {
+        "buildid": 25977560,
+        "TargetBuildID": 27109768,
+        "StateFlags": 6,
+        "BytesDownloaded": 0,
+        "BytesToDownload": 841123680
+      }
+    },
+    "matchingFileSha256": {
+      "GameAssembly.dll": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+      "UnityPlayer.dll": "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1",
+      "Rizline.exe": "f9c37f1078619d02c62a7a5815ca48179666efb2dfe7e6e698bfff7858c26e5e",
+      "Rizline_Data/il2cpp_data/Metadata/global-metadata.dat": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3"
+    },
+    "ordinaryHost": {
+      "status": "requires-matched-preview",
+      "eligibleByBuild": true
+    },
+    "advancedRuntime": {
+      "status": "unsupported-build",
+      "eligibleByBuild": false,
+      "readOnlyClockCodeProfileAvailable": true
+    },
+    "pairedCompatibilityRegressionPassed": true
+  }
+}

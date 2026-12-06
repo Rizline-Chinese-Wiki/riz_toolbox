@@ -6,12 +6,16 @@ namespace RizToolbox.Adapter.Gameplay;
 /// This does not assert that canvas/line/ring geometry has been rebuilt at ChartTime.</summary>
 internal sealed record SeekHoldGeometrySeed(IReadOnlyList<long> HoldNotes, IReadOnlyList<long> RunningHoldNotes);
 internal sealed record SeekHoldGeometryRequest(float ChartTime, float Speed, SeekHoldGeometrySeed? Seed = null);
+internal readonly record struct SeekHoldGeometryStaticLine(float StartX, float EndX, float EndFloorPosition);
 internal sealed record SeekHoldGeometryNoteState(long Reference, float HeadChartTime, float TailChartTime,
     float NoteFloorPosition, float StartFloorPosition, int EaseType, float EndFloorPosition,
     bool IsActive, bool Missed, bool IsStaticNote, float LastFrameHoldLineLength,
     long NoteTransform, long EndFlagTransform, long HoldLineTransform,
     long CanvasParent, long EndFlagCanvasParent, long LineTransform, long EndLineTransform,
-    long RingTransform, bool RingActive);
+    long RingTransform, bool RingActive)
+{
+    internal SeekHoldGeometryStaticLine? StaticLine { get; init; }
+}
 internal sealed record SeekHoldGeometryTransformState(long Reference, long Parent, NativeVector3 WorldPosition,
     NativeVector3 LocalPosition, NativeRendererQuaternion LocalRotation, NativeVector3 LocalScale);
 internal sealed record SeekHoldGeometryEaseTable(int Code, IReadOnlyList<float> Progress);

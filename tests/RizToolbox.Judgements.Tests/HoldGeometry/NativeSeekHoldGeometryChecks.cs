@@ -13,6 +13,7 @@ internal static partial class NativeSeekHoldGeometryChecks
     {
         ("Hold geometry preparation captures actual source without target-time closure or writes", ReadOnly),
         ("Hold geometry positions use nonidentity parent translation rotation and scale", ParentOracle),
+        ("Hold geometry places same-canvas heads from chart points without a dedicated end Transform", SameCanvasLine),
         ("Hold geometry strict head and tail boundaries preserve native occurrence order", Boundaries),
         ("Hold geometry pending epsilon compares rounded float differences as double", Epsilon),
         ("Hold geometry rejects zero division nonfinite and overflowing target operations", ArithmeticRejections),
