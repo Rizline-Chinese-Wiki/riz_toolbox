@@ -57,6 +57,29 @@ internal static partial class NativeSeekHoldGeometryChecks
         Check(f.Native.GeometryCalls.Where(x => x.Operation == "SetParent").All(x => x.WorldPositionStays == true),
             "Geometry changed the official world-preserving reparent contract.");
     }
+    private static void SameCanvasLine()
+    {
+        using (var f = new Fixture(configure: n => n.GeometrySetSameCanvasLine(0)))
+        {
+            var prepared = f.Prepare(Empty());
+            var original = prepared.GetJournal().Baseline!.Notes[0];
+            Check(original.StaticLine == new SeekHoldGeometryStaticLine(-1f, 1f, 6f) && original.EndLineTransform == 0,
+                "The same-canvas source did not retain its exact points and absent dedicated endpoint.");
+            var journal = Execute(f, prepared);
+            var head = journal.Commands.Single(row => row.Step.Ordinal == 0
+                && row.Step.Kind == SeekHoldGeometryStepKind.HeadLocalPosition);
+            var transform = f.Native.GeometryTransforms[new(original.NoteTransform)];
+            Check(Same(head.Operation!.Value, new(2.8125f, 2f, -.4f))
+                && transform.Parent.ToInt64() == original.LineTransform && Same(head.Operation.Value, transform.Position),
+                "Same-canvas placement did not follow the native local chart-coordinate branch.");
+        }
+        using var foreign = new Fixture(configure: n => n.TargetSet(n.GeometryLineFor(0), "endTransform", IntPtr.Zero));
+        var failure = ExpectFailure(() => foreign.Prepare(Empty()));
+        Check(failure.Message.Contains("cross-canvas line end Transform", StringComparison.Ordinal)
+            && foreign.Native.GeometryCalls.Count == 0,
+            "A cross-canvas Hold accepted a missing dedicated endpoint or wrote before rejection.");
+    }
+
     private static void Boundaries()
     {
         foreach (var time in new[] { -.01f, 0f, 8f, MathF.BitIncrement(8f) })

@@ -117,6 +117,16 @@ internal sealed partial class NativeSeekHoldGeometryCommands
             case SeekHoldGeometryStepKind.ParentHeadToLine: return Op(SeekHoldGeometryOperationKind.SetParent, note.NoteTransform, default, note.LineTransform);
             case SeekHoldGeometryStepKind.HeadLocalPosition:
             {
+                if (note.StaticLine is { } line)
+                {
+                    // LevelControl.Start places same-canvas notes using chart points.
+                    var floor = note.NoteFloorPosition - note.StartFloorPosition;
+                    var progress = floor / (line.EndFloorPosition - note.StartFloorPosition);
+                    var ease = Ease(progress, before.EaseTables![note.EaseType].Progress);
+                    var localX = (((line.EndX - line.StartX) - 0f) * ease + 0f) * 5.625f;
+                    return Op(SeekHoldGeometryOperationKind.SetLocalPosition, note.NoteTransform,
+                        new(localX, floor * _plan!.Request.Speed, (2f * .05f) - .5f));
+                }
                 var cameraX = Transform(before.CameraTransform).LocalScale.X; var scale = uiX * cameraX;
                 var a = Transform(note.LineTransform).WorldPosition; var b = Transform(note.EndLineTransform).WorldPosition;
                 var y = ((note.NoteFloorPosition - note.StartFloorPosition) * _plan!.Request.Speed) * scale;
