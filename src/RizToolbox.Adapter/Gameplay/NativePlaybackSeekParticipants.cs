@@ -99,7 +99,7 @@ internal static class NativePlaybackSeekParticipants
                     throw new GameplayStateException(ErrorCode.Conflict, "The paused Clock and actual audio disagree before Seek.");
                 writer = source.PrepareTimeWrite();
                 var plan = new Plan(source, progress, baseline, change, writer);
-                plan.ReadAt(baseline.AudioPositionSeconds, baseline.ProgressSeconds, baseline.ChartPosition);
+                plan.ReadBaseline();
                 return plan;
             }
             catch (Exception error)
@@ -111,7 +111,7 @@ internal static class NativePlaybackSeekParticipants
             }
         }
 
-        internal NativePlaybackRateSample ReadAt(float media, double progress, float chart)
+        private void ReadAt(float media, double progress, float chart, NativeSeekPcmPosition? pcm)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(Plan));
             Source.VerifyAuthority(); Writer.VerifyCurrent();
@@ -131,9 +131,23 @@ internal static class NativePlaybackSeekParticipants
                     $"Source binding matches: {current.Binding == Baseline.Binding}. " +
                     $"Authority revision expected {Baseline.AuthorityRevision}, read {current.AuthorityRevision}. " +
                     $"DSP seconds minimum {Baseline.DspSeconds:R}, read {current.DspSeconds:R}."));
-            Writer.VerifyCurrent(); Source.VerifyAuthority(); return current;
+            if (pcm is { } expected)
+            {
+                var actual = Source.ReadPcmPosition();
+                if (actual != expected)
+                    throw new GameplayStateException(ErrorCode.Conflict, FormattableString.Invariant(
+                        $"Seek PCM readback differs from the prepared sample. Expected {expected}, actual {actual}."));
+            }
+            Writer.VerifyCurrent(); Source.VerifyAuthority();
         }
-        internal void ReadTarget() => ReadAt(Progress.MediaSeconds, Progress.Coordinates.ProgressSeconds, Progress.Coordinates.ChartCoordinate);
+        internal void ReadBaseline()
+            => ReadAt(Baseline.AudioPositionSeconds, Baseline.ProgressSeconds, Baseline.ChartPosition, Progress.OriginalPcm);
+
+        internal void ReadAudioTarget()
+            => ReadAt(Progress.MediaSeconds, Baseline.ProgressSeconds, Baseline.ChartPosition, Progress.TargetPcm);
+
+        internal void ReadTarget()
+            => ReadAt(Progress.MediaSeconds, Progress.Coordinates.ProgressSeconds, Progress.Coordinates.ChartCoordinate, Progress.TargetPcm);
         private static void RequirePaused(NativePlaybackRateSample value)
         {
             if (!value.Paused || value.AudioPlaying || value.ProgressPlaying || value.Preparing || value.HasStockOrigin
@@ -187,7 +201,7 @@ internal static class NativePlaybackSeekParticipants
             // Inverse order means audio/progress were attempted first, but a
             // failed setter does not prove restoration. Restart the old Hold
             // only after independently reading its original time and clock.
-            _plan.ReadAt(_plan.Baseline.AudioPositionSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            _plan.ReadBaseline();
             // Source.Read exposes only progress/chart. The retained participant
             // independently reads nowRealTime and nowSyncedTime as well.
             if (!_plan.Progress.ConfirmRestored().OriginalStateRestored)
@@ -220,7 +234,7 @@ internal static class NativePlaybackSeekParticipants
         public string Id => "native-seek/audio-time";
         public void VerifyPrepared()
         {
-            Open(); _plan.ReadAt(_plan.Baseline.AudioPositionSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            Open(); _plan.ReadBaseline();
             _plan.Change.VerifyBaseline();
         }
         public void Commit()
@@ -228,8 +242,8 @@ internal static class NativePlaybackSeekParticipants
             VerifyPrepared();
             if (_plan.AudioAttempted) throw new InvalidOperationException("A prepared Seek audio write may commit only once.");
             _plan.AudioAttempted = true;
-            _plan.Writer.Write(_plan.Progress.MediaSeconds);
-            _plan.ReadAt(_plan.Progress.MediaSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            _plan.Writer.Write(_plan.Progress.MediaCommandSeconds);
+            _plan.ReadAudioTarget();
             _plan.AudioConfirmed = true;
         }
         public GameplayControlConfirmation Confirm()
@@ -245,11 +259,11 @@ internal static class NativePlaybackSeekParticipants
             _plan.Source.VerifyAuthority(); _plan.Writer.VerifyCurrent();
             _verifyRestoration();
             _plan.Writer.RestoreOriginal();
-            _plan.ReadAt(_plan.Baseline.AudioPositionSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            _plan.ReadBaseline();
         }
         public GameplayControlRestoration ConfirmRestored()
         {
-            Open(); _plan.ReadAt(_plan.Baseline.AudioPositionSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            Open(); _plan.ReadBaseline();
             return new(!_plan.AudioAttempted || _plan.AudioRestoreAttempted,
                 "The original actual audio/progress values and selected pitch were independently read after recovery.");
         }
@@ -266,7 +280,7 @@ internal static class NativePlaybackSeekParticipants
         {
             Open(); _plan.Change.VerifyBaseline();
             if (_plan.AudioConfirmed) _plan.ReadTarget();
-            else _plan.ReadAt(_plan.Baseline.AudioPositionSeconds, _plan.Baseline.ProgressSeconds, _plan.Baseline.ChartPosition);
+            else _plan.ReadBaseline();
         }
         public void Commit() { VerifyPrepared(); _plan.ReadTarget(); _plan.Change.Commit(); }
         public GameplayControlConfirmation Confirm()

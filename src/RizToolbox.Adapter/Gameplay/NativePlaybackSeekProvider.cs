@@ -34,5 +34,3 @@ internal interface INativePlaybackTimeWrite : IDisposable
     void Write(float mediaSeconds);
     void RestoreOriginal();
 }
-
-internal readonly record struct NativeSeekPcmPosition(int Frame, int Frequency, int ClipFrames, float MediaSeconds);

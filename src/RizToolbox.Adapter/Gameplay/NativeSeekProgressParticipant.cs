@@ -18,6 +18,7 @@ internal sealed class NativeSeekProgressParticipant : IGameplayValueParticipant
     private readonly GameplayControlRequest _request;
     private readonly Action _verifyOrigin;
     private readonly Action _verifyWriteAuthority;
+    private readonly Func<NativeSeekPcmPosition?>? _readPcm;
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly List<NativeRuntime.RootHandle> _roots = new();
     private readonly bool[] _attempted = new bool[4];
@@ -30,19 +31,24 @@ internal sealed class NativeSeekProgressParticipant : IGameplayValueParticipant
     private sealed record Values(double Progress, float Chart, float Real, float Synced);
 
     internal SeekTargetCoordinates Coordinates { get; private set; } = null!;
+    internal float MediaCommandSeconds { get; private set; }
     internal float MediaSeconds { get; private set; }
+    internal NativeSeekPcmPosition? OriginalPcm { get; private set; }
+    internal NativeSeekPcmPosition? TargetPcm { get; private set; }
     internal double CanonicalConfirmedValue => _request.Unit == GameplayControlValueUnit.GameSeconds
         ? Coordinates.ProgressSeconds : Coordinates.ChartCoordinate;
     internal double ValueTolerance => Math.Max(.00001, Math.Abs(CanonicalConfirmedValue - _request.Value!.Value));
     public string Id => "native-seek/progress-time";
 
     private NativeSeekProgressParticipant(NativeRuntime api, ISeekChartNativeProfile profile,
-        NativePlaybackBinding binding, long pause, GameplayControlRequest request, Action verifyOrigin, Action verifyWriteAuthority)
-        => (_registered, _api, _profile, _binding, _pause, _request, _verifyOrigin, _verifyWriteAuthority)
-            = (this, api, profile, binding, pause, request, verifyOrigin, verifyWriteAuthority);
+        NativePlaybackBinding binding, long pause, GameplayControlRequest request, Action verifyOrigin, Action verifyWriteAuthority,
+        Func<NativeSeekPcmPosition?>? readPcm)
+        => (_registered, _api, _profile, _binding, _pause, _request, _verifyOrigin, _verifyWriteAuthority, _readPcm)
+            = (this, api, profile, binding, pause, request, verifyOrigin, verifyWriteAuthority, readPcm);
 
     internal static NativeSeekProgressParticipant Capture(NativeRuntime api, ISeekChartNativeProfile profile,
-        NativePlaybackBinding binding, long pause, GameplayControlRequest request, Action verifyOrigin, Action verifyWriteAuthority)
+        NativePlaybackBinding binding, long pause, GameplayControlRequest request, Action verifyOrigin, Action verifyWriteAuthority,
+        Func<NativeSeekPcmPosition?>? readPcm = null)
     {
         ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(binding); ArgumentNullException.ThrowIfNull(request);
@@ -52,7 +58,7 @@ internal sealed class NativeSeekProgressParticipant : IGameplayValueParticipant
             || request.ObservedRunId != binding.RunId || request.Value is not double value || !double.IsFinite(value)
             || request.Unit is not (GameplayControlValueUnit.GameSeconds or GameplayControlValueUnit.ChartCoordinates))
             throw new GameplayStateException(ErrorCode.InvalidArgument, "Seek needs this exact observed run and a finite game-seconds or chart-coordinate target.");
-        var owner = new NativeSeekProgressParticipant(api, profile, binding, pause, request, verifyOrigin, verifyWriteAuthority);
+        var owner = new NativeSeekProgressParticipant(api, profile, binding, pause, request, verifyOrigin, verifyWriteAuthority, readPcm);
         try { owner.Operation(owner.Initialize); return owner; }
         catch (Exception error)
         {
@@ -88,9 +94,19 @@ internal sealed class NativeSeekProgressParticipant : IGameplayValueParticipant
         var media = progress + _offset;
         if (!double.IsFinite(media) || media < 0 || media > _clipLength || !float.IsFinite((float)media))
             throw new GameplayStateException(ErrorCode.InvalidArgument, "The requested progress position maps outside the actual audio clip.");
-        MediaSeconds = (float)media;
+        MediaCommandSeconds = (float)media;
+        if (MediaCommandSeconds < 0 || MediaCommandSeconds > _clipLength)
+            throw new GameplayStateException(ErrorCode.InvalidArgument, "The native Single media command is outside the actual audio clip.");
+        OriginalPcm = _readPcm?.Invoke();
+        if (OriginalPcm is { } original)
+        {
+            // Require the inverse to be representable before rebuilding any game state.
+            _ = original.RestorationCommand(_clipLength);
+            TargetPcm = original.Predict(MediaCommandSeconds);
+        }
+        MediaSeconds = TargetPcm?.MediaSeconds ?? MediaCommandSeconds;
         if (MediaSeconds < 0 || MediaSeconds > _clipLength)
-            throw new GameplayStateException(ErrorCode.InvalidArgument, "The native Single media position is outside the actual audio clip.");
+            throw new GameplayStateException(ErrorCode.InvalidArgument, "The canonical media target is outside the actual audio clip.");
         progress = (double)MediaSeconds - _offset;
         var chart = Convert("RealTimeToChartTime", progress);
         if (!double.IsFinite(progress) || !float.IsFinite((float)progress))
