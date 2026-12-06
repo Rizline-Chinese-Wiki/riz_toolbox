@@ -41,16 +41,11 @@ internal sealed partial class NativeSeekRendererCommands
                 value.VerifySource(); var byReference = value.CopyNoteReferences();
                 value._baseline = value.Read(); value._current = value._baseline;
                 value.Remember(value._baseline);
-                try { SeekRendererState.Validate(value._baseline, value._references); }
-                catch (InvalidDataException error) when (error.Data[nameof(SeekRendererOwnershipConflict)] is
-                    SeekRendererOwnershipConflict { Child: { }, Membership: { ListKind: "available" } } conflict
-                    && access is INativeSeekRendererTweenObservation observer)
-                {
-                    throw SeekRendererTweenQueues.AddEvidence(error, conflict, observer);
-                }
+                var preparedState = value.PrepareReturnedPlans(value._baseline);
                 value.Local(); var commands = planCommands(); value.Local();
                 value.CopyCommands(commands, byReference);
-                var budget = SeekRendererState.Estimate(value._baseline, value._commands);
+                value.RequireReturnedPlansDisappear();
+                var budget = SeekRendererState.Estimate(preparedState, value._commands);
                 if ((long)value._baseline.Children.Count + budget.NewChildren > MaximumTotalCapacity
                     || (long)value._baseline.Transforms.Count + budget.NewChildren > MaximumTotalCapacity)
                     throw new NotSupportedException("Projected renderer growth exceeds the complete retained child/Transform observation budget.");
@@ -86,7 +81,7 @@ internal sealed partial class NativeSeekRendererCommands
         catch (Exception error)
         {
             failure = error; _failure ??= error.Message;
-            if (_executionEntered && _attempted != 0)
+            if (_executionEntered && (_attempted != 0 || _returnedPlanWriteUnverified))
             {
                 _unknown = true; _retained = true;
                 error.Data["SeekRendererEffectsOwner"] = this;
@@ -149,6 +144,7 @@ internal sealed partial class NativeSeekRendererCommands
         if (!_prepared || _executionEntered) throw new InvalidOperationException("Prepared renderer commands execute once only.");
         _executionEntered = true; VerifySource();
         if (!SeekRendererState.Same(Read(), _current!)) throw new InvalidOperationException("The prepared complete renderer/pool source changed before execution.");
+        ClearReturnedPlans();
         for (var index = 0; index < _commands.Length; ++index) ExecuteOne(index);
         VerifySource();
         if (!SeekRendererState.Same(Read(), _current!)) throw new InvalidOperationException("The complete renderer/pool graph differs after the command sequence.");

@@ -6,6 +6,19 @@ internal sealed partial class NativeJudgementBackend
 {
     private sealed partial class NativeSeekRendererAccess
     {
+        public void ClearReturnedPlan(SeekRendererPlanState expected, Action beforeStore)
+        {
+            ArgumentNullException.ThrowIfNull(beforeStore);
+            VerifyReady();
+            Native(() => { _profile.VerifyCurrent(); return 0; });
+            if (!expected.Active || ReadRendererPlan(expected.Reference) != expected)
+                throw new InvalidOperationException("The returned renderer plan changed before clearing its active flag.");
+            // Stock Disappear clears this exact field after returning the child.
+            // The proved child is already in the pool, so a second return would append it again.
+            RestoreValue(Root(expected.Reference), _rendererClass, "active", "System.Boolean",
+                0x30, true, false, beforeStore);
+        }
+
         public void Dispatch(int ordinal, SeekRendererCommandKind command, SeekRendererGraphSnapshot expected, Action beforeDispatch)
         {
             ArgumentNullException.ThrowIfNull(beforeDispatch);
