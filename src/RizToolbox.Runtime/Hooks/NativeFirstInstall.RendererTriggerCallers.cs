@@ -12,19 +12,26 @@ internal sealed partial class NativeFirstInstall
         RequireKnown();
         if (module != Module || GetModuleHandle("GameAssembly.dll") != Module)
             throw new UnsupportedSignatureException("Renderer trigger observation lost its fixed game module.");
-        return VerifyRendererTriggerCallers(module, UnityTarget);
+        return VerifyRendererTriggerCallers(module, UnityTarget, _imageProfile);
     }
 
-    internal static NativeRendererTriggerCallers VerifyRendererTriggerCallers(IntPtr module, IntPtr unityInvoke)
+    internal static NativeRendererTriggerCallers VerifyRendererTriggerCallers(IntPtr module, IntPtr unityInvoke,
+        NativeFirstInstallImageProfile? image = null)
     {
-        if (unityInvoke != IntPtr.Add(module, 0x15642e0))
+        image ??= NativeFirstInstallImageProfile.Original;
+        if (unityInvoke != IntPtr.Add(module, image.UnityRva))
             throw new UnsupportedSignatureException("Renderer trigger observation does not own the fixed UnityEvent.Invoke target.");
         // StartTrigger's coroutine branch also reaches its direct Invoke.
         // StartEvents' true delayed branch skips its direct Invoke.
-        var child = Verify(0x3f7d20, 0x3f7e40, 0x3f7e27, "20d367bdcc748b34ece1636bfc4b910743cef2b99495c4742c4d441e2ef69847");
-        var inline = Verify(0x38a460, 0x38a6e0, 0x38a68e, "4ade395caa0b2f98cc975a2a0ab505d1ffc2bfc843b54577f9680ab170470992");
-        var startOffset = IntPtr.Add(module, 0x3f7df6);
-        if (!RelativeBranch(startOffset, 0xe8, IntPtr.Add(module, 0x153d380)))
+        var updated = image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683;
+        var child = updated
+            ? Verify(0x3f7e50, 0x3f7f70, 0x3f7f57, "0066cbc701b9ea7317be202b8fd3b5457d609bdaf9bcab99e6d88de12203b093")
+            : Verify(0x3f7d20, 0x3f7e40, 0x3f7e27, "20d367bdcc748b34ece1636bfc4b910743cef2b99495c4742c4d441e2ef69847");
+        var inline = Verify(0x38a460, 0x38a6e0, 0x38a68e, updated
+            ? "3dfd7e7eaf66a2922c8e6565c956a656d74fe4f3cc09b85949bae8a4bea5aa3b"
+            : "4ade395caa0b2f98cc975a2a0ab505d1ffc2bfc843b54577f9680ab170470992");
+        var startOffset = IntPtr.Add(module, updated ? 0x3f7f26 : 0x3f7df6);
+        if (!RelativeBranch(startOffset, 0xe8, IntPtr.Add(module, image.CoroutineStartRva(named: false))))
             throw new UnsupportedSignatureException("The renderer offset call no longer reaches the fixed coroutine start.");
         return new(child, inline, IntPtr.Add(startOffset, 5));
 

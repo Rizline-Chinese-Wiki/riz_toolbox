@@ -1,0 +1,931 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "static": {
+    "oldImageSha256": "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    "newImageSha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "bodies": [
+      {
+        "name": "NoteInformation.Appear",
+        "oldRva": "0x3fcdc0",
+        "rva": "0x3fcef0",
+        "bodyBytes": 240,
+        "bodySha256": "b092ffb5babadb15cbf0b8fb0d8ab1a98912b3e8f23bcd0a257d194aedd2fbf7",
+        "nativeEnd": "0x3fcfda",
+        "declarations": [
+          {
+            "Address": 4181440,
+            "Name": "InLevel.NoteInformation$$Appear",
+            "Signature": "System_Void InLevel_NoteInformation__Appear (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 72
+      },
+      {
+        "name": "NoteInformation.Disappear",
+        "oldRva": "0x3fceb0",
+        "rva": "0x3fcfe0",
+        "bodyBytes": 192,
+        "bodySha256": "b7143e53cfba0de3b2f3c4749308172310c208df319f3073ae537ec398d3663c",
+        "nativeEnd": "0x3fd091",
+        "declarations": [
+          {
+            "Address": 4181680,
+            "Name": "InLevel.NoteInformation$$Disappear",
+            "Signature": "System_Void InLevel_NoteInformation__Disappear (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 73
+      },
+      {
+        "name": "NoteInformation.SendRendererEvent",
+        "oldRva": "0x3fcf70",
+        "rva": "0x3fd0a0",
+        "bodyBytes": 160,
+        "bodySha256": "de1942b6222fef8294c7109f1afe9dba8a24b2e11ec3ab4ca7776f9deb918289",
+        "nativeEnd": "0x3fd132",
+        "declarations": [
+          {
+            "Address": 4181872,
+            "Name": "InLevel.NoteInformation$$SendRendererEvent",
+            "Signature": "System_Void InLevel_NoteInformation__SendRendererEvent (System_Int32 eventIndex, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 61
+      },
+      {
+        "name": "EasyPool.GetItem",
+        "oldRva": "0x3e57a0",
+        "rva": "0x3e58d0",
+        "bodyBytes": 768,
+        "bodySha256": "4033ddec050930be6ea87e07c41fa673a413e7c016e73dfdf84c730d03701610",
+        "nativeEnd": "0x3e5936",
+        "declarations": [
+          {
+            "Address": 4085664,
+            "Name": "InLevel.EasyPool$$GetItem",
+            "Signature": "InLevel_EasyPoolChild InLevel_EasyPool__GetItem (UnityEngine_Transform parent, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 184
+      },
+      {
+        "name": "EasyPool.ReturnToPool",
+        "oldRva": "0x3e5d20",
+        "rva": "0x3e5e50",
+        "bodyBytes": 496,
+        "bodySha256": "d0b623aa9e3cc2d3e83502b378976fcb9ac1e729ed3a6f3ebe2af63860224f8f",
+        "nativeEnd": "0x3e6035",
+        "declarations": [
+          {
+            "Address": 4087072,
+            "Name": "InLevel.EasyPool$$ReturnToPool",
+            "Signature": "System_Void InLevel_EasyPool__ReturnToPool (InLevel_EasyPoolChild newPoolChild, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 124
+      },
+      {
+        "name": "EasyPool.Start",
+        "oldRva": "0x3e5f10",
+        "rva": "0x3e6040",
+        "bodyBytes": 320,
+        "bodySha256": "f028dca016794b443d41e5560114ce33d5e8ccd584c5a12b2888ab3cedc42c3f",
+        "nativeEnd": "0x3e608c",
+        "declarations": [
+          {
+            "Address": 4087568,
+            "Name": "InLevel.EasyPool$$Start",
+            "Signature": "System_Void InLevel_EasyPool__Start (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 86
+      },
+      {
+        "name": "EasyPool.LateUpdate",
+        "oldRva": "0x3e5aa0",
+        "rva": "0x3e5bd0",
+        "bodyBytes": 640,
+        "bodySha256": "4cc192dd00ce5d53142c2a255c068acb977aabab2e76053a5a9e1dff7619162f",
+        "nativeEnd": "0x3e5e4a",
+        "declarations": [
+          {
+            "Address": 4086432,
+            "Name": "InLevel.EasyPool$$LateUpdate",
+            "Signature": "System_Void InLevel_EasyPool__LateUpdate (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 151
+      },
+      {
+        "name": "EasyPoolChild.Reset",
+        "oldRva": "0x3f7c00",
+        "rva": "0x3f7d30",
+        "bodyBytes": 224,
+        "bodySha256": "0b2e740cc6f4bff79c298dd5e2f1826c7f08a86b44553b3656439646d9ce32ee",
+        "nativeEnd": "0x3f7e08",
+        "declarations": [
+          {
+            "Address": 4160512,
+            "Name": "InLevel.EasyPoolChild$$Reset",
+            "Signature": "System_Void InLevel_EasyPoolChild__Reset (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 67
+      },
+      {
+        "name": "EasyPoolChild.StartTrigger",
+        "oldRva": "0x3f7d20",
+        "rva": "0x3f7e50",
+        "bodyBytes": 288,
+        "bodySha256": "0066cbc701b9ea7317be202b8fd3b5457d609bdaf9bcab99e6d88de12203b093",
+        "nativeEnd": "0x3f7ed0",
+        "declarations": [
+          {
+            "Address": 4160800,
+            "Name": "InLevel.EasyPoolChild$$StartTrigger",
+            "Signature": "System_Void InLevel_EasyPoolChild__StartTrigger (System_Int32 index, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 72
+      },
+      {
+        "name": "EasyPoolChild.ReturnToPool",
+        "oldRva": "0x3f7ce0",
+        "rva": "0x3f7e10",
+        "bodyBytes": 48,
+        "bodySha256": "6bf3425c88382a49984c24be97946fce488e12cd78bf401fec7a63bf52066d7b",
+        "nativeEnd": "0x3f7e35",
+        "declarations": [
+          {
+            "Address": 4160736,
+            "Name": "InLevel.EasyPoolChild$$ReturnToPool",
+            "Signature": "System_Void InLevel_EasyPoolChild__ReturnToPool (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 22
+      },
+      {
+        "name": "EasyPoolChild.SetDirty",
+        "oldRva": "0x3f7d10",
+        "rva": "0x3f7e40",
+        "bodyBytes": 16,
+        "bodySha256": "106b55a152383dc6fe499560c29d8dcd11c085e831951cce148f4629e8428c4c",
+        "nativeEnd": null,
+        "declarations": [
+          {
+            "Address": 4160784,
+            "Name": "InLevel.EasyPoolChild$$SetDirty",
+            "Signature": "System_Void InLevel_EasyPoolChild__SetDirty (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 13
+      },
+      {
+        "name": "EasyPoolChild.OffsetTrigger",
+        "oldRva": "0x3f7b80",
+        "rva": "0x3f7cb0",
+        "bodyBytes": 128,
+        "bodySha256": "8c288e1b89dec54baa477d7bae56dad674bc07645212cae69bf4658e8b562600",
+        "nativeEnd": "0x3f7d26",
+        "declarations": [
+          {
+            "Address": 4160384,
+            "Name": "InLevel.EasyPoolChild$$OffsetTrigger",
+            "Signature": "System_Collections_IEnumerator InLevel_EasyPoolChild__OffsetTrigger (System_Int32 index, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 39
+      },
+      {
+        "name": "OffsetTrigger.MoveNext",
+        "oldRva": "0x403d40",
+        "rva": "0x403e70",
+        "bodyBytes": 288,
+        "bodySha256": "c20e80db64a6e49889ea8282b3e26173926943564d6e08a20cf5776e365859be",
+        "nativeEnd": "0x403eec",
+        "declarations": [
+          {
+            "Address": 4209984,
+            "Name": "<OffsetTrigger>d__9$$MoveNext",
+            "Signature": "System_Boolean _OffsetTrigger_d__9__MoveNext (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 80
+      },
+      {
+        "name": "Component.get_transform",
+        "oldRva": "0x1536440",
+        "rva": "0x1536570",
+        "bodyBytes": 64,
+        "bodySha256": "c302197a7f52ee831171edd417c538d11be4dace0b4bc9e1c48974a7fa3a305d",
+        "nativeEnd": "0x15365a3",
+        "declarations": [
+          {
+            "Address": 22242368,
+            "Name": "UnityEngine.Component$$get_transform",
+            "Signature": "UnityEngine_Transform UnityEngine_Component__get_transform (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 26
+      },
+      {
+        "name": "Transform.set_parent",
+        "oldRva": "0x1561e60",
+        "rva": "0x1561f90",
+        "bodyBytes": 192,
+        "bodySha256": "741ad924acb6eb5e36f2c5b0ad82f063a673eef627b207bc53473ab782c4fe1c",
+        "nativeEnd": "0x156204a",
+        "declarations": [
+          {
+            "Address": 22421088,
+            "Name": "UnityEngine.Transform$$set_parent",
+            "Signature": "System_Void UnityEngine_Transform__set_parent (UnityEngine_Transform value, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 49
+      },
+      {
+        "name": "Transform.SetParent(Transform)",
+        "oldRva": "0x1560d30",
+        "rva": "0x1560e60",
+        "bodyBytes": 80,
+        "bodySha256": "0fcd4331e5c1b16f569cde194047825f772fb1c2e34cdcdf33aca7be1bf89aa0",
+        "nativeEnd": "0x1560ea5",
+        "declarations": [
+          {
+            "Address": 22416688,
+            "Name": "UnityEngine.Transform$$set_parentInternal",
+            "Signature": "System_Void UnityEngine_Transform__set_parentInternal (UnityEngine_Transform value, const MethodInfo* method);"
+          },
+          {
+            "Address": 22416688,
+            "Name": "UnityEngine.Transform$$SetParent",
+            "Signature": "System_Void UnityEngine_Transform__SetParent (UnityEngine_Transform p, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 29
+      },
+      {
+        "name": "Transform.SetParent(Transform,Boolean)",
+        "oldRva": "0x1560d80",
+        "rva": "0x1560eb0",
+        "bodyBytes": 96,
+        "bodySha256": "cfcb1ebd56a549417f8aceafae093279ab6dc297c592f61767814b8acedc178b",
+        "nativeEnd": "0x1560f04",
+        "declarations": [
+          {
+            "Address": 22416768,
+            "Name": "UnityEngine.Transform$$SetParent",
+            "Signature": "System_Void UnityEngine_Transform__SetParent (UnityEngine_Transform parent, System_Boolean worldPositionStays, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 33
+      },
+      {
+        "name": "Transform.set_localPosition",
+        "oldRva": "0x1561cd0",
+        "rva": "0x1561e00",
+        "bodyBytes": 80,
+        "bodySha256": "4c533671ba6a14e3b81b7302e3355d321a7e60dc7bedfdf01e720903d50ffc66",
+        "nativeEnd": "0x1561e42",
+        "declarations": [
+          {
+            "Address": 22420688,
+            "Name": "UnityEngine.Transform$$set_localPosition",
+            "Signature": "System_Void UnityEngine_Transform__set_localPosition (UnityEngine_Vector3 value, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 32
+      },
+      {
+        "name": "Transform.set_localRotation",
+        "oldRva": "0x1561d70",
+        "rva": "0x1561ea0",
+        "bodyBytes": 80,
+        "bodySha256": "3bcdf5e676154b37ca3160d396daa14ae35a528c96437d72fd9b064e5ce8b75d",
+        "nativeEnd": "0x1561ee2",
+        "declarations": [
+          {
+            "Address": 22420848,
+            "Name": "UnityEngine.Transform$$set_localRotation",
+            "Signature": "System_Void UnityEngine_Transform__set_localRotation (UnityEngine_Quaternion value, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 32
+      },
+      {
+        "name": "Transform.set_localScale",
+        "oldRva": "0x1561e10",
+        "rva": "0x1561f40",
+        "bodyBytes": 80,
+        "bodySha256": "5f5662cea3687371121d8c855d0c95b01ef9c2df34534bf85297fb4b8a1d1df8",
+        "nativeEnd": "0x1561f82",
+        "declarations": [
+          {
+            "Address": 22421008,
+            "Name": "UnityEngine.Transform$$set_localScale",
+            "Signature": "System_Void UnityEngine_Transform__set_localScale (UnityEngine_Vector3 value, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 32
+      },
+      {
+        "name": "Transform.get_parent",
+        "oldRva": "0x1560470",
+        "rva": "0x15605a0",
+        "bodyBytes": 64,
+        "bodySha256": "09e49aaeb95b191f10de03d5017dc885e3d2982e652f02e73a55f7272837ea25",
+        "nativeEnd": "0x15605d3",
+        "declarations": [
+          {
+            "Address": 22414448,
+            "Name": "UnityEngine.Transform$$get_parent",
+            "Signature": "UnityEngine_Transform UnityEngine_Transform__get_parent (const MethodInfo* method);"
+          },
+          {
+            "Address": 22414448,
+            "Name": "UnityEngine.Transform$$get_parentInternal",
+            "Signature": "UnityEngine_Transform UnityEngine_Transform__get_parentInternal (const MethodInfo* method);"
+          },
+          {
+            "Address": 22414448,
+            "Name": "UnityEngine.Transform$$GetParent",
+            "Signature": "UnityEngine_Transform UnityEngine_Transform__GetParent (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 26
+      },
+      {
+        "name": "Transform.get_localPosition",
+        "oldRva": "0x1561640",
+        "rva": "0x1561770",
+        "bodyBytes": 80,
+        "bodySha256": "7ec53d0e01d3b2c7c367ded04eb0cb12578391971e8c14d282532fbd307598a8",
+        "nativeEnd": "0x15617bd",
+        "declarations": [
+          {
+            "Address": 22419008,
+            "Name": "UnityEngine.Transform$$get_localPosition",
+            "Signature": "UnityEngine_Vector3 UnityEngine_Transform__get_localPosition (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 25
+      },
+      {
+        "name": "Transform.get_localRotation",
+        "oldRva": "0x15616e0",
+        "rva": "0x1561810",
+        "bodyBytes": 80,
+        "bodySha256": "8714ec0c0b8b317d0a4bee964618ecc953452df21d878417965a304f878b52ba",
+        "nativeEnd": "0x156185b",
+        "declarations": [
+          {
+            "Address": 22419168,
+            "Name": "UnityEngine.Transform$$get_localRotation",
+            "Signature": "UnityEngine_Quaternion UnityEngine_Transform__get_localRotation (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 26
+      },
+      {
+        "name": "Transform.get_localScale",
+        "oldRva": "0x1561780",
+        "rva": "0x15618b0",
+        "bodyBytes": 80,
+        "bodySha256": "c9620180c260fda0ed552e3811dadef5a0c0c39342d228cc9facfa3cdbea1c91",
+        "nativeEnd": "0x15618fd",
+        "declarations": [
+          {
+            "Address": 22419328,
+            "Name": "UnityEngine.Transform$$get_localScale",
+            "Signature": "UnityEngine_Vector3 UnityEngine_Transform__get_localScale (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 25
+      },
+      {
+        "name": "SpriteRenderer.set_color",
+        "oldRva": "0x155c010",
+        "rva": "0x155c140",
+        "bodyBytes": 80,
+        "bodySha256": "e8a160cd689d8aa4da4776a785cec39bfeb8fc9801c5a1a7816bd26f53967336",
+        "nativeEnd": "0x155c182",
+        "declarations": [
+          {
+            "Address": 22396944,
+            "Name": "UnityEngine.SpriteRenderer$$set_color",
+            "Signature": "System_Void UnityEngine_SpriteRenderer__set_color (UnityEngine_Color value, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 32
+      },
+      {
+        "name": "UnityEvent.Invoke",
+        "oldRva": "0x15642e0",
+        "rva": "0x1564410",
+        "bodyBytes": 624,
+        "bodySha256": "705def8f92af978c93b2a6782f7ba347354de2b44ea8543809d87d7db828252a",
+        "nativeEnd": "0x156467e",
+        "declarations": [
+          {
+            "Address": 22430432,
+            "Name": "UnityEngine.Events.UnityEvent$$Invoke",
+            "Signature": "System_Void UnityEngine_Events_UnityEvent__Invoke (const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 150
+      },
+      {
+        "name": "MonoBehaviour.StartCoroutine(IEnumerator)",
+        "oldRva": "0x153d380",
+        "rva": "0x153d4b0",
+        "bodyBytes": 272,
+        "bodySha256": "f312a69ac70117e6bcf81b4a7b39b5f04327f1310ff2893f7ed007991826c978",
+        "nativeEnd": "0x153d5b1",
+        "declarations": [
+          {
+            "Address": 22270848,
+            "Name": "UnityEngine.MonoBehaviour$$StartCoroutine",
+            "Signature": "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine (System_Collections_IEnumerator routine, const MethodInfo* method);"
+          },
+          {
+            "Address": 22270848,
+            "Name": "UnityEngine.MonoBehaviour$$StartCoroutine_Auto",
+            "Signature": "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine_Auto (System_Collections_IEnumerator routine, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 78
+      },
+      {
+        "name": "Object.Instantiate(Object,Transform,Boolean)",
+        "oldRva": "0x153faa0",
+        "rva": "0x153fbd0",
+        "bodyBytes": 992,
+        "bodySha256": "b08c17b6c1d6c14dd20b775f3cf68ebc4a1333d945a9e8d77dc7d0b6cb1933bb",
+        "nativeEnd": "0x153ffa9",
+        "declarations": [
+          {
+            "Address": 22280864,
+            "Name": "UnityEngine.Object$$Instantiate",
+            "Signature": "UnityEngine_Object UnityEngine_Object__Instantiate (UnityEngine_Object original, UnityEngine_Transform parent, System_Boolean instantiateInWorldSpace, const MethodInfo* method);"
+          }
+        ],
+        "references": [],
+        "normalizedInstructionCount": 219
+      },
+      {
+        "name": "GetItem.InstantiateSharedThunk",
+        "oldRva": "0x5a92c0",
+        "rva": "0x5a93f0",
+        "bodyBytes": 169,
+        "bodySha256": "23d3b1323bd4f5b16dc0ab790538b73bbb42a0d4bddb4347da070b214c07543a",
+        "nativeEnd": "0x5a9499",
+        "declarations": [],
+        "references": [
+          {
+            "caller": "EasyPool.GetItem",
+            "oldSite": "0x3e585a",
+            "newSite": "0x3e598a",
+            "newTarget": "0x5a93f0"
+          },
+          {
+            "caller": "EasyPool.Start",
+            "oldSite": "0x3e5faa",
+            "newSite": "0x3e60da",
+            "newTarget": "0x5a93f0"
+          }
+        ],
+        "normalizedInstructionCount": 52
+      },
+      {
+        "name": "List.ReferenceAdd",
+        "oldRva": "0x33b0",
+        "rva": "0x33b0",
+        "bodyBytes": 97,
+        "bodySha256": "e7cf700812ae6470da155141533d83c4ff11b97953a263fcd6b6af64c87802c0",
+        "nativeEnd": "0x3411",
+        "declarations": [],
+        "references": [
+          {
+            "caller": "EasyPool.ReturnToPool",
+            "oldSite": "0x3e5ec0",
+            "newSite": "0x3e5ff0",
+            "newTarget": "0x33b0"
+          },
+          {
+            "caller": "EasyPool.ReturnToPool",
+            "oldSite": "0x3e5efa",
+            "newSite": "0x3e602a",
+            "newTarget": "0x33b0"
+          },
+          {
+            "caller": "EasyPool.LateUpdate",
+            "oldSite": "0x3e5ccb",
+            "newSite": "0x3e5dfb",
+            "newTarget": "0x33b0"
+          },
+          {
+            "caller": "EasyPool.LateUpdate",
+            "oldSite": "0x3e5ce8",
+            "newSite": "0x3e5e18",
+            "newTarget": "0x33b0"
+          }
+        ],
+        "normalizedInstructionCount": 26
+      },
+      {
+        "name": "List.ReferenceGetItem",
+        "oldRva": "0x9a40b0",
+        "rva": "0x9a41e0",
+        "bodyBytes": 70,
+        "bodySha256": "42a39bc84e217887d7976c3369d6012a6e02e9047ca90c4d4a4e286b3b5a1370",
+        "nativeEnd": "0x9a4226",
+        "declarations": [],
+        "references": [
+          {
+            "caller": "EasyPool.GetItem",
+            "oldSite": "0x3e58f7",
+            "newSite": "0x3e5a27",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPool.LateUpdate",
+            "oldSite": "0x3e5b0a",
+            "newSite": "0x3e5c3a",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPool.LateUpdate",
+            "oldSite": "0x3e5b38",
+            "newSite": "0x3e5c68",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPoolChild.Reset",
+            "oldSite": "0x3f7c67",
+            "newSite": "0x3f7d97",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPoolChild.Reset",
+            "oldSite": "0x3f7c87",
+            "newSite": "0x3f7db7",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPoolChild.StartTrigger",
+            "oldSite": "0x3f7d79",
+            "newSite": "0x3f7ea9",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "EasyPoolChild.StartTrigger",
+            "oldSite": "0x3f7e12",
+            "newSite": "0x3f7f42",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "OffsetTrigger.MoveNext",
+            "oldSite": "0x403da7",
+            "newSite": "0x403ed7",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "OffsetTrigger.MoveNext",
+            "oldSite": "0x403e2e",
+            "newSite": "0x403f5e",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "UnityEvent.Invoke",
+            "oldSite": "0x1564435",
+            "newSite": "0x1564565",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "UnityEvent.Invoke",
+            "oldSite": "0x1564487",
+            "newSite": "0x15645b7",
+            "newTarget": "0x9a41e0"
+          },
+          {
+            "caller": "UnityEvent.Invoke",
+            "oldSite": "0x15644dc",
+            "newSite": "0x156460c",
+            "newTarget": "0x9a41e0"
+          }
+        ],
+        "normalizedInstructionCount": 23
+      },
+      {
+        "name": "List.ReferenceRemoveAt",
+        "oldRva": "0x9dced0",
+        "rva": "0x9dd000",
+        "bodyBytes": 140,
+        "bodySha256": "ccad98fd57b5de7906e501850de176268349ca69c4d87d11a051a3cc9068f01c",
+        "nativeEnd": "0x9dd08c",
+        "declarations": [],
+        "references": [
+          {
+            "caller": "EasyPool.GetItem",
+            "oldSite": "0x3e5915",
+            "newSite": "0x3e5a45",
+            "newTarget": "0x9dd000"
+          },
+          {
+            "caller": "EasyPool.LateUpdate",
+            "oldSite": "0x3e5cff",
+            "newSite": "0x3e5e2f",
+            "newTarget": "0x9dd000"
+          }
+        ],
+        "normalizedInstructionCount": 42
+      },
+      {
+        "name": "List.ReferenceAddWithResize",
+        "oldRva": "0x9d73f0",
+        "rva": "0x9d7520",
+        "bodyBytes": 213,
+        "bodySha256": "8fa9c1edad0069d0b9d06e9a940c38255c9f6d8b938ac22a43e5aa1d2ed99126",
+        "nativeEnd": "0x9d75f5",
+        "declarations": [],
+        "references": [
+          {
+            "caller": "EasyPool.GetItem",
+            "oldSite": "0x3e58a0",
+            "newSite": "0x3e59d0",
+            "newTarget": "0x9d7520"
+          },
+          {
+            "caller": "EasyPool.Start",
+            "oldSite": "0x3e5fec",
+            "newSite": "0x3e611c",
+            "newTarget": "0x9d7520"
+          },
+          {
+            "caller": "List.ReferenceAdd",
+            "oldSite": "0x33dd",
+            "newSite": "0x33dd",
+            "newTarget": "0x9d7520"
+          }
+        ],
+        "normalizedInstructionCount": 57
+      }
+    ],
+    "metadata": {
+      "verifiedDeclaredFields": 25,
+      "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+      "gameMethodsExecuted": false,
+      "fields": [
+        {
+          "declaringClass": "InLevel.NoteInformation",
+          "name": "noteRenderers",
+          "type": "InLevel.NoteInformation.NoteRenderer[]",
+          "offset": "0x60",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation",
+          "name": "_index",
+          "type": "System.Int32",
+          "offset": "0x68",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation.NoteRenderer",
+          "name": "poolIndex",
+          "type": "System.Int32",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation.NoteRenderer",
+          "name": "pool",
+          "type": "InLevel.EasyPool",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation.NoteRenderer",
+          "name": "poolChild",
+          "type": "InLevel.EasyPoolChild",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation.NoteRenderer",
+          "name": "poolChildTransformPlan",
+          "type": "UnityEngine.Transform",
+          "offset": "0x28",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.NoteInformation.NoteRenderer",
+          "name": "active",
+          "type": "System.Boolean",
+          "offset": "0x30",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPool",
+          "name": "easyPoolChild",
+          "type": "InLevel.EasyPoolChild",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPool",
+          "name": "poolSize",
+          "type": "System.Int32",
+          "offset": "0x28",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPool",
+          "name": "_childCount",
+          "type": "System.Int32",
+          "offset": "0x2c",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.EasyPool",
+          "name": "_childList",
+          "type": "System.Collections.Generic.List<InLevel.EasyPoolChild>",
+          "offset": "0x30",
+          "flags": 33
+        },
+        {
+          "declaringClass": "InLevel.EasyPool",
+          "name": "_dirtyChildList",
+          "type": "System.Collections.Generic.List<InLevel.EasyPoolChild>",
+          "offset": "0x38",
+          "flags": 33
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild",
+          "name": "targetComponent",
+          "type": "UnityEngine.Component",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild",
+          "name": "parentPool",
+          "type": "InLevel.EasyPool",
+          "offset": "0x28",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild",
+          "name": "triggers",
+          "type": "System.Collections.Generic.List<InLevel.EasyPoolChild.Trigger>",
+          "offset": "0x30",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild",
+          "name": "dirty",
+          "type": "System.Boolean",
+          "offset": "0x38",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild",
+          "name": "colorTargets",
+          "type": "System.Collections.Generic.List<InLevel.EasyPoolChild.ColorTarget>",
+          "offset": "0x40",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.ColorTarget",
+          "name": "sprite",
+          "type": "UnityEngine.SpriteRenderer",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.ColorTarget",
+          "name": "color",
+          "type": "UnityEngine.Color",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.Trigger",
+          "name": "events",
+          "type": "UnityEngine.Events.UnityEvent",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.Trigger",
+          "name": "offset",
+          "type": "System.Single",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.<OffsetTrigger>d__9",
+          "name": "<>1__state",
+          "type": "System.Int32",
+          "offset": "0x10",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.<OffsetTrigger>d__9",
+          "name": "<>2__current",
+          "type": "System.Object",
+          "offset": "0x18",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.<OffsetTrigger>d__9",
+          "name": "<>4__this",
+          "type": "InLevel.EasyPoolChild",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EasyPoolChild.<OffsetTrigger>d__9",
+          "name": "index",
+          "type": "System.Int32",
+          "offset": "0x28",
+          "flags": 6
+        }
+      ]
+    }
+  },
+  "mappedChecks": {
+    "original": {
+      "mode": "seek-renderer-return-mapped",
+      "passed": true,
+      "checks": 132,
+      "gameExecuted": false
+    },
+    "updated": {
+      "mode": "seek-renderer-return-mapped",
+      "passed": true,
+      "checks": 132,
+      "gameExecuted": false
+    }
+  },
+  "installation": {
+    "sourceCommit": "360291c3237822b6af5b39ce237dafdd40576695",
+    "packageManifestSha256": "f9c1c60736a5bad781ef073a74ba83b65c9315c3483adbf141cdc3a13bb9bed3",
+    "runtimeSha256": "d3adf41436097a21e0b1f10114580f918f9365c3fa37565f4c17f92a9bf1407d",
+    "adapterSha256": "e9fbe955a14ba38fed0b6241c426ce69f372ce4cb13d243d64f7673744c44318",
+    "verifiedInstalledFiles": 21
+  },
+  "firstAttempt": {
+    "processId": 46052,
+    "closed": true,
+    "exitCode": 0,
+    "reachedFirstTick": false
+  },
+  "live": {
+    "processId": 16144,
+    "runId": "ee79bea1d1ca4534a7f53af5b1d14001",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "firstHostTickSequence": 1,
+    "error": {
+      "code": 5,
+      "message": "UnsupportedSignature: The Canvas source image differs from its pinned evidence.",
+      "capabilityId": "riz.gameplay.controls",
+      "targetId": "gameplay.controller/2/Seek",
+      "retryable": false,
+      "knownCode": 5
+    },
+    "preparationMilliseconds": 13764.1192,
+    "observedRendererDiagnostics": [],
+    "normalExit": true
+  }
+}

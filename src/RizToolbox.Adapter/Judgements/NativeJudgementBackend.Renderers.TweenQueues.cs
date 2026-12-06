@@ -257,9 +257,10 @@ internal sealed partial class NativeJudgementBackend
             {
                 // Adopt the existing caller-aware helper only. A missing
                 // publication leaves the independent GetItem/Return watch live.
-                var source = NativeFirstInstall.RequireReady().RequireTweenSourceReady();
+                var producer = NativeFirstInstall.RequireReady();
+                var source = producer.RequireTweenSourceReady();
                 var callers = source.ReadRendererCompletionCallers(stock.Module);
-                var invoke = Native(() => api.ResolveObservedInstanceVoid0(stock.Module, metadata.OnComplete.FieldClass, "Invoke", 0x15642e0));
+                var invoke = Native(() => api.ResolveObservedInstanceVoid0(stock.Module, metadata.OnComplete.FieldClass, "Invoke", producer.ImageProfile.UnityRva));
                 var otherSiblings = siblings.Where(value => value != completing.Reference).Select(value => new IntPtr(value)).ToArray();
                 watch.AttachTweenCompletion(broker, metadata, new(completing.Reference), otherSiblings, new(completing.CompletionEvent),
                     invoke, callers, () => source.ReadRendererCompletionCallers(stock.Module));

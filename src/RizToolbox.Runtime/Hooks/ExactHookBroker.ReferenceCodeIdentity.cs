@@ -362,6 +362,20 @@ internal sealed partial class ExactHookBroker
                 var before = NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address, PrefixLength, module, true, true);
                 captured = before.Bytes;
                 var moved = MatchMovedPrefix(before.Bytes);
+                if (entry.RendererSite is { } renderer)
+                {
+                    if (entry.Target.Address != IntPtr.Add(module, renderer.Rva) || entry.Target.Abi != renderer.Abi
+                        || !RendererBodyHashMatches(NativePlaybackExecutableSeal.RangeSeal.Capture(entry.Target.Address,
+                            renderer.Length, module, true, true).Bytes, renderer.Hash))
+                        throw new UnsupportedSignatureException("The selected renderer entry changed during detour preparation.");
+                    moved = renderer.Name switch
+                    {
+                        "ReturnToPool" => RendererChildReturnMovedPrefix,
+                        "GetItem" => RendererPoolBorrowMovedPrefix,
+                        "Appear" => RendererAppearMovedPrefix,
+                        _ => throw new UnsupportedSignatureException("The selected renderer entry has no exact relocation prefix.")
+                    };
+                }
                 if (moved is null && entry.Target.Abi == ExactHookAbi.InstanceVoid
                     && entry.Target.Address == IntPtr.Add(module, StockRendererChildReturnRva)
                     && RendererBodyHashMatches(before.Bytes.AsSpan(0, StockRendererChildReturnLength), StockRendererChildReturnSha256))

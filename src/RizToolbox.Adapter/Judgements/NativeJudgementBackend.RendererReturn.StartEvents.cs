@@ -7,9 +7,8 @@ namespace RizToolbox.Adapter.Judgements;
 internal sealed partial class NativeJudgementBackend
 {
     private void AttachRendererStartEvents(NativeSeekRendererBorrowWindow window, IntPtr module,
-        IntPtr childClass, VerifiedHookTarget invoke, ExactHookBroker broker)
+        IntPtr childClass, VerifiedHookTarget invoke, ExactHookBroker broker, NativeFirstInstall producer)
     {
-        var producer = NativeFirstInstall.RequireReady();
         var callers = producer.ReadRendererTriggerCallers(module);
         var eventType = invoke.DeclaringClass;
         var triggerClass = _api.Class("Assembly-CSharp.dll", "", "EventTrigger");
@@ -38,7 +37,7 @@ internal sealed partial class NativeJudgementBackend
         window.AttachStartEventsObservation(callers, () => producer.ReadRendererTriggerCallers(module), Resolve,
             (enter, exit, fault) => broker.BindNativeVoidObservationWithActivity(invoke, enter, exit, fault));
         if (_rendererCoroutineStart is { } start)
-            try { window.AttachChildOffsetObservation(start, () => NativeSeekRendererProfile.VerifyStockCoroutineStart(start, module)); }
+            try { window.AttachChildOffsetObservation(start, () => NativeSeekRendererProfile.VerifyStockCoroutineStart(start, module, producer.ImageProfile)); }
             catch (Exception) { window.ChildOffsetObservationUnavailable = true; }
         else window.ChildOffsetObservationUnavailable = true;
 

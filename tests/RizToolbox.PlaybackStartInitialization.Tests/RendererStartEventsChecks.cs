@@ -6,17 +6,19 @@ using RizToolbox.Runtime.Hooks;
 
 internal static partial class StartChecks
 {
-    private static void CheckMappedRendererTriggerCallers(IntPtr module)
+    private static void CheckMappedRendererTriggerCallers(IntPtr module, NativeFirstInstallImageProfile image)
     {
-        var invoke = IntPtr.Add(module, 0x15642e0);
-        Check(NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke) == new NativeRendererTriggerCallers(
-            IntPtr.Add(module, 0x3f7e2c), IntPtr.Add(module, 0x38a693), IntPtr.Add(module, 0x3f7dfb)),
+        var invoke = IntPtr.Add(module, image.UnityRva);
+        var updated = image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683;
+        var offsetDispatch = updated ? 0x3f7f26 : 0x3f7df6;
+        Check(NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke, image) == new NativeRendererTriggerCallers(
+            IntPtr.Add(module, updated ? 0x3f7f5c : 0x3f7e2c), IntPtr.Add(module, 0x38a693), IntPtr.Add(module, offsetDispatch + 5)),
             "The fixed trigger and offset dispatch call links did not resolve.");
-        RejectChangedByte(IntPtr.Add(module, 0x38a677), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke),
+        RejectChangedByte(IntPtr.Add(module, 0x38a677), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke, image),
             "A changed StartEvents delay branch passed fixed caller verification.");
-        RejectChangedByte(IntPtr.Add(module, 0x3f7df6), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke),
+        RejectChangedByte(IntPtr.Add(module, offsetDispatch), () => NativeFirstInstall.VerifyRendererTriggerCallers(module, invoke, image),
             "A changed StartTrigger coroutine branch passed fixed caller verification.");
-        Reject(() => NativeFirstInstall.VerifyRendererTriggerCallers(module, IntPtr.Add(invoke, 1)),
+        Reject(() => NativeFirstInstall.VerifyRendererTriggerCallers(module, IntPtr.Add(invoke, 1), image),
             "A different UnityEvent target borrowed the fixed trigger callers.");
         var flags = new[] { "Rizline.exe", NativeSeekRendererBorrowWindow.AppearProbeArgument,
             NativeSeekRendererBorrowWindow.ExecuteProbeArgument, NativeSeekRendererBorrowWindow.TriggerProbeArgument };

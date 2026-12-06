@@ -55,16 +55,16 @@ internal sealed partial class NativeJudgementBackend
         try
         {
             var target = _api.ResolveExactHook("framework.seek.renderer-return", profile.Module, profile.ChildClass,
-                "ReturnToPool", Array.Empty<string>(), ExactHookBroker.StockRendererChildReturnRva, ExactHookAbi.InstanceVoid);
+                "ReturnToPool", Array.Empty<string>(), ExactHookBroker.RendererChildReturnSite(profile.Image).Rva, ExactHookAbi.InstanceVoid);
             if (target.MethodInfo != profile.ChildReturnMethod)
                 throw new UnsupportedSignatureException("The renderer profile no longer names the exact ReturnToPool method.");
             var borrow = _api.ResolveExactHook("framework.seek.renderer-borrow", profile.Module, profile.PoolClass,
-                "GetItem", new[] { "UnityEngine.Transform" }, ExactHookBroker.StockRendererPoolBorrowRva,
+                "GetItem", new[] { "UnityEngine.Transform" }, ExactHookBroker.RendererPoolBorrowSite(profile.Image).Rva,
                 ExactHookAbi.RendererPoolBorrowReference1);
             if (borrow.MethodInfo != profile.PoolBorrowMethod || borrow.ReturnClass != profile.ChildClass)
                 throw new UnsupportedSignatureException("The renderer profile no longer names the exact GetItem method and child class.");
-            broker.EnsureRendererChildReturnObservationSite(profile.Module, target);
-            broker.EnsureRendererPoolBorrowObservationSite(profile.Module, borrow);
+            broker.EnsureRendererChildReturnObservationSite(profile.Module, target, profile.Image);
+            broker.EnsureRendererPoolBorrowObservationSite(profile.Module, borrow, profile.Image);
             watch = new NativeSeekRendererReturnObservation(broker, main, _api, target,
                 new(child), new(pool), profile.PoolClass, run, borrow,
                 early is null ? null : probe => broker.BindSelectedRendererPoolBorrow(borrow, probe));
@@ -153,12 +153,16 @@ internal sealed partial class NativeJudgementBackend
                 if (component != IntPtr.Zero) throw new UnsupportedSignatureException("Early renderer observation requires the stock null-component prefab.");
             });
         }
+        var producer = NativeFirstInstall.RequireReady();
+        if (producer.Module != module)
+            throw new UnsupportedSignatureException("Early renderer observation lost its exact game module.");
+        var image = producer.ImageProfile;
         var returns = _api.ResolveExactHook("framework.seek.renderer-return", module, childClass, "ReturnToPool",
-            Array.Empty<string>(), ExactHookBroker.StockRendererChildReturnRva, ExactHookAbi.InstanceVoid);
+            Array.Empty<string>(), ExactHookBroker.RendererChildReturnSite(image).Rva, ExactHookAbi.InstanceVoid);
         var borrow = _api.ResolveExactHook("framework.seek.renderer-borrow", module, poolClass, "GetItem",
-            new[] { "UnityEngine.Transform" }, ExactHookBroker.StockRendererPoolBorrowRva, ExactHookAbi.RendererPoolBorrowReference1);
-        broker.EnsureRendererChildReturnObservationSite(module, returns);
-        broker.EnsureRendererPoolBorrowObservationSite(module, borrow);
+            new[] { "UnityEngine.Transform" }, ExactHookBroker.RendererPoolBorrowSite(image).Rva, ExactHookAbi.RendererPoolBorrowReference1);
+        broker.EnsureRendererChildReturnObservationSite(module, returns, image);
+        broker.EnsureRendererPoolBorrowObservationSite(module, borrow, image);
         var current = _api.ReadRootedReferenceArrayWithPublication(pools, poolsField.FieldClass, poolClass, 4, (_, _) => { });
         var liveLevel = RetainField(information, levelField);
         if (!current.Items.SequenceEqual(read.Items) || liveLevel is null || liveLevel.Target != control.Target
@@ -175,13 +179,13 @@ internal sealed partial class NativeJudgementBackend
                 var noteClass = _api.Class("Assembly-CSharp.dll", "InLevel", "NoteInformation");
                 var planClass = _api.NestedClass(noteClass, "NoteRenderer");
                 var appear = _api.ResolveExactHook("framework.seek.renderer-appear", module, noteClass, "Appear",
-                    Array.Empty<string>(), ExactHookBroker.StockRendererAppearRva, ExactHookAbi.InstanceVoid);
-                broker.EnsureRendererAppearObservationSite(module, appear);
+                    Array.Empty<string>(), ExactHookBroker.RendererAppearSite(image).Rva, ExactHookAbi.InstanceVoid);
+                broker.EnsureRendererAppearObservationSite(module, appear, image);
                 return (appear, planClass);
             })) onAppearAttached();
         }
         catch (Exception error) { window.AppearUnavailable = error.Message; }
-        try { AttachEarlyRendererCompletion(window, module, broker); }
+        try { AttachEarlyRendererCompletion(window, module, broker, producer); }
         catch (Exception error) { window.CompletionUnavailable = error.Message; }
     }
 

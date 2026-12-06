@@ -7,12 +7,13 @@ namespace RizToolbox.Adapter.Judgements;
 
 internal sealed partial class NativeJudgementBackend
 {
-    private void AttachEarlyRendererCompletion(NativeSeekRendererBorrowWindow window, IntPtr module, ExactHookBroker broker)
+    private void AttachEarlyRendererCompletion(NativeSeekRendererBorrowWindow window, IntPtr module, ExactHookBroker broker,
+        NativeFirstInstall producer)
     {
-        var source = NativeFirstInstall.RequireReady().RequireTweenSourceReady();
+        var source = producer.RequireTweenSourceReady();
         var callers = source.ReadRendererCompletionCallers(module);
         var metadata = _api.InspectTweenSourcesMetadata(module);
-        var invoke = _api.ResolveObservedInstanceVoid0(module, metadata.OnComplete.FieldClass, "Invoke", 0x15642e0);
+        var invoke = _api.ResolveObservedInstanceVoid0(module, metadata.OnComplete.FieldClass, "Invoke", producer.ImageProfile.UnityRva);
         var component = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Component");
         var gameObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
         var getGameObject = _api.InspectDeclaredMethod(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", module);
@@ -31,7 +32,7 @@ internal sealed partial class NativeJudgementBackend
         }
         catch (Exception error) { window.ExecuteUnavailable = error.Message; }
         if (NativeSeekRendererBorrowWindow.IsTriggerProbeRequested())
-            try { AttachRendererStartEvents(window, module, _api.Class("Assembly-CSharp.dll", "InLevel", "EasyPoolChild"), invoke, broker); }
+            try { AttachRendererStartEvents(window, module, _api.Class("Assembly-CSharp.dll", "InLevel", "EasyPoolChild"), invoke, broker, producer); }
             catch (Exception error) { window.StartEventsUnavailable = error.Message; }
 
         NativeSeekRendererBorrowWindow.CompletionOwner? Resolve(NativeRuntime.RootHandle child)

@@ -282,7 +282,7 @@ internal sealed partial class NativeFirstInstall
         internal void VerifyRendererUnityInvoke(IntPtr module, IntPtr address, byte[] mapped, string expectedHash)
         {
             VerifyCurrent();
-            if (module != Module || address != _producer.UnityTarget || address != IntPtr.Add(module, 0x15642e0)
+            if (module != Module || address != _producer.UnityTarget || address != IntPtr.Add(module, _producer._imageProfile.UnityRva)
                 || mapped.Length != 624)
                 throw new UnsupportedSignatureException("Renderer UnityEvent verification requires the exact installed Invoke body.");
 
