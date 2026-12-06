@@ -418,6 +418,18 @@
           "RizToolbox.Adapter!RizToolbox.Adapter.Judgements.NativeJudgementBackend+NativeSeekNoteFlagsAccess+CanvasSource+LineRingReader.WithVerifiedEndpointRead(class System.Func`1<!!0>)",
           "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekLineEndpointCommands.ReadGraphOnce(class RizToolbox.Adapter.Gameplay.IRetainedSeekLineEndpointAccess)"
         ]
+      },
+      "seek-thread-1796538031.log": {
+        "timestamp": "2026-12-06T06:20:31.8855037Z PID 43968",
+        "sampledFrames": [
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.ExactHookBroker+PlaybackSourceInstallGroup.VerifyCurrentMembers(class VerificationTraversal)",
+          "RizToolbox.Runtime!RizToolbox.Runtime.Hooks.ExactHookBroker+PlaybackOwner.MatchesOriginalBody(int,int,int,class System.String,int32)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayClockCodeProfile.VerifyHookBody(class RizToolbox.Runtime.Hooks.NativePlaybackGetTimeHookLease,int)",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayNativeBackend+CaptureValue+<>c__DisplayClass63_1.<PrepareSeek>g__VerifyOrigin|1()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayPreparedValueControl.ConfirmRestored()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativePlaybackSeekParticipants+SeekControl.ConfirmRestored()",
+          "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayService+<>c__DisplayClass88_0.<ExecuteReserved>g__FailedCommit|1(class System.Exception,bool,value class <>c__DisplayClass88_1&)"
+        ]
       }
     },
     "normalExit": true
