@@ -202,3 +202,9 @@ Steam 27110683 按完整映像指纹选用新版 28 段函数和六处常量。�
 新版渲染配置覆盖 28 段命名正文、5 段共享辅助正文和 25 个实际 IL2CPP 字段。FirstInstall 的 Invoke 与协程 Start 沿各自拥有的安装记录重构原像。映射旧版和新版，各验证 132 项，包括借出、归还和 Appear 的 Dobby 安装、原正文重构、重复绑定与改写拒绝。夹具没有调用游戏方法。
 
 同一 Basic 安装首次在 Unity 首帧前正常退出。第二次通过首帧、官方《Pastel Lines》EASY 开局和同局暂停。20 游戏秒 Seek 经过渲染配置，13.76 秒后在 Canvas 源映像检查处拒绝，未进入写入。此回执尚未覆盖可选渲染回调实际触发和恢复。 [正文、定向检查及同局回执](seek-renderer-profile.json)
+
+## Canvas 源和位置配置
+
+新版 Canvas 源与 Hold 几何共用七段正文，位置配置共用三段 Transform 包装。五处实际常量引用保留同一地址，31 个字段通过实际 IL2CPP 元数据检查。Canvas 源和位置的离线回归各通过 16 项。
+
+Steam 隔离副本通过首帧、官方《Pastel Lines》EASY 开局和同局暂停。20 游戏秒 Seek 经过两份 Canvas 配置，15.87 秒后停在线与判定环的旧版映像检查。此次仍在准备阶段，隔离进程正常退出。 [Canvas 正文与同局回执](seek-canvas-profiles.json)

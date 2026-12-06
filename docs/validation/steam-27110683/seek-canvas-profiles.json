@@ -1,0 +1,511 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "source": {
+    "imageInputs": [
+      "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+      "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+      "a51cc6ee5881110fbeb884679b13d20bce4ac4df9055bf535f3cdc476bf35d10",
+      "4c878c69f40ce48cf878333b79509971d89a512bdcb0b5b967297a580f406529"
+    ],
+    "bodies": [
+      {
+        "name": "CanvasControl.GetInformations",
+        "oldRva": "0x3e3620",
+        "rva": "0x3e3750",
+        "oldBytes": 1152,
+        "bodyBytes": 1152,
+        "bodySha256": "cdbd518dd576eccdba1a0776574462f4189f9c47627cbc1cfc527337c1ad7dfe",
+        "runtimeFunctionEnd": "0x3e3bce",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.CanvasControl$$GetInformations",
+            "System_Void InLevel_CanvasControl__GetInformations (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "CanvasControl.SetPosition",
+        "oldRva": "0x3e3aa0",
+        "rva": "0x3e3bd0",
+        "oldBytes": 400,
+        "bodyBytes": 400,
+        "bodySha256": "00e6a5a5687111e65212c69a9cd62ad984fda357c671e4a6fe6183143eab9969",
+        "runtimeFunctionEnd": "0x3e3d5f",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.CanvasControl$$SetPosition",
+            "System_Void InLevel_CanvasControl__SetPosition (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "CanvasControl.Start",
+        "oldRva": "0x3e3c30",
+        "rva": "0x3e3d60",
+        "oldBytes": 192,
+        "bodyBytes": 192,
+        "bodySha256": "a66810392b1d0aa4bad25a9279b3537c27e8c46bd9b8ddc051617c37f904b13b",
+        "runtimeFunctionEnd": "0x3e3e1e",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.CanvasControl$$Start",
+            "System_Void InLevel_CanvasControl__Start (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "CanvasControl.Update",
+        "oldRva": "0x3e3cf0",
+        "rva": "0x3e3e20",
+        "oldBytes": 480,
+        "bodyBytes": 480,
+        "bodySha256": "7a8f1bda21b797b82f59ddf8d19ff1993b3ed140bdc019de913a4d3799fed38b",
+        "runtimeFunctionEnd": "0x3e3ffc",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.CanvasControl$$Update",
+            "System_Void InLevel_CanvasControl__Update (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "ProgressControl.ChartTimeRageToRealTime",
+        "oldRva": "0x3fff90",
+        "rva": "0x4000c0",
+        "oldBytes": 1136,
+        "bodyBytes": 1136,
+        "bodySha256": "3c5541d460411c3c8eecd609b7e8bfd013b2a84defd76e186317b3b70e3922a4",
+        "runtimeFunctionEnd": "0x40052b",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.ProgressControl$$ChartTimeRageToRealTime",
+            "System_Single InLevel_ProgressControl__ChartTimeRageToRealTime (System_Double startTime, System_Double endTime, const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "GetEase.GetEaseWithProgress",
+        "oldRva": "0x3e76c0",
+        "rva": "0x3e77f0",
+        "oldBytes": 416,
+        "bodyBytes": 416,
+        "bodySha256": "28945832bcf128e7f9bcdf1f58ba82be171535132f615ab19c7c23cd9c624733",
+        "runtimeFunctionEnd": "0x3e798e",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.GetEase$$GetEaseWithProgress",
+            "System_Single InLevel_GetEase__GetEaseWithProgress (System_Single progress, System_Int32 type, const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Vector3..cctor",
+        "oldRva": "0x1548ac0",
+        "rva": "0x1548bf0",
+        "oldBytes": 320,
+        "bodyBytes": 320,
+        "bodySha256": "cec0095d4e67173395aee0aae894f3e0093d1f21901e78a1b3f9fa905d7b03fb",
+        "runtimeFunctionEnd": "0x1548d2c",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Vector3$$.cctor",
+            "System_Void UnityEngine_Vector3__.cctor (const MethodInfo* method);"
+          ]
+        ]
+      }
+    ],
+    "constants": [
+      {
+        "name": "Canvas.DoubleEpsilon",
+        "oldRva": "0x17c4bc0",
+        "rva": "0x17c4bc0",
+        "hexBytes": "8dedb5a0f7c6b03e",
+        "references": [
+          {
+            "instruction": "0x3e36b0",
+            "updatedInstruction": "0x3e37e0",
+            "target": "0x17c4bc0"
+          }
+        ]
+      },
+      {
+        "name": "Canvas.FloatAbsMask",
+        "oldRva": "0x17c4c70",
+        "rva": "0x17c4c70",
+        "hexBytes": "ffffff7fffffff7fffffff7fffffff7f",
+        "references": [
+          {
+            "instruction": "0x3e36a3",
+            "updatedInstruction": "0x3e37d3",
+            "target": "0x17c4c70"
+          }
+        ]
+      },
+      {
+        "name": "Canvas.One",
+        "oldRva": "0x17c4bf4",
+        "rva": "0x17c4bf4",
+        "hexBytes": "0000803f",
+        "references": [
+          {
+            "instruction": "0x3e36b9",
+            "updatedInstruction": "0x3e37e9",
+            "target": "0x17c4bf4"
+          }
+        ]
+      },
+      {
+        "name": "Ease.SampleScale",
+        "oldRva": "0x17c4c44",
+        "rva": "0x17c4c44",
+        "hexBytes": "0000c842",
+        "references": [
+          {
+            "instruction": "0x3e770f",
+            "updatedInstruction": "0x3e783f",
+            "target": "0x17c4c44"
+          }
+        ]
+      },
+      {
+        "name": "Range.SecondsPerMinute",
+        "oldRva": "0x17c4f78",
+        "rva": "0x17c4f78",
+        "hexBytes": "0000000000004e40",
+        "references": [
+          {
+            "instruction": "0x4001d2",
+            "updatedInstruction": "0x400302",
+            "target": "0x17c4f78"
+          },
+          {
+            "instruction": "0x400378",
+            "updatedInstruction": "0x4004a8",
+            "target": "0x17c4f78"
+          },
+          {
+            "instruction": "0x4003e7",
+            "updatedInstruction": "0x400517",
+            "target": "0x17c4f78"
+          }
+        ]
+      }
+    ],
+    "metadata": {
+      "verifiedDeclaredFields": 31,
+      "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+      "gameMethodsExecuted": false,
+      "fields": [
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "progressControl",
+          "type": "InLevel.ProgressControl",
+          "offset": "0x28",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "canvasControl",
+          "type": "InLevel.CanvasControl",
+          "offset": "0x70",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "chart",
+          "type": "InLevel.Chart",
+          "offset": "0x88",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "speed",
+          "type": "System.Single",
+          "offset": "0x98",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "nowTime",
+          "type": "System.Single",
+          "offset": "0xb0",
+          "flags": 134
+        },
+        {
+          "declaringClass": "InLevel.LevelInformation",
+          "name": "sceneWidth",
+          "type": "System.Single",
+          "offset": "0xc4",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.ProgressControl",
+          "name": "levelInformation",
+          "type": "InLevel.LevelInformation",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.ProgressControl",
+          "name": "isPlaying",
+          "type": "System.Boolean",
+          "offset": "0x42",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.Chart",
+          "name": "bPM",
+          "type": "System.Single",
+          "offset": "0x30",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.Chart",
+          "name": "bpmShifts",
+          "type": "System.Collections.Generic.List<InLevel.KeyPoint>",
+          "offset": "0x38",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "levelInformation",
+          "type": "InLevel.LevelInformation",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "canvasMoveData",
+          "type": "InLevel.CanvasMove[]",
+          "offset": "0x28",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "canvasTransforms",
+          "type": "UnityEngine.Transform[]",
+          "offset": "0x30",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "floorPositions",
+          "type": "System.Single[]",
+          "offset": "0x38",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "floorSpeeds",
+          "type": "System.Single[]",
+          "offset": "0x40",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "xPositions",
+          "type": "System.Single[]",
+          "offset": "0x48",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "nowTime",
+          "type": "System.Single",
+          "offset": "0x50",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "speed",
+          "type": "System.Single",
+          "offset": "0x54",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.CanvasControl",
+          "name": "screenWidth",
+          "type": "System.Single",
+          "offset": "0x58",
+          "flags": 1
+        },
+        {
+          "declaringClass": "InLevel.CanvasMove",
+          "name": "index",
+          "type": "System.Int32",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasMove",
+          "name": "xPositionKeyPoints",
+          "type": "System.Collections.Generic.List<InLevel.KeyPoint>",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.CanvasMove",
+          "name": "speedKeyPoints",
+          "type": "System.Collections.Generic.List<InLevel.KeyPoint>",
+          "offset": "0x20",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.KeyPoint",
+          "name": "time",
+          "type": "System.Single",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.KeyPoint",
+          "name": "value",
+          "type": "System.Single",
+          "offset": "0x14",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.KeyPoint",
+          "name": "easeType",
+          "type": "System.Int32",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.KeyPoint",
+          "name": "floorPosition",
+          "type": "System.Single",
+          "offset": "0x1c",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.GetEase",
+          "name": "EaseInfos",
+          "type": "InLevel.EaseInfor[]",
+          "offset": "0",
+          "flags": 22
+        },
+        {
+          "declaringClass": "InLevel.EaseInfor",
+          "name": "code",
+          "type": "System.Int32",
+          "offset": "0x10",
+          "flags": 6
+        },
+        {
+          "declaringClass": "InLevel.EaseInfor",
+          "name": "progress",
+          "type": "System.Single[]",
+          "offset": "0x18",
+          "flags": 6
+        },
+        {
+          "declaringClass": "UnityEngine.Vector3",
+          "name": "downVector",
+          "type": "UnityEngine.Vector3",
+          "offset": "0x24",
+          "flags": 49
+        },
+        {
+          "declaringClass": "UnityEngine.Vector3",
+          "name": "rightVector",
+          "type": "UnityEngine.Vector3",
+          "offset": "0x3c",
+          "flags": 49
+        }
+      ]
+    }
+  },
+  "positionWrappers": [
+    {
+      "name": "Transform.get_localPosition",
+      "oldRva": "0x1561640",
+      "rva": "0x1561770",
+      "oldBytes": 80,
+      "bodyBytes": 80,
+      "bodySha256": "7ec53d0e01d3b2c7c367ded04eb0cb12578391971e8c14d282532fbd307598a8",
+      "runtimeFunctionEnd": "0x15617bd",
+      "normalizedInstructionsEqual": true,
+      "exactSignatures": [
+        [
+          "UnityEngine.Transform$$get_localPosition",
+          "UnityEngine_Vector3 UnityEngine_Transform__get_localPosition (const MethodInfo* method);"
+        ]
+      ]
+    },
+    {
+      "name": "Transform.set_localPosition",
+      "oldRva": "0x1561cd0",
+      "rva": "0x1561e00",
+      "oldBytes": 80,
+      "bodyBytes": 80,
+      "bodySha256": "4c533671ba6a14e3b81b7302e3355d321a7e60dc7bedfdf01e720903d50ffc66",
+      "runtimeFunctionEnd": "0x1561e42",
+      "normalizedInstructionsEqual": true,
+      "exactSignatures": [
+        [
+          "UnityEngine.Transform$$set_localPosition",
+          "System_Void UnityEngine_Transform__set_localPosition (UnityEngine_Vector3 value, const MethodInfo* method);"
+        ]
+      ]
+    },
+    {
+      "name": "Transform.SetParent(Transform,Boolean)",
+      "oldRva": "0x1560d80",
+      "rva": "0x1560eb0",
+      "oldBytes": 96,
+      "bodyBytes": 96,
+      "bodySha256": "cfcb1ebd56a549417f8aceafae093279ab6dc297c592f61767814b8acedc178b",
+      "runtimeFunctionEnd": "0x1560f04",
+      "normalizedInstructionsEqual": true,
+      "exactSignatures": [
+        [
+          "UnityEngine.Transform$$SetParent",
+          "System_Void UnityEngine_Transform__SetParent (UnityEngine_Transform parent, System_Boolean worldPositionStays, const MethodInfo* method);"
+        ]
+      ]
+    }
+  ],
+  "offlineChecks": {
+    "canvas-native-source-checks": {
+      "passed": 16,
+      "total": 16
+    },
+    "canvas-position-checks": {
+      "passed": 16,
+      "total": 16
+    }
+  },
+  "installation": {
+    "sourceCommit": "1c3aa94324af124c1a1a2a943873450c66fba3d6",
+    "packageManifestSha256": "a6646e0110104381423fbf6f449028c9c4704ecde80bc9acd2b71e12dfdfbcbb",
+    "runtimeSha256": "d3adf41436097a21e0b1f10114580f918f9365c3fa37565f4c17f92a9bf1407d",
+    "adapterSha256": "e3e5059cdcb81a3017809c40f4fd503ac2bdc020e7cf325fe810b7f99ead5260",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 46092,
+    "runId": "a1549c34d0044761a38a617f4426371a",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "firstHostTickSequence": 1,
+    "error": {
+      "code": 5,
+      "message": "UnsupportedSignature: The line/ring source image differs from its pinned evidence.",
+      "capabilityId": "riz.gameplay.controls",
+      "targetId": "gameplay.controller/2/Seek",
+      "retryable": false,
+      "knownCode": 5
+    },
+    "preparationMilliseconds": 15867.1136,
+    "normalExit": true
+  }
+}

@@ -406,6 +406,8 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
     // Each original declaration selects the matching body verified for the updated image.
     private static readonly IReadOnlyDictionary<int, Body> UpdatedBodyProfile = Bodies.ToDictionary(body => body.Rva,
         body => UpdatedBodies.Single(updated => updated.Name == body.Name));
+
+    internal static Body UpdatedBodyFor(int originalRva) => UpdatedBodyProfile[originalRva];
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }
