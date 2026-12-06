@@ -21,6 +21,7 @@ internal static partial class ListenerMetadataRegression
         ("Observed ref0 resolver rejects static abstract generic inflated arguments and wrong reference layouts", PrepareShape),
         ("Listener metadata APIs reject worker calls before metadata reads or invocation", Thread),
         ("Observed native void0 resolver admits only the actual pinned UnityEvent Invoke without invoking it", NativeVoidAdmission),
+        ("Observed native void0 resolver binds the Steam 27110683 entry only with its matching image profile", NativeVoidUpdatedImage),
         ("Observed native void0 resolver rejects unsupported method shape entry and worker access", NativeVoidShape),
         ("Delegate writer resolver binds both exact non-generic InvokableCall UnityAction methods without invocation", DelegateWriterAdmission),
         ("Delegate writer resolver refuses shared generic inflated and changed native metadata", DelegateWriterShape),
@@ -202,6 +203,27 @@ internal static partial class ListenerMetadataRegression
             "Invoke", Array.Empty<string>(), 0x15642E0, ExactHookAbi.NativeVoid0));
         Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots);
     }
+    private static void NativeVoidUpdatedImage()
+    {
+        using var f = new Fixture();
+        var profile = NativeFirstInstallImageProfile.FromHash(NativeFirstInstallImageProfile.Steam27110683);
+        var original = NativeFirstInstallImageProfile.Original.UnityRva;
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
+            f.Module, f.EventClass, "Invoke", profile.UnityRva, profile));
+        f.EventInvoke.Entry = IntPtr.Add(f.Module, profile.UnityRva);
+        f.Sync(f.EventInvoke);
+
+        var target = f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", profile.UnityRva, profile);
+        Check(target.Address == f.EventInvoke.Entry && target.MethodInfo == f.EventInvoke.Pointer
+            && target.DeclaringClass == f.EventClass && target.Abi == ExactHookAbi.NativeVoid0);
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
+            f.Module, f.EventClass, "Invoke", profile.UnityRva));
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
+            f.Module, f.EventClass, "Invoke", original, profile));
+        Equal(0, f.Base.Invocations);
+        Equal(0, f.Base.NewRoots);
+    }
+
     private static void NativeVoidShape()
     {
         foreach (var mode in new[] { "static", "abstract", "generic", "inflated", "argument", "reference-return", "byref", "entry", "layout" })

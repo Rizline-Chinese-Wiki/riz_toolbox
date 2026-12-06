@@ -13,7 +13,7 @@ internal sealed partial class NativeJudgementBackend
         var source = producer.RequireTweenSourceReady();
         var callers = source.ReadRendererCompletionCallers(module);
         var metadata = _api.InspectTweenSourcesMetadata(module);
-        var invoke = _api.ResolveObservedInstanceVoid0(module, metadata.OnComplete.FieldClass, "Invoke", producer.ImageProfile.UnityRva);
+        var invoke = _api.ResolveObservedInstanceVoid0(module, metadata.OnComplete.FieldClass, "Invoke", producer.ImageProfile.UnityRva, producer.ImageProfile);
         var component = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Component");
         var gameObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
         var getGameObject = _api.InspectDeclaredMethod(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", module);
