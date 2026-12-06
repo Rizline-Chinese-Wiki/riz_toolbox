@@ -7,10 +7,12 @@ internal sealed partial class NativeRuntime
 {
     /// <summary>Only the pinned UnityEvent.Invoke entry owns this native caller-aware
     /// void0 observation capability. It cannot be requested through SDK hook ABIs.</summary>
-    internal VerifiedHookTarget ResolveObservedInstanceVoid0(IntPtr module, IntPtr declaringClass, string name, int rva)
+    internal VerifiedHookTarget ResolveObservedInstanceVoid0(IntPtr module, IntPtr declaringClass, string name, int rva,
+        NativeFirstInstallImageProfile? imageProfile = null)
     {
         VerifyAccess();
-        if (module == IntPtr.Zero || declaringClass == IntPtr.Zero || name != "Invoke" || rva != 0x15642E0)
+        var image = imageProfile ?? NativeFirstInstallImageProfile.Original;
+        if (module == IntPtr.Zero || declaringClass == IntPtr.Zero || name != "Invoke" || rva != image.UnityRva)
             throw new UnsupportedSignatureException("Native void0 observation requires the pinned UnityEvent.Invoke declaration.");
         var actualClass = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityEvent");
         if (declaringClass != actualClass)
