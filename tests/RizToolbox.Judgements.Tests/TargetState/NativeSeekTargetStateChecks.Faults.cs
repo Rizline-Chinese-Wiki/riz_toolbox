@@ -63,6 +63,26 @@ internal static partial class NativeSeekTargetStateChecks
         using (var f = new Fixture(configure: n => n.TargetSetChallenges((2, 1))))
             ReadOnly(f, Capture(f, 0));
     }
+    private static void ConverterVerification()
+    {
+        for (var failureCheck = 1; failureCheck <= 2; ++failureCheck)
+        {
+            using var f = new Fixture();
+            var checks = 0;
+            var failure = new UnsupportedSignatureException("Chart converter no longer matches its source.");
+            f.Native.TargetProfile.OnChartToRealTimeVerify = () =>
+            {
+                if (++checks == failureCheck) throw failure;
+            };
+
+            Check(ReferenceEquals(Expect<UnsupportedSignatureException>(() => Capture(f, 0)), failure)
+                && checks == failureCheck && f.Native.TargetConversions.Count == failureCheck - 1
+                && f.Native.TargetConversions.All(call => call.Method == "ChartTimeToRealTime")
+                && f.Native.JudgeQueueWrites.Count == 0 && f.Native.FieldWrites == 0,
+                "Converter verification did not stop at the expected native call boundary.");
+        }
+    }
+
     private static void Lifetime()
     {
         using (var f = new Fixture())

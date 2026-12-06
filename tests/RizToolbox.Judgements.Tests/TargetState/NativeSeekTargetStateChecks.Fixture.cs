@@ -38,7 +38,8 @@ internal static partial class NativeSeekTargetStateChecks
         internal void Retain(IDisposable owner, Exception error) { _unknown.Add(owner); UnknownOwners.Add((Native, owner, error)); }
         internal void ClearCallbacks()
         {
-            Native.TargetProfile.OnVerify = null; Native.AfterTargetFieldRead = null;
+            Native.TargetProfile.OnVerify = null; Native.TargetProfile.OnChartToRealTimeVerify = null;
+            Native.AfterTargetFieldRead = null;
             Native.AfterNoteViewFieldRead = null; Native.AfterNoteViewObjectClass = null; Native.AfterNoteViewInvocation = null;
             Native.AfterJudgeMetadata = null; Native.AfterJudgeMethodResolution = null; Native.AfterJudgeRoot = null;
             Native.BeforeJudgeQueueStore = null; Native.AfterJudgeQueueStore = null;

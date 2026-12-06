@@ -69,9 +69,9 @@ internal sealed partial class NativeJudgementBackend
                 throw new UnsupportedSignatureException("The target List item has another actual element class.");
             return result;
         }
-        private float TargetConvert(string methodName, double value, ISeekChartNativeProfile profile)
+        private float TargetConvert(string methodName, double value, Action verifyConverter)
         {
-            Native(() => { profile.VerifyCurrent(); return 0; });
+            Native(() => { verifyConverter(); return 0; });
             var method = Native(() => _owner._api.InspectDeclaredMethod(_progressClass, methodName,
                 new[] { "System.Double" }, "System.Single", IntPtr.Zero));
             if (method.GenericMethod || method.InflatedMethod || (method.Flags & 0x10) != 0)
@@ -81,19 +81,19 @@ internal sealed partial class NativeJudgementBackend
                 using var argument = A.Value(value);
                 return _owner._api.InvokeValueWithPublication<float>(method.MethodInfo, Target(_progress), argument);
             });
-            Native(() => { profile.VerifyCurrent(); return 0; });
+            Native(() => { verifyConverter(); return 0; });
             if (!float.IsFinite(converted)) throw new InvalidDataException("The official target converter returned a nonfinite coordinate.");
             return converted;
         }
         private sealed class TargetChartReader : IRetainedSeekChartReader
         {
             private readonly NativeSeekNoteFlagsAccess _source;
-            private readonly ISeekChartNativeProfile _profile;
+            private readonly Action _verifyConverter;
             private readonly IntPtr _keyClass;
             private bool _closed;
-            internal TargetChartReader(NativeSeekNoteFlagsAccess source, ISeekChartNativeProfile profile)
+            internal TargetChartReader(NativeSeekNoteFlagsAccess source, ISeekTargetNativeProfile profile)
             {
-                _source = source; _profile = profile;
+                _source = source; _verifyConverter = profile.VerifyChartToRealTime;
                 _keyClass = source.Native(() => source._owner._api.Class("Assembly-CSharp.dll", "InLevel", "KeyPoint"));
             }
             public void VerifyAccess()
@@ -133,7 +133,7 @@ internal sealed partial class NativeJudgementBackend
                     source.Target(shifts).ToInt64(), count, Array.AsReadOnly(points));
             }
             public float ChartTimeToGameSeconds(double coordinate)
-            { VerifyAccess(); return _source.TargetConvert("ChartTimeToRealTime", coordinate, _profile); }
+            { VerifyAccess(); return _source.TargetConvert("ChartTimeToRealTime", coordinate, _verifyConverter); }
             public void VerifyLocal(SeekChartIdentity expected)
             {
                 _source.VerifyLocal();
