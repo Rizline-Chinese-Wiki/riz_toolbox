@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "installation": {
+    "sourceCommit": "51bd3614e3802f8dc3db674b9f8cf47b8ab1127b",
+    "packageManifestSha256": "5ee4d598e9f4081c4bf82c7566c1d6f9cdd388ce20ff9b8bb9b8c7993ccc6e03",
+    "verifiedInstalledFiles": 21,
+    "adapterSha256": "15f8d3edea3cd439318c3193e8e175ce75eaeccb248c9799b8d10d07d41708bc",
+    "runtimeSha256": "ee2c18490014108375553c68af4e8a4554955e817c25b0d39895fee6d0d6a981",
+    "nativeBuild": "7e260b36eb3ac4ecc4ba57a048ef04670a4a0330"
+  },
+  "live": {
+    "processId": 43280,
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "runId": "f4048a3c2ffe49979716d0f419f80e91",
+    "requestedGameSeconds": 20.0,
+    "receipt": {
+      "success": false,
+      "error": {
+        "code": 28,
+        "message": "An active child has contradictory renderer ownership or available/dirty membership. plan=0x1d5c3471680, planPool=0x1d54a4fb050, poolIndex=0, child=0x1d54a8d47d0, planTargetParent=0x1d5c3451a60, parentPool=0x1d54a4fb050, childDirty=False, childComponent=0x0, childComponentClass=0x0, memberPool=0x1d54a4fb050, memberListKind=available, memberList=0x1d54a3bd960, memberBacking=0x1d54a69e480, memberSlot=39, memberSize=40, memberVersion=42, memberPoolTransform=0x1d5436a2cc0, memberPoolPrefab=0x1d5d4e4cb40, prefabComponentClass=0x0, matchesPooledTransform=True, childTransform=0x1d5436a2c40, childTransformParent=0x1d5436a2cc0, childLocalPositionBits=(00000000,00000000,00000000), childLocalScaleBits=(00000000,00000000,00000000), childLocalRotationBits=(00000000,00000000,00000000,3f800000) childGameObject=0x1d54aac9ca0, siblingTweens=4, registeredTweenManagers=1, playingMatches=0, scheduledMatches=0, readyMatches=0, subsequentChildReturnCalls=1, rendererBorrowObservation=planned-run, returnedBorrowOrdinal=1, tweenCompletionReturnBorrowOrdinal=1, callbackQuiescence=Unknown",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 28
+      },
+      "value": null
+    },
+    "restored": false,
+    "comparedPositions": {},
+    "stages": [
+      {
+        "operation": "Seek.capture",
+        "milliseconds": 1.0431,
+        "allocatedBytes": 25056
+      },
+      {
+        "operation": "Seek.prepare",
+        "milliseconds": 25842.1788,
+        "allocatedBytes": 308334680
+      },
+      {
+        "operation": "Seek.probe",
+        "milliseconds": 0.0186,
+        "allocatedBytes": 1984
+      }
+    ],
+    "normalExit": true
+  }
+}
