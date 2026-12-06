@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "stock": {
+    "schemaVersion": 1,
+    "steamBuildId": 27110683,
+    "binarySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+    "bodies": {
+      "NoteInformation.Appear": {
+        "rva": "0x3fcef0",
+        "sha256": "b092ffb5babadb15cbf0b8fb0d8ab1a98912b3e8f23bcd0a257d194aedd2fbf7",
+        "bytes": 240,
+        "instructions": [
+          {
+            "rva": "0x3fcf43",
+            "mnemonic": "cmp",
+            "operands": "byte ptr [rdx + 0x30], 0"
+          },
+          {
+            "rva": "0x3fcf78",
+            "mnemonic": "call",
+            "operands": "0x3e58d0"
+          },
+          {
+            "rva": "0x3fcf81",
+            "mnemonic": "mov",
+            "operands": "qword ptr [rdi + 0x20], rax"
+          },
+          {
+            "rva": "0x3fcfa8",
+            "mnemonic": "mov",
+            "operands": "byte ptr [rcx + 0x30], 1"
+          }
+        ]
+      },
+      "NoteInformation.Disappear": {
+        "rva": "0x3fcfe0",
+        "sha256": "b7143e53cfba0de3b2f3c4749308172310c208df319f3073ae537ec398d3663c",
+        "bytes": 192,
+        "instructions": [
+          {
+            "rva": "0x3fd020",
+            "mnemonic": "cmp",
+            "operands": "byte ptr [rdx + 0x30], 0"
+          },
+          {
+            "rva": "0x3fd047",
+            "mnemonic": "call",
+            "operands": "0x3e5e50"
+          },
+          {
+            "rva": "0x3fd067",
+            "mnemonic": "mov",
+            "operands": "byte ptr [rdx + 0x30], 0"
+          }
+        ]
+      },
+      "EasyPool.ReturnToPool": {
+        "rva": "0x3e5e50",
+        "sha256": "d0b623aa9e3cc2d3e83502b378976fcb9ac1e729ed3a6f3ebe2af63860224f8f",
+        "bytes": 496,
+        "instructions": [
+          {
+            "rva": "0x3e5e8a",
+            "mnemonic": "cmp",
+            "operands": "byte ptr [rbx + 0x38], 0"
+          },
+          {
+            "rva": "0x3e5fdd",
+            "mnemonic": "mov",
+            "operands": "rcx, qword ptr [rdi + 0x30]"
+          },
+          {
+            "rva": "0x3e5ff0",
+            "mnemonic": "call",
+            "operands": "0x33b0"
+          },
+          {
+            "rva": "0x3e5ff5",
+            "mnemonic": "inc",
+            "operands": "dword ptr [rdi + 0x2c]"
+          }
+        ]
+      },
+      "EasyPoolChild.ReturnToPool": {
+        "rva": "0x3f7e10",
+        "sha256": "6bf3425c88382a49984c24be97946fce488e12cd78bf401fec7a63bf52066d7b",
+        "bytes": 48,
+        "instructions": [
+          {
+            "rva": "0x3f7e2a",
+            "mnemonic": "jmp",
+            "operands": "0x3e5e50"
+          }
+        ]
+      }
+    },
+    "observation": "Disappear clears only the active byte after the pool return. The clean native return appends the child and increments the available count. A later Appear replaces the child reference after a fresh acquisition."
+  },
+  "checks": {
+    "passed": 3,
+    "total": 3
+  },
+  "current": {
+    "schemaVersion": 1,
+    "steamBuildId": 27110683,
+    "installation": {
+      "sourceCommit": "101aae5ef4b4ce84fa0d941bbff61a107607e002",
+      "packageManifestSha256": "4a365bb653303a82c225182626807ac4bc3a1c9d55217610fb89eb60977da055",
+      "verifiedInstalledFiles": 21,
+      "adapterSha256": "49aaf59bdafcefe1567eb67bbd84d924570fd4a0ddb0b93f5ee7bb06c3dc7d84",
+      "runtimeSha256": "ee2c18490014108375553c68af4e8a4554955e817c25b0d39895fee6d0d6a981",
+      "nativeBuild": "7e260b36eb3ac4ecc4ba57a048ef04670a4a0330"
+    },
+    "live": {
+      "processId": 44932,
+      "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "runId": "3d510487588f43b199b9f560da390d27",
+      "requestedGameSeconds": 20.0,
+      "receipt": {
+        "success": false,
+        "error": {
+          "code": 15,
+          "message": "Value transaction failed; all prepared original game/audio state was read back as restored. Seek readback differs from the prepared state. Media seconds expected 19.958, read 19.957981. Progress seconds expected 9.673522178083658, read 9.673522178083658. Chart position expected 24.183805, read 24.183805. Pitch expected 1, read 1. Clip seconds expected 110.387665, read 110.387665. Applied offset expected -0.041999999433755875, read -0.041999999433755875. Source binding matches: True. Authority revision expected 1, read 1. DSP seconds minimum 348.672, read 497.89866666666666. native.seek.hold-epoch: The original stopped iterators were rescheduled only after audio, progress and game-state recovery, with independent original iterator, input and counter readback.; native-seek/audio-time: The original actual audio/progress values and selected pitch were independently read after recovery.; native-seek/progress-time: Independent readback of the complete original progress caches and unchanged applied offset.; native.seek.game-state: The unattempted original game-state preparation still has its independently verified baseline.; native-seek/media-clock: Seek failed before clock publication; the exact original paused policy remains current.",
+          "capabilityId": "riz.gameplay.controls",
+          "targetId": "gameplay.controller/2/Seek",
+          "retryable": false,
+          "knownCode": 15
+        },
+        "value": null
+      },
+      "restored": true,
+      "comparedPositions": {
+        "Media seconds": {
+          "expected": 19.958,
+          "actual": 19.957981
+        },
+        "Progress seconds": {
+          "expected": 9.673522178083658,
+          "actual": 9.673522178083658
+        },
+        "Chart position": {
+          "expected": 24.183805,
+          "actual": 24.183805
+        },
+        "Pitch": {
+          "expected": 1.0,
+          "actual": 1.0
+        },
+        "Clip seconds": {
+          "expected": 110.387665,
+          "actual": 110.387665
+        },
+        "Applied offset": {
+          "expected": -0.041999999433755875,
+          "actual": -0.041999999433755875
+        },
+        "Authority revision": {
+          "expected": 1.0,
+          "actual": 1.0
+        }
+      },
+      "stages": [
+        {
+          "operation": "Seek.capture",
+          "milliseconds": 1.2018,
+          "allocatedBytes": 25056
+        },
+        {
+          "operation": "Seek.commit",
+          "milliseconds": 82983.9555,
+          "allocatedBytes": 16566798656
+        },
+        {
+          "operation": "Seek.prepare",
+          "milliseconds": 290944.1236,
+          "allocatedBytes": 50092452208
+        },
+        {
+          "operation": "Seek.probe",
+          "milliseconds": 0.0174,
+          "allocatedBytes": 1984
+        },
+        {
+          "operation": "Seek.release",
+          "milliseconds": 25.3979,
+          "allocatedBytes": 15600
+        },
+        {
+          "operation": "Seek.restore",
+          "milliseconds": 52386.4686,
+          "allocatedBytes": 11783500760
+        },
+        {
+          "operation": "Seek.restore-readback",
+          "milliseconds": 66473.8236,
+          "allocatedBytes": 11618291608
+        }
+      ],
+      "normalExit": true
+    }
+  },
+  "samples": [
+    {
+      "time": "2026-12-06T13:12:23.4245163+00:00 PID 44932",
+      "stage": "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekNoteTimeParticipant.Prepare(class System.Func`1<class RizToolbox.Adapter.Gameplay.INativeSeekNoteTimeAccess>,class System.Collections.Generic.IReadOnlyList`1<class RizToolbox.Adapter.Gameplay.SeekRuntimeTimeTarget>)"
+    },
+    {
+      "time": "2026-12-06T13:13:24.9872143+00:00 PID 44932",
+      "stage": "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekLineEndpointCommands.Prepare(class System.Func`1<class RizToolbox.Adapter.Gameplay.NativeSeekLineRingSourceCapture>,class RizToolbox.Adapter.Gameplay.ISeekCanvasPositionNativeProfile)"
+    },
+    {
+      "time": "2026-12-06T13:14:22.2671154+00:00 PID 44932",
+      "stage": "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekHoldGeometryProfile.VerifyCurrent()"
+    },
+    {
+      "time": "2026-12-06T13:17:23.9849274+00:00 PID 44932",
+      "stage": "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.GameplayPreparedValueControl.Commit()"
+    },
+    {
+      "time": "2026-12-06T13:19:16.6245193+00:00 PID 44932",
+      "stage": "RizToolbox.Adapter!RizToolbox.Adapter.Gameplay.NativeSeekGameStatePreparation.ConfirmRestored()"
+    }
+  ]
+}
