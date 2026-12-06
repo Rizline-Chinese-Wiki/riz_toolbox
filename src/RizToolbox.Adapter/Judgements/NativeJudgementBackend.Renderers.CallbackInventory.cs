@@ -9,8 +9,9 @@ internal sealed partial class NativeJudgementBackend
     {
         private StockRendererEventInventory ReadStockRendererEventInventory(long owner, string field,
             NativeRuntime.RootHandle eventRoot, IReadOnlyList<StockRendererPersistentCall> expected,
-            NativeTweenSourceMetadata metadata, IntPtr module, StockRendererEventScope scope)
+            NativeTweenSourceMetadata metadata, NativeSeekRendererProfile profile, StockRendererEventScope scope)
         {
+            var module = profile.Module;
             var eventClass = ClassOf(eventRoot);
             if (eventClass != metadata.OnComplete.FieldClass && (eventClass != metadata.OnTween.FieldClass || expected.Count != 0))
                 throw new StockRendererCallbackInventoryMismatch(StockRendererCallbackInventoryReason.StockGraphMismatch);
@@ -33,12 +34,7 @@ internal sealed partial class NativeJudgementBackend
                         if (ClassOf(invokableRoot) != invokable) throw Mismatch();
                         stage = StockRendererListenerStage.DeclaredMethod;
                         var role = expected[index];
-                        var rva = role.Method switch
-                        {
-                            "StartEvents" => 0x38a460, "SetDirty" => 0x3f7d10,
-                            "Play" => 0x3956f0, "ReturnToPool" => 0x3f7ce0,
-                            _ => throw Mismatch()
-                        };
+                        var rva = profile.StockListenerRva(role.Method) ?? throw Mismatch();
                         var receiverClass = ClassOf(Root(role.Target));
                         var method = Native(() => _owner._api.InspectDeclaredMethod(receiverClass,
                             role.Method, Array.Empty<string>(), "System.Void", module));
