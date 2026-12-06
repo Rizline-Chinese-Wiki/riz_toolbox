@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "bodyMappings": [
+    {
+      "name": "NoteJudgeControl.CheckHold",
+      "oldRva": "0x3fd010",
+      "rva": "0x3fd140",
+      "bodyBytes": 128,
+      "bodySha256": "17b01c9d48f76f9d17bd51231b30bfb8035f94b4a4b44d38f3d28f17c575ca03",
+      "nativeEnd": "0x3fd1bf",
+      "declarations": [
+        {
+          "Address": 4182032,
+          "Name": "InLevel.NoteJudgeControl$$CheckHold",
+          "Signature": "System_Collections_IEnumerator InLevel_NoteJudgeControl__CheckHold (InLevel_NoteInformation holdNoteInformation, System_Boolean isPressLeft, const MethodInfo* method);"
+        }
+      ],
+      "references": [],
+      "normalizedInstructionCount": 37,
+      "oldBodySha256": "c63443795a003b7cdf4c448a9d2dc5767894df71aa6897f54611f5566b46555e"
+    },
+    {
+      "name": "HoldIterator.MoveNext",
+      "oldRva": "0x402670",
+      "rva": "0x4027a0",
+      "bodyBytes": 3376,
+      "bodySha256": "93e65ad62c8a38334053af815a9ee075c22a7d761608c04c9f9c15504008646c",
+      "nativeEnd": "0x4034cd",
+      "declarations": [
+        {
+          "Address": 4204144,
+          "Name": "<CheckHold>d__32$$MoveNext",
+          "Signature": "System_Boolean _CheckHold_d__32__MoveNext (const MethodInfo* method);"
+        }
+      ],
+      "references": [],
+      "normalizedInstructionCount": 752,
+      "oldBodySha256": "ec99af25a26804583a58aa67a9811f2cef628c1d8b81e3bef3683a2c6f86ffe1"
+    },
+    {
+      "name": "MonoBehaviour.StartCoroutine",
+      "oldRva": "0x153d380",
+      "rva": "0x153d4b0",
+      "bodyBytes": 272,
+      "bodySha256": "f312a69ac70117e6bcf81b4a7b39b5f04327f1310ff2893f7ed007991826c978",
+      "nativeEnd": "0x153d5b1",
+      "declarations": [
+        {
+          "Address": 22270848,
+          "Name": "UnityEngine.MonoBehaviour$$StartCoroutine",
+          "Signature": "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine (System_Collections_IEnumerator routine, const MethodInfo* method);"
+        },
+        {
+          "Address": 22270848,
+          "Name": "UnityEngine.MonoBehaviour$$StartCoroutine_Auto",
+          "Signature": "UnityEngine_Coroutine UnityEngine_MonoBehaviour__StartCoroutine_Auto (System_Collections_IEnumerator routine, const MethodInfo* method);"
+        }
+      ],
+      "references": [],
+      "normalizedInstructionCount": 78,
+      "oldBodySha256": "e24c0c93ed499166a8e93f9b8cd76b70eb1f7a3f1ad5d9c7f738ba93a3c19be4"
+    },
+    {
+      "name": "MonoBehaviour.StopAllCoroutines",
+      "oldRva": "0x153d6c0",
+      "rva": "0x153d7f0",
+      "bodyBytes": 64,
+      "bodySha256": "1a7b670785daa053fb874ce9e25e4e4ae3adafb1f1dea0c689df00f4e8d71540",
+      "nativeEnd": "0x153d823",
+      "declarations": [
+        {
+          "Address": 22271680,
+          "Name": "UnityEngine.MonoBehaviour$$StopAllCoroutines",
+          "Signature": "System_Void UnityEngine_MonoBehaviour__StopAllCoroutines (const MethodInfo* method);"
+        }
+      ],
+      "references": [],
+      "normalizedInstructionCount": 26,
+      "oldBodySha256": "b0b86a61bd1dee1bbdbc9d4b5c0db5ea006788d9656d7fc7c97c72590b04e928"
+    }
+  ],
+  "metadata": {
+    "verifiedDeclaredFields": 8,
+    "verifiedDeclaredMethods": 4,
+    "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+    "gameMethodsExecuted": false,
+    "fields": [
+      {
+        "name": "<>1__state",
+        "type": "System.Int32",
+        "offset": "0x10",
+        "flags": 1
+      },
+      {
+        "name": "<>2__current",
+        "type": "System.Object",
+        "offset": "0x18",
+        "flags": 1
+      },
+      {
+        "name": "<>4__this",
+        "type": "InLevel.NoteJudgeControl",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "name": "holdNoteInformation",
+        "type": "InLevel.NoteInformation",
+        "offset": "0x28",
+        "flags": 6
+      },
+      {
+        "name": "isPressLeft",
+        "type": "System.Boolean",
+        "offset": "0x30",
+        "flags": 6
+      },
+      {
+        "name": "<isNormalPerfect>5__2",
+        "type": "System.Boolean",
+        "offset": "0x31",
+        "flags": 1
+      },
+      {
+        "name": "<startTime>5__3",
+        "type": "System.Single",
+        "offset": "0x34",
+        "flags": 1
+      },
+      {
+        "name": "<nextParticleTime>5__4",
+        "type": "System.Single",
+        "offset": "0x38",
+        "flags": 1
+      }
+    ],
+    "methods": [
+      {
+        "name": "CheckHold",
+        "entry": "0x3fd140",
+        "flags": 129,
+        "parameters": [
+          "InLevel.NoteInformation",
+          "System.Boolean"
+        ],
+        "returns": "System.Collections.IEnumerator"
+      },
+      {
+        "name": "MoveNext",
+        "entry": "0x4027a0",
+        "flags": 481,
+        "parameters": [],
+        "returns": "System.Boolean"
+      },
+      {
+        "name": "StartCoroutine",
+        "entry": "0x153d4b0",
+        "flags": 134,
+        "parameters": [
+          "System.Collections.IEnumerator"
+        ],
+        "returns": "UnityEngine.Coroutine"
+      },
+      {
+        "name": "StopAllCoroutines",
+        "entry": "0x153d7f0",
+        "flags": 134,
+        "parameters": [],
+        "returns": "System.Void"
+      }
+    ]
+  },
+  "offlineChecks": {
+    "passed": 10,
+    "total": 10
+  },
+  "installation": {
+    "sourceCommit": "18da418af1889857ef4d9db2a39209489bfec727",
+    "packageManifestSha256": "4dacf890d0829d0dd17c2c2bb7c63b004a60e2ff92c20245c2e0ea30a059e158",
+    "runtimeSha256": "d76fcef1468bb4311f573d98617002cf81dfbe21e70b0e72a140bf47d7d77906",
+    "adapterSha256": "3b88755e9e0346a2f057ed1ab6af2ec5d54a90685d12cee7978766c1e2456fca",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 5148,
+    "runId": "50e8a08bcaaf4420bdd11658776d5e51",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "firstHostTickSequence": 1,
+    "receipt": {
+      "success": false,
+      "error": {
+        "code": 28,
+        "message": "The actual line end Transform is absent.",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 28
+      },
+      "value": null
+    },
+    "performance": [
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.prepare",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 155133.5673,
+        "P95Milliseconds": 155133.5673,
+        "P99Milliseconds": 155133.5673,
+        "MaximumMilliseconds": 155133.5673,
+        "TotalAllocatedBytes": 35667442760,
+        "MaximumAllocatedBytes": 35667442760,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "host",
+        "Operation": "update-arrival-interval",
+        "TotalSamples": 8815,
+        "WindowSamples": 2048,
+        "P50Milliseconds": 0.7742,
+        "P95Milliseconds": 3.2767,
+        "P99Milliseconds": 5.1911,
+        "MaximumMilliseconds": 5684.3303,
+        "TotalAllocatedBytes": 0,
+        "MaximumAllocatedBytes": 0,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      }
+    ],
+    "mainThreadSamples": {
+      "seek-stack-1.log": {
+        "timestamp": "2026-12-06T05:56:58.4841866+00:00 PID 5148",
+        "sampledFrame": "GameplayClockCodeProfile.VerifyHookBody"
+      },
+      "seek-stack-2.log": {
+        "timestamp": "2026-12-06T05:57:05.7447480+00:00 PID 5148",
+        "sampledFrame": "NativeSeekLineRingSourceProfile.VerifyCurrent"
+      },
+      "seek-stack-3.log": {
+        "timestamp": "2026-12-06T05:57:12.8396517+00:00 PID 5148",
+        "sampledFrame": "PlaybackMembership.VerifyRendererUnityInvoke"
+      },
+      "seek-stack-late.log": {
+        "timestamp": "2026-12-06T05:58:21.4146805+00:00 PID 5148",
+        "sampledFrame": "LineRingReader.ReadSnapshot"
+      },
+      "seek-stack-late-2.log": {
+        "timestamp": "2026-12-06T05:59:04.5500802+00:00 PID 5148",
+        "sampledFrame": "NativeSeekLineEndpointCommands.ReadGraphOnce"
+      }
+    },
+    "normalExit": true
+  }
+}

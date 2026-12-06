@@ -214,3 +214,9 @@ Steam 隔离副本通过首帧、官方《Pastel Lines》EASY 开局和同局暂
 新版使用 10 段线与判定环正文、32 个实际字段以及新版 SetPositions 和 ActiveNotes。相同的运行时签名检查贯穿 SetPositions 准备与调用，实际元数据确认新版两参入口、数组秩和 Vector3 元素宽度。定向 SetPositions 9/9，线与判定环 3/3。
 
 隔离副本通过首帧、官方《Pastel Lines》EASY 开局和暂停。20 游戏秒 Seek 经过这些配置和目标计划，停在 Hold 的 CheckHold 入口校验。没有进入提交，进程正常退出。该次准备耗时 37.29 秒，探针计入约 4.85 GB 累计托管分配。 [正文、元数据、回执及计时](seek-line-visibility.json)
+
+## Hold 协程准备
+
+新版固定了 CheckHold 的完整正文、原版 MoveNext 及 StartCoroutine 的还原校验，并对齐 FirstInstall 的 StopAllCoroutines。实际 IL2CPP 确认四个方法声明及八个迭代器字段，10 项受控 Hold epoch 用例通过。
+
+同曲的 20 游戏秒请求经过 Hold 协程准备，后续停在 Hold 几何取得线段末端 Transform 时。五次主线程采样依次覆盖时钟、渲染、谱面图和端点验证。准备耗时 155.13 秒，累计托管分配约 35.67 GB。没有进入 Seek 提交，隔离进程正常退出。 [协程映像、同局回执和采样](seek-hold-epoch.json)
