@@ -63,14 +63,16 @@ internal static class SeekRendererTweenQueues
     }
 
     internal static InvalidDataException AddEvidence(InvalidDataException original, SeekRendererOwnershipConflict conflict,
-        INativeSeekRendererTweenObservation observer)
+        INativeSeekRendererTweenObservation observer, SeekRendererTweenQueueEvidence? captured = null,
+        Exception? capturedFailure = null)
     {
         SeekRendererTweenQueueEvidence? evidence = null;
         Exception? observationFailure = null;
         string detail;
         try
         {
-            evidence = observer.ObserveTweenQueues(conflict);
+            if (capturedFailure is not null) throw capturedFailure;
+            evidence = captured ?? observer.ObserveTweenQueues(conflict);
             detail = $"childGameObject=0x{evidence.GameObject:x}, siblingTweens={evidence.Siblings.Count}, registeredTweenManagers={evidence.RegisteredManagers.Count}, "
                 + $"playingMatches={evidence.Occurrences.Count(row => row.Kind == SeekRendererTweenQueueKind.Playing)}, "
                 + $"scheduledMatches={evidence.Occurrences.Count(row => row.Kind == SeekRendererTweenQueueKind.Scheduled)}, "

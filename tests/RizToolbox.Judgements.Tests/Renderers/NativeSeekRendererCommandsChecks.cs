@@ -21,6 +21,7 @@ internal static partial class NativeSeekRendererCommandsChecks
         ("Renderer commands preserve shared plans and reject contradictory child or list aliases", Aliases),
         ("Renderer commands report exact contradictory active child and pool List membership before dispatch", ActiveOwnershipRefusal),
         ("Renderer refusal distinguishes registered TweenManager queue matches from callback quiescence", SiblingTweenQueues),
+        ("Renderer clears a proved returned plan once and restores its exact original active flag", RetireReturnedPlan),
         ("Renderer commands read complete large arrays tails nulls duplicates and signed versions", FullArrays),
         ("Renderer commands reject exact metadata and malformed complete command coverage", Rejections),
         ("Renderer commands retain native before after and internal-partial failures without retry", NativeFailures),
