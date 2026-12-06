@@ -37,6 +37,7 @@ internal sealed class NativeSeekCanvasPositionNativeProfile : ISeekCanvasPositio
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly IntPtr _module;
     private readonly string _path;
+    private readonly IReadOnlyDictionary<int, Body> _bodies;
     private readonly NativeMetadataClass _transform;
     private readonly NativeMetadataMethod _getter, _setter, _parent;
     private int _checking, _faulted;
@@ -59,8 +60,15 @@ internal sealed class NativeSeekCanvasPositionNativeProfile : ISeekCanvasPositio
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The Canvas position image differs from its pinned evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _bodies = fingerprint switch
+            {
+                Fingerprint => OriginalBodyProfile,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedBodyProfile,
+                _ => throw new UnsupportedSignatureException("The Canvas position image differs from its pinned evidence.")
+            };
+        }
         _transform = _api.InspectLineEndpointTransformClass(
             _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Transform"), () => { });
         if (_transform.TypeName != "UnityEngine.Transform")
@@ -68,14 +76,14 @@ internal sealed class NativeSeekCanvasPositionNativeProfile : ISeekCanvasPositio
         _getter = Bind("get_localPosition", 0x1561640);
         _setter = Bind("set_localPosition", 0x1561cd0);
         _parent = _api.InspectLineEndpointParentMethod(TransformClass, _module, () => { });
-        if (_parent.Entry?.Rva != 0x1560d80)
+        if (_parent.Entry?.Rva != _bodies[0x1560d80].Rva)
             throw new UnsupportedSignatureException("The exact SetParent(Transform, Boolean) entry differs from pinned evidence.");
         VerifyCurrent();
     }
     private NativeMetadataMethod Bind(string name, int rva)
     {
         var method = _api.InspectLineEndpointPositionMethod(TransformClass, name, _module, () => { });
-        if (method.Entry?.Rva != rva || !Bodies.Any(body => body.Rva == rva))
+        if (!_bodies.TryGetValue(rva, out var expected) || method.Entry?.Rva != expected.Rva)
             throw new UnsupportedSignatureException("The Canvas position method entry differs from its complete wrapper evidence: " + name);
         return method;
     }
@@ -116,7 +124,7 @@ internal sealed class NativeSeekCanvasPositionNativeProfile : ISeekCanvasPositio
                     || current.GenericMethod != expected.GenericMethod || current.InflatedMethod != expected.InflatedMethod)
                     throw new UnsupportedSignatureException("The exact Canvas position MethodInfo changed: " + expected.Name);
             }
-            foreach (var body in Bodies)
+            foreach (var body in _bodies.Values)
             {
                 var address = IntPtr.Add(_module, body.Rva);
                 Guard(); HookTargetValidation.VerifyExecutable(address, _module); Guard();
@@ -145,6 +153,13 @@ internal sealed class NativeSeekCanvasPositionNativeProfile : ISeekCanvasPositio
         new("Transform.set_localPosition", 0x1561cd0, 80, "2c7935a8b473251506fc074d13e9b7a0de7a5bc73ea4dc9d6e58fa12038ec09b"),
         new("Transform.SetParent(Transform,Boolean)", 0x1560d80, 96, "bfcbdf4f759720fdc20bd1b1cbe40683ac00a170e56f3484b5a4ed1c63e9d28c"),
     });
+    private static readonly IReadOnlyDictionary<int, Body> OriginalBodyProfile = Bodies.ToDictionary(body => body.Rva);
+    private static readonly IReadOnlyDictionary<int, Body> UpdatedBodyProfile = Bodies.ToDictionary(body => body.Rva, body =>
+    {
+        var updated = NativeSeekHoldGeometryProfile.UpdatedBodyFor(body.Rva);
+        return new Body(updated.Name, updated.Rva, updated.Length, updated.Sha256);
+    });
+
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }

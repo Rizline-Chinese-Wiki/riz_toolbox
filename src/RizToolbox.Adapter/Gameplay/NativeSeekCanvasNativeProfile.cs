@@ -29,6 +29,7 @@ internal sealed class NativeSeekCanvasNativeProfile : ISeekCanvasNativeProfile
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly IntPtr _module;
     private readonly string _path;
+    private readonly IReadOnlyDictionary<int, Body> _bodies;
     private readonly List<NativeMetadataClass> _classes = new();
     private readonly List<NativeExactReadField> _fields = new();
     private readonly List<NativeMetadataMethod> _methods = new();
@@ -61,8 +62,15 @@ internal sealed class NativeSeekCanvasNativeProfile : ISeekCanvasNativeProfile
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The Canvas source image differs from its pinned evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _bodies = fingerprint switch
+            {
+                Fingerprint => OriginalBodyProfile,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedBodyProfile,
+                _ => throw new UnsupportedSignatureException("The Canvas source image differs from its pinned evidence.")
+            };
+        }
 
         _chart.VerifyCurrent();
         RequireClass(ChartClass, "InLevel.Chart"); RequireClass(ProgressClass, "InLevel.ProgressControl");
@@ -150,9 +158,9 @@ internal sealed class NativeSeekCanvasNativeProfile : ISeekCanvasNativeProfile
         => Save(_api.InspectDeclaredStaticMethod(cls, name, parameters, returns, _module), rva, true);
     private IntPtr Save(NativeMetadataMethod method, int rva, bool isStatic)
     {
-        if (method.Entry?.Rva != rva || method.GenericMethod || method.InflatedMethod
-            || ((method.Flags & 0x10u) != 0) != isStatic || (method.Flags & 0x400u) != 0
-            || !Bodies.Any(body => body.Rva == rva))
+        if (!_bodies.TryGetValue(rva, out var expected) || method.Entry?.Rva != expected.Rva
+            || method.GenericMethod || method.InflatedMethod
+            || ((method.Flags & 0x10u) != 0) != isStatic || (method.Flags & 0x400u) != 0)
             throw new UnsupportedSignatureException("Canvas source method metadata/entry differs: " + method.Name);
         _methods.Add(method); return method.MethodInfo;
     }
@@ -188,7 +196,7 @@ internal sealed class NativeSeekCanvasNativeProfile : ISeekCanvasNativeProfile
                     || current.ImplementationFlags != expected.ImplementationFlags || current.GenericMethod || current.InflatedMethod)
                     throw new UnsupportedSignatureException("Canvas source MethodInfo changed: " + expected.Name);
             }
-            foreach (var body in Bodies)
+            foreach (var body in _bodies.Values)
             {
                 var address = IntPtr.Add(_module, body.Rva);
                 HookTargetValidation.VerifyExecutable(address, _module);
@@ -238,6 +246,15 @@ internal sealed class NativeSeekCanvasNativeProfile : ISeekCanvasNativeProfile
         new("GetEase.GetEaseWithProgress", 0x3e76c0, 416, "975d0e2668b981ecdec69c3e6f875e339b1b6f4d3b1483b176dc7e1a7cd51aa5"),
         new("Vector3..cctor", 0x1548ac0, 320, "94c90dcefdd5c55b567682f14da7e6481d912a1388064f209e31272c7729e66e"),
     });
+    // The seven sources are the same declarations already used by Hold geometry.
+    // All five constant operands still reference the same data RVAs.
+    private static readonly IReadOnlyDictionary<int, Body> OriginalBodyProfile = Bodies.ToDictionary(body => body.Rva);
+    private static readonly IReadOnlyDictionary<int, Body> UpdatedBodyProfile = Bodies.ToDictionary(body => body.Rva, body =>
+    {
+        var updated = NativeSeekHoldGeometryProfile.UpdatedBodyFor(body.Rva);
+        return new Body(updated.Name, updated.Rva, updated.Length, updated.Sha256);
+    });
+
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }
