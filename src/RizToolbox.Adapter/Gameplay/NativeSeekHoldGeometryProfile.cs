@@ -59,6 +59,7 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
     private readonly IntPtr _module;
     private readonly string _path;
     private readonly IntPtr _vectorClass;
+    private readonly IReadOnlyDictionary<int, Body> _bodies;
     private readonly List<NativeMetadataClass> _classes = new();
     private readonly List<NativeExactReadField> _fields = new();
     private readonly List<NativeMetadataMethod> _methods = new();
@@ -112,8 +113,15 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The Hold geometry source image differs from its pinned evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _bodies = fingerprint switch
+            {
+                Fingerprint => OriginalBodyProfile,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedBodyProfile,
+                _ => throw new UnsupportedSignatureException("The Hold geometry source image differs from its pinned evidence.")
+            };
+        }
 
         _hold.VerifyCurrent();
         UIClass = Class("UIControl"); CanvasClass = Class("CanvasControl"); CameraClass = Class("CameraControl");
@@ -247,9 +255,8 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
         => Save(_api.InspectDeclaredStaticMethod(cls, name, parameters, returns, _module), rva, true);
     private IntPtr Save(NativeMetadataMethod method, int rva, bool isStatic)
     {
-        if (method.Entry?.Rva != rva || method.GenericMethod || method.InflatedMethod
-            || ((method.Flags & 0x10u) != 0) != isStatic || (method.Flags & 0x400u) != 0
-            || !Bodies.Any(body => body.Rva == rva))
+        if (!_bodies.TryGetValue(rva, out var body) || method.Entry?.Rva != body.Rva || method.GenericMethod || method.InflatedMethod
+            || ((method.Flags & 0x10u) != 0) != isStatic || (method.Flags & 0x400u) != 0)
             throw new UnsupportedSignatureException("Hold geometry method metadata/entry differs: " + method.Name);
         _methods.Add(method); return method.MethodInfo;
     }
@@ -283,7 +290,7 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
                     throw new UnsupportedSignatureException("Hold geometry MethodInfo changed: " + expected.Name);
             }
             RequireBasis("upVector", new(0, 1, 0)); RequireBasis("rightVector", new(1, 0, 0)); RequireBasis("forwardVector", new(0, 0, 1));
-            foreach (var body in Bodies)
+            foreach (var body in _bodies.Values)
             {
                 var address = IntPtr.Add(_module, body.Rva);
                 HookTargetValidation.VerifyExecutable(address, _module);
@@ -363,6 +370,42 @@ internal sealed class NativeSeekHoldGeometryProfile : ISeekHoldGeometryProfile
     internal static IReadOnlyList<Body> Bodies { get; } = Array.AsReadOnly(NewBodies.Concat(
         ReusedWrapperNames.Select(name => NativeSeekRendererProfile.Bodies.Single(body => body.Name == name))
             .Select(body => new Body(body.Name, body.Rva, body.Length, body.Sha256))).ToArray());
+
+    private static readonly Body[] UpdatedBodies =
+    {
+        new("CanvasControl.GetInformations", 0x3e3750, 1152, "cdbd518dd576eccdba1a0776574462f4189f9c47627cbc1cfc527337c1ad7dfe"),
+        new("CanvasControl.SetPosition", 0x3e3bd0, 400, "00e6a5a5687111e65212c69a9cd62ad984fda357c671e4a6fe6183143eab9969"),
+        new("CanvasControl.Start", 0x3e3d60, 192, "a66810392b1d0aa4bad25a9279b3537c27e8c46bd9b8ddc051617c37f904b13b"),
+        new("CanvasControl.Update", 0x3e3e20, 480, "7a8f1bda21b797b82f59ddf8d19ff1993b3ed140bdc019de913a4d3799fed38b"),
+        new("LineControl.SetDynamicLines", 0x3ed070, 1520, "edced0fbf589c7cb8c7b56cded6a8f4f9bfade95721d0e697dad307be35f2a10"),
+        new("LineControl.SetRing", 0x3ee6e0, 3968, "edbfdde76ad15f1e304044c856c2eacc391f4fc31abd153b1ce683b354fd0bb4"),
+        new("LineControl.Start", 0x3ef660, 64, "25b91edaecd8db6073e8016f6a944a73ed7f82e7970cb7dd8922fc56c3630653"),
+        new("LineControl.Update", 0x3ef6a0, 176, "26999912cb9983ada7883cd270cf1e8255b3e6aadc76de6f98f8d40adf5f0042"),
+        new("NoteControl.SetNotes", 0x3fc750, 1808, "7388370784a49ced22cf0c5f0e37589728312e554a4c12299c325073a1618cdd"),
+        new("NoteControl.Update", 0x3fce90, 96, "1e7220ca6ff22bc366a605e9b576de306e6ec661781ec710211c85cb3b383f8e"),
+        new("ProgressControl.ChartTimeRageToRealTime", 0x4000c0, 1136, "3c5541d460411c3c8eecd609b7e8bfd013b2a84defd76e186317b3b70e3922a4"),
+        new("GetEase.GetEaseWithProgress", 0x3e77f0, 416, "28945832bcf128e7f9bcdf1f58ba82be171535132f615ab19c7c23cd9c624733"),
+        new("Extensions.With(Vector3)", 0x38ab80, 160, "5a7ba7b367e0eea0243ab9d1761b67d72797f1433a45b2465be092a2fecc3e6a"),
+        new("Vector3..cctor", 0x1548bf0, 320, "cec0095d4e67173395aee0aae894f3e0093d1f21901e78a1b3f9fa905d7b03fb"),
+        new("Transform.get_position", 0x1561aa0, 80, "a9b2221b0e196fc2456b7f581dcce90925192fc060f3561ed8281e133c0c4c6f"),
+        new("Transform.set_position", 0x15620a0, 80, "5b7209f9c1ca35a61a50d77900744347f4f7b4ce758fb2c177db05a2090153d9"),
+        new("Transform.TransformPoint(Vector3)", 0x1561070, 96, "ba7ea785c82fc5a5f421f4ae4c47084d5960f353b70e3a821901dec1d02b9aaa"),
+        new("Transform.InverseTransformPoint(Vector3)", 0x15606c0, 96, "d231fab3c5858d015faaf55801ca514437e16487e8e1e8f0b72d51d4b169dbd2"),
+        new("Component.get_transform", 0x1536570, 64, "c302197a7f52ee831171edd417c538d11be4dace0b4bc9e1c48974a7fa3a305d"),
+        new("Transform.SetParent(Transform)", 0x1560e60, 80, "0fcd4331e5c1b16f569cde194047825f772fb1c2e34cdcdf33aca7be1bf89aa0"),
+        new("Transform.SetParent(Transform,Boolean)", 0x1560eb0, 96, "cfcb1ebd56a549417f8aceafae093279ab6dc297c592f61767814b8acedc178b"),
+        new("Transform.set_localPosition", 0x1561e00, 80, "4c533671ba6a14e3b81b7302e3355d321a7e60dc7bedfdf01e720903d50ffc66"),
+        new("Transform.set_localRotation", 0x1561ea0, 80, "3bcdf5e676154b37ca3160d396daa14ae35a528c96437d72fd9b064e5ce8b75d"),
+        new("Transform.set_localScale", 0x1561f40, 80, "5f5662cea3687371121d8c855d0c95b01ef9c2df34534bf85297fb4b8a1d1df8"),
+        new("Transform.get_parent", 0x15605a0, 64, "09e49aaeb95b191f10de03d5017dc885e3d2982e652f02e73a55f7272837ea25"),
+        new("Transform.get_localPosition", 0x1561770, 80, "7ec53d0e01d3b2c7c367ded04eb0cb12578391971e8c14d282532fbd307598a8"),
+        new("Transform.get_localRotation", 0x1561810, 80, "8714ec0c0b8b317d0a4bee964618ecc953452df21d878417965a304f878b52ba"),
+        new("Transform.get_localScale", 0x15618b0, 80, "c9620180c260fda0ed552e3811dadef5a0c0c39342d228cc9facfa3cdbea1c91"),
+    };
+    private static readonly IReadOnlyDictionary<int, Body> OriginalBodyProfile = Bodies.ToDictionary(body => body.Rva);
+    // Each original declaration selects the matching body verified for the updated image.
+    private static readonly IReadOnlyDictionary<int, Body> UpdatedBodyProfile = Bodies.ToDictionary(body => body.Rva,
+        body => UpdatedBodies.Single(updated => updated.Name == body.Name));
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }
