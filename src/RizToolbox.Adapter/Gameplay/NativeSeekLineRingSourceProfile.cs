@@ -59,6 +59,7 @@ internal sealed class NativeSeekLineRingSourceProfile : ISeekLineRingSourceProfi
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly IntPtr _module, _canvasClass;
     private readonly string _path;
+    private readonly IReadOnlyDictionary<int, Body> _bodies;
     private readonly List<NativeMetadataClass> _classes = new();
     private readonly List<NativeExactReadField> _fields = new();
     private readonly List<NativeMetadataMethod> _methods = new();
@@ -96,8 +97,15 @@ internal sealed class NativeSeekLineRingSourceProfile : ISeekLineRingSourceProfi
         _path = path.ToString();
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The line/ring source image differs from its pinned evidence.");
+        {
+            var fingerprint = Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant();
+            _bodies = fingerprint switch
+            {
+                Fingerprint => OriginalBodyProfile,
+                NativeFirstInstallImageProfile.Steam27110683 => UpdatedBodyProfile,
+                _ => throw new UnsupportedSignatureException("The line/ring source image differs from its pinned evidence.")
+            };
+        }
 
         _canvas.VerifyCurrent();
         ChartClass = Class("Chart"); ProgressClass = Class("ProgressControl");
@@ -180,10 +188,10 @@ internal sealed class NativeSeekLineRingSourceProfile : ISeekLineRingSourceProfi
     private IntPtr Bind(IntPtr cls, string name, string returns, int rva)
     {
         var method = InspectMethod(cls, name, returns);
-        if (method.MethodInfo == IntPtr.Zero || method.DeclaringClass.Class != cls || method.Name != name
-            || method.ReturnType != returns || method.ParameterTypes.Count != 0 || method.Entry?.Rva != rva
-            || method.GenericMethod || method.InflatedMethod || (method.Flags & (0x10u | 0x400u)) != 0
-            || !Bodies.Any(body => body.Rva == rva))
+        if (!_bodies.TryGetValue(rva, out var expected) || method.MethodInfo == IntPtr.Zero
+            || method.DeclaringClass.Class != cls || method.Name != name || method.ReturnType != returns
+            || method.ParameterTypes.Count != 0 || method.Entry?.Rva != expected.Rva
+            || method.GenericMethod || method.InflatedMethod || (method.Flags & (0x10u | 0x400u)) != 0)
             throw new UnsupportedSignatureException("Line/ring source method metadata/entry differs: " + name);
         _methods.Add(method); return method.MethodInfo;
     }
@@ -243,7 +251,7 @@ internal sealed class NativeSeekLineRingSourceProfile : ISeekLineRingSourceProfi
                     || current.GenericMethod != expected.GenericMethod || current.InflatedMethod != expected.InflatedMethod)
                     throw new UnsupportedSignatureException("The exact line/ring source MethodInfo changed: " + expected.Name);
             }
-            foreach (var body in Bodies)
+            foreach (var body in _bodies.Values)
             {
                 var address = IntPtr.Add(_module, body.Rva);
                 ObserveAction(() => HookTargetValidation.VerifyExecutable(address, _module));
@@ -289,6 +297,13 @@ internal sealed class NativeSeekLineRingSourceProfile : ISeekLineRingSourceProfi
         new("Transform.get_localRotation", 0x15616e0, 80, "137baac237d0a1753ef7fb200f02cf00b19dfe2984c05029ab36f51d40614605"),
         new("Transform.get_localScale", 0x1561780, 80, "67f3737384dcb03edc6dd36f10e77ac7fd9130187c694af8e73c1b46f45389cb"),
     });
+    private static readonly IReadOnlyDictionary<int, Body> OriginalBodyProfile = Bodies.ToDictionary(body => body.Rva);
+    private static readonly IReadOnlyDictionary<int, Body> UpdatedBodyProfile = Bodies.ToDictionary(body => body.Rva, body =>
+    {
+        var updated = NativeSeekHoldGeometryProfile.UpdatedBodyFor(body.Rva);
+        return new Body(updated.Name, updated.Rva, updated.Length, updated.Sha256);
+    });
+
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int size);
 }

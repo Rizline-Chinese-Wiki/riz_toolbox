@@ -65,10 +65,11 @@ internal sealed partial class NativeSeekGameStatePreparation
             Api = api; Clock = clock; Start = start; Move = move;
             Target = new NativeSeekTargetNativeProfile(api, clock); Hold = new NativeSeekHoldNativeProfile(api, Target);
             Geometry = new NativeSeekHoldGeometryProfile(api, Hold);
-            Renderer = new NativeSeekRendererProfile(api, clock, start); Canvas = new NativeSeekCanvasNativeProfile(api, clock);
+            var renderer = new NativeSeekRendererProfile(api, clock, start);
+            Renderer = renderer; Canvas = new NativeSeekCanvasNativeProfile(api, clock);
             Position = new NativeSeekCanvasPositionNativeProfile(api);
             Lines = new NativeSeekLineRingSourceProfile(api, Canvas); LineRenderer = new NativeSeekLineSetPositionsNativeProfile(api, Lines.LineClass);
-            Visibility = new NativeSeekNoteVisibilityProfile(api, Renderer, Geometry);
+            Visibility = new NativeSeekNoteVisibilityProfile(api, renderer, Geometry);
         }
 
         internal Profiles(NativeRuntime api, ISeekChartNativeProfile clock, ExactHookBroker.Binding start, ExactHookBroker.Binding move,

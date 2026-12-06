@@ -8,7 +8,8 @@ namespace RizToolbox.Runtime;
 // Dispatch still goes through il2cpp_runtime_invoke so an IL2CPP exception is
 // returned through its exception out pointer rather than crossing a CLR P/Invoke.
 internal sealed record NativeLineSetPositionsSignature(NativeMetadataMethod Method,
-    IntPtr LineClass, IntPtr ArrayClass, IntPtr VectorClass, IntPtr CountClass, IntPtr Module);
+    IntPtr LineClass, IntPtr ArrayClass, IntPtr VectorClass, IntPtr CountClass, IntPtr Module,
+    NativeFirstInstallImageProfile Image);
 
 internal sealed partial class NativeRuntime
 {
@@ -19,9 +20,10 @@ internal sealed partial class NativeRuntime
     /// declaration and validate its canonical element/array/scalar ABI and
     /// MethodInfo2022 entry. Every native metadata export is caller-guarded.</summary>
     internal NativeLineSetPositionsSignature InspectLineSetPositionsSignature(
-        IntPtr lineClass, IntPtr module, Action guard)
+        IntPtr lineClass, IntPtr module, Action guard, NativeFirstInstallImageProfile? image = null)
     {
         VerifyAccess(); ArgumentNullException.ThrowIfNull(guard);
+        image ??= NativeFirstInstallImageProfile.Original;
         if (module == IntPtr.Zero) throw new UnsupportedSignatureException("The exact SetPositions module is absent.");
         T O<T>(Func<T> read) => LineRingObserve(guard, read);
         T M<T>(IntPtr method, Func<T> read) => O(() =>
@@ -101,14 +103,16 @@ internal sealed partial class NativeRuntime
             throw new UnsupportedSignatureException("SetPositions implementation flags changed.");
         guard(); HookTargetValidation.VerifyExecutable(record.MethodPointer, module); guard();
         var rva = record.MethodPointer.ToInt64() - module.ToInt64();
-        if (rva != ExactLineSetPositionsRva)
+        var expectedRva = image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683
+            ? 0x3fb290 : ExactLineSetPositionsRva;
+        if (rva != expectedRva)
             throw new UnsupportedSignatureException("SetPositions is not the frozen two-argument entry.");
         var entry = new NativeMetadataEntry(record.MethodPointer, rva, record.Slot);
         var method = new NativeMetadataMethod(found, new(lineClass, "InLevel.LineInformation"),
             "SetPositions", "System.Void", Array.AsReadOnly(new[] { "UnityEngine.Vector3[]", "System.Int32" }),
             flags, implementation, generic, inflated, entry,
             "Exact current MethodInfo2022 and canonical Vector3[]/Int32 ABI; body pin belongs to the profile.");
-        guard(); return new(method, lineClass, arrayClass, vector, integer, module);
+        guard(); return new(method, lineClass, arrayClass, vector, integer, module, image);
     }
 
     /// <summary>Invoke the exact pinned method through il2cpp_runtime_invoke with
@@ -162,7 +166,7 @@ internal sealed partial class NativeRuntime
                 });
                 var linePin = Pin(line); var arrayPin = Pin(array);
                 G(); verifySource(); G();
-                var current = InspectLineSetPositionsSignature(expected.LineClass, expected.Module, G);
+                var current = InspectLineSetPositionsSignature(expected.LineClass, expected.Module, G, expected.Image);
                 if (!SameLineSetPositionsSignature(expected, current))
                     throw new UnsupportedSignatureException("The exact SetPositions signature/MethodInfo changed.");
                 if (O(() => linePin.Target) != line || O(() => arrayPin.Target) != array
@@ -240,7 +244,7 @@ internal sealed partial class NativeRuntime
         var a = left.Method; var b = right.Method;
         return left.LineClass == right.LineClass && left.ArrayClass == right.ArrayClass
             && left.VectorClass == right.VectorClass && left.CountClass == right.CountClass
-            && left.Module == right.Module && a.MethodInfo == b.MethodInfo
+            && left.Module == right.Module && left.Image == right.Image && a.MethodInfo == b.MethodInfo
             && a.DeclaringClass == b.DeclaringClass && a.Name == b.Name && a.ReturnType == b.ReturnType
             && a.ParameterTypes.SequenceEqual(b.ParameterTypes) && a.Flags == b.Flags
             && a.ImplementationFlags == b.ImplementationFlags && a.GenericMethod == b.GenericMethod
