@@ -59,6 +59,16 @@ internal sealed class NativeSeekRendererProfile : ISeekRendererNativeProfile
     internal IntPtr ChildReturnMethod { get; }
     internal IntPtr PoolBorrowMethod { get; }
     internal IntPtr Module => _module;
+
+    internal int? StockListenerRva(string method) => method switch
+    {
+        "StartEvents" => 0x38a460,
+        "SetDirty" => _bodies.Values.Single(body => body.Name == "EasyPoolChild.SetDirty").Rva,
+        "Play" => TweenOperationProfile.Get(NativeTweenOperation.Play).Rva,
+        "ReturnToPool" => ExactHookBroker.RendererChildReturnSite(Image).Rva,
+        _ => null
+    };
+
     internal static void VerifyStockCoroutineStart(ExactHookBroker.Binding binding, IntPtr module, NativeFirstInstallImageProfile image)
         => binding.VerifyOriginalBody(module, IntPtr.Add(module, image.CoroutineStartRva(named: false)), StockCoroutineStartLength,
             image == UpdatedImage ? UpdatedCoroutineStartHash : StockCoroutineStartHash);

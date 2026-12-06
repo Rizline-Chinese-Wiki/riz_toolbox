@@ -236,3 +236,9 @@ Steam 27110683 隔离副本在同一局暂停后再次请求 20 游戏秒。一�
 两处渲染完成观察均按已验证的 FirstInstall 映像解析实际 UnityEvent.Invoke，27110683 入口为 0x1564410。解析仍要求相同的实际声明类、MethodInfo、无参实例 void ABI 和可执行地址，broker 再核对安装收据中的实际目标。Runtime 402/402，其中新增检查覆盖新版声明、映像匹配与旧身份拒绝。
 
 修复后同谱实测在同一个借出序号上捕捉到了原版完成和归还。准备阶段仍发现活动计划引用已归还池中的子对象，回调在未来是否可能再次触发尚未证实。此次准备耗时 25.84 秒，未进入提交，隔离进程正常退出。 [修复后的回执](seek-renderer-void-observation.json)
+
+## 池中子对象的回调清单
+
+已归还的活动子对象在回调清单的实例 Trigger 第 1 槽遇到 SetDirty 旧地址。读取器改为使用当前渲染配置的 SetDirty 和 ReturnToPool，StartEvents 与 TweenInfo.Play 继续核对新版仍相同的入口。两项相关渲染夹具通过。
+
+新版同谱探针同时捕捉了同次借出的 Appear、原版 Tween 执行、无延迟启动触发、完成和归还。它独立读出预制体与实例各 14 个事件，回执为 VerifiedPaired。当前管理器没有匹配的排队任务，四个关联 Tween 已结束。未来回调静止性仍未证实，活动计划引用池中子对象的请求仍在写入前拒绝。 [旧地址拒绝及新版事件回执](seek-renderer-listener-inventory.json)

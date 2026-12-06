@@ -383,7 +383,7 @@ internal sealed partial class NativeJudgementBackend
                 StockRendererPersistentCall[] CaptureCalls(long owner, string name, NativeRuntime.RootHandle evt, IntPtr exactClass)
                 {
                     var calls = ReadPersistentCalls(evt, exactClass);
-                    inventory?.Add(ReadStockRendererEventInventory(owner, name, evt, calls, metadata, stock.Module, scope));
+                    inventory?.Add(ReadStockRendererEventInventory(owner, name, evt, calls, metadata, stock, scope));
                     return calls;
                 }
             }
