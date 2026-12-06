@@ -120,7 +120,17 @@ internal static class NativePlaybackSeekParticipants
                 || current.Pitch != Baseline.Pitch || current.ClipLengthSeconds != Baseline.ClipLengthSeconds
                 || current.AppliedOffsetSeconds != Baseline.AppliedOffsetSeconds || current.DspSeconds < Baseline.DspSeconds
                 || current.AudioPositionSeconds != media || current.ProgressSeconds != progress || current.ChartPosition != chart)
-                throw new GameplayStateException(ErrorCode.Conflict, "Actual audio, progress and selected rate differ from this Seek stage.");
+                throw new GameplayStateException(ErrorCode.Conflict, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"Seek readback differs from the prepared state. " +
+                    $"Media seconds expected {media:R}, read {current.AudioPositionSeconds:R}. " +
+                    $"Progress seconds expected {progress:R}, read {current.ProgressSeconds:R}. " +
+                    $"Chart position expected {chart:R}, read {current.ChartPosition:R}. " +
+                    $"Pitch expected {Baseline.Pitch:R}, read {current.Pitch:R}. " +
+                    $"Clip seconds expected {Baseline.ClipLengthSeconds:R}, read {current.ClipLengthSeconds:R}. " +
+                    $"Applied offset expected {Baseline.AppliedOffsetSeconds:R}, read {current.AppliedOffsetSeconds:R}. " +
+                    $"Source binding matches: {current.Binding == Baseline.Binding}. " +
+                    $"Authority revision expected {Baseline.AuthorityRevision}, read {current.AuthorityRevision}. " +
+                    $"DSP seconds minimum {Baseline.DspSeconds:R}, read {current.DspSeconds:R}."));
             Writer.VerifyCurrent(); Source.VerifyAuthority(); return current;
         }
         internal void ReadTarget() => ReadAt(Progress.MediaSeconds, Progress.Coordinates.ProgressSeconds, Progress.Coordinates.ChartCoordinate);
