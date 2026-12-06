@@ -14,7 +14,7 @@ sealed partial class FakeNative
     internal bool SetUnreadableMethod;
     internal int SetMethodNameReads;
 
-    internal NativeRuntime SetPositionsApi(IntPtr module)
+    internal NativeRuntime SetPositionsApi(IntPtr module, int rva = NativeRuntime.ExactLineSetPositionsRva)
     {
         var capture = CaptureVector3Buffer(new NativeVector3BufferBits(0, 0, 0),
             new NativeVector3BufferBits(0, 0, 0), new NativeVector3BufferBits(0, 0, 0));
@@ -29,8 +29,8 @@ sealed partial class FakeNative
         _setMethod = Marshal.AllocHGlobal(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>());
         _allocations.Add(_setMethod);
         Marshal.StructureToPtr(new HookTargetValidation.MethodInfo2022 {
-            MethodPointer = IntPtr.Add(module, NativeRuntime.ExactLineSetPositionsRva),
-            VirtualMethodPointer = IntPtr.Add(module, NativeRuntime.ExactLineSetPositionsRva),
+            MethodPointer = IntPtr.Add(module, rva),
+            VirtualMethodPointer = IntPtr.Add(module, rva),
             Name = _setMethodName, Class = ClassOf(_setLineType), ReturnType = Void,
             ParameterCount = 2, Flags = 0, ImplementationFlags = 0
         }, _setMethod, false);

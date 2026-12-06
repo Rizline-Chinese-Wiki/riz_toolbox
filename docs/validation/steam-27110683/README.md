@@ -208,3 +208,9 @@ Steam 27110683 按完整映像指纹选用新版 28 段函数和六处常量。�
 新版 Canvas 源与 Hold 几何共用七段正文，位置配置共用三段 Transform 包装。五处实际常量引用保留同一地址，31 个字段通过实际 IL2CPP 元数据检查。Canvas 源和位置的离线回归各通过 16 项。
 
 Steam 隔离副本通过首帧、官方《Pastel Lines》EASY 开局和同局暂停。20 游戏秒 Seek 经过两份 Canvas 配置，15.87 秒后停在线与判定环的旧版映像检查。此次仍在准备阶段，隔离进程正常退出。 [Canvas 正文与同局回执](seek-canvas-profiles.json)
+
+## 线、判定环及音符可见性配置
+
+新版使用 10 段线与判定环正文、32 个实际字段以及新版 SetPositions 和 ActiveNotes。相同的运行时签名检查贯穿 SetPositions 准备与调用，实际元数据确认新版两参入口、数组秩和 Vector3 元素宽度。定向 SetPositions 9/9，线与判定环 3/3。
+
+隔离副本通过首帧、官方《Pastel Lines》EASY 开局和暂停。20 游戏秒 Seek 经过这些配置和目标计划，停在 Hold 的 CheckHold 入口校验。没有进入提交，进程正常退出。该次准备耗时 37.29 秒，探针计入约 4.85 GB 累计托管分配。 [正文、元数据、回执及计时](seek-line-visibility.json)

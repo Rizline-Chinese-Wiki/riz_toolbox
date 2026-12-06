@@ -1,4 +1,5 @@
 using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Adapter.Gameplay;
 
 // Reuse only the existing synthetic SEC_IMAGE helper to validate executable
@@ -19,11 +20,21 @@ internal static partial class ListenerMetadataRegression
 
     private static void SetPositionsExplicitCount()
     {
+        var original = NativeFirstInstallImageProfile.Original;
+        var updated = NativeFirstInstallImageProfile.FromHash(NativeFirstInstallImageProfile.Steam27110683);
+        VerifySetPositionsExplicitCount(original, updated, NativeRuntime.ExactLineSetPositionsRva);
+        VerifySetPositionsExplicitCount(updated, original, 0x3fb290);
+    }
+
+    private static void VerifySetPositionsExplicitCount(NativeFirstInstallImageProfile selected,
+        NativeFirstInstallImageProfile other, int rva)
+    {
         using var image = new Image(); using var n = new FakeNative();
-        var api = n.SetPositionsApi(image.Address);
+        var api = n.SetPositionsApi(image.Address, rva);
         using (n.SetLineRoot) using (n.SetArrayRoot)
         {
-            var signature = api.InspectLineSetPositionsSignature(n.SetLineClass, image.Address, () => { });
+            Throws<UnsupportedSignatureException>(() => api.InspectLineSetPositionsSignature(n.SetLineClass, image.Address, () => { }, other));
+            var signature = api.InspectLineSetPositionsSignature(n.SetLineClass, image.Address, () => { }, selected);
             var admission = 0;
             api.InvokeLineSetPositionsWithPublicationAdmission(signature, n.SetLineRoot, n.SetArrayRoot,
                 1, () => { }, () => { }, () => { }, () => {

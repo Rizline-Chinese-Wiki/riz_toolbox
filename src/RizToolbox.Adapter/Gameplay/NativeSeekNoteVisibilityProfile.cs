@@ -23,6 +23,7 @@ internal sealed class NativeSeekNoteVisibilityProfile : ISeekNoteVisibilityNativ
     private readonly IntPtr _module;
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly NativeMetadataMethod _active, _set;
+    private readonly string _activeBodySha256;
     private bool _checking, _faulted;
     public ISeekRendererNativeProfile Renderer { get; }
     public ISeekHoldGeometryProfile Geometry { get; }
@@ -30,7 +31,7 @@ internal sealed class NativeSeekNoteVisibilityProfile : ISeekNoteVisibilityNativ
     public IntPtr ActiveNotesMethod => _active.MethodInfo;
     public IntPtr SetNotesMethod => _set.MethodInfo;
 
-    internal NativeSeekNoteVisibilityProfile(NativeRuntime api, ISeekRendererNativeProfile renderer,
+    internal NativeSeekNoteVisibilityProfile(NativeRuntime api, NativeSeekRendererProfile renderer,
         ISeekHoldGeometryProfile geometry)
     {
         _api = api ?? throw new ArgumentNullException(nameof(api));
@@ -44,7 +45,12 @@ internal sealed class NativeSeekNoteVisibilityProfile : ISeekNoteVisibilityNativ
             || renderer.ProgressClass != geometry.ProgressClass)
             throw new UnsupportedSignatureException("Visibility profiles do not name the same actual source classes.");
         NoteControlClass = api.Class("Assembly-CSharp.dll", "InLevel", "NoteControl");
-        _active = Bind("ActiveNotes", 0x3fc390); _set = Bind("SetNotes", 0x3fc620);
+        var updated = renderer.Image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683;
+        _activeBodySha256 = updated
+            ? "00d1036a4d0a0edd81c70e4fa8c9fd96e8e4a66971d56fa69f5b99fe30a3a3db"
+            : "0d4cd3797b9450ed2872ff052b1c63184977f00c26593e35c0dbf0be728680df";
+        _active = Bind("ActiveNotes", updated ? 0x3fc4c0 : 0x3fc390);
+        _set = Bind("SetNotes", updated ? NativeSeekHoldGeometryProfile.UpdatedBodyFor(0x3fc620).Rva : 0x3fc620);
         VerifyCurrent();
     }
     private NativeMetadataMethod Bind(string name, int rva)
@@ -72,13 +78,11 @@ internal sealed class NativeSeekNoteVisibilityProfile : ISeekNoteVisibilityNativ
                     || actual.ImplementationFlags != expected.ImplementationFlags)
                     throw new UnsupportedSignatureException("Visibility producer metadata changed.");
             }
-            // Complete bytes reconstructed from the stored static-evidence.json instructions.
-            var address = IntPtr.Add(_module, 0x3fc390);
+            var address = _active.Entry!.Address;
             HookTargetValidation.VerifyExecutable(address, _module);
             HookTargetValidation.VerifyReadable(address, 656);
             var bytes = new byte[656]; Marshal.Copy(address, bytes, 0, bytes.Length);
-            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(
-                "0d4cd3797b9450ed2872ff052b1c63184977f00c26593e35c0dbf0be728680df", StringComparison.OrdinalIgnoreCase))
+            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(_activeBodySha256, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("The complete ActiveNotes body changed.");
             var distance = IntPtr.Add(_module, 0x17c4e30);
             HookTargetValidation.VerifyReadable(distance, 4);

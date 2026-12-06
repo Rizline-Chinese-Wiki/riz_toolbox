@@ -1,0 +1,529 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "line": {
+    "bodies": [
+      {
+        "name": "LineControl.SetDynamicLines",
+        "oldRva": "0x3ecf40",
+        "rva": "0x3ed070",
+        "oldBytes": 1520,
+        "bodyBytes": 1520,
+        "bodySha256": "edced0fbf589c7cb8c7b56cded6a8f4f9bfade95721d0e697dad307be35f2a10",
+        "runtimeFunctionEnd": "0x3ed655",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.LineControl$$SetDynamicLines",
+            "System_Void InLevel_LineControl__SetDynamicLines (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "LineControl.SetRing",
+        "oldRva": "0x3ee5b0",
+        "rva": "0x3ee6e0",
+        "oldBytes": 3968,
+        "bodyBytes": 3968,
+        "bodySha256": "edbfdde76ad15f1e304044c856c2eacc391f4fc31abd153b1ce683b354fd0bb4",
+        "runtimeFunctionEnd": "0x3ef65c",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.LineControl$$SetRing",
+            "System_Void InLevel_LineControl__SetRing (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "LineControl.Start",
+        "oldRva": "0x3ef530",
+        "rva": "0x3ef660",
+        "oldBytes": 64,
+        "bodyBytes": 64,
+        "bodySha256": "25b91edaecd8db6073e8016f6a944a73ed7f82e7970cb7dd8922fc56c3630653",
+        "runtimeFunctionEnd": "0x3ef69a",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.LineControl$$Start",
+            "System_Void InLevel_LineControl__Start (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "LineControl.Update",
+        "oldRva": "0x3ef570",
+        "rva": "0x3ef6a0",
+        "oldBytes": 176,
+        "bodyBytes": 176,
+        "bodySha256": "26999912cb9983ada7883cd270cf1e8255b3e6aadc76de6f98f8d40adf5f0042",
+        "runtimeFunctionEnd": "0x3ef749",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "InLevel.LineControl$$Update",
+            "System_Void InLevel_LineControl__Update (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Component.get_transform",
+        "oldRva": "0x1536440",
+        "rva": "0x1536570",
+        "oldBytes": 64,
+        "bodyBytes": 64,
+        "bodySha256": "c302197a7f52ee831171edd417c538d11be4dace0b4bc9e1c48974a7fa3a305d",
+        "runtimeFunctionEnd": "0x15365a3",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Component$$get_transform",
+            "UnityEngine_Transform UnityEngine_Component__get_transform (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Transform.get_parent",
+        "oldRva": "0x1560470",
+        "rva": "0x15605a0",
+        "oldBytes": 64,
+        "bodyBytes": 64,
+        "bodySha256": "09e49aaeb95b191f10de03d5017dc885e3d2982e652f02e73a55f7272837ea25",
+        "runtimeFunctionEnd": "0x15605d3",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Transform$$GetParent",
+            "UnityEngine_Transform UnityEngine_Transform__GetParent (const MethodInfo* method);"
+          ],
+          [
+            "UnityEngine.Transform$$get_parent",
+            "UnityEngine_Transform UnityEngine_Transform__get_parent (const MethodInfo* method);"
+          ],
+          [
+            "UnityEngine.Transform$$get_parentInternal",
+            "UnityEngine_Transform UnityEngine_Transform__get_parentInternal (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Transform.get_position",
+        "oldRva": "0x1561970",
+        "rva": "0x1561aa0",
+        "oldBytes": 80,
+        "bodyBytes": 80,
+        "bodySha256": "a9b2221b0e196fc2456b7f581dcce90925192fc060f3561ed8281e133c0c4c6f",
+        "runtimeFunctionEnd": "0x1561aed",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Transform$$get_position",
+            "UnityEngine_Vector3 UnityEngine_Transform__get_position (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Transform.get_localPosition",
+        "oldRva": "0x1561640",
+        "rva": "0x1561770",
+        "oldBytes": 80,
+        "bodyBytes": 80,
+        "bodySha256": "7ec53d0e01d3b2c7c367ded04eb0cb12578391971e8c14d282532fbd307598a8",
+        "runtimeFunctionEnd": "0x15617bd",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Transform$$get_localPosition",
+            "UnityEngine_Vector3 UnityEngine_Transform__get_localPosition (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Transform.get_localRotation",
+        "oldRva": "0x15616e0",
+        "rva": "0x1561810",
+        "oldBytes": 80,
+        "bodyBytes": 80,
+        "bodySha256": "8714ec0c0b8b317d0a4bee964618ecc953452df21d878417965a304f878b52ba",
+        "runtimeFunctionEnd": "0x156185b",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Transform$$get_localRotation",
+            "UnityEngine_Quaternion UnityEngine_Transform__get_localRotation (const MethodInfo* method);"
+          ]
+        ]
+      },
+      {
+        "name": "Transform.get_localScale",
+        "oldRva": "0x1561780",
+        "rva": "0x15618b0",
+        "oldBytes": 80,
+        "bodyBytes": 80,
+        "bodySha256": "c9620180c260fda0ed552e3811dadef5a0c0c39342d228cc9facfa3cdbea1c91",
+        "runtimeFunctionEnd": "0x15618fd",
+        "normalizedInstructionsEqual": true,
+        "exactSignatures": [
+          [
+            "UnityEngine.Transform$$get_localScale",
+            "UnityEngine_Vector3 UnityEngine_Transform__get_localScale (const MethodInfo* method);"
+          ]
+        ]
+      }
+    ],
+    "setPositions": {
+      "name": "InLevel.LineInformation$$SetPositions",
+      "exactSignature": "System_Void InLevel_LineInformation__SetPositions (UnityEngine_Vector3_array positions, System_Int32 positionCount, const MethodInfo* method);",
+      "oldRva": "0x3fb160",
+      "rva": "0x3fb290",
+      "bodyBytes": 288,
+      "bodySha256": "c5ef53b27c8ca466ade6a9eaa1a9503298a84f1988b1e005e809507f0befec3c"
+    }
+  },
+  "metadata": {
+    "verifiedDeclaredFields": 32,
+    "metadataSha256": "2845f071c9e1f6d9bba33a2d1521ac09637b9f4c4be1c3291d5429040ffae1b3",
+    "gameMethodsExecuted": false,
+    "fields": [
+      {
+        "declaringClass": "InLevel.LevelInformation",
+        "name": "lineControl",
+        "type": "InLevel.LineControl",
+        "offset": "0x38",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LevelInformation",
+        "name": "uIControl",
+        "type": "InLevel.UIControl",
+        "offset": "0x68",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LevelInformation",
+        "name": "cameraControl",
+        "type": "InLevel.CameraControl",
+        "offset": "0x78",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LevelInformation",
+        "name": "sceneWidth",
+        "type": "System.Single",
+        "offset": "0xc4",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.UIControl",
+        "name": "gameSceneCanvas",
+        "type": "UnityEngine.Transform",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.CameraControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.CameraControl",
+        "name": "xPosition",
+        "type": "System.Single",
+        "offset": "0x30",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.CameraControl",
+        "name": "scale",
+        "type": "System.Single",
+        "offset": "0x34",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "levelInformation",
+        "type": "InLevel.LevelInformation",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "dynamicLines",
+        "type": "InLevel.LineInformation[]",
+        "offset": "0x28",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "lineGroups",
+        "type": "InLevel.LinesGroupInformation[]",
+        "offset": "0x30",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "_canvasControl",
+        "type": "InLevel.CanvasControl",
+        "offset": "0x38",
+        "flags": 1
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "_nowTime",
+        "type": "System.Single",
+        "offset": "0x40",
+        "flags": 1
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "_sceneWidth",
+        "type": "System.Single",
+        "offset": "0x44",
+        "flags": 1
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "_speed",
+        "type": "System.Single",
+        "offset": "0x48",
+        "flags": 1
+      },
+      {
+        "declaringClass": "InLevel.LineControl",
+        "name": "_gameSceneScale",
+        "type": "System.Single",
+        "offset": "0x4c",
+        "flags": 1
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "lineIsStatic",
+        "type": "System.Boolean",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "canvasIndex",
+        "type": "System.Int32",
+        "offset": "0x24",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "startLinePoint",
+        "type": "InLevel.LinePoint",
+        "offset": "0x30",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "endLinePoint",
+        "type": "InLevel.LinePoint",
+        "offset": "0x38",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "endTransform",
+        "type": "UnityEngine.Transform",
+        "offset": "0x40",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "endLineInformation",
+        "type": "InLevel.LineInformation",
+        "offset": "0x58",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LineInformation",
+        "name": "linesGroup",
+        "type": "InLevel.LinesGroupInformation",
+        "offset": "0x60",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinePoint",
+        "name": "time",
+        "type": "System.Single",
+        "offset": "0x10",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinePoint",
+        "name": "xPosition",
+        "type": "System.Single",
+        "offset": "0x14",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinePoint",
+        "name": "easeType",
+        "type": "System.Int32",
+        "offset": "0x1c",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinePoint",
+        "name": "canvasIndex",
+        "type": "System.Int32",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinePoint",
+        "name": "floorPosition",
+        "type": "System.Single",
+        "offset": "0x24",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinesGroupInformation",
+        "name": "judgeRingTransform",
+        "type": "UnityEngine.Transform",
+        "offset": "0x20",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinesGroupInformation",
+        "name": "ringActive",
+        "type": "System.Boolean",
+        "offset": "0x29",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinesGroupInformation",
+        "name": "lines",
+        "type": "InLevel.LineInformation[]",
+        "offset": "0x68",
+        "flags": 6
+      },
+      {
+        "declaringClass": "InLevel.LinesGroupInformation",
+        "name": "nowLineIndex",
+        "type": "System.Int32",
+        "offset": "0x70",
+        "flags": 6
+      }
+    ]
+  },
+  "setPositionsAbi": {
+    "entry": "0x3fb290",
+    "flags": 134,
+    "parameterCount": 2,
+    "arrayRank": 1,
+    "elementStride": 12
+  },
+  "visibility": {
+    "activeNotes": {
+      "name": "NoteControl.ActiveNotes",
+      "oldRva": "0x3fc390",
+      "rva": "0x3fc4c0",
+      "bodyBytes": 656,
+      "bodySha256": "00d1036a4d0a0edd81c70e4fa8c9fd96e8e4a66971d56fa69f5b99fe30a3a3db",
+      "nativeEnd": "0x3fc74e",
+      "declarations": [
+        {
+          "Address": 4178832,
+          "Name": "InLevel.NoteControl$$ActiveNotes",
+          "Signature": "System_Void InLevel_NoteControl__ActiveNotes (const MethodInfo* method);"
+        }
+      ],
+      "references": [],
+      "normalizedInstructionCount": 167,
+      "distanceConstant": {
+        "rva": "0x17c4e30",
+        "value": 8,
+        "referencingInstructions": 1
+      }
+    },
+    "setNotes": {
+      "name": "NoteControl.SetNotes",
+      "oldRva": "0x3fc620",
+      "rva": "0x3fc750",
+      "oldBytes": 1808,
+      "bodyBytes": 1808,
+      "bodySha256": "7388370784a49ced22cf0c5f0e37589728312e554a4c12299c325073a1618cdd",
+      "runtimeFunctionEnd": "0x3fce57",
+      "normalizedInstructionsEqual": true,
+      "exactSignatures": [
+        [
+          "InLevel.NoteControl$$SetNotes",
+          "System_Void InLevel_NoteControl__SetNotes (const MethodInfo* method);"
+        ]
+      ]
+    }
+  },
+  "offlineChecks": {
+    "line-setpositions-regression": {
+      "passed": 9,
+      "total": 9
+    },
+    "line-ring-review-regression": {
+      "passed": 3,
+      "total": 3
+    }
+  },
+  "installation": {
+    "sourceCommit": "39d10599de25394b13a95f4c1d8c2256be0e503e",
+    "packageManifestSha256": "534476dd8c3e37719e7db0b6ff52fb24d1ce05d0c5c7b91845f7dcdbdb06d1dd",
+    "runtimeSha256": "d76fcef1468bb4311f573d98617002cf81dfbe21e70b0e72a140bf47d7d77906",
+    "adapterSha256": "d83d9a9dfb8f365663d028421a4102a592e455ec3a2f28fd5f26f5a322d38a7b",
+    "verifiedInstalledFiles": 21
+  },
+  "live": {
+    "processId": 3008,
+    "runId": "808a55cdcfda4c919a4bc38928bb9448",
+    "chartId": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "positionSeconds": 20.0,
+    "firstHostTickSequence": 1,
+    "receipt": {
+      "success": false,
+      "error": {
+        "code": 5,
+        "message": "UnsupportedSignature: The actual Hold method differs: CheckHold",
+        "capabilityId": "riz.gameplay.controls",
+        "targetId": "gameplay.controller/2/Seek",
+        "retryable": false,
+        "knownCode": 5
+      },
+      "value": null
+    },
+    "performance": [
+      {
+        "Owner": "gameplay-control",
+        "Operation": "Seek.prepare",
+        "TotalSamples": 1,
+        "WindowSamples": 1,
+        "P50Milliseconds": 37286.4298,
+        "P95Milliseconds": 37286.4298,
+        "P99Milliseconds": 37286.4298,
+        "MaximumMilliseconds": 37286.4298,
+        "TotalAllocatedBytes": 4848399440,
+        "MaximumAllocatedBytes": 4848399440,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      },
+      {
+        "Owner": "host",
+        "Operation": "update-arrival-interval",
+        "TotalSamples": 8822,
+        "WindowSamples": 2048,
+        "P50Milliseconds": 0.6941,
+        "P95Milliseconds": 0.9406,
+        "P99Milliseconds": 1.3195,
+        "MaximumMilliseconds": 5626.3632,
+        "TotalAllocatedBytes": 0,
+        "MaximumAllocatedBytes": 0,
+        "OverBudget": 0,
+        "ConsecutiveOverBudget": 0
+      }
+    ],
+    "normalExit": true
+  }
+}

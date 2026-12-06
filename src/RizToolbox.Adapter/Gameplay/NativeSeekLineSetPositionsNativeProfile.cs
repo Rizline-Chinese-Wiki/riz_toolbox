@@ -24,6 +24,7 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
 {
     internal const string Fingerprint = GameplayClockNativeProfile.Fingerprint;
     internal const string FrozenBodySha256 = "e948e88fdbba2a25281ae2fb8ced224a3b9197915714dfef210fdc19e86fb8e6";
+    private const string UpdatedBodySha256 = "c5ef53b27c8ca466ade6a9eaa1a9503298a84f1988b1e005e809507f0befec3c";
     internal const bool DirectGeneratedAbiDispatch = false;
     internal const bool RuntimeEffectsVerified = false;
     internal const bool UnityConsumerClosureKnown = false;
@@ -39,6 +40,7 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
     private readonly IntPtr _module;
     private readonly string _path;
     private readonly NativeLineSetPositionsSignature _signature;
+    private readonly string _bodySha256;
     private int _checking, _faulted;
     public IntPtr LineClass => _signature.LineClass;
     public IntPtr Vector3ArrayClass => _signature.ArrayClass;
@@ -57,11 +59,12 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
         if (count == 0 || count >= path.Capacity)
             throw new UnsupportedSignatureException("The mapped SetPositions image path is unavailable.");
         _path = path.ToString();
+        NativeFirstInstallImageProfile image;
         using (var file = File.OpenRead(_path))
         using (var hash = SHA256.Create())
-            if (!Convert.ToHexString(hash.ComputeHash(file)).Equals(Fingerprint, StringComparison.OrdinalIgnoreCase))
-                throw new UnsupportedSignatureException("The SetPositions image differs from the pinned source evidence.");
-        _signature = _api.InspectLineSetPositionsSignature(originalLineClass, _module, () => { });
+            image = NativeFirstInstallImageProfile.FromHash(Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant());
+        _bodySha256 = image.ImageSha256 == NativeFirstInstallImageProfile.Steam27110683 ? UpdatedBodySha256 : FrozenBodySha256;
+        _signature = _api.InspectLineSetPositionsSignature(originalLineClass, _module, () => { }, image);
         VerifyCurrent(() => { });
     }
 
@@ -86,10 +89,10 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
             // reenter verification or withdraw its source lifetime.
             Guard();
             VerifyModule(Guard);
-            var current = _api.InspectLineSetPositionsSignature(LineClass, _module, Guard);
+            var current = _api.InspectLineSetPositionsSignature(LineClass, _module, Guard, _signature.Image);
             if (!Same(_signature, current))
                 throw new UnsupportedSignatureException("The exact SetPositions MethodInfo or ABI changed.");
-            var address = IntPtr.Add(_module, NativeRuntime.ExactLineSetPositionsRva);
+            var address = _signature.Method.Entry!.Address;
             Guard(); HookTargetValidation.VerifyExecutable(address, _module); Guard();
             var bytes = new byte[NativeRuntime.ExactLineSetPositionsBodyLength];
             Guard(); var process = GetCurrentProcess(); Guard();
@@ -97,7 +100,7 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
                 || read != (nuint)bytes.Length)
                 throw new UnsupportedSignatureException("The complete SetPositions body is not readable from the mapped image.");
             Guard();
-            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(FrozenBodySha256, StringComparison.OrdinalIgnoreCase))
+            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(_bodySha256, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("The complete two-argument SetPositions body differs from frozen evidence.");
             VerifyModule(Guard);
         }
@@ -128,7 +131,7 @@ internal sealed class NativeSeekLineSetPositionsNativeProfile : ISeekLineSetPosi
         var a = left.Method; var b = right.Method;
         return left.LineClass == right.LineClass && left.ArrayClass == right.ArrayClass
             && left.VectorClass == right.VectorClass && left.CountClass == right.CountClass
-            && left.Module == right.Module && a.MethodInfo == b.MethodInfo
+            && left.Module == right.Module && left.Image == right.Image && a.MethodInfo == b.MethodInfo
             && a.DeclaringClass == b.DeclaringClass && a.Name == b.Name && a.ReturnType == b.ReturnType
             && a.ParameterTypes.SequenceEqual(b.ParameterTypes) && a.Flags == b.Flags
             && a.ImplementationFlags == b.ImplementationFlags && a.GenericMethod == b.GenericMethod
