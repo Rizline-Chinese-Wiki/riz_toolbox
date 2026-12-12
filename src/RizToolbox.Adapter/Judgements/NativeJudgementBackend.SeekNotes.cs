@@ -162,10 +162,23 @@ internal sealed partial class NativeJudgementBackend
                 throw new UnsupportedSignatureException("The actual runtime-note graph reference has another exact class.");
             return root;
         }
+        // Only the declaration belongs to this reader. Every value and reference
+        // read still re-enumerates current metadata and checks the rooted receiver
+        // through VerifyExactReadOwner. Never share a value or root between reads.
+        private readonly Dictionary<(IntPtr Class, string Name, string Type, int Offset), NativeExactReadField> _readFields = new();
+        private NativeExactReadField DeclaredField(IntPtr declaringClass, string name, string type, int offset)
+        {
+            VerifyCurrentLocal();
+            var key = (declaringClass, name, type, offset);
+            if (_readFields.TryGetValue(key, out var field)) return field;
+            field = Native(() => _owner._api.InspectExactDeclaredReadField(declaringClass, name, type, false, offset));
+            _readFields.Add(key, field);
+            return field;
+        }
         private NativeRuntime.RootHandle ReferenceField(NativeRuntime.RootHandle from, IntPtr declaringClass,
             string name, string type, int offset)
         {
-            var field = Native(() => _owner._api.InspectExactDeclaredReadField(declaringClass, name, type, false, offset));
+            var field = DeclaredField(declaringClass, name, type, offset);
             NativeRuntime.RootHandle? result = null;
             Native(() =>
             {
@@ -180,7 +193,7 @@ internal sealed partial class NativeJudgementBackend
         private T ValueField<T>(NativeRuntime.RootHandle from, IntPtr declaringClass,
             string name, string type, int offset) where T : struct
         {
-            var field = Native(() => _owner._api.InspectExactDeclaredReadField(declaringClass, name, type, false, offset));
+            var field = DeclaredField(declaringClass, name, type, offset);
             return Native(() => _owner._api.ReadExactField<T>(from, field));
         }
         private int Count(NativeRuntime.RootHandle root, string methodName, int maximum)

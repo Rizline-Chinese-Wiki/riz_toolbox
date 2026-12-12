@@ -127,7 +127,10 @@ sealed partial class FakeNative : IDisposable
     private IntPtr Unbox(IntPtr obj){Unboxes++;return obj;}
     private IntPtr MethodClass(IntPtr method) => method == _constructor ? ConstructorClass : IsArrayMethod(method) ? TypeClass(_referenceArrayType) : TypeClass(Receiver);
     private IntPtr FindField(IntPtr cls, string name) => Field;
-    private uint FieldFlags(IntPtr field) => field==Field ? (StaticField ? 0x10u : 0) | ExtraFieldFlags : 0;
+    internal uint NoteInformationFieldFlags { get; set; }
+    private uint FieldFlags(IntPtr field) => field == Field ? (StaticField ? 0x10u : 0) | ExtraFieldFlags
+        : NoteInformationFieldFlags != 0 && _fieldMetadata.TryGetValue(field, out var row)
+            && row.Name == "otherInformations" ? NoteInformationFieldFlags : 0;
     private IntPtr GetFieldType(IntPtr field) => field==Field?FieldType:_fieldMetadata[field].Type;
     private IntPtr ClassFields(IntPtr cls,IntPtr iterator){
         if(!_structFields.TryGetValue(cls,out var fields))return IntPtr.Zero;
