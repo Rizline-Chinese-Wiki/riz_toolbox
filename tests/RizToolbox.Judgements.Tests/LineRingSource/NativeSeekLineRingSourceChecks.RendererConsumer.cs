@@ -21,7 +21,8 @@ internal static partial class NativeSeekLineRingSourceChecks
         ("Line ring source renderer refuses actual insufficient scratch capacity before any write", RendererCapacity),
         ("Line ring source renderer rechecks original Canvas values after native dispatch admission", RendererFinalCanvas),
         ("Line ring source renderer rejects duplicate Canvas child acquisition and keeps its original accessors", RendererOriginalCanvasChildren),
-        ("Line ring source renderer restores a longer original saved count before its array reference", RendererLongerOriginalArray)
+        ("Line ring source renderer restores a longer original saved count before its array reference", RendererLongerOriginalArray),
+        ("Line ring source renderer rechecks Canvas after a journal-only floor cull", () => RendererFinalCanvas(true))
     };
 
     private static NativeVector3BufferBits[] RendererOriginalScratch()
@@ -410,10 +411,16 @@ internal static partial class NativeSeekLineRingSourceChecks
         }
     }
 
-    private static void RendererFinalCanvas()
+    private static void RendererFinalCanvas() => RendererFinalCanvas(false);
+
+    private static void RendererFinalCanvas(bool cullFirst)
     {
         using var image = new RendererSyntheticImage();
-        var (f, writer) = StartRenderer(image);
+        var (f, writer) = StartRenderer(image, cullFirst ? n =>
+        {
+            n.LineRingSet(n.NoteViewPoints[0][0], "floorPosition", 10000f);
+            n.LineRingSet(n.NoteViewPoints[0][1], "floorPosition", 10000f);
+        } : null);
         using (f)
         {
             var n = f.Native; var changed = false;
@@ -430,10 +437,14 @@ internal static partial class NativeSeekLineRingSourceChecks
             Reject(() => writer.ApplyDynamicRenderer(f.Basis, n.LineRendererNativeProfile));
             n.AfterCanvasSourceRead = null;
             var journal = writer.GetDynamicRendererJournal();
-            Check(changed && journal.Commands.Count == 511
-                && journal.Commands.Take(510).All(command => command.NativeEntered && command.NativeReturned)
-                && journal.Commands[510].Kind == SeekLineRendererCommandKind.SetPositions
-                && journal.Commands[510].AdmissionEntered && !journal.Commands[510].NativeEntered
+            var skipped = cullFirst ? 1 : 0;
+            var words = cullFirst ? 35 : 510;
+            Check(changed && journal.Commands.Count == skipped + words + 1
+                && (!cullFirst || journal.Commands[0] is { Kind: SeekLineRendererCommandKind.Cull,
+                    AdmissionEntered: false, NativeEntered: false })
+                && journal.Commands.Skip(skipped).Take(words).All(command => command.NativeEntered && command.NativeReturned)
+                && journal.Commands[^1].Kind == SeekLineRendererCommandKind.SetPositions
+                && journal.Commands[^1].AdmissionEntered && !journal.Commands[^1].NativeEntered
                 && n.LineRendererNativeCalls.Count == 0 && n.LineRendererSavedCount(n.LineRendererFirstDynamic) == 2,
                 "Canvas cache drift after dispatch admission reached the original native SetPositions.");
             writer.RestoreDynamicRendererSavedValues(); Check(writer.VerifyRestoredDynamicRendererSavedValues(),

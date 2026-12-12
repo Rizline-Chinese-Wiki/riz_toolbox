@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "steamBuildId": 27110683,
+  "day": "2026-12-12",
+  "unityPlayerSha256": "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1",
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "separatePrewriteDiagnostic": "PCM diagnostic. Clip frames 4868096, frequency 44100, current sample 403188, current seconds 9.142585, requested media seconds 19.958.",
+  "unityPlayer": {
+    "getTimeSamples": {
+      "rva": "0x1d9350",
+      "bytes": 438,
+      "sha256": "1b1acda99248e267db41ac926525258a50e08c777dd31731ae1384d665bd5bd6",
+      "functionSlot": "0x1935ea8",
+      "nameSlot": "0x1936818"
+    },
+    "setTimeConversion": [
+      "0xbbb909 mulss",
+      "0xbbb90d cvttss2si"
+    ],
+    "getTimeConversion": [
+      "0x1d91b3 cvtsi2ss",
+      "0x1d91b8 divss"
+    ]
+  },
+  "prediction": {
+    "command": 19.95800018310547,
+    "product": 880147.8125,
+    "frame": 880147,
+    "getter": 19.95798110961914,
+    "naiveRestoreFrame": 880146
+  },
+  "isolated": {
+    "sourceCommit": "deea719111b33d49c6c5c46327f648e75520d750",
+    "packageManifestSha256": "18ca6bc5755434763d51a6db68486117156958b2b7a9679bf67a144d81bca7ce",
+    "verifiedInstalledFiles": 21,
+    "adapterSha256": "c50f33ea796eaa0a999320d65d3e63efe01d96ce22ccf932a1f1a66e7b6e271c",
+    "runtimeSha256": "a3a24d369041b0260280219f49a38009b173db77d919bcf626cb1db3c5e32327",
+    "nativeBuild": "7e260b36eb3ac4ecc4ba57a048ef04670a4a0330",
+    "gameplayTestsPassed": 300,
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "paused": true,
+    "generation": 2,
+    "requested": 20.0,
+    "unit": "game-seconds",
+    "seekRequestSha256": "395b5d0095d2682325b0f2d4349a929143297ee6c40e04581855dc8571da79a6",
+    "samplesDuringCommit": [
+      {
+        "localTime": "200621",
+        "frame": "NativeSeekCanvasCacheParticipant.Commit",
+        "sha256": "9a288b1d11a289e87a98b88e22aebd1d9e3dd0e1ce8c1071ea504ac67b719c6b"
+      },
+      {
+        "localTime": "200948",
+        "frame": "NativeSeekCanvasPositionCommands.Execute",
+        "sha256": "fa7c8797452b70be6cb2c9be88cfded7e5dac2e77f0f15b47e7a39e186e0201a"
+      },
+      {
+        "localTime": "201117",
+        "frame": "NativeSeekLineRingDynamicConsumer.Project",
+        "sha256": "c4accea7f034e92b01b9b070d8da4002e7b2d26742a08e7b9ec79f2bf7b30792"
+      },
+      {
+        "localTime": "201953",
+        "frame": "StoreProducerControl",
+        "sha256": "64bf962a500306533a01e11004ba02ef8c3bf533816a9684ea2eec66a760842b"
+      },
+      {
+        "localTime": "202225",
+        "frame": "StoreProducerControl",
+        "sha256": "96a1ce5b54376c55c0d3881f2f5e9e8d2d5e443e68166e3246f5d9f68e8e8895"
+      },
+      {
+        "localTime": "202411",
+        "frame": "ReadRendererSnapshot",
+        "sha256": "0614a2136e5b1a5335e3614771106ffc7c009208a8824c302ed8261cd341a40e"
+      }
+    ],
+    "sampleWindowsMs": [
+      {
+        "duration": 15025,
+        "stage": "Prepare",
+        "inclusive": "NativeSeekRuntimeNoteView.ReadSnapshot",
+        "ms": 9474
+      },
+      {
+        "duration": 15024,
+        "stage": "Commit",
+        "inclusive": "NativeSeekRendererProfile.VerifyCurrent",
+        "ms": 14724
+      },
+      {
+        "duration": 15027,
+        "stage": "Commit",
+        "inclusive": "NativeSeekCanvasTargetCapture.CompareSource",
+        "ms": 10762
+      }
+    ],
+    "timeoutSeconds": 1500,
+    "matchingReceipt": false,
+    "normalExit": false,
+    "forcedTestHostExit": true,
+    "completeSeek": "unknown",
+    "restoration": "unknown"
+  },
+  "separateOfflineRuns": [
+    {
+      "commit": "1203de1078a285f7dd1c30c1d91acb181b143fc8",
+      "passed": {
+        "runtime": 403,
+        "gameplay": 300,
+        "note": 19,
+        "target": 29,
+        "canvasCache": 16,
+        "canvasPosition": 16
+      },
+      "elevenSlotCanvasCommit": {
+        "beforeProfileChecks": 3045,
+        "afterProfileChecks": 1725
+      }
+    },
+    {
+      "commit": "e8720c7288f33ed62aba008171258e68c7a0b49a",
+      "rendererConsumerCasesPassed": [
+        2
+      ],
+      "stoppedBeforeResult": [
+        10
+      ]
+    },
+    {
+      "commit": "6a683329a0795a3c33c8a20ad5143dabaa71844b",
+      "rendererConsumerCasesPassed": [
+        2,
+        9,
+        5
+      ]
+    },
+    {
+      "commit": "a7a92a9b7338b56e5269073fb5506075f6ccacd5",
+      "rendererConsumerCasesPassed": [
+        13
+      ]
+    }
+  ]
+}

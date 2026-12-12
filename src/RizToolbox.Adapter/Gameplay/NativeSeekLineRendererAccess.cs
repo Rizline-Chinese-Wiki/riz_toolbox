@@ -18,14 +18,14 @@ internal interface IRetainedSeekLineRendererAccess : IRetainedSeekLineBufferAcce
     IRetainedSeekLineEndpointAccess, IRetainedSeekLineRingSceneReader
 {
     void BindRendererProfile(ISeekLineSetPositionsNativeProfile profile, IReadOnlyList<long> completeLines);
-    IReadOnlyList<SeekLineRendererSavedState> ReadRendererSnapshot();
+    (NativeRootedVector3Buffer Scratch, SeekLineRendererSavedState[] Saved,
+        NativeLineProducerControlSnapshot Control) ReadRendererObservation();
     void VerifyAppliedCanvasInOperation(NativeSeekCanvasTargetPlan plan);
     NativeVector3BufferWriteObservation WriteRendererPrefix(NativeRootedVector3Buffer expected,
         IReadOnlyList<NativeVector3BufferBits> prefix, Action verifyExpected, Action beforeStore);
     void InvokeRendererSetPositions(long line, int count, Action verifyExpected, Action beforeEntry);
     void RestoreRendererField(long line, bool array, long expected, long target,
         Action verifyExpected, Action beforeStore);
-    NativeLineProducerControlSnapshot ReadProducerControl();
     NativeLineProducerControlWriteObservation WriteProducerControl(NativeLineProducerControlSnapshot expected,
         NativeLineProducerPatch patch, Action verifyExpected, Action beforeStore);
     NativeVector3BufferSliceWriteObservation WriteProducerArraySlice(NativeRootedVector3Buffer expected,

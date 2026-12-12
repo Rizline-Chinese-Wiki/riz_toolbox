@@ -153,14 +153,21 @@ internal sealed partial class NativeJudgementBackend
                     VerifyLocal(); return result;
                 }
 
-                public IReadOnlyList<SeekLineRendererSavedState> ReadRendererSnapshot()
+                // One ordered observation under the same retained reader. The profile
+                // includes the complete source, Canvas and scratch association. Each
+                // native read still checks its receiver, metadata and lifetime. No
+                // proof or field value survives into the next observation or store.
+                public (NativeRootedVector3Buffer Scratch, SeekLineRendererSavedState[] Saved,
+                    NativeLineProducerControlSnapshot Control) ReadRendererObservation()
                 {
                     VerifyRendererProfile();
+                    var scratch = ReadRetainedLinePositions();
                     var first = ReadRendererOnce(); var second = ReadRendererOnce();
                     if (!first.SequenceEqual(second))
                         throw new InvalidOperationException("The complete saved renderer fields/consumer associations changed between observations.");
+                    var control = ReadRetainedProducerControl();
                     VerifyRendererProfile();
-                    return Array.AsReadOnly(second);
+                    return (scratch, second, control);
                 }
 
                 public void VerifyAppliedCanvasInOperation(NativeSeekCanvasTargetPlan plan)

@@ -111,12 +111,8 @@ internal sealed partial class NativeSeekLineEndpointCommands
         IRetainedSeekLineRendererAccess access)
     {
         Local();
-        var scratch = access.ReadOriginalLinePositions();
-        var saved = access.ReadRendererSnapshot().ToArray(); Local();
-        var control = access.ReadProducerControl(); Local();
-        var laterScratch = access.ReadOriginalLinePositions();
-        var laterSaved = access.ReadRendererSnapshot().ToArray(); Local();
-        var laterControl = access.ReadProducerControl(); Local();
+        var (scratch, saved, control) = access.ReadRendererObservation(); Local();
+        var (laterScratch, laterSaved, laterControl) = access.ReadRendererObservation(); Local();
         if (!SameBuffer(scratch, laterScratch) || !saved.SequenceEqual(laterSaved) || control != laterControl)
             throw new InvalidOperationException("The complete renderer state changed between ordered observations.");
         return (laterScratch, laterSaved, laterControl);
@@ -214,14 +210,18 @@ internal sealed partial class NativeSeekLineEndpointCommands
                     .ToDictionary(point => point.Reference);
                 foreach (var row in _rendererPlan.Occurrences)
                 {
-                    VerifyRendererInputs(access);
                     // The frozen floor branches jump before either world
                     // getter/store. World-Y branches have already saved both
                     // world vectors, even though they skip the renderer.
                     var floorCull = row.Projection.Kind is SeekLineRingDynamicProjectionKind.OutsideFutureFloor
                         or SeekLineRingDynamicProjectionKind.OutsidePastFloor;
+                    // A floor cull only appends to the managed journal. The complete
+                    // plan is verified on entry and exit, and again before every
+                    // occurrence that can touch native state (including world-Y culls).
+                    Local();
                     if (!floorCull)
                     {
+                        VerifyRendererInputs(access);
                         StoreProducerWorld(access, row, NativeLineProducerField.StartPosition, row.Projection.Input.StartWorld);
                         StoreProducerWorld(access, row, NativeLineProducerField.EndPosition, row.Projection.Input.EndWorld);
                     }

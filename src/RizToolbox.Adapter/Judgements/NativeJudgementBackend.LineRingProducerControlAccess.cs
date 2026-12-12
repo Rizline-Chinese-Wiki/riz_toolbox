@@ -11,11 +11,10 @@ internal sealed partial class NativeJudgementBackend
         {
             private sealed partial class LineRingReader
             {
-                public NativeLineProducerControlSnapshot ReadProducerControl()
+                private NativeLineProducerControlSnapshot ReadRetainedProducerControl()
                 {
-                    VerifySource();
+                    VerifyLocal();
                     var result = N(() => _source._core._owner._api.ReadRootedLineProducerControl(_control, VerifyLocal));
-                    VerifySource();
                     if (result.Control.ToInt64() != _controlAddress)
                         throw Changed("The selected producer control observation lost its original receiver.");
                     return result;
