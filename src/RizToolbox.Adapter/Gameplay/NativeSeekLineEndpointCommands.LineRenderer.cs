@@ -214,14 +214,18 @@ internal sealed partial class NativeSeekLineEndpointCommands
                     .ToDictionary(point => point.Reference);
                 foreach (var row in _rendererPlan.Occurrences)
                 {
-                    VerifyRendererInputs(access);
                     // The frozen floor branches jump before either world
                     // getter/store. World-Y branches have already saved both
                     // world vectors, even though they skip the renderer.
                     var floorCull = row.Projection.Kind is SeekLineRingDynamicProjectionKind.OutsideFutureFloor
                         or SeekLineRingDynamicProjectionKind.OutsidePastFloor;
+                    // A floor cull only appends to the managed journal. The complete
+                    // plan is verified on entry and exit, and again before every
+                    // occurrence that can touch native state (including world-Y culls).
+                    Local();
                     if (!floorCull)
                     {
+                        VerifyRendererInputs(access);
                         StoreProducerWorld(access, row, NativeLineProducerField.StartPosition, row.Projection.Input.StartWorld);
                         StoreProducerWorld(access, row, NativeLineProducerField.EndPosition, row.Projection.Input.EndWorld);
                     }
