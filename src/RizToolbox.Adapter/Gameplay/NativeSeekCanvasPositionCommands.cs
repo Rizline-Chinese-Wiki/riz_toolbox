@@ -12,7 +12,8 @@ internal interface INativeSeekCanvasPositionAccess : IDisposable
     void VerifyOwnerThread();
     void VerifyLocal();
     void VerifySource();
-    // The native access brackets its reads with source checks and returns only managed collections.
+    // Only for immutable managed descriptors. Both ReadSnapshot and ReadSlot must
+    // verify the complete source before and after their native observations.
     bool ProvidesGuardedManagedSnapshot => false;
     void BindLifetimeGuard(Action guard);
     NativeSeekCanvasTargetCapture SourceCapture { get; }

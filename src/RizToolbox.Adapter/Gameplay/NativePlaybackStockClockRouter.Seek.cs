@@ -44,6 +44,8 @@ internal sealed partial class NativePlaybackStockClockRouter
                 var value = _roots.Read();
                 VerifyAuthority(); return value;
             }
+            public NativeSeekPcmPosition? ReadPcmPosition() => _roots.ReadSeekPcmPosition();
+
             public INativePlaybackTimeWrite PrepareTimeWrite()
             {
                 VerifyOwner();

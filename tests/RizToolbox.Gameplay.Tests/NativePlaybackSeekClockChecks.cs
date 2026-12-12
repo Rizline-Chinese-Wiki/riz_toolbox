@@ -5,6 +5,9 @@ internal static class NativePlaybackSeekClockChecks
 {
     internal static IEnumerable<(string Name, Action Run)> All => new (string, Action)[]
     {
+        ("the stock Seek command predicts the exact Unity PCM frame and seconds", PredictPcm),
+        ("rounded media seconds use a representable inverse command for the original frame", RestorePcm),
+        ("a rounded time alias cannot prove an unrepresentable PCM inverse", RefuseUnrepresentablePcm),
         ("paused Seek publishes media position and resumes at the selected rate", SeekAndResume),
         ("Seek restoration returns to the complete baseline without rewinding DSP", Restore),
         ("rate and Seek reserve the same clock baseline in both orders", SharedReservation),
@@ -20,6 +23,39 @@ internal static class NativePlaybackSeekClockChecks
         native.Current = clock.Capture();
         return (clock, native);
     }
+    private static void PredictPcm()
+    {
+        var clip = new NativeSeekPcmPosition(403188, 44100, 4868096, 9.142585f);
+        var target = clip.Predict(19.958f);
+        Check(target == new NativeSeekPcmPosition(880147, 44100, 4868096, 19.957981f),
+            "The requested Single and the observed sample position were conflated.");
+        Check(clip.Predict(0).Frame == 0 && clip.Predict(110.387665f).Frame == clip.ClipFrames,
+            "Clip endpoints mapped outside the known sample range.");
+        Throws<GameplayStateException>(() => clip.Predict(float.PositiveInfinity));
+        Throws<GameplayStateException>(() => clip.Predict(111));
+    }
+
+    private static void RestorePcm()
+    {
+        var original = new NativeSeekPcmPosition(880147, 44100, 4868096, 19.957981f);
+        Check(original.Predict(original.MediaSeconds).Frame == 880146,
+            "The regression baseline must round the exact old getter value into the preceding frame.");
+        var command = original.RestorationCommand(110.387665f);
+        Check(command > original.MediaSeconds && original.Predict(command) == original,
+            "The inverse did not select the exact owned PCM frame and original seconds.");
+        var exact = new NativeSeekPcmPosition(44100, 44100, 4868096, 1);
+        Check(exact.RestorationCommand(110.387665f) == 1, "A round-trippable baseline changed its setter argument.");
+    }
+
+    private static void RefuseUnrepresentablePcm()
+    {
+        var original = new NativeSeekPcmPosition(16777217, 1, 20000000, 16777216);
+        Check(original.Predict(original.MediaSeconds).MediaSeconds == original.MediaSeconds
+            && original.Predict(original.MediaSeconds).Frame != original.Frame,
+            "The long clip baseline must have two frames that share the same Single media seconds.");
+        Throws<GameplayStateException>(() => original.RestorationCommand(20000000));
+    }
+
     private static void SeekAndResume()
     {
         var (clock, native) = Create(); var baseline = clock.Capture();

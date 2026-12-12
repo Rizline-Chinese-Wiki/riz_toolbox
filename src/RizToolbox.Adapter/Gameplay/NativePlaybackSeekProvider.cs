@@ -20,6 +20,8 @@ internal interface INativePlaybackSeekSource : IDisposable
     GameEventState.PlaybackRunAssociation Run { get; }
     void VerifyAuthority();
     NativePlaybackRateSample Read();
+    // Controlled source fixtures model continuous seconds without a Unity PCM backend.
+    NativeSeekPcmPosition? ReadPcmPosition() => null;
     INativePlaybackTimeWrite PrepareTimeWrite();
 }
 

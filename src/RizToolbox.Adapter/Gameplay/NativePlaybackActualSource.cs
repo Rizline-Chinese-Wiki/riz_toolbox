@@ -283,6 +283,35 @@ internal sealed class NativePlaybackActualSource : IDisposable
     }
     internal float ReadMedia()
     { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); var result = CheckedValue<float>(_api.Call(Source, "get_time")); _freshRoots?.VerifyAccessorOpen(this); Open(); return result; }
+    internal NativeSeekPcmPosition? ReadSeekPcmPosition()
+    {
+        if (_stockGroup is not { } group) return null;
+        using var call = EnterCall();
+        using var borrow = _freshRoots?.PinAccessorLifetime(this);
+        VerifyGraph();
+        RequirePausedPcmSource();
+        var frequency = CheckedValue<int>(_api.Invoke(RequireMethod(_clipClass, "get_frequency", "System.Int32"), Clip));
+        var frameCount = CheckedValue<int>(_api.Invoke(RequireMethod(_clipClass, "get_samples", "System.Int32"), Clip));
+        Open();
+        var frame = group.ReadStockPcmPosition(_api, AudioSourceRoot);
+        var media = ReadMedia();
+        var repeated = group.ReadStockPcmPosition(_api, AudioSourceRoot);
+        VerifyGraph();
+        RequirePausedPcmSource();
+        if (frame != repeated || frequency <= 0 || frameCount <= 0 || frame < 0 || frame > frameCount
+            || !float.IsFinite(media) || media != (float)frame / frequency)
+            throw new GameplayStateException(ErrorCode.ObservationUnavailable,
+                FormattableString.Invariant($"Paused audio PCM and seconds disagree. Frame {frame}, repeated frame {repeated}, frequency {frequency}, clip frames {frameCount}, seconds {media:R}."));
+        return new(frame, frequency, frameCount, media);
+    }
+
+    private void RequirePausedPcmSource()
+    {
+        if (!_api.Read<bool>(Pause, "_pausing") || _api.Read<bool>(Progress, "isPlaying")
+            || _api.Read<bool>(Progress, "prepareToPlay") || ReadPlaying())
+            throw new GameplayStateException(ErrorCode.InvalidGameState, "PCM position readback requires the retained paused source.");
+    }
+
     internal void InvokeAudioPause()
     { using var call = EnterCall(); using var borrow = _freshRoots?.EnterAccessor(this); _api.Call(Source, "Pause"); _freshRoots?.VerifyAccessorOpen(this); Open(); }
     internal void InvokeStop()

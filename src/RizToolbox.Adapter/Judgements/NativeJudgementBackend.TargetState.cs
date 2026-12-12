@@ -72,7 +72,7 @@ internal sealed partial class NativeJudgementBackend
                     _judge = _core.TargetReference(_core._information, owner._info, "noteJudgeControl", "InLevel.NoteJudgeControl", 0x58);
                     _identity = new(_core._noteViewIdentity, _core.Target(_judge).ToInt64());
                     _plan = NativeSeekChartPlan.Capture(new TargetChartReader(_core, profile), target);
-                    Coordinates = new(target.Value, (float)target.Value, _core.TargetConvert("RealTimeToChartTime", target.Value, profile));
+                    Coordinates = new(target.Value, (float)target.Value, _core.TargetConvert("RealTimeToChartTime", target.Value, profile.VerifyCurrent));
                     VerifyAccess();
                 }
                 catch (Exception error)

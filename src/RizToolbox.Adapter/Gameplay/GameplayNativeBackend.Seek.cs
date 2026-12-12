@@ -81,7 +81,7 @@ internal sealed partial class GameplayNativeBackend
                 }
                 VerifyOrigin();
                 progress = NativeSeekProgressParticipant.Capture(_owner._api, profile, binding, descriptor.Pause, request,
-                    VerifyOrigin, captured.VerifyAuthority);
+                    VerifyOrigin, captured.VerifyAuthority, captured.ReadPcmPosition);
                 gameState = NativeSeekGameStatePreparation.Prepare(_owner._api, provider.GameState, source.Run, profile, progress.Coordinates, judgement);
                 VerifyOrigin();
                 // Composition takes every prepared owner on both success and

@@ -7,6 +7,14 @@ internal sealed partial class NativePlaybackStockRootedSource
 {
     private TimeWrite? _timeWriter;
 
+    internal NativeSeekPcmPosition? ReadSeekPcmPosition()
+    {
+        Open();
+        var position = _actual.ReadSeekPcmPosition();
+        Open();
+        return position;
+    }
+
     internal bool OwnsReservedTimeBefore(NativePlaybackSourceObservation observation)
     {
         VerifyThread();
@@ -30,12 +38,17 @@ internal sealed partial class NativePlaybackStockRootedSource
                 throw new GameplayStateException(ErrorCode.NotReady, "Seek requires this exact physically exited Pause receipt.");
             var baseline = receipt.Read().Sample;
             RequirePausedSeek(baseline);
+            var originalPcm = _actual.ReadSeekPcmPosition();
+            var restoreSeconds = originalPcm is { } pcm
+                ? pcm.RestorationCommand(baseline.ClipLengthSeconds) : baseline.AudioPositionSeconds;
+            if (originalPcm is { } original && original.MediaSeconds != baseline.AudioPositionSeconds)
+                throw new GameplayStateException(ErrorCode.Conflict, "Paused PCM and the writer's original media position disagree.");
             receipt.VerifyOperationIdentity();
             // Preparation getters may dispose or replace the captured source.
             // Recheck its registered owner before creating a writer that no
             // caller could receive or release after that preparation failed.
             verifySourceOperation?.Invoke();
-            return _timeWriter = new(this, receipt, baseline, scope, verifySourceOperation);
+            return _timeWriter = new(this, receipt, baseline, originalPcm, restoreSeconds, scope, verifySourceOperation);
         }
         catch { scope.Dispose(); throw; }
         finally { if (preparing) _preparingValueWriter = false; }
@@ -65,6 +78,8 @@ internal sealed partial class NativePlaybackStockRootedSource
         private readonly TimeWrite _registered;
         private readonly ReadbackReceipt _initial;
         private readonly NativePlaybackRateSample _baseline;
+        private readonly NativeSeekPcmPosition? _originalPcm;
+        private readonly float _restoreSeconds;
         private readonly IDisposable _operation;
         private readonly Action? _verifySourceOperation;
         private NativePlaybackStockOccurrenceProducer.ContinuationReceipt? _continuation;
@@ -72,9 +87,10 @@ internal sealed partial class NativePlaybackStockRootedSource
         private bool _pendingRead, _disposed, _busy, _restoreAttempted, _restored;
 
         internal TimeWrite(NativePlaybackStockRootedSource owner, ReadbackReceipt initial,
-            NativePlaybackRateSample baseline, IDisposable operation, Action? verifySourceOperation = null)
-            => (_owner, _registered, _initial, _current, _baseline, _operation, _verifySourceOperation)
-                = (owner, this, initial, initial, baseline, operation, verifySourceOperation);
+            NativePlaybackRateSample baseline, NativeSeekPcmPosition? originalPcm, float restoreSeconds,
+            IDisposable operation, Action? verifySourceOperation = null)
+            => (_owner, _registered, _initial, _current, _baseline, _originalPcm, _restoreSeconds, _operation, _verifySourceOperation)
+                = (owner, this, initial, initial, baseline, originalPcm, restoreSeconds, operation, verifySourceOperation);
 
         internal bool PendingRead => _pendingRead;
 
@@ -138,7 +154,9 @@ internal sealed partial class NativePlaybackStockRootedSource
                 _current = _initial.Succeed(_owner, _continuation!, actual.Sample, actual.AfterDsp, _owner._issuer);
                 _owner._current = _current; _pendingRead = false;
             }
-            if (_restoreAttempted && actual.Sample.AudioPositionSeconds == _baseline.AudioPositionSeconds) _restored = true;
+            if (_restoreAttempted)
+                _restored = actual.Sample.AudioPositionSeconds == _baseline.AudioPositionSeconds
+                    && (_originalPcm is null || _owner._actual.ReadSeekPcmPosition() == _originalPcm);
             VerifyOperationIdentity();
             return actual.Sample;
         }
@@ -200,7 +218,8 @@ internal sealed partial class NativePlaybackStockRootedSource
                 {
                     // No native write returned. Only an unchanged actual baseline
                     // is accepted; there is no private successor from which to write.
-                    if (Read().AudioPositionSeconds != _baseline.AudioPositionSeconds)
+                    _ = Read();
+                    if (!_restored)
                         throw new GameplayStateException(ErrorCode.Conflict, "Unwritten Seek audio differs from its captured baseline.");
                     return;
                 }
@@ -212,7 +231,7 @@ internal sealed partial class NativePlaybackStockRootedSource
                 if (!_pendingRead)
                 {
                     var actual = Read();
-                    if (actual.AudioPositionSeconds == _baseline.AudioPositionSeconds) return;
+                    if (_restored) return;
                     // TimeSeconds is the exact setter argument, not an AudioSource
                     // getter result. Keep recovery for this same private successor's
                     // independently completed, possibly rounded media readback.
@@ -222,8 +241,8 @@ internal sealed partial class NativePlaybackStockRootedSource
                 }
                 // The actual continuation permits one inverse even when its first
                 // API media read failed. The inverse needs new complete readback.
-                WriteNativeAndRead(_baseline.AudioPositionSeconds);
-                if (Read().AudioPositionSeconds != _baseline.AudioPositionSeconds)
+                WriteNativeAndRead(_restoreSeconds);
+                if (!_restored)
                     throw new GameplayStateException(ErrorCode.ObservationUnavailable, "The restored audio position did not read back as the original position.");
             }
             finally { _busy = false; }

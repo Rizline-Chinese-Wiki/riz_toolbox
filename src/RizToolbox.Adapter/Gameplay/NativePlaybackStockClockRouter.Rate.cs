@@ -154,6 +154,15 @@ internal sealed partial class NativePlaybackStockClockRouter
                 if (_pitchWriter is { } pitch) _receipt = pitch.ObserveReadbackIdentity();
                 VerifyIdentity(); _session.VerifyRateOperationPolicy(); VerifyIdentity();
             }
+            internal NativeSeekPcmPosition? ReadSeekPcmPosition()
+            {
+                VerifyAuthority();
+                if (!_seek) throw new GameplayStateException(ErrorCode.OperationUnsupported, "Only Seek needs paused PCM position readback.");
+                var position = _rooted.ReadSeekPcmPosition();
+                VerifyAuthority();
+                return position;
+            }
+
             internal NativePlaybackStockRootedSource.TimeWrite PrepareTimeWrite()
             {
                 VerifyAuthority();

@@ -24,6 +24,7 @@ internal static partial class NativeSeekTargetStateChecks
         ("Target state automatically projected queues reach actual official writes and full restoration", AutoQueues),
         ("Target state source changes and two-pass observations revoke retained projections", SourceChanges),
         ("Target state rejects nonfinite values and exact declared field metadata mismatches", Rejections),
+        ("Target state verifies the converter before and after each native chart conversion", ConverterVerification),
         ("Target state constructor reentry thread and callback disposal precede later exports", Lifetime),
         ("Target state unknown source free retains the exact root owner without retry", UnknownFree)
     };

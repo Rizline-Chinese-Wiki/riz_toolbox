@@ -14,6 +14,7 @@ internal interface ISeekTargetNativeProfile : ISeekChartNativeProfile
     IntPtr JudgeClass { get; }
     IntPtr HoldClass { get; }
     IntPtr ChallengeTimeClass { get; }
+    void VerifyChartToRealTime() => VerifyCurrent();
 }
 
 /// <summary>Read-only source contract for a new practice epoch. Complete native consumers are
@@ -38,7 +39,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
     private readonly List<NativeMetadataClass> _classes = new();
     private readonly List<NativeMetadataMethod> _methods = new();
     private readonly List<NativeExactReadField> _fields = new();
-    private readonly NativeMetadataMethod _levelStart;
+    private readonly NativeMetadataMethod _levelStart, _chartToReal;
     private readonly CodeProfile _code;
     private int _checking, _faulted;
     public IntPtr ChartClass => _chart.ChartClass;
@@ -89,7 +90,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         _levelStart = Bind(level, "Start", _code.LevelStart);
         Bind(JudgeClass, "Update", _code.JudgeUpdate);
         Bind(HoldClass, "Update", _code.HoldUpdate);
-        Bind(ProgressClass, "ChartTimeToRealTime", "System.Single", _code.ChartToReal, "System.Double");
+        _chartToReal = Bind(ProgressClass, "ChartTimeToRealTime", "System.Single", _code.ChartToReal, "System.Double");
         Bind(ProgressClass, "RealTimeToChartTime", "System.Single", _code.RealToChart, "System.Double");
         VerifyCurrent();
     }
@@ -199,7 +200,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         return method;
     }
 
-    public void VerifyCurrent()
+    private void BeginVerification()
     {
         if (Environment.CurrentManagedThreadId != _thread)
             throw new InvalidOperationException("Target-state profile must be verified on its owner thread.");
@@ -207,6 +208,28 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
             throw new UnsupportedSignatureException("The target-state source profile has been withdrawn.");
         if (Interlocked.CompareExchange(ref _checking, 1, 0) != 0)
             throw new InvalidOperationException("Target-state source verification cannot reenter.");
+    }
+
+    // Conversion only consumes the retained progress/chart graph. The complete
+    // target profile is checked before constructing the plan and again before
+    // using it. Check this exact declaration and code around each native call.
+    public void VerifyChartToRealTime()
+    {
+        BeginVerification();
+        try
+        {
+            _chart.VerifyCurrent(); VerifyModule();
+            VerifyMethod(_chartToReal);
+            VerifyUnmodifiedBody(_module, _code.ChartToReal);
+            VerifyModule();
+        }
+        catch { Interlocked.Exchange(ref _faulted, 1); throw; }
+        finally { Volatile.Write(ref _checking, 0); }
+    }
+
+    public void VerifyCurrent()
+    {
+        BeginVerification();
         try
         {
             _chart.VerifyCurrent(); VerifyModule();
@@ -216,15 +239,7 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
             foreach (var field in _fields)
                 if (_api.InspectExactDeclaredReadField(field.DeclaringClass, field.Name, field.TypeName, false, field.Offset) != field)
                     throw new UnsupportedSignatureException("Target-state field metadata changed: " + field.Name);
-            foreach (var expected in _methods)
-            {
-                var current = _api.InspectDeclaredMethod(expected.DeclaringClass.Class, expected.Name,
-                    expected.ParameterTypes.ToArray(), expected.ReturnType, _module);
-                if (current.MethodInfo != expected.MethodInfo || current.DeclaringClass != expected.DeclaringClass
-                    || current.Entry != expected.Entry || current.Flags != expected.Flags
-                    || current.ImplementationFlags != expected.ImplementationFlags || current.GenericMethod || current.InflatedMethod)
-                    throw new UnsupportedSignatureException("Target-state method metadata changed: " + expected.Name);
-            }
+            foreach (var expected in _methods) VerifyMethod(expected);
             VerifyLevelStartBody(_module, _levelStart.MethodInfo, _levelStart.DeclaringClass.Class, _code.LevelStart);
             VerifyUnmodifiedBody(_module, _code.JudgeUpdate);
             VerifyUnmodifiedBody(_module, _code.HoldUpdate);
@@ -243,6 +258,16 @@ internal sealed class NativeSeekTargetNativeProfile : ISeekTargetNativeProfile
         }
         catch { Interlocked.Exchange(ref _faulted, 1); throw; }
         finally { Volatile.Write(ref _checking, 0); }
+    }
+
+    private void VerifyMethod(NativeMetadataMethod expected)
+    {
+        var current = _api.InspectDeclaredMethod(expected.DeclaringClass.Class, expected.Name,
+            expected.ParameterTypes.ToArray(), expected.ReturnType, _module);
+        if (current.MethodInfo != expected.MethodInfo || current.DeclaringClass != expected.DeclaringClass
+            || current.Entry != expected.Entry || current.Flags != expected.Flags
+            || current.ImplementationFlags != expected.ImplementationFlags || current.GenericMethod || current.InflatedMethod)
+            throw new UnsupportedSignatureException("Target-state method metadata changed: " + expected.Name);
     }
 
     internal static void VerifyLevelStartBody(IntPtr module, IntPtr methodInfo, IntPtr declaringClass,

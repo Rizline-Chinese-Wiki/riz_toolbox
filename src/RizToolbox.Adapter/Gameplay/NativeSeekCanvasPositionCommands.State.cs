@@ -75,9 +75,10 @@ internal sealed partial class NativeSeekCanvasPositionCommands
                 throw new InvalidOperationException("An actual Canvas occurrence, Transform or target raw bits changed.");
     }
 
-    private void VerifySelectedTarget(int ordinal)
+    private void VerifySelectedTarget(int ordinal, bool verifySource)
     {
-        VerifySource(); var raw = _access.Targets; Local();
+        if (verifySource) VerifySource();
+        var raw = _access.Targets; Local();
         if (raw is null) throw new InvalidOperationException("The actual Canvas target array disappeared.");
         var count = raw.Count; Local();
         if (count != _targets.Length || ordinal < 0 || ordinal >= count)
@@ -116,8 +117,12 @@ internal sealed partial class NativeSeekCanvasPositionCommands
 
     private NativeVector3 ReadSelected(int ordinal)
     {
-        VerifySelectedTarget(ordinal); VerifySource(); var value = _access.ReadSlot(ordinal); Local();
-        VerifySelectedTarget(ordinal); VerifySource();
+        var verifySource = !_access.ProvidesGuardedManagedSnapshot;
+        VerifySelectedTarget(ordinal, verifySource);
+        if (verifySource) VerifySource();
+        var value = _access.ReadSlot(ordinal); Local();
+        VerifySelectedTarget(ordinal, verifySource);
+        if (verifySource) VerifySource();
         return value;
     }
 

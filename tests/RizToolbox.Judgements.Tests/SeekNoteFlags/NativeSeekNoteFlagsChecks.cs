@@ -11,6 +11,7 @@ internal static class NativeSeekNoteFlagsChecks
 {
     internal static readonly (string Name, Action Run)[] Cases =
     {
+        ("Note reader detects a changed declaration after successful reuse", ChangedDeclaration),
         ("Note flags map shuffled explicit true/false targets and copy caller input", ExplicitTargets),
         ("Note flags keep distinct runtime instances sharing chart data", DistinctInstances),
         ("Note flags allow partial chart coverage and independent caller lifetime", PartialAndLifetime),
@@ -121,6 +122,18 @@ internal static class NativeSeekNoteFlagsChecks
     {
         value.Restore(); Check(value.ConfirmRestored().OriginalStateRestored && !value.SideEffectsUnknown
             && f.Native.FlagValues().SequenceEqual(f.Baseline), "Independent readback did not restore every original per-note Boolean.");
+    }
+    private static void ChangedDeclaration()
+    {
+        using var f = new Fixture();
+        var participant = f.Prepare();
+        var view = (NativeSeekRuntimeNoteView)Field(Field(participant, "_access"), "_view");
+        view.VerifySource();
+        // A legal non-static field with identical name, offset and type, but
+        // different visibility, must no longer match the retained declaration.
+        f.Native.NoteInformationFieldFlags = 6;
+        Expect<UnsupportedSignatureException>(view.VerifySource);
+        Check(f.Native.FlagWrites.Count == 0, "Metadata drift must fail before writing note flags.");
     }
     private static void ExplicitTargets()
     {

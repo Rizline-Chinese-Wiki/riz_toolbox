@@ -45,20 +45,35 @@ internal static class HookTargetValidation
             || layout.ParameterCount != parameterCount || layout.MethodPointer != expectedAddress || expectedAddress == IntPtr.Zero)
             throw new UnsupportedSignatureException("MethodInfo2022 layout, methodPointer or exact build RVA differs from exported metadata.");
     }
-    internal static void VerifyReadable(IntPtr address, nuint bytes)
+    internal static void VerifyReadable(IntPtr address, nuint bytes) => _ = QueryReadable(address, bytes);
+
+    private static MemoryInformation QueryReadable(IntPtr address, nuint bytes)
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) throw new PlatformNotSupportedException("Exact hooks require Windows x64.");
         if (address == IntPtr.Zero || VirtualQuery(address, out var info, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0
             || info.State != 0x1000 || (info.Protect & (0x100u | 0x01u)) != 0 || bytes > info.RegionSize
             || (ulong)address.ToInt64() - (ulong)info.BaseAddress.ToInt64() > (ulong)(info.RegionSize - bytes))
             throw new UnsupportedSignatureException("Native metadata memory is unreadable or crosses an uncommitted region.");
+        return info;
     }
     internal static void VerifyExecutable(IntPtr address, IntPtr module)
+        => _ = QueryExecutable(address, module, 1);
+
+    internal static void VerifyExecutableRange(IntPtr address, IntPtr module, nuint length, uint expectedProtection)
     {
-        VerifyReadable(address, 1);
-        VirtualQuery(address, out var info, (nuint)Marshal.SizeOf<MemoryInformation>());
+        var info = QueryExecutable(address, module, length);
+        if (length == 0 || info.Protect != expectedProtection || !NativeListenerPublication.ExecutableProtection(info.Protect))
+            throw new UnsupportedSignatureException("The executable range is empty or its native page protection changed.");
+    }
+
+    private static MemoryInformation QueryExecutable(IntPtr address, IntPtr module, nuint length)
+    {
+        // Use one fresh observation for readability, protection and image owner.
+        // Never mix attributes from two mappings or cache them across calls.
+        var info = QueryReadable(address, length);
         if (info.AllocationBase != module || info.Type != 0x1000000 || (info.Protect & 0xF0) == 0)
             throw new UnsupportedSignatureException("Method entry is not executable memory in the validated GameAssembly image.");
+        return info;
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryInformation

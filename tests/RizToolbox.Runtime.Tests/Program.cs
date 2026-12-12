@@ -438,6 +438,22 @@ var checks = new (string Name, Action Run)[]
         Exception? caught = null; var thread = new Thread(() => { try { access.BindCurrentThread(); } catch (Exception ex) { caught = ex; } });
         thread.Start(); thread.Join(); Check(caught is InvalidOperationException);
     }),
+    ("Executable checks enforce readability and the same image owner", () => {
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) return;
+        var module = NativeLibrary.Load("ntdll.dll");
+        try
+        {
+            var entry = NativeLibrary.GetExport(module, "RtlGetVersion");
+            HookTargetValidation.VerifyExecutable(entry, module);
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyExecutableRange(entry, module, 1, 0));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyExecutableRange(entry, module, nuint.MaxValue, 0x20));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyExecutable(entry, IntPtr.Zero));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyExecutable(IntPtr.Zero, module));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyExecutable(module, module));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyReadable(entry, nuint.MaxValue));
+        }
+        finally { NativeLibrary.Free(module); }
+    }),
     ("Root handle target validates invalidation and frees once", () => {
         var frees = 0; var target = new IntPtr(123);
         var root = new NativeRuntime.RootHandle(7, _ => frees++, _ => target); Equal(target, root.Target);

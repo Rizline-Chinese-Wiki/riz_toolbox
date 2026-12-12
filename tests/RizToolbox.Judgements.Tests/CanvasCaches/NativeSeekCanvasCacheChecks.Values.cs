@@ -35,7 +35,11 @@ internal static partial class NativeSeekCanvasCacheChecks
     {
         using var f = new Fixture(); var p = f.Prepare(); var n = f.Native; var before = p.GetJournal();
         var baseline = before.Baseline.ToArray(); var ranges = n.CanvasSourceRangeAttempts;
+        var validations = 0;
+        n.CanvasSourceProfile.OnVerify = () => ++validations;
         p.Commit(); var committed = p.GetJournal();
+        Console.WriteLine($"11 slots commit profile observations: {validations}");
+        n.CanvasSourceProfile.OnVerify = null;
         Check(committed.CommitEntered && committed.CommitFinished && !committed.AppliedValuesVerified
             && committed.SideEffectsUnknown && committed.HasRetainedResponsibility
             && committed.AttemptedWrites == 11 && committed.Stores.Count == 11

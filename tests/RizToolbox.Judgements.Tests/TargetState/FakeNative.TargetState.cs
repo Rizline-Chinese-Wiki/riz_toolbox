@@ -19,6 +19,7 @@ sealed partial class FakeNative
     internal sealed class TargetProfileValue : ISeekTargetNativeProfile
     {
         private readonly FakeNative _native; internal Action? OnVerify;
+        internal Action? OnChartToRealTimeVerify;
         internal TargetProfileValue(FakeNative native) => _native = native;
         public IntPtr ChartClass => _native.SeekProfile.ChartClass;
         public IntPtr ProgressClass => _native.SeekProfile.ProgressClass;
@@ -28,6 +29,11 @@ sealed partial class FakeNative
         public IntPtr HoldClass => _native.ClassOf(_native._targetHoldType);
         public IntPtr ChallengeTimeClass => _native.ClassOf(_native._targetChallengeType);
         public void VerifyCurrent() { OnVerify?.Invoke(); _native.SeekProfile.VerifyCurrent(); }
+        public void VerifyChartToRealTime()
+        {
+            OnChartToRealTimeVerify?.Invoke();
+            VerifyCurrent();
+        }
     }
     internal void ConfigureTargetState(NoteViewShape shape = NoteViewShape.Complete)
     {

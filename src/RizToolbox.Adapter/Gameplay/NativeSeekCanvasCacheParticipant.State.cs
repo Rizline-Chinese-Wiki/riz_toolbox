@@ -88,9 +88,10 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
             }
     }
 
-    private void VerifySelectedSlot(int ordinal)
+    private void VerifySelectedSlot(int ordinal, bool verifySource)
     {
-        VerifySource(); var raw = _access.Slots; Local();
+        if (verifySource) VerifySource();
+        var raw = _access.Slots; Local();
         if (raw is null) throw new InvalidOperationException("The actual Canvas cache slot view disappeared.");
         var count = raw.Count; Local();
         if (count != _slots.Length || ordinal < 0 || ordinal >= count)
@@ -138,8 +139,13 @@ internal sealed partial class NativeSeekCanvasCacheParticipant
 
     private int ReadSelected(int ordinal)
     {
-        VerifySelectedSlot(ordinal); VerifySource(); var bits = _access.ReadSlot(ordinal); Local();
-        VerifySelectedSlot(ordinal); VerifySource(); return bits;
+        var verifySource = !_access.ProvidesGuardedManagedSnapshot;
+        VerifySelectedSlot(ordinal, verifySource);
+        if (verifySource) VerifySource();
+        var bits = _access.ReadSlot(ordinal); Local();
+        VerifySelectedSlot(ordinal, verifySource);
+        if (verifySource) VerifySource();
+        return bits;
     }
 
     private bool MatchesTargets(IReadOnlyList<int> actual)
