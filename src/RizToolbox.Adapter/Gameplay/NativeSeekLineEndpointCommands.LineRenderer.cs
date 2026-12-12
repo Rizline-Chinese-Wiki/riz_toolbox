@@ -111,12 +111,8 @@ internal sealed partial class NativeSeekLineEndpointCommands
         IRetainedSeekLineRendererAccess access)
     {
         Local();
-        var scratch = access.ReadOriginalLinePositions();
-        var saved = access.ReadRendererSnapshot().ToArray(); Local();
-        var control = access.ReadProducerControl(); Local();
-        var laterScratch = access.ReadOriginalLinePositions();
-        var laterSaved = access.ReadRendererSnapshot().ToArray(); Local();
-        var laterControl = access.ReadProducerControl(); Local();
+        var (scratch, saved, control) = access.ReadRendererObservation(); Local();
+        var (laterScratch, laterSaved, laterControl) = access.ReadRendererObservation(); Local();
         if (!SameBuffer(scratch, laterScratch) || !saved.SequenceEqual(laterSaved) || control != laterControl)
             throw new InvalidOperationException("The complete renderer state changed between ordered observations.");
         return (laterScratch, laterSaved, laterControl);

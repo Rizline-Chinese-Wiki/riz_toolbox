@@ -16,6 +16,12 @@ internal sealed partial class NativeJudgementBackend
                 private NativeRuntime.RootHandle OriginalLinePositions()
                 {
                     VerifySource();
+                    return RetainLinePositions();
+                }
+
+                private NativeRuntime.RootHandle RetainLinePositions()
+                {
+                    VerifyLocal();
                     var current = RequiredReference(_control, _classes[3],
                         "linePositions", "UnityEngine.Vector3[]", 0x78);
                     var address = Address(current);
@@ -46,11 +52,18 @@ internal sealed partial class NativeJudgementBackend
 
                 public NativeRootedVector3Buffer ReadOriginalLinePositions()
                 {
-                    var original = OriginalLinePositions();
+                    VerifySource();
+                    var observed = ReadRetainedLinePositions();
+                    VerifySource();
+                    return observed;
+                }
+
+                private NativeRootedVector3Buffer ReadRetainedLinePositions()
+                {
+                    var original = RetainLinePositions();
                     var field = Field(_classes[3], "linePositions", "UnityEngine.Vector3[]", 0x78);
                     var observed = N(() => _source._core._owner._api.ReadRootedLineVector3Buffer(
                         original, field.FieldClass, MaximumOriginalLinePositions, VerifyLocal));
-                    VerifySource();
                     if (observed.Array.ToInt64() != _linePositionsAddress || observed.Class != field.FieldClass)
                         throw Changed("The complete original linePositions observation names another array.");
                     VerifyLinePositionsAssociation();
