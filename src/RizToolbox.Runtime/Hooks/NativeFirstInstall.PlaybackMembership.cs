@@ -134,9 +134,7 @@ internal sealed partial class NativeFirstInstall
                 var rva = row.Address.ToInt64() - Module.ToInt64();
                 if (rva < 0 || (ulong)rva > _identity.ImageSize || row.Length > _identity.ImageSize - (ulong)rva)
                     throw new UnsupportedSignatureException("A private FirstInstall write is outside its pinned executable image.");
-                HookTargetValidation.VerifyExecutable(row.Address, Module);
-                VerifyProtection(row.Address, row.Protection);
-                HookTargetValidation.VerifyReadable(row.Address, row.Length);
+                HookTargetValidation.VerifyExecutableRange(row.Address, Module, row.Length, row.Protection);
                 row.CopyAfter(after);
                 var length = checked((int)row.Length);
                 new ReadOnlySpan<byte>(row.Address.ToPointer(), length).CopyTo(actual);
