@@ -3,7 +3,7 @@ using RizToolbox.Sdk;
 namespace LiveN2;
 
 // Clock.Read performs synchronous native checks. Ordinary control tests need
-// a bounded pair around a state change or command, even when Seek was refused.
+// a bounded pair around a state change or command, even when a command was refused.
 internal sealed class ClockSampleWindow
 {
     private readonly bool _continuous;

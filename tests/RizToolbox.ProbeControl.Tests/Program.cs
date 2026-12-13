@@ -13,8 +13,8 @@ var checks = new (string Name, Action Run)[]
     ("pause dispatch uses the explicit run and generation", Pause),
     ("resume dispatch uses the explicit run and generation", Resume),
     ("speed dispatch preserves the rate value and unit", Speed),
-    ("seek dispatch preserves game seconds and a negative position", Seek),
-    ("seek dispatch preserves a fractional chart coordinate and its unit", SeekChart),
+    ("retry dispatch uses the explicit run and generation", Retry),
+
     ("SDK refusal and Dispatched receipt are preserved verbatim", SdkResults),
     ("stale lease run is released without execution", StaleRun),
     ("stale lease generation is released without execution", StaleGeneration),
@@ -133,8 +133,7 @@ static void SampledReadiness()
 }
 static void Resume() => ValidAction("resume", GameplayControlAction.Resume, null, GameplayControlValueUnit.None);
 static void Speed() => ValidAction("set-speed", GameplayControlAction.SetSpeed, 0.75, GameplayControlValueUnit.PlaybackRateMultiplier, "rate");
-static void Seek() => ValidAction("seek", GameplayControlAction.Seek, -3.25, GameplayControlValueUnit.GameSeconds, "game-seconds");
-static void SeekChart() => ValidAction("seek", GameplayControlAction.Seek, 96.5, GameplayControlValueUnit.ChartCoordinates, "chart-coordinates");
+static void Retry() => ValidAction("retry", GameplayControlAction.Retry, null, GameplayControlValueUnit.None);
 
 static void ValidAction(string action, GameplayControlAction expected, double? value, GameplayControlValueUnit unit, string? unitText = null)
 {
@@ -394,8 +393,8 @@ static void LongResult()
     using var f = new Fixture();
     var message = new string('x', 1800);
     f.Controls.Lease.NextResult = Result<GameplayControlReceipt>.Fail(
-        new OperationError(ErrorCode.InvalidGameState, message, "riz.gameplay.controls", "gameplay.controller/7/Seek", false));
-    var nonce = f.PutRequest("seek", value: 30, unit: "game-seconds");
+        new OperationError(ErrorCode.InvalidGameState, message, "riz.gameplay.controls", "gameplay.controller/7/Retry", false));
+    var nonce = f.PutRequest("retry");
     f.Tick();
     CheckReceiptMarker(f, nonce, includesFullResult: false);
     Check(!f.Logs.Contains("MAILBOX RESULT"), "a result that would be truncated reached the logger");
@@ -466,7 +465,7 @@ static void InvalidRequests()
         ("blank run", Encode(With(baseRequest, "expectedRunId", " "))),
         ("long run", Encode(With(baseRequest, "expectedRunId", new string('x', 129)))),
         ("generation zero", Encode(With(baseRequest, "expectedGeneration", 0))),
-        ("unsupported action", Encode(With(baseRequest, "action", "retry"))),
+        ("unsupported action", Encode(With(baseRequest, "action", "skip"))),
         ("expired", Encode(With(baseRequest, "expiresUtc", seed.Now.AddSeconds(-1).ToString("O")))),
         ("too-far expiry", Encode(With(baseRequest, "expiresUtc", seed.Now.AddSeconds(126).ToString("O")))),
         ("valueless with value", Encode(With(baseRequest, "value", 2.0))),
@@ -475,8 +474,9 @@ static void InvalidRequests()
         ("speed wrong unit", Encode(With(seed.Request("set-speed", 1.2, "rate"), "unit", "game-seconds"))),
         ("speed with chart unit", Encode(seed.Request("set-speed", 1.2, "chart-coordinates"))),
         ("speed missing value", Encode(Without(seed.Request("set-speed", 1.2, "rate"), "value"))),
-        ("seek wrong unit", Encode(With(seed.Request("seek", 3.5, "game-seconds"), "unit", "rate"))),
-        ("seek missing unit", Encode(Without(seed.Request("seek", 3.5, "game-seconds"), "unit"))),
+        ("seek zero cannot restart", Encode(seed.Request("seek", 0, "game-seconds"))),
+        ("seek chart cannot restart", Encode(seed.Request("seek", 96.5, "chart-coordinates"))),
+        ("retry with value", Encode(seed.Request("retry", 0, "game-seconds"))),
         ("NaN literal", Encoding.UTF8.GetBytes(Serialize(seed.Request("set-speed", 1.2, "rate")).Replace("1.2", "NaN", StringComparison.Ordinal))),
         ("huge exponent", Encoding.UTF8.GetBytes(Serialize(seed.Request("set-speed", 1.2, "rate")).Replace("1.2", "1e999", StringComparison.Ordinal)))
     };

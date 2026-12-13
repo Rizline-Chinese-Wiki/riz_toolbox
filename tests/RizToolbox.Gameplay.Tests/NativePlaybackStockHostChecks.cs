@@ -18,6 +18,7 @@ internal static class NativePlaybackStockHostChecks
         ("formal playback probe never creates native authority before installation", DormantHost),
         ("formal playback worker and copied cleanup cannot close the actual host", OwnerCleanup),
         ("retirement-only playback maintenance never starts an unrequested physical bind", DormantMaintenance),
+        ("original controls leave advanced playback dormant without explicit rate opt-in", OriginalControls),
         ("an active clock-only module does not prepare advanced playback", ClockOnlyMaintenance),
         ("later control demand re-enters the unchanged physical preparation checks", LaterControlDemand),
         ("unrequested playback maintenance still consumes native faults and retires ownership", DormantFaultDrain),
@@ -125,6 +126,24 @@ internal static class NativePlaybackStockHostChecks
         Check(host.Stage == NativePlaybackStockHostStage.WaitingForInstallation && !host.FrameworkReady
             && !Field<bool>(host, "_installAttempted") && Field<long>(host, "_nextInstallProbe") == 0,
             "Dormant maintenance started preparation, consumed its retry window or withdrew an untouched host.");
+    }
+
+    private static void OriginalControls()
+    {
+        using var fixture = new Fixture();
+        using var host = new NativePlaybackStockRateHost(null!, fixture.Main, new Logger(), new GameEventState(), null!, "unused");
+        const string flag = "--riztoolbox-playback-rate";
+        var provider = GameplayModule.SelectStockPlayback(host, new[] { flag, flag + "=false", "--riztoolbox-probe-continuous-clock" });
+        Check(provider is null && ReferenceEquals(host, GameplayModule.SelectStockPlayback(host, new[] { "Rizline.exe", flag })),
+            "Rate opt-in must match an exact argument after the executable name.");
+        var module = new GameplayModule(null!, fixture.Main, () => null, null, (_, _, _, _) => false,
+            provider, pumpAfterObservation: true, playbackRequested: () => true);
+        typeof(GameplayModule).GetField("_service", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(module, fixture.Service);
+        try { module.MaintainPlayback(); }
+        finally { module.Release(); }
+        Check(Field<long>(host, "_nextInstallProbe") == 0
+            && NativePlaybackRateProviderAdoption.Availability(provider).Error?.Message.Contains(flag, StringComparison.Ordinal) == true,
+            "Ordinary controller demand prepared playback or omitted the enable instruction.");
     }
 
     private static void ClockOnlyMaintenance()
@@ -256,12 +275,9 @@ internal static class NativePlaybackStockHostChecks
         {
             var actual = host.Probe();
             var rate = NativePlaybackRateProviderAdoption.Availability(host, observationOnly: true);
-            var seek = host.ObserveSeekAvailability();
             Check(!actual.Supported && actual.Error?.KnownCode == code && actual.Error.Message == message,
                 $"The stock host resolved {actual.Error}, expected {code}: {message}");
-            Check(!rate.Supported && rate.Error?.KnownCode == code && rate.Error.Message == message
-                && !seek.Supported && seek.Error?.KnownCode == code && seek.Error.Message == message,
-                $"Expected both SDK value controls to report {code}: {message} Rate: {rate.Error}; Seek: {seek.Error}");
+            Check(!rate.Supported && rate.Error?.KnownCode == code && rate.Error.Message == message, $"Expected SetSpeed to report {code}: {message}. Got {rate.Error}");
         }
     }
 
@@ -306,10 +322,7 @@ internal static class NativePlaybackStockHostChecks
             Check(warning.Contains($"priorClockWithdrawalReason={firstReason}") && !warning.Contains(laterReason),
                 "The same-run diagnostic duplicated or dropped the original withdrawal.");
             var rate = host.ObserveRateAvailability();
-            var seek = host.ObserveSeekAvailability();
-            Check(rate.Error is { KnownCode: ErrorCode.OperationUnsupported } speedError && speedError.Message == refusal
-                && seek.Error is { KnownCode: ErrorCode.OperationUnsupported } seekError && seekError.Message == refusal,
-                "Logging the first cause changed the published SetSpeed or Seek refusal.");
+            Check(rate.Error is { KnownCode: ErrorCode.OperationUnsupported } speedError && speedError.Message == refusal, "Logging the first cause changed the published SetSpeed refusal.");
         }
     }
 

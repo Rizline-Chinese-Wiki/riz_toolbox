@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Globalization;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Examples;
@@ -20,7 +19,6 @@ internal static class ModuleRuntimeProbe
         IUiWindowHandle? window = null;
         IUiControlHandle? rateStatus = null;
         (IGameplayControlLease Lease, IGameplayControlCommand Command)? pendingRate = null;
-        var seekSeconds = "0";
         IAudioAssetLease? audioAsset = null;
         IAudioPlaybackLease? audioPlayback = null;
         double next = 0;
@@ -81,7 +79,7 @@ internal static class ModuleRuntimeProbe
             Button("snapshot", "Snapshot / audit", 90, Snapshot);
             Button("pause", "Pause", 145, () => Control(GameplayControlAction.Pause));
             Button("resume", "Resume", 200, () => Control(GameplayControlAction.Resume));
-            Button("retry", "Retry", 255, () => Control(GameplayControlAction.Retry));
+            Button("retry", "Retry from start", 255, () => Control(GameplayControlAction.Retry));
             Button("skip", "Skip", 310, () => Control(GameplayControlAction.Skip));
             Button("audio", "Play quiet test tone", 365, PlayAudio);
             Button("stop", "Stop test tone", 420, StopAudio);
@@ -91,11 +89,8 @@ internal static class ModuleRuntimeProbe
             Button("rate-075", "0.75x", 600, () => SetSpeed(.75), 15, 150);
             Button("rate-100", "1.0x", 600, () => SetSpeed(1), 177, 150);
             Button("rate-125", "1.25x", 600, () => SetSpeed(1.25), 340, 150);
-            Require(window.AddTextField(new("seek-seconds", seekSeconds, new(15, 660, 300, 45)),
-                value => seekSeconds = value, 32));
-            Button("seek", "Seek seconds", 660, Seek, 327, 163);
             rateStatus = Require(window.AddLabel(new("rate-status",
-                "Experimental playback controls: pause the song before changing speed or seeking.", new(15, 720, 475, 110))));
+                "Pause before Retry. For speed controls, launch with --riztoolbox-playback-rate.", new(15, 660, 475, 110))));
             Log("WINDOW CREATED", new { sceneGeneration, viewport = Require(window.GetViewport()) });
             Snapshot();
             void Button(string id, string label, float y, Action action, float x = 15, float width = 475)
@@ -267,43 +262,6 @@ internal static class ModuleRuntimeProbe
         {
             Log("SPEED REFUSED", new { rate, error });
             SetRateStatus($"{rate:0.00}x refused [{error.Code}]: {error.Message}");
-        }
-        void Seek()
-        {
-            try
-            {
-                if (!double.TryParse(seekSeconds, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
-                    || !double.IsFinite(seconds))
-                {
-                    Refused(new(ErrorCode.InvalidArgument, "Enter a finite target in game seconds, using a decimal point.")); return;
-                }
-                var lookup = context.GetService<IGameplayControlService>(GameplayCapabilityIds.Controls);
-                if (lookup.Service is not { } service)
-                { Refused(lookup.Error ?? new(ErrorCode.CapabilityUnavailable, "Gameplay controls are unavailable.")); return; }
-                var acquired = service.Acquire(allowExperimental: true);
-                if (!acquired.Success) { Refused(acquired.Error!); return; }
-                using var lease = acquired.Value!;
-                var request = new GameplayControlRequest(GameplayControlAction.Seek,
-                    lease.ControllerGeneration, lease.ObservedRunId, seconds, GameplayControlValueUnit.GameSeconds);
-                var result = lease.Execute(request);
-                Log("SEEK RECEIPT", new { request, result });
-                if (!result.Success) { Refused(result.Error!); return; }
-                var modification = result.Value!.Modification;
-                SetRateStatus($"Seek: {modification.TransactionState}. " +
-                    (modification.ConfirmedValue is { } confirmed ? $"Confirmed {confirmed:0.###} s. " : "") +
-                    "Experimental; use Resume when ready.");
-                Snapshot();
-            }
-            catch (Exception error)
-            {
-                Log("SEEK FAILED", new { target = seekSeconds, error = error.Message });
-                SetRateStatus($"Seek failed: {error.Message}");
-            }
-            void Refused(OperationError error)
-            {
-                Log("SEEK REFUSED", new { target = seekSeconds, error });
-                SetRateStatus($"Seek refused [{error.Code}]: {error.Message}");
-            }
         }
         void SetRateStatus(string text)
         {

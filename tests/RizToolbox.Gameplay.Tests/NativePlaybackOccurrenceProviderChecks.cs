@@ -7,6 +7,7 @@ internal static class NativePlaybackOccurrenceProviderChecks
 {
     internal static IEnumerable<(string Name, Action Run)> All => new (string, Action)[]
     {
+        ("stock retry reaches the original controller once and unsupported seek never restarts", StockRetry),
         ("owned native provider requires its private completed Pause rather than current booleans", PrivatePause),
         ("owned native accessor reads actual graph DSP media pitch and nullable origin", ActualAccess),
         ("concrete owned native provider is consumed through formal backend and service", ServiceConsumption),
@@ -86,6 +87,25 @@ internal static class NativePlaybackOccurrenceProviderChecks
             f.Native.SetOccurrenceOrigin(null);
         }
         Check(f.Native.ActiveRoots == roots && f.Native.AllGameplayReceiversRooted, "An actual source receiver was unrooted or leaked.");
+    }
+    private static void StockRetry()
+    {
+        using var f = new Fixture();
+        using var lease = Need(f.Controls.Acquire(true));
+        var before = f.Native.GameplayCommandCalls;
+        foreach (var unit in new[] { GameplayControlValueUnit.GameSeconds, GameplayControlValueUnit.ChartCoordinates })
+        {
+            var seek = lease.Execute(new GameplayControlRequest(GameplayControlAction.Seek,
+                lease.ControllerGeneration, lease.ObservedRunId, 0, unit));
+            Check(!seek.Success && seek.Error?.KnownCode == ErrorCode.OperationUnsupported
+                && f.Native.GameplayCommandCalls == before && f.Native.GameplayPitchWrites == 0,
+                "A position request reached a native command or writer.");
+        }
+        var receipt = Need(lease.Execute(GameplayControlAction.Retry));
+        Check(f.Native.GameplayRetryReceiver == f.Native.GameplayController
+            && receipt.ImmediatePostconditionObserved is null && !lease.Execute(GameplayControlAction.Retry).Success
+            && f.Native.GameplayCommandCalls == before + 1 && f.Native.GameplayPitchWrites == 0,
+            "Retry must invoke the captured controller exactly once without rewriting playback.");
     }
     private static void ServiceConsumption()
     {

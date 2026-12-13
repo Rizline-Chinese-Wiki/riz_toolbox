@@ -4,7 +4,6 @@ using RizToolbox.Core.Diagnostics;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
-using RizToolbox.Adapter.Judgements;
 
 namespace RizToolbox.Adapter.Gameplay;
 
@@ -21,7 +20,7 @@ internal enum NativePlaybackStockHostStage
 internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateProvider,
     INativePlaybackRateProviderLifetime, INativePlaybackGetTimeHookProvider,
     INativePlaybackRateSourceDescriptorProvider, INativePlaybackRateSourceDescriptorObservation, INativePlaybackAvailabilityObservation,
-    INativePlaybackClockReadProvider, INativePlaybackSeekProvider
+    INativePlaybackClockReadProvider
 {
     private static readonly List<NativePlaybackStockRateHost> PendingDrain = new();
     private readonly NativePlaybackStockRateHost _registered;
@@ -62,7 +61,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     private OperationError? _transitionIdleError;
     private ulong _finalInitializerReturns, _transitionIdleFinalInitializerReturns;
     private (long RunEpoch, ulong FinalInitializerReturns, string Dispatch, string Reason)? _lastTransitionDiagnostic;
-    private JudgementModule? _judgements;
     internal NativePlaybackStockHostStage Stage { get; private set; } = NativePlaybackStockHostStage.WaitingForInstallation;
     internal string Detail { get; private set; } = "Playback support is waiting for its runtime components.";
     // Queried by loading UIs on the owner thread. Attaching the profiles is the
@@ -90,19 +88,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
     internal NativePlaybackStockRateHost(NativeRuntime api, IMainThreadDispatcher main, ILogger log,
         GameEventState state, AdapterBuildProfile profile, string dobby)
         => (_registered, _api, _main, _log, _state, _profile, _dobby) = (this, api, main, log, state, profile, dobby);
-
-    internal void AttachJudgementModule(JudgementModule module)
-    {
-        VerifyOwner(); ArgumentNullException.ThrowIfNull(module);
-        if (_judgements is not null) throw new InvalidOperationException("The playback host's judgement module is once-attached.");
-        _judgements = module;
-    }
-
-    internal void MaintainRendererBorrowWindow(bool requested)
-    {
-        VerifyOwner();
-        _judgements?.MaintainRendererBorrowWindow(requested && !_disposed && !_stopped && _profilesAttached ? _clockProfile : null);
-    }
 
     private void VerifyOwner()
     {
@@ -716,41 +701,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         { return new(false, Detail, new(error is GameplayStateException state ? state.Code : ErrorCode.CapabilityUnavailable, error.Message)); }
     }
     public INativePlaybackRateSource Capture(NativePlaybackRateOrigin origin) => Resolve().Capture(origin);
-    public GameEventState GameState { get { VerifyOwner(); return _state; } }
-    public INativePlaybackSeekSource CaptureSeek(NativePlaybackRateOrigin origin) => Resolve().CaptureSeek(origin);
-    public JudgementModule.SeekBackendAccess CaptureSeekJudgementBackend(GameEventState.PlaybackRunAssociation run)
-    {
-        VerifyOwner();
-        if (_disposed || _stopped) throw new GameplayStateException(ErrorCode.TargetExpired, "Playback support ended.");
-        return (_judgements ?? throw new GameplayStateException(ErrorCode.NotReady, "The judgement observer has not been attached.")).CaptureSeekBackend(run);
-    }
-    public NativePlaybackRateProviderProbe ProbeSeek()
-    {
-        try
-        {
-            var host = Resolve();
-            var descriptor = host.CaptureSourceDescriptor() ?? throw new GameplayStateException(ErrorCode.NotReady, "The current song has no prepared playback source.");
-            var binding = descriptor.Binding;
-            using var source = host.CaptureSeek(new(binding.RunId, binding.ControllerGeneration,
-                binding.Controller, binding.Information, binding.Progress, descriptor.Pause));
-            if (!ReferenceEquals(_state.CaptureCurrentPlaybackRun(), source.Run))
-                throw new GameplayStateException(ErrorCode.TargetExpired, "The Seek source belongs to an earlier observed song.");
-            source.VerifyAuthority();
-            var judgement = CaptureSeekJudgementBackend(source.Run);
-            judgement.VerifyCurrent();
-            using var writer = source.PrepareTimeWrite();
-            writer.VerifyCurrent();
-            _clockProfile!.VerifyCurrent();
-            NativeSeekGameStatePreparation.VerifyDependencies(_api, _clockProfile, judgement);
-            source.VerifyAuthority();
-            return new(true, "Experimental paused Seek request entry for the fixed game build. Each requested target must separately prepare the complete audio, progress, note, judgement, hold and visual state transaction; unavailable target-specific work is refused before mutation. Actual game behavior remains unverified.");
-        }
-        catch (Exception error)
-        {
-            return new(false, "The current song cannot prepare an experimental Seek request.",
-                new(error is GameplayStateException state ? state.Code : ErrorCode.OperationUnsupported, error.Message));
-        }
-    }
     public NativePlaybackRateSourceDescriptor? CaptureSourceDescriptor() => Resolve().CaptureSourceDescriptor();
     public NativePlaybackRateSourceDescriptor? ObserveSourceDescriptor()
     {
@@ -763,15 +713,6 @@ internal sealed partial class NativePlaybackStockRateHost : INativePlaybackRateP
         VerifyOwner();
         if (AvailabilityError() is { } error) return new(false, Detail, error);
         return _logicalHost!.ObserveRateAvailability();
-    }
-    public NativePlaybackRateProviderProbe ObserveSeekAvailability()
-    {
-        var rate = ObserveRateAvailability();
-        if (!rate.Supported || rate.Error is not null) return rate;
-        if (_judgements is null || _clockProfile is null || _group is not { HasLowerTime: true, HasProgressResource: true })
-            return new(false, "The current host has no registered complete Seek request entry.",
-                new(ErrorCode.NotReady, "Seek metadata and judgement observation must be attached before a request."));
-        return new(true, "Experimental Seek request entry is registered for the observed song. Each target separately verifies its complete audio, progress, note, judgement, hold and visual transaction during preparation; this availability observation creates no participant.");
     }
     public NativePlaybackClockReadout ReadPlaybackClock(NativePlaybackRateOrigin origin) => Resolve().ReadPlaybackClock(origin);
     public void VerifyPlaybackClock(NativePlaybackClockReadout readout) => Resolve().VerifyPlaybackClock(readout);

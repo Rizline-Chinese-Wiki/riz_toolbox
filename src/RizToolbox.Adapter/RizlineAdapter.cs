@@ -127,11 +127,11 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         _playback = new NativePlaybackStockRateHost(api, main, log, _state, profile,
             Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
         _gameplay = new GameplayModule(api, main, _state.LifecycleSnapshot, _modifications.Record,
-            _state.MatchesCurrentGameplayRun, _playback, pumpAfterObservation: true,
+            _state.MatchesCurrentGameplayRun, GameplayModule.SelectStockPlayback(_playback, Environment.GetCommandLineArgs()),
+            pumpAfterObservation: true,
             controlBoundary: _state.GameplayObservationBoundary,
             observedController: runs.AcquireObservedGameplayController, performance: events.Performance, log: log,
             playbackRequested: () => _modules.HasPlannedCapability(GameplayCapabilityIds.Controls),
-            rendererObservationRequested: () => _modules.HasExplicitPlannedCapability(GameplayCapabilityIds.Controls),
             gameAssemblyFingerprint: profile.GameAssemblySha256);
         RegisterModule(_gameplay);
         RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, settings.CaptureDataSettings));
@@ -226,7 +226,6 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         var judgements = new JudgementModule(api,main,log,profile,_state,events,
             Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!,"BepInEx","core","dobby.dll"),
             Path.Combine(Path.GetDirectoryName(typeof(RizlineAdapter).Assembly.Location)!,"RizToolbox.JudgeContext.dll"));
-        _playback.AttachJudgementModule(judgements);
         RegisterModule(judgements);
         _runCancellation = new ExactRunCancellationModule(api, main, log, profile, _state,
             Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));

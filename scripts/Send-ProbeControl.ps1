@@ -6,7 +6,7 @@ param(
     [string]$GameDirectory,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet('pause', 'resume', 'set-speed', 'seek')]
+    [ValidateSet('pause', 'resume', 'retry', 'set-speed')]
     [string]$Action,
 
     [ValidateSet('example.panel', 'probe.r14.official-control')]
@@ -32,9 +32,6 @@ param(
     [string]$ReceiptPath,
 
     [double]$Value,
-
-    [ValidateSet('game-seconds', 'chart-coordinates')]
-    [string]$SeekUnit = 'game-seconds',
 
     [ValidateRange(0, 600)]
     [int]$DelaySeconds = 0,
@@ -187,16 +184,12 @@ if ($probeIdName -eq 'probe.r14.official-control' -and [string]::IsNullOrWhiteSp
     throw 'The official probe requires -ExpectedRunId from the observed run. No request was sent.'
 }
 $hasValue = $PSBoundParameters.ContainsKey('Value')
-if ($actionName -ne 'seek' -and $PSBoundParameters.ContainsKey('SeekUnit')) {
-    throw '-SeekUnit is allowed only for seek.'
-}
-if ($actionName -in @('set-speed', 'seek')) {
-    if (-not $hasValue -or [double]::IsNaN($Value) -or [double]::IsInfinity($Value) -or
-        ($actionName -eq 'set-speed' -and $Value -le 0)) {
-        throw 'set-speed requires a positive finite -Value. seek requires a finite -Value in the selected unit.'
+if ($actionName -eq 'set-speed') {
+    if (-not $hasValue -or [double]::IsNaN($Value) -or [double]::IsInfinity($Value) -or $Value -le 0) {
+        throw 'set-speed requires a positive finite -Value.'
     }
 }
-elseif ($hasValue) { throw '-Value is allowed only for set-speed and seek.' }
+elseif ($hasValue) { throw '-Value is allowed only for set-speed.' }
 
 $game = Get-Item -LiteralPath $GameDirectory -ErrorAction Stop
 if (-not $game.PSIsContainer) { throw 'GameDirectory must be an existing directory.' }
@@ -264,7 +257,7 @@ try {
         if (-not $previous.Contains('sessionId') -or -not $previous.Contains('nonce') -or
             -not $previous.Contains('action') -or -not (Test-GuidN $previous['sessionId']) -or
             -not (Test-GuidN $previous['nonce']) -or
-            $previous['action'] -cnotin @('pause', 'resume', 'set-speed', 'seek')) {
+            $previous['action'] -cnotin @('pause', 'resume', 'retry', 'set-speed', 'seek')) {
             throw 'An existing request is not identifiable; it was not overwritten.'
         }
         $priorResult = Read-MailboxDocument -Path $resultPath -MaximumBytes 32768
@@ -303,7 +296,7 @@ try {
     }
     if ($hasValue) {
         $request['value'] = $Value
-        $request['unit'] = if ($actionName -eq 'set-speed') { 'rate' } else { $SeekUnit.ToLowerInvariant() }
+        $request['unit'] = 'rate'
     }
     $requestJson = ConvertTo-Json -InputObject $request -Compress -Depth 5
     $requestBytes = $encoding.GetBytes($requestJson)
