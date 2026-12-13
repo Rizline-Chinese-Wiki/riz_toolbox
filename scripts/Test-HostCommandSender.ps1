@@ -189,10 +189,11 @@ try {
     foreach ($case in @(
         @{ Outcome = 'succeeded'; Options = @{ Action = 'STATUS' } }
         @{ Outcome = 'waiting'; Options = @{ Action = 'enable'; PluginId = 'fixture.chart' } }
+        @{ Outcome = 'succeeded'; Options = @{ Action = 'reload'; PluginId = 'fixture.chart' } }
         @{ Outcome = 'rejected'; Options = @{ Action = 'disable'; PluginId = 'fixture.chart' } }
         @{ Outcome = 'failed'; Options = @{ Action = 'set-language'; Language = 'zh-Hans' } }
     )) {
-        $mailbox = New-Mailbox $case.Outcome $active
+        $mailbox = New-Mailbox "$($case.Options.Action)-$($case.Outcome)" $active
         $job = Start-Sender $mailbox ($case.Options + @{ WaitSeconds = 5 })
         $command = Wait-Command $mailbox $job
         Assert-Check ($command.expectedSessionId -ceq $session -and $command.action -ceq $case.Options.Action.ToLowerInvariant() -and
@@ -204,7 +205,7 @@ try {
             $result.Id -ceq $command.id -and $result.Action -ceq $command.action -and $result.Outcome -ceq $case.Outcome -and
             $result.Succeeded -eq ($case.Outcome -ceq 'succeeded') -and
             $result.Receipt.errorMessage -ceq "fixture $($case.Outcome)") "Unexpected result for $($case.Outcome). $($run.Error)"
-        Pass-Scenario "matched $($case.Outcome) receipt"
+        Pass-Scenario "matched $($case.Options.Action) $($case.Outcome) receipt"
     }
 
     if ($IsWindows) {

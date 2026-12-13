@@ -1,6 +1,7 @@
 {
   "id": "wiki.hello",
   "version": "0.1.0",
+  "reloadable": true,
   "entryAssembly": "RizModProject.dll",
   "entryType": "RizModProject.Plugin",
   "minSdk": "1.8.0",

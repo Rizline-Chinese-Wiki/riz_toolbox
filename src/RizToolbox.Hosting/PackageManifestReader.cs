@@ -12,7 +12,13 @@ internal static class PackageManifestReader
         if (new FileInfo(path).Length > 65536) throw new PackageException("manifest-invalid", "plugin.json exceeds 64 KiB.");
         using var json = JsonDocument.Parse(File.ReadAllBytes(path), new() { MaxDepth = 16 });
         var root = json.RootElement;
-        CheckProperties(root, "id", "version", "entryAssembly", "entryType", "minSdk", "maxSdkExclusive", "dependencies", "requiredCapabilities", "optionalDependencies", "conflicts", "loadAfter");
+        CheckProperties(root, "id", "version", "entryAssembly", "entryType", "minSdk", "maxSdkExclusive", "dependencies", "requiredCapabilities", "optionalDependencies", "conflicts", "loadAfter", "reloadable");
+        bool reloadable = false;
+        if (root.TryGetProperty("reloadable", out var optIn))
+        {
+            if (optIn.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) Invalid("reloadable must be a boolean.");
+            reloadable = optIn.GetBoolean();
+        }
         string id = Id(Required(root, "id"));
         var version = ParseVersion(Required(root, "version"));
         var minSdk = ParseVersion(Required(root, "minSdk"));
@@ -65,7 +71,7 @@ internal static class PackageManifestReader
         }
         return new(new PluginManifest(id, version, minSdk, maxSdk, Array.AsReadOnly(dependencies.ToArray()),
             Array.AsReadOnly(capabilities.ToArray())) { OptionalDependencies = Array.AsReadOnly(optional), Conflicts = Array.AsReadOnly(conflicts), LoadAfter = Array.AsReadOnly(loadAfter.ToArray()) },
-            Required(root, "entryAssembly"), Required(root, "entryType"));
+            Required(root, "entryAssembly"), Required(root, "entryType")) { Reloadable = reloadable };
     }
 
     public static bool Equivalent(PluginManifest? actual, PluginManifest expected)

@@ -41,6 +41,7 @@ public sealed class PluginHost : IDisposable
         public OperationError? Error;
         public bool DesiredEnabled;
         public bool ExplicitlyDisabled;
+        public bool CleanupFailed;
     }
 
     public PluginHost(CapabilityRegistry capabilities, MainThreadDispatcher dispatcher, EventHub events, ILogger log,
@@ -259,6 +260,28 @@ public sealed class PluginHost : IDisposable
         return OperationResult.Ok();
     }
 
+    // Only the trusted loader calls this after matching the original package and
+    // manifest. No activation callbacks, dependency changes or persistence writes.
+    internal OperationResult CheckReplacement(string id, IRizPlugin expected)
+    {
+        _dispatcher.VerifyAccess();
+        if (_disposed || !_plugins.TryGetValue(id, out var entry) || !ReferenceEquals(entry.Plugin, expected))
+            return OperationResult.Fail(ErrorCode.TargetExpired, "The original plugin is no longer registered.", targetId: id);
+        if (_transitioning || _reconciling || entry.State != PluginState.Disabled || entry.DesiredEnabled ||
+            !entry.ExplicitlyDisabled || entry.Scope is not null || _pendingFaults.ContainsKey(id) ||
+            _enabledOrder.Contains(id) || entry.CleanupFailed)
+            return OperationResult.Fail(ErrorCode.Conflict, "Explicitly disable the plugin and confirm successful cleanup before reload.", targetId: id);
+        return OperationResult.Ok();
+    }
+
+    internal OperationResult ReplaceDisabled(string id, IRizPlugin expected, IRizPlugin replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        var ready = CheckReplacement(id, expected);
+        if (ready.Success) _plugins[id].Plugin = replacement;
+        return ready;
+    }
+
     /// <summary>Explicit enable intent also permits retrying this plugin after a fault.</summary>
     public OperationResult Enable(string id) => SetDesiredEnabled(id, true);
 
@@ -302,7 +325,7 @@ public sealed class PluginHost : IDisposable
                 entry.State = PluginState.Enabling;
                 entry.Scope = new PluginScope(entry.Manifest.Id, _capabilities, _dispatcher, _events, _log,
                     ex => OnFault(entry.Manifest.Id, ex),
-                    ex => RecordLifecycleFailure(entry.Manifest.Id, ex), _dataRoot);
+                    ex => { entry.CleanupFailed = true; RecordLifecycleFailure(entry.Manifest.Id, ex); }, _dataRoot);
                 try
                 {
                     entry.Plugin.Enable(entry.Scope);
@@ -589,6 +612,7 @@ public sealed class PluginHost : IDisposable
         catch (Exception ex)
         {
             faulted = true;
+            entry.CleanupFailed = true;
             var failure = RecordLifecycleFailure(entry.Manifest.Id, ex);
             entry.Error ??= failure;
             _log.TryLog(LogLevel.Error, $"Plugin '{entry.Manifest.Id}' failed during disable.", ex);

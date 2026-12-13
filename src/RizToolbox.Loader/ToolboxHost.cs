@@ -13,7 +13,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.Loader;
 
 /// <summary>Composition and diagnostics only. Game-specific logic belongs to Adapter; examples are external packages.</summary>
-internal sealed class ToolboxHost
+internal sealed partial class ToolboxHost
 {
     private readonly StructuredDiagnosticLogger _log;
     private readonly MainThreadDispatcher _main = new();
@@ -21,7 +21,7 @@ internal sealed class ToolboxHost
     private readonly PluginHost _plugins;
     private readonly EventHub _events;
     private readonly IGameAdapter _adapter;
-    private readonly PluginLoadResult _packages;
+    private PluginLoadResult _packages;
     private readonly IReadOnlySet<string> _loadedPackageIds;
     private readonly NativeRuntime _api;
     private readonly Settings _settings;
@@ -232,13 +232,16 @@ internal sealed class ToolboxHost
     private async Task DispatchCommand(Command command)
     {
         var action = command.Action ?? string.Empty;
+        var reload = action == "reload" ? PrepareReload(command) : default;
         CommandExecution? execution = null;
         await _main.InvokeAsync(() =>
         {
             if (_stopped) return;
             try
             {
-                execution = ExecuteCommand(action, command.PluginId, command.Language, command.Id);
+                execution = action != "reload" ? ExecuteCommand(action, command.PluginId, command.Language, command.Id)
+                    : reload.Error is not null ? new CommandExecution("rejected", reload.Error)
+                    : CommitReload(reload.Image!);
                 if (action == "status" && execution.Outcome == "succeeded")
                 {
                     _commandStatusCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -297,7 +300,7 @@ internal sealed class ToolboxHost
             var document = new
             {
                 schemaVersion = 1, sessionId = _log.SessionId, commandId = command.Id, action,
-                pluginId = action is ("enable" or "disable") ? command.PluginId : null,
+                pluginId = action is ("enable" or "disable" or "reload") ? command.PluginId : null,
                 outcome = execution.Outcome, errorCode = execution.Error?.Code.ToString(),
                 errorMessage = execution.Error?.Message, errorRetryable = execution.Error?.Retryable,
                 pluginState = execution.Plugin?.State.ToString(), desiredEnabled = execution.Plugin?.DesiredEnabled,

@@ -1,6 +1,7 @@
 {
   "id": "sample.hook-monitor",
   "version": "0.1.0",
+  "reloadable": true,
   "entryAssembly": "HookMonitor.dll",
   "entryType": "HookMonitor.Plugin",
   "minSdk": "1.8.0",

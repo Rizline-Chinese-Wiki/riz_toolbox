@@ -74,6 +74,14 @@ jobs:
           dotnet build tests/FreshClockOwnedChecks -c Release --nologo
           dotnet build tests/FreshSourceOwnedChecks -c Release --nologo
 
+      - name: Check plugin lifecycle, managed reload and host commands
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          & ./tests/RizToolbox.Loader.Tests/bin/Release/net8.0/RizToolbox.Loader.Tests.exe
+          ./scripts/Test-HostCommandSender.ps1
+
       - name: Load the packaged official CLI probes in the Host
         shell: pwsh
         run: dotnet run --project tests/RizToolbox.Hosting.Tests -c Release --no-build -- --official-cli-packages "$env:RUNNER_TEMP/official-probes"

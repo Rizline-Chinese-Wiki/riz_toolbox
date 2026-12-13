@@ -20,6 +20,21 @@
 
 示例在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
+## 开发中替换托管代码
+
+在 Developer 模式下关闭验证插件。普通插件模板在 `plugin.json` 里设置了 `"reloadable": true`。这个选项只用于目录名等于插件 ID、文件只有原始清单和一个不超过 32 MiB 的托管 DLL 的外部插件。程序集从内存加载。资源文件、第三方私有库或依赖清单有变化时，移除这个选项，关闭游戏后按常规方式重新部署。
+
+先备份旧 DLL。每一步都检查返回对象的 `Succeeded`，失败时停下并查看 `Receipt.errorMessage`。运行中重载会被拒绝。**清单和入口保持不变**，只更新已经停用的模组自己的 DLL。
+
+```powershell
+./Send-HostCommand.ps1 -GameDirectory $game -Action disable -PluginId wiki.my-mod -WaitSeconds 20
+# 用新编译的 MyMod.dll 替换 mods/wiki.my-mod/MyMod.dll 后，执行以下命令
+./Send-HostCommand.ps1 -GameDirectory $game -Action reload -PluginId wiki.my-mod -WaitSeconds 20
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId wiki.my-mod -WaitSeconds 20 -AwaitActivation
+```
+
+重载只更换内存中的托管实例，磁盘文件由作者管理。校验失败会保留旧实例。成功后旧加载上下文进入卸载流程，新实例保持停用，直到明确启用。若收到超时，先查 `command-result.json`，避免重复请求。示例中的命令在作者包根目录运行，源码仓库中脚本位于 `scripts/`。
+
 ## 一、写出你的第一个插件
 
 1. 解压本包，在**包含本 README 的目录**打开 PowerShell。
@@ -37,7 +52,7 @@ dotnet build ./WikiHello/WikiHello.csproj -c Release --no-restore
 
 ### 插件用到了第三方库怎么办？
 
-如果插件依赖了自己的第三方 NuGet 包（比如 `Newtonsoft.Json`），构建时加上 `-p:CopyLocalLockFileAssemblies=true`，然后把生成的第三方 DLL 一起放到 `WikiHello.dll` 和 `plugin.json` 旁边即可。
+请先移除清单中的 `reloadable` 再添加私有库。如果插件依赖了自己的第三方 NuGet 包（比如 `Newtonsoft.Json`），构建时加上 `-p:CopyLocalLockFileAssemblies=true`，然后把生成的第三方 DLL 一起放到 `WikiHello.dll` 和 `plugin.json` 旁边即可。
 
 > 注意：**不要**把 `RizToolbox.Sdk.dll`、宿主 DLL 或 .NET 系统库拷进插件目录，这些由宿主统一提供。
 

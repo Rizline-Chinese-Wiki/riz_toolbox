@@ -7,9 +7,10 @@
   <ItemGroup>
     <ProjectReference Include="../../src/RizToolbox.Loader/RizToolbox.Loader.csproj" />
     <ProjectReference Include="../RizToolbox.Hosting.Tests/Fixtures/PluginV1/PluginV1.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../RizToolbox.Hosting.Tests/Fixtures/ReloadFixture/ReloadFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <Target Name="CopyPackageFixture" AfterTargets="Build">
-    <MSBuild Projects="../RizToolbox.Hosting.Tests/Fixtures/PluginV1/PluginV1.csproj;../RizToolbox.Hosting.Tests/Fixtures/PrivateV1/PrivateV1.csproj"
+    <MSBuild Projects="../RizToolbox.Hosting.Tests/Fixtures/ReloadFixture/ReloadFixture.csproj;../RizToolbox.Hosting.Tests/Fixtures/PluginV1/PluginV1.csproj;../RizToolbox.Hosting.Tests/Fixtures/PrivateV1/PrivateV1.csproj"
              Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework" BuildInParallel="false">
       <Output TaskParameter="TargetOutputs" ItemName="_PackageFixtureOutputs" />
     </MSBuild>

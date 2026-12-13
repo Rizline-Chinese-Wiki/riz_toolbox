@@ -115,7 +115,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
 
 代码对应 `Dependencies: new[] { new PluginDependency("wiki.base", new Version(0, 2, 0), new Version(1, 0, 0)) }`。插件依赖控制版本与生命周期，不共享该插件的私有程序集。
 
-每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载，修改 DLL 后重启游戏。
+每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载。Developer 模式下可显式重载已停用的单 DLL 模组，见[作者包重载流程](../templates/author-kit/README.md#开发中替换托管代码)。其他包改动后需要重启游戏。
 
 ## 生命周期、线程与清理
 

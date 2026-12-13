@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
-    [Parameter(Mandatory)][ValidateSet('status','enable','disable','set-language','shutdown')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('status','enable','disable','reload','set-language','shutdown')][string]$Action,
     [string]$PluginId,
     [string]$Language,
     [ValidateRange(0,300)][int]$WaitSeconds = 0,
@@ -24,11 +24,12 @@ if ($batch) {
     }
     if (-not $PSBoundParameters.ContainsKey('WaitSeconds')) { $WaitSeconds = 10 }
     if ($WaitSeconds -eq 0) { throw 'Batch commands require WaitSeconds between 1 and 300. No command was sent.' }
-} elseif ($Action -in @('enable', 'disable')) {
-    if ([string]::IsNullOrWhiteSpace($PluginId)) { throw 'enable/disable requires PluginId.' }
+} elseif ($Action -in @('enable', 'disable', 'reload')) {
+    if ([string]::IsNullOrWhiteSpace($PluginId)) { throw 'enable/disable/reload requires PluginId.' }
 } elseif ($PSBoundParameters.ContainsKey('PluginId')) {
-    throw 'PluginId is only used by enable/disable.'
+    throw 'PluginId is only used by enable/disable/reload.'
 }
+if ($Action -eq 'reload' -and !$WaitSeconds) { $WaitSeconds = 20 }
 if($Action -eq 'set-language'){
     if([string]::IsNullOrWhiteSpace($Language)){throw 'set-language requires Language.'}
 }elseif($PSBoundParameters.ContainsKey('Language')){throw 'Language is only used by set-language.'}
@@ -74,7 +75,7 @@ function Get-ActiveMailboxSession {
 
 function New-MailboxCommand([string]$RequestedPlugin, [string]$SessionId) {
     $command = [ordered]@{ id = [Guid]::NewGuid().ToString('N'); action = $Action }
-    if ($Action -in @('enable', 'disable')) { $command.pluginId = $RequestedPlugin }
+    if ($Action -in @('enable', 'disable', 'reload')) { $command.pluginId = $RequestedPlugin }
     if ($Action -eq 'set-language') { $command.language = $Language }
     if ($SessionId) { $command.expectedSessionId = $SessionId }
     return $command

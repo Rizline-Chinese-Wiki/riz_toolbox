@@ -63,7 +63,6 @@ public static class PluginPackageLoader
         foreach (var package in discovery.Packages)
         {
             var candidate = package.Candidate;
-            PackageLoadContext? context = null;
             try
             {
                 if (include is not null && !include(package)) continue;
@@ -76,22 +75,85 @@ public static class PluginPackageLoader
                 {
                     throw new PackageException("package-changed", "Package files changed or cannot be verified since discovery; rediscover before loading. " + ex.Message);
                 }
-                context = new(candidate);
-                var assembly = context.LoadFromAssemblyPath(candidate.EntryPath);
-                var type = assembly.GetType(candidate.Metadata.EntryType, throwOnError: false, ignoreCase: false);
-                if (type is null || type.Assembly != assembly || !type.IsClass || type.IsAbstract || !type.IsVisible || type.ContainsGenericParameters ||
-                    !typeof(IRizPlugin).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) is null)
-                    throw new PackageException("entry-type", "entryType must name a public concrete IRizPlugin class with a public parameterless constructor.");
-                var plugin = (IRizPlugin)Activator.CreateInstance(type)!;
-                if (!PackageManifestReader.Equivalent(plugin.Manifest, candidate.Metadata.Manifest))
-                    throw new PackageException("manifest-mismatch", "IRizPlugin.Manifest differs from plugin.json metadata.");
-                loaded.Add(new(candidate.DirectoryPath, candidate.Metadata, plugin, context, candidate.Fingerprints));
-                context = null;
+                loaded.Add(Instantiate(candidate, candidate.Metadata.Reloadable ? ReadManagedImage(candidate) : null));
             }
             catch (Exception ex) { ReportDiagnostic(candidate.DirectoryPath, ex, errors, log); }
-            finally { context?.Unload(); }
         }
         return new(loaded, errors);
+    }
+
+    // Opt-in developer reload is intentionally narrower than initial discovery:
+    // one SDK plugin, a stable manifest and one replaceable managed assembly.
+    internal sealed record ReloadImage(LoadedPluginPackage Previous, PackageCandidate Candidate, byte[] Assembly);
+
+    internal static ReloadImage StageReload(LoadedPluginPackage current)
+    {
+        if (!current.Metadata.Reloadable)
+            throw new PackageException("reload-disabled", "This package did not opt in to managed reload at startup.");
+        var candidate = InspectPackage(current.DirectoryPath);
+        if (!candidate.Metadata.Reloadable ||
+            !StringComparer.Ordinal.Equals(current.ManifestHash, candidate.Fingerprints["plugin.json"]) ||
+            current.Metadata.EntryAssembly != candidate.Metadata.EntryAssembly ||
+            current.Metadata.EntryType != candidate.Metadata.EntryType ||
+            !PackageManifestReader.Equivalent(candidate.Metadata.Manifest, current.Metadata.Manifest))
+            throw new PackageException("reload-contract", "The manifest changed. Restart to re-evaluate plugin dependencies and capabilities.");
+        return new(current, candidate, ReadManagedImage(candidate));
+    }
+
+    private static byte[] ReadManagedImage(PackageCandidate candidate)
+    {
+        var meta = candidate.Metadata;
+        var id = meta.Manifest.Id;
+        if (candidate.Assemblies.Count != 1 || candidate.Fingerprints.Count != 2 ||
+            !candidate.Fingerprints.ContainsKey("plugin.json") ||
+            !candidate.Fingerprints.TryGetValue(meta.EntryAssembly, out var expected) ||
+            Path.GetFileName(meta.EntryAssembly) != meta.EntryAssembly ||
+            Path.GetFileName(candidate.DirectoryPath) != id ||
+            id.StartsWith("basic.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("example.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("probe.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("tools.", StringComparison.OrdinalIgnoreCase))
+            throw new PackageException("reload-layout", "Reloadable mods require mods/<plugin-id>/ with only plugin.json and one external managed DLL.");
+        using var file = File.OpenRead(candidate.EntryPath);
+        if (file.Length is <= 0 or > 32 * 1024 * 1024)
+            throw new PackageException("reload-size", "Reloadable assemblies are limited to 32 MiB.");
+        var bytes = new byte[checked((int)file.Length)];
+        for (var read = 0; read < bytes.Length;)
+        {
+            int count = file.Read(bytes, read, bytes.Length - read);
+            if (count == 0) throw new EndOfStreamException("Plugin image shortened while loading.");
+            read += count;
+        }
+        if (file.Length != bytes.Length || Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) != expected)
+            throw new PackageException("package-changed", "Plugin bytes no longer match the inspected image.");
+        return bytes;
+    }
+
+    // Only entry construction runs on the host thread during reload. The command
+    // worker already read and hashed the image. Never reopen a different file here.
+    internal static LoadedPluginPackage LoadReplacement(ReloadImage image)
+        => Instantiate(image.Candidate, image.Assembly);
+
+    private static LoadedPluginPackage Instantiate(PackageCandidate candidate, byte[]? image)
+    {
+        PackageLoadContext? context = null;
+        try
+        {
+            context = new(candidate);
+            using var memory = image is null ? null : new MemoryStream(image, writable: false);
+            var assembly = memory is null ? context.LoadFromAssemblyPath(candidate.EntryPath) : context.LoadFromStream(memory);
+            var type = assembly.GetType(candidate.Metadata.EntryType, throwOnError: false, ignoreCase: false);
+            if (type is null || type.Assembly != assembly || !type.IsClass || type.IsAbstract || !type.IsVisible || type.ContainsGenericParameters ||
+                !typeof(IRizPlugin).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) is null)
+                throw new PackageException("entry-type", "entryType must name a public concrete IRizPlugin class with a public parameterless constructor.");
+            var plugin = (IRizPlugin)Activator.CreateInstance(type)!;
+            if (!PackageManifestReader.Equivalent(plugin.Manifest, candidate.Metadata.Manifest))
+                throw new PackageException("manifest-mismatch", "IRizPlugin.Manifest differs from plugin.json metadata.");
+            var loaded = new LoadedPluginPackage(candidate.DirectoryPath, candidate.Metadata, plugin, context, candidate.Fingerprints);
+            context = null;
+            return loaded;
+        }
+        finally { context?.Unload(); }
     }
 
     private static void ReportDiagnostic(string path, Exception error, List<PluginPackageDiagnostic> errors, ILogger log)
