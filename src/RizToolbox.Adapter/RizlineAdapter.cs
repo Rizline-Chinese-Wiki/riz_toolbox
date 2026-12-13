@@ -134,7 +134,11 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             playbackRequested: () => _modules.HasPlannedCapability(GameplayCapabilityIds.Controls),
             gameAssemblyFingerprint: profile.GameAssemblySha256);
         RegisterModule(_gameplay);
-        RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, settings.CaptureDataSettings));
+        RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, settings.CaptureDataSettings, () =>
+        {
+            var stamp = settings.Service?.DataStamp ?? default;
+            return (_state.SceneGeneration, stamp.Session, stamp.Revision);
+        }));
         RegisterModule(new UiModule(api, main, log));
         var semanticTargets = new SemanticTargetsModule(main, log);
         RegisterModule(semanticTargets);
@@ -256,17 +260,37 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
 
     /// <summary>Adapter extensions register here; Loader never contains per-feature lifecycle branches.</summary>
     internal void RegisterModule(IAdapterModule module) => _modules.Add(module, IsDemandManaged(module));
-    // Process-owned transport and minimal observers remain separate from the
-    // optional services whose publication follows the demand plan.
-    internal static bool IsDemandManaged(IAdapterModule module)
-        => module is UiModule or MenuResourceModule or GameAppearanceModule or GameCameraModule or GamePostProcessingModule or VisualModule
-            or UiInputModule or GameplayModule or LocalCatalogModule or LocalCatalogSelectionModule
-            || AudioContentModules.OwnsAudioCapability(module);
+    // Only the scene/run observers track identity independently of plugin
+    // activation. Process-owned transports keep their own retirement pumps.
+    internal static bool IsDemandManaged(IAdapterModule module) => module is not ObservationModule;
+
+    // Companion services enrich a request but are not admission requirements.
+    // A missing native callback must never disable observed/sampled state, and
+    // browsing a catalog must still work on builds without LOCAL play support.
+    internal static IReadOnlyCollection<string>? ExpandDemand(IReadOnlyCollection<string>? requested, bool localPlay)
+    {
+        if (requested is null || requested.Count == 0) return requested;
+        var result = new HashSet<string>(requested, StringComparer.Ordinal);
+        if (result.Contains(DataCapabilityIds.Read)) result.Add(GameSettingsCapabilityIds.Read);
+        if (localPlay && result.Contains(AudioContentCapabilityIds.LocalCatalogSelection))
+            result.Add(LocalRunProtectionModule.Capability);
+        if (result.Contains(GameLifecycleCapabilityIds.Lifecycle) || result.Contains(GameCapabilityIds.Runs)
+            || result.Contains(GameplayCapabilityIds.Controls) || result.Contains(DataCapabilityIds.Read)
+            || result.Contains(AdapterOperationCapabilityIds.RunObserve))
+        {
+            result.Add(GameLifecycleCapabilityIds.ResultOrigin);
+            result.Add(GameLifecycleCapabilityIds.RetryCancellation);
+            result.Add(GameLifecycleCapabilityIds.BackCancellation);
+            result.Add(GameLifecycleCapabilityIds.SkipTermination);
+        }
+        return result;
+    }
 
     SceneStatus ISceneStatusSource.CaptureSceneStatus() => _disposed ? default : _state.CaptureSceneStatus();
 
     public IReadOnlyList<AdapterModuleStatus> GetModules() => _modules.GetModules();
-    public void SetCapabilityDemand(IReadOnlyCollection<string>? capabilityIds) => _modules.SetCapabilityDemand(capabilityIds);
+    public void SetCapabilityDemand(IReadOnlyCollection<string>? capabilityIds) => _modules.SetCapabilityDemand(
+        ExpandDemand(capabilityIds, Build.Fingerprint == WorkshopChartModule.Fingerprint));
 
     public void Tick(long hostTickSequence)
     {
@@ -301,7 +325,9 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
     {
         var scene = _state.Snapshot().Scene;
         var observedScene = _capabilities.GetCapability(GameCapabilityIds.Scenes).Available ? scene : null;
-        _modules.SetRetainedCapability(UiInputCapabilityIds.Windows, _audioContent.RetainsResultUi);
+        var localRun = _audioContent.RetainsResultUi;
+        _modules.SetRetainedCapability(UiInputCapabilityIds.Windows, localRun);
+        _modules.SetRetainedCapability(LocalRunProtectionModule.Capability, localRun);
         _modules.Tick(now, observedScene, hostTickSequence);
         if (_state.Snapshot().Scene != scene) _modules.NotifySceneChanged();
     }

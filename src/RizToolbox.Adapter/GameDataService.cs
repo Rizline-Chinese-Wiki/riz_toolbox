@@ -11,6 +11,24 @@ internal sealed class GameDataService:ICatalogService,IScoreService
     private readonly IMainThreadDispatcher _main;
     private readonly IntPtr _managerType;
     internal GameDataService(NativeRuntime api,IMainThreadDispatcher main,IntPtr managerType){_api=api;_main=main;_managerType=managerType;}
+    // Addresses are equality stamps only. Never dereference an earlier sample.
+    private (IntPtr Manager, IntPtr Assets, IntPtr Levels) _capturedSource;
+    private bool _released;
+    internal void Release() => _released = true;
+    internal bool IsSourceCurrent()
+    {
+        _main.VerifyAccess();
+        if (_released || _capturedSource.Manager == IntPtr.Zero) return false;
+        var manager = Manager();
+        if (manager != _capturedSource.Manager) return false;
+        using var owner = _api.Root(manager);
+        var assets = _api.Read<IntPtr>(owner.Target, "assetManager");
+        if (assets != _capturedSource.Assets) return false;
+        using var asset = _api.Root(assets);
+        return _api.Read<bool>(asset.Target, "loadAssetListOver")
+            && _api.Read<IntPtr>(owner.Target, "levelControl") == _capturedSource.Levels
+            && owner.Target == Manager() && _api.Read<IntPtr>(owner.Target, "assetManager") == asset.Target;
+    }
     private IntPtr Manager()=>_api.ReadStatic<IntPtr>(_managerType,"Instance");
     private DataSnapshotInput Capture(IntPtr levels, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
@@ -41,9 +59,13 @@ internal sealed class GameDataService:ICatalogService,IScoreService
         for(var i=0;i<count;i++){cancellationToken.ThrowIfCancellationRequested();yield return _api.Call(list,"get_Item",A.Value(i));}
     }
     /// <summary>Both collections come from one synchronous traversal; no second native capture is needed by the revision cache.</summary>
-    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken=default)
+    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken = default)
+        => CaptureSnapshot(cancellationToken, trackSource: false);
+
+    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken, bool trackSource)
     {
         if(!_main.IsMainThread)return Failure(ErrorCode.WrongThread,"Game data capture requires the Unity main thread.");
+        if (_released) return Failure(ErrorCode.TargetExpired, "The catalog service generation was released.");
         if(cancellationToken.IsCancellationRequested)return Failure(ErrorCode.Cancelled,"Game data capture was cancelled.");
         try
         {
@@ -75,6 +97,8 @@ internal sealed class GameDataService:ICatalogService,IScoreService
                 && _api.Read<IntPtr>(manager, "levelControl") == controlRoot.Target
                 && Manager() == manager;
             cancellationToken.ThrowIfCancellationRequested();
+            if (_released) return Failure(ErrorCode.TargetExpired, "The catalog service generation was released.");
+            if (sourceStillReady && trackSource) _capturedSource = (manager, assets, controlRoot.Target);
             return sourceStillReady ? Result<DataSnapshotInput>.Ok(captured)
                 : Failure(ErrorCode.NotReady, "Game catalog/score source changed during capture.", true);
         }

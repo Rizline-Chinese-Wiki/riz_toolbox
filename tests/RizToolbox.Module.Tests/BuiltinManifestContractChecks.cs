@@ -68,6 +68,10 @@ internal static class BuiltinManifestContractChecks
         Check(implementationTypes.SetEquals(modules.Select(module => module.GetType())),
             "A production module implementation is missing from the built-in registration contract.");
         var demandManaged = new HashSet<string>(StringComparer.Ordinal) {
+            "rizline.result-origin", "rizline.run-modifications", "rizline.settings.read", "rizline.settings.override",
+            "rizline.data", "rizline.semantic-targets", "rizline.content.local", "rizline.local-run-protection",
+            "rizline.content.workshop-chart", "rizline.exact-hooks", "rizline.judgement-identity",
+            "rizline.retry-cancellation", "rizline.back-cancellation", "rizline.skip-termination",
             "rizline.tool-ui", "rizline.menu-resources", "rizline.game-appearance", "rizline.game-camera", "rizline.game-post-processing",
             "rizline.visual.sprite", "rizline.visual.font", "rizline.visual.material", "rizline.audio.clock",
             "rizline.audio.playback", "rizline.audio.replace", "rizline.audio.mix", "rizline.ui-input",

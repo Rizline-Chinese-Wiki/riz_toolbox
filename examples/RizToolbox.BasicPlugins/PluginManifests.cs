@@ -15,6 +15,6 @@ internal static class PluginManifests
         StorageCapabilityIds.Storage, GameCapabilityIds.Scenes);
 
     private static PluginManifest Create(string id, params string[] capabilities)
-        => new(id, new(0, 3, 0), new(1, 2, 0), new(2, 0, 0),
+        => new(id, new(0, 4, 0), new(1, 2, 0), new(2, 0, 0),
             RequiredCapabilities: Array.AsReadOnly(capabilities));
 }

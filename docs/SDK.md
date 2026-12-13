@@ -1,8 +1,8 @@
 # 编写插件包
 
-当前开发版本采用框架 0.3.0 和 SDK 1.7.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
+当前开发版本采用框架 0.4.0 和 SDK 1.8.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
 
-新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [验收状态](IMPLEMENTATION-STATUS.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
+新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [当前开发清单和能力查询](ROADMAP-0.4.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
 
 SDK 1.6.0 可在玩家确认后提交插件刚显示的官方谱面。宿主会比对谱面、场景和卡片身份，再核对当前原版按钮条件。 [官方 Play 用法](Ui-input-navigation.md#按已显示谱面提交官方-play)
 
@@ -26,7 +26,7 @@ r16 作者包已使用包内离线源编译模板。模块和接口的实机验�
 
 ## 在选曲时查看播放控制准备状态
 
-需要变速或跳转的模组可以在主线程每次刷新加载界面时调用 `IGameplayControlService.GetPlaybackPreparation()`。尚未开局时也能读取。查询只读取当前进度，SDK 会在后续的宿主帧推进准备工作。
+任意跳转暂不支持。启动游戏时显式传入 `--riztoolbox-playback-rate` 后，需要变速的模组可以在主线程每次刷新加载界面时调用 `IGameplayControlService.GetPlaybackPreparation()`。尚未开局时也能读取。查询只读取当前进度，SDK 会在后续的宿主帧推进准备工作。
 
 | 返回阶段 | 模组可以显示的状态 |
 | --- | --- |
@@ -36,7 +36,7 @@ r16 作者包已使用包内离线源编译模板。模块和接口的实机验�
 | `Ready` | 通用组件已就绪，可以结束模组自己的预加载提示 |
 | `Unavailable` | 本次查询时组件缺失、宿主已关闭或此平台未提供播放控制 |
 
-进入歌曲后，仍要读取 `GetState()` 成功结果里的 `Operations`，判断当前曲目的变速或跳转是否可用。等待下一帧时把控制权还给游戏。手动点击游戏的 PLAY 仍使用游戏原有的开局流程。
+进入歌曲后，仍要读取 `GetState()` 成功结果里的 `Operations`，判断当前曲目的变速是否可用。等待下一帧时把控制权还给游戏。手动点击游戏的 PLAY 仍使用游戏原有的开局流程。
 
 若模组需要等候再开局，可在玩家点播放时保存当时显示的谱面快照，逐帧查询准备状态，遇到 `Ready` 后调用 `SubmitOfficialPlay(expected)` 一次。玩家取消或更换选曲时丢弃请求，遇到 `Unavailable` 时结束等待并显示原因。每首歌自己的音源要在开局后才能取得，倍率还要等待该局首次暂停的读回。[双曲实测记录](validation/stock-playback-20261128/stock-preload-two-songs-20261203.json)
 
@@ -88,7 +88,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
   "version": "0.2.0",
   "entryAssembly": "Wiki.Hello.dll",
   "entryType": "Wiki.Hello.HelloPanel",
-  "minSdk": "1.7.0",
+  "minSdk": "1.8.0",
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
   "requiredCapabilities": ["riz.ui"]

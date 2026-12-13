@@ -336,7 +336,7 @@ function New-RuntimeDistribution {
             $properties = $exampleProject.SelectSingleNode('/Project/PropertyGroup')
             foreach ($property in @(
                 @{Name='Nullable';Value='enable'}, @{Name='ImplicitUsings';Value='enable'}, @{Name='LangVersion';Value='10.0'},
-                @{Name='Version';Value='0.3.0'}, @{Name='CheckEolTargetFramework';Value='false'}
+                @{Name='Version';Value='0.4.0'}, @{Name='CheckEolTargetFramework';Value='false'}
             )) {
                 if ($properties.SelectSingleNode($property.Name)) { continue }
                 $node = $exampleProject.CreateElement($property.Name)
@@ -363,7 +363,7 @@ function New-RuntimeDistribution {
         })
     }
     $manifest = [ordered]@{
-        schemaVersion=3;version='0.3.0';packageKind=$PackageKind;acceptance='preview/unverified'
+        schemaVersion=3;version='0.4.0';packageKind=$PackageKind;acceptance='preview/unverified'
         basicPlugins=@($BasicPluginIds)
         loader='Doorstop modular compatibility host';files=@(Get-DistributionRows $files);resources=@(Get-DistributionRows $resources)
         developmentAssetsInstalled=$false;proofEnabledByPackage=$false

@@ -6,7 +6,7 @@ public sealed class OfficialPlayProbe : IRizPlugin
 {
     internal const string Id = "probe.stock-official-play";
     private OfficialPlayRun? _run;
-    public PluginManifest Manifest => new(Id, new(1, 0, 0), new(1, 7, 0), new(2, 0, 0), RequiredCapabilities: new[]
+    public PluginManifest Manifest => new(Id, new(1, 0, 0), new(1, 8, 0), new(2, 0, 0), RequiredCapabilities: new[]
     {
         GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, UiInputCapabilityIds.OfficialChartSelection
     });

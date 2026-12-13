@@ -50,7 +50,7 @@ public sealed class StatusPanelPlugin : IRizPlugin
 public sealed class EventObserverPlugin : IRizPlugin
 {
     public PluginManifest Manifest => ExampleManifest.Create("example.events", CapabilityIds.Extensions, GameCapabilityIds.Scenes)
-        with { OptionalDependencies = new[] { new PluginDependency("example.scores", new(0, 3, 0), new(1, 0, 0)) } };
+        with { OptionalDependencies = new[] { new PluginDependency("example.scores", new(0, 4, 0), new(1, 0, 0)) } };
 
     public void Enable(IPluginContext context)
     {
@@ -169,7 +169,7 @@ public sealed class ScoreExportPlugin : IRizPlugin
 internal static class ExampleManifest
 {
     public static PluginManifest Create(string id, params string[] capabilities)
-        => new(id, new(0, 3, 0), new(1, 3, 0), new(2, 0, 0), RequiredCapabilities: capabilities);
+        => new(id, new(0, 4, 0), new(1, 3, 0), new(2, 0, 0), RequiredCapabilities: capabilities);
 
     public static void ApplyColor(IPluginContext context, ResourceColor color, int priority)
     {

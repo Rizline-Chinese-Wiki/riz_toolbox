@@ -11,6 +11,7 @@ using RizToolbox.Sdk;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Stable data ticks skip traversal and invalidate at scene, result, settings and source changes", StableCatalogTicks),
     ("Best-score snapshots reject a manager replaced while GetAllLevel returns", ScoreCaptureManagerChange),
     ("A loading catalog waits for LevelControl even when assets are ready", () => ScoreSourceLoading(false)),
     ("A loading catalog waits for the first level list without publishing empty scores", () => ScoreSourceLoading(true)),
@@ -700,6 +701,42 @@ static void ScoreCaptureManagerChange()
     Equal(200, score.Score);
     Equal(2, native.GetAllLevelCalls);
     Equal(0, native.ActiveRoots);
+}
+
+static void StableCatalogTicks()
+{
+    using var main = new MainThreadDispatcher();
+    using var native = new FakeNative();
+    native.ConfigureScoreCapture();
+    var log = new TestLogger();
+    long scene = 1, setting = 1;
+    bool observed = false;
+    var module = new DataModule(native.ScoreCaptureApi, main, log, native.ScoreManagerClass,
+        () => (observed, null), boundary: () => (scene, "settings", setting));
+    var registry = new CapabilityRegistry(new("test", "test", "test", new string('a', 64), true), log);
+    var registration = new ModuleRegistration(registry, module.Manifest);
+    try
+    {
+        Check(module.Probe().Ready, "catalog probe failed");
+        module.Register(registration); registration.Complete();
+        var catalog = registry.GetService<ICatalogService>(CapabilityIds.Catalog).Service!;
+        var snapshots = registry.GetService<IDataSnapshotService>(DataCapabilityIds.Read).Service!;
+        for (var n = 0; n < 60; n++) Check(module.Tick().Ready, "stable tick");
+        Equal(1, native.GetAllLevelCalls);
+        scene++; Check(module.Tick().Ready, "scene refresh");
+        setting++; Check(module.Tick().Ready, "setting refresh");
+        observed = true; Check(module.Tick().Ready, "result refresh");
+        Equal(4, native.GetAllLevelCalls);
+        native.ScoreManager = native.ReplacementScoreSource.Manager;
+        Check(module.Tick().Ready, "manager refresh");
+        Equal(5, native.GetAllLevelCalls);
+        Check(snapshots.Refresh().Success, "manual refresh");
+        Equal(6, native.GetAllLevelCalls);
+        module.Release();
+        Equal(ErrorCode.TargetExpired, catalog.GetCharts().Error!.KnownCode);
+        Equal(0, native.ActiveRoots);
+    }
+    finally { module.Release(); }
 }
 
 static void ScoreRevisionControlChange()

@@ -213,7 +213,7 @@ function Set-PreviewDistributionInputs($Fixture, [string]$Revision, [string]$Sdk
     Write-PreviewInputFile $Fixture.Root (Join-Path $Fixture.RepoRoot '.tools/bepinex-789/doorstop_config.ini') "[General]`ntarget_assembly = original`nfixture = $Revision`n"
     foreach ($id in Get-PreviewBasicPluginIds) {
         Write-PreviewJson $Fixture.Root (Join-Path $Fixture.RepoRoot "examples/basic-packages/$id/plugin.json") @{
-            id = $id; version = '0.3.0'; revision = $Revision
+            id = $id; version = '0.4.0'; revision = $Revision
             assembly = 'RizToolbox.BasicPlugins.dll'; entryType = 'Synthetic.BasicPlugin'
         }
     }
@@ -221,7 +221,7 @@ function Set-PreviewDistributionInputs($Fixture, [string]$Revision, [string]$Sdk
     if ($Fixture.PackageKind -eq 'Runtime') { return }
     foreach ($id in Get-PreviewExampleIds) {
         Write-PreviewJson $Fixture.Root (Join-Path $Fixture.RepoRoot "examples/packages/$id/plugin.json") @{
-            id = $id; version = '0.3.0'; revision = $Revision; assembly = 'RizToolbox.Examples.dll'; entryType = 'Synthetic.Example'; minSdk = '1.3.0'
+            id = $id; version = '0.4.0'; revision = $Revision; assembly = 'RizToolbox.Examples.dll'; entryType = 'Synthetic.Example'; minSdk = '1.3.0'
         }
     }
     $examples = Join-Path $Fixture.RepoRoot 'examples/RizToolbox.Examples'

@@ -38,6 +38,10 @@ jobs:
       - name: Check command-line diagnostics
         run: python -B -m unittest discover -s scripts/diagnostics -p "test_*.py"
 
+      - name: Check capability snapshots and game update reports
+        shell: pwsh
+        run: ./scripts/Test-RizCapabilities.ps1
+
       - name: Check installer compatibility queries without game files
         shell: pwsh
         run: ./scripts/Test-InstallCompatibility.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'install-compatibility')

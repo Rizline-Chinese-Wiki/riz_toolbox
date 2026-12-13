@@ -8,7 +8,7 @@
     <RootNamespace>RizToolbox.BasicPlugins</RootNamespace>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RizToolbox.Sdk\RizToolbox.Sdk.csproj" Private="false" />

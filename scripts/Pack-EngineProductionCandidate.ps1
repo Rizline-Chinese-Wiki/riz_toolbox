@@ -62,7 +62,7 @@ foreach($name in Get-EngineCandidateEvidencePaths){
     $destination=Join-Path $evidenceRoot $name;Copy-CandidateInput $source $destination
     $evidence+=@{path=$name;sha256=(Get-EnginePackageHash $destination)}
 }
-[ordered]@{kind='fixed-game-engine-production-candidate-package';schemaVersion=1;version='0.3.0-engine-candidate';
+[ordered]@{kind='fixed-game-engine-production-candidate-package';schemaVersion=1;version='0.4.0-engine-candidate';
     files=@($files);evidence=@($evidence);productionAdmissionGranted=$false;executionWindowProved=$false;gameExecuted=$false;installed=$false}|
     ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $output 'candidate-package-manifest.json') -Encoding utf8
 $validated=Get-EngineProductionCandidatePackage $output

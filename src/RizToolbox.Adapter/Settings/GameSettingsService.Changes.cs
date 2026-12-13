@@ -10,6 +10,9 @@ internal sealed partial class GameSettingsService
     private GameSettingsSnapshot? _settingsObservation;
     private bool _settingsObservationUsable, _refreshingSettings;
     private int _settingsDeliveryDepth;
+    internal (string? Session, long Revision) DataStamp
+        => _settingsObservationUsable && _settingsObservation is { } current
+            ? (_settingsSession, current.Revision) : default;
 
     internal IGameSettingsChangeService ChangesForPlugin(IPluginContext context)
         => context.Own(new ChangesView(this, context));
