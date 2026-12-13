@@ -9,7 +9,7 @@
 | 3 界面与设置 | 复用原版导航、输入、资源、设置和音频服务。PlayKeys 延迟到键盘可用再注册 | 资源与设置联动恢复验证 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活 | 20 轮启停、第三方服务撤回与恢复 |
 | 5 本地内容 | 保留独立结算和保护前置条件 | 新版保护完成前禁止本地开局 |
-| 6 作者交付 | 统一版本号，模板引用新 SDK | 作者包验证、CI、安装生命周期与性能验收 |
+| 6 作者交付 | 从作者压缩包独立创建两种项目，编译四个 SDK 示例。构建脚本可离线指定 27110683 | CI、安装生命周期与性能验收 |
 
 ## 怎样判断某项能力能否使用
 
@@ -32,5 +32,7 @@ $r.changes | Format-Table
 - 隔离副本实测 `scripts/diagnostics/Test-OfficialRetry.ps1 -IsolatedGameDirectory $game -Out $freshDirectory` 通过。需 Developer 模式、Basic、official-play 和 official-control 两个测试插件。原版《Pastel Lines》EASY 暂停后 Retry，旧局只出现一次明确结束，新局为同谱不同 ID，计时走到 18.126 秒，进程正常退出。第一轮在异步日志刷出前读到了状态文件，脚本已改为有界等待。测试版 Adapter SHA-256 为 `0b65d04e702dddfde48feed6c52ef13a5543dbbbcd43f0a120c2fee324341df3`。Back 和 Skip 此轮仅确认注册。
 - 2026-12-13 第二批离线通过游戏 96、模块 62、数据 30、运行时 403、玩法 303、控制信箱 32、命令发送器 33 个场景。四个外部项目使用独立包缓存编译。用 `-WithSamples -FinishAction Back` 和 `Skip` 分别跑同谱重试。两个终止动作均只产生一次匹配旧局的结束事件。原版 Back 验证了请求和后续 Update 的终止变化。Adapter 指纹 `bcb802cde46fc0e4e6c744f4a23d6287e41ecaa8890a9b79cda0603fd0cbea4d`。
 - 同日把旧跳转所需的六个 Stop 监听移出普通判定启用流程。保留 Hold 开始、迭代和失去局次时的清理。在相同隔离游戏运行四个样例，判定模块启用从 800.6 及 961.8 ms 降至单次 101.0 ms，不能用作稳态帧耗时结论。`-FinishAction Resume` 实测同局暂停并恢复，重试后原版时间推进至 18.144 s，完整捕获第一对判定调用，F6 和 F7 注册成功。Adapter 指纹 `2aa6012b6ec1fae51ae1373d568217ad2697ca0c2c03c212e840f8d3460423ff`。相邻版本的动作记录分别保留。
-- 发布前要实测正常、失败、暂停、重试、返回及连续换曲，检查 20 轮启停和场景切换，空框架主线程 P95 ≤ 1 ms、P99 ≤ 2 ms，Basic 稳态无归属于框架的 ≥ 50 ms 阻塞。另检查安装、升级、卸载、恢复、作者包独立编译和 GitHub Actions。
+- 同一 Adapter 上以 `-FinishAction Result` 测试未操作的《Pastel Lines》EASY。重试进入新局，100 个 Miss 对应 100 次关联判定，无有效时间偏差。原版结算为失败，SDK 只关联一次，进程正常退出。未由此认定正常通关或实打偏差已通过。
+- GitHub 构建使用 `-Steam27110683Profile -PackageKind Runtime,Basic,Author,Validation`，不分发游戏二进制。两个生成的原生头文件都已与本机指定原版文件的生成结果逐字节核对。独立解压作者包后验证创建插件与曲包、首次部署、重复部署保护和四个示例的压缩包内容。
+- 发布前要实测正常通关及连续换曲，检查 20 轮启停和场景切换，空框架主线程 P95 ≤ 1 ms、P99 ≤ 2 ms，Basic 稳态无归属于框架的 ≥ 50 ms 阻塞。另检查安装、升级、卸载、恢复、作者包独立编译和 GitHub Actions。
 - 使用原版开局、暂停、继续和重试。变速须显式选择 `--riztoolbox-playback-rate` 并确认当局就绪。任意跳转搁置。未验证的写入操作保持关闭。

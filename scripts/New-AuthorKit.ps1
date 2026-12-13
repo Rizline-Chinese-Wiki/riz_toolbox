@@ -1,0 +1,33 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$DistributionDirectory,
+      [Parameter(Mandatory)][string]$OutputDirectory)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'PackageDistribution.Common.ps1')
+$repo=Split-Path -Parent $PSScriptRoot
+$root=(Resolve-Path -LiteralPath $DistributionDirectory).Path
+$manifest=Get-Content -LiteralPath "$root/package-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
+Assert-RuntimeDistribution "$root/package" $manifest 'Author'
+if ($manifest.targetSteamBuildId -ne 27110683 -or $manifest.version -cne '0.4.0') { throw 'Wrong author distribution.' }
+$dest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+if (Test-Path -LiteralPath $dest) {throw 'Select a new output directory.'}
+$kit=Join-Path $dest 'kit'
+$null=[IO.Directory]::CreateDirectory($dest)
+Copy-Item -LiteralPath "$root/package/author" -Destination $kit -Recurse
+foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1') {
+    Copy-Item -LiteralPath "$repo/templates/author-kit/$file" -Destination $kit
+}
+Copy-Item -LiteralPath "$repo/LICENSE","$PSScriptRoot/Send-HostCommand.ps1","$PSScriptRoot/Get-RizCapabilities.ps1" -Destination $kit
+foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/samples" -Directory) {
+    $path=Join-Path $kit "samples/$($sample.Name)"
+    $null=[IO.Directory]::CreateDirectory($path)
+    foreach ($file in 'Plugin.cs','plugin.json',"$($sample.Name).csproj") {
+        Copy-Item -LiteralPath (Join-Path $sample.FullName $file) -Destination $path
+    }
+}
+$sdk=Get-Content -LiteralPath "$kit/sdk/sdk-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
+if ($sdk.sdkContractVersion -cne '1.8.0' -or (Get-DistributionHash "$kit/sdk/$($sdk.package)") -cne $sdk.sha256) { throw 'SDK mismatch.' }
+$zip=Join-Path $dest 'RizToolbox-Author-1.8.0-Steam27110683.zip'
+[IO.Compression.ZipFile]::CreateFromDirectory($kit, $zip)
+[pscustomobject]@{ArchivePath=$zip; SHA256=Get-DistributionHash $zip; Kit=$kit}

@@ -5,11 +5,14 @@ param([switch]$SkipTests, [string]$NativeOutputDirectory, [string]$ValidationGam
     [string]$DistributionOutputDirectory,
     [string[]]$BasicPluginIds = @(),
     [string]$Steam27110683GameAssembly,
+    [switch]$Steam27110683Profile,
     [switch]$EngineTransport,
     [string]$EngineTransportProfileSource = '',
     [string]$EngineProductionProfileSource = '')
 $ErrorActionPreference = 'Stop'
-if ($Steam27110683GameAssembly -and ($EngineTransport -or $EngineTransportProfileSource -or $EngineProductionProfileSource)) {
+if ($Steam27110683GameAssembly -and $Steam27110683Profile) { throw 'Select exactly one input mode for Steam 27110683.' }
+$target27110683 = $Steam27110683Profile -or $Steam27110683GameAssembly
+if ($target27110683 -and ($EngineTransport -or $EngineTransportProfileSource -or $EngineProductionProfileSource)) {
     throw 'Steam 27110683 currently builds the ordinary host distribution. The engine transport requires its own matched release profile.'
 }
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -32,6 +35,7 @@ try {
         if (Test-Path -LiteralPath $NativeOutputDirectory) { $NativeOutputDirectory += '-' + [Guid]::NewGuid().ToString('N') }
     }
     $nativeInputs = @{}
+    if ($Steam27110683Profile) { $nativeInputs.Steam27110683Profile = $true }
     if ($Steam27110683GameAssembly) { $nativeInputs.Steam27110683GameAssembly = $Steam27110683GameAssembly }
     & (Join-Path $PSScriptRoot 'Build-JudgeContext.ps1') -OutputDirectory $NativeOutputDirectory -SkipFixture:($SkipTests -and 'Validation' -notin $PackageKind) -DobbyPath (Join-Path $repoRoot '.tools\bepinex-789\BepInEx\core\dobby.dll') @nativeInputs
     $engineKernelOutput = Join-Path $NativeOutputDirectory 'engine-node-kernel'
@@ -238,7 +242,7 @@ try {
         SdkDirectory = $sdkDirectory
         BasicPluginIds = $BasicPluginIds
     }
-    if ($Steam27110683GameAssembly) { $distributionInputs.SteamBuildId = 27110683 }
+    if ($target27110683) { $distributionInputs.SteamBuildId = 27110683 }
     foreach ($kind in ($PackageKind | Select-Object -Unique)) {
         if ($kind -eq 'Basic') {
             # The installer treats Basic as a Runtime with all three ordinary plugins selected.

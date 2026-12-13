@@ -1,10 +1,24 @@
 # RizToolbox 插件作者包使用说明
 
-这个压缩包里已经放好了当前版本的 SDK（1.8.0）、项目模板、示例源码和离线 NuGet 配置，不用编译宿主仓库就能直接写插件或做自制谱曲包。
+这个压缩包里已经放好了当前版本的 SDK（1.8.0）、项目模板、示例源码和 NuGet 源配置，不用编译宿主仓库就能直接写插件或做自制谱曲包。
 
 **前置要求**：安装 [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0)。
 
 ---
+
+## 一条命令创建、编译和打包
+
+在解压目录打开 PowerShell 7.2 或更新版本，安装 .NET SDK 8。SDK 包随工具包提供。第一次还原 .NET 6 目标包时可能需要联网。
+
+```powershell
+./New-RizMod.ps1 -Project ./MyMod -Id wiki.my-mod
+./New-RizMod.ps1 -Project ./MySong -Id wiki.my-song -Template riz-song
+./New-RizMod.ps1 -Project ./samples/LiveInfo
+```
+
+编辑源码后，重新调用 `./New-RizMod.ps1 -Project ./MyMod` 即可。压缩包输出到项目的 `bin/packages`。需要部署时加 `-GameDirectory $game`，其中 `$game` 指向已安装框架的游戏目录。命令会保留已有同名模组。按模板保留项目名、程序集名和入口类，附加资源放在 `assets/` 下。
+
+示例在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
 ## 一、写出你的第一个插件
 
