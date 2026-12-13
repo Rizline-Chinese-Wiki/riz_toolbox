@@ -42,10 +42,8 @@ internal sealed partial class JudgementModule : IAdapterModule
         var timer = Stopwatch.StartNew();
         var module = GetModuleHandle("GameAssembly.dll");
         if (module == IntPtr.Zero) return ModuleProbe.Unsupported("The judgement image is not loaded.");
-        using (var file = File.OpenRead(NativePlaybackExecutableSeal.ModulePath(module)))
-        using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != _profile.GameAssemblySha256)
-                return ModuleProbe.Unsupported("UnsupportedBuild: judgement identity GameAssembly fingerprint differs.");
+        if (FileHash.ComputeSha256(NativePlaybackExecutableSeal.ModulePath(module)) != _profile.GameAssemblySha256)
+            return ModuleProbe.Unsupported("UnsupportedBuild: judgement identity GameAssembly fingerprint differs.");
         var fingerprintMs = timer.ElapsedMilliseconds;
         var image = NativeFirstInstallImageProfile.FromHash(_profile.GameAssemblySha256);
         var sites = JudgementSourceResolver.ForImage(image);

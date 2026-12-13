@@ -1,0 +1,45 @@
+using System.Runtime.InteropServices;
+using RizToolbox.Runtime;
+using RizToolbox.Runtime.Hooks;
+
+namespace RizToolbox.Adapter.Modules;
+
+/// <summary>The controller entries below have the same metadata and RVAs in both
+/// supported images. No other callers or engine offsets are inferred from that.</summary>
+internal static class ControllerEventProfile
+{
+    internal static bool Supports(string fingerprint, string unityVersion) =>
+        unityVersion == "2022.3.62f2" && fingerprint is
+            NativeFirstInstallImageProfile.Steam25977441 or NativeFirstInstallImageProfile.Steam27110683;
+
+    internal static bool Matches(AdapterBuildProfile profile)
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
+            !Supports(profile.GameAssemblySha256, profile.UnityVersion)) return false;
+        var module = GetModuleHandle("GameAssembly.dll");
+        return module != IntPtr.Zero &&
+            FileHash.ComputeSha256(NativePlaybackExecutableSeal.ModulePath(module)) == profile.GameAssemblySha256;
+    }
+
+    // Retry needs only these four fields. Back and Skip also require termination
+    // and ownership. Keep each guard local to the operation it protects.
+    internal static void RequirePause(NativeRuntime api, IntPtr controller, bool terminal)
+    {
+        var pause = api.Class("Assembly-CSharp.dll", "", "PauseUIControl");
+        api.RequireInstanceFieldLayout(controller, "LevelInformation", "InLevel.LevelInformation", 0x28);
+        api.RequireInstanceFieldLayout(controller, "pauseUIControl", "PauseUIControl", 0xb0);
+        api.RequireInstanceFieldLayout(pause, "_pausing", "System.Boolean", 0xb4);
+        api.RequireInstanceFieldLayout(pause, "_over", "System.Boolean", 0xc0);
+        if (!terminal) return;
+        api.RequireInstanceFieldLayout(pause, "normalModeInLevelController", "NormalModeInLevelController", 0x20);
+        api.RequireInstanceFieldLayout(pause, "_terminated", "System.Boolean", 0xc1);
+        api.RequireInstanceFieldLayout(controller, "_crashed", "System.Boolean", 0x50);
+        api.RequireInstanceFieldLayout(controller, "_skip", "System.Boolean", 0x51);
+        var info = api.Class("Assembly-CSharp.dll", "InLevel", "LevelInformation");
+        api.RequireInstanceFieldLayout(info, "levelOver", "System.Boolean", 0xc0);
+        api.RequireInstanceFieldLayout(info, "crashed", "System.Boolean", 0xc1);
+    }
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string name);
+}

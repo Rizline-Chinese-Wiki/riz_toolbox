@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -10,7 +9,6 @@ namespace RizToolbox.Adapter.Modules;
 internal sealed class ExactBackCancellationModule : IAdapterModule
 {
     public const string Capability = GameLifecycleCapabilityIds.BackCancellation;
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
@@ -57,14 +55,11 @@ internal sealed class ExactBackCancellationModule : IAdapterModule
     {
         _main.VerifyAccess();
         if (_back is not null && _update is not null) return ModuleProbe.Available;
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
-            return ModuleProbe.Unsupported("UnsupportedBuild: Back cancellation is pinned to the verified Windows x64 build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var stream = File.OpenRead(file); using var hash = SHA256.Create();
-        if (Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-            return ModuleProbe.Unsupported("UnsupportedBuild: Back cancellation fingerprint differs.");
+        if (!ControllerEventProfile.Matches(_profile))
+            return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var pause = _api.Class("Assembly-CSharp.dll", "", "PauseUIControl");
         _controllerClass = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
+        ControllerEventProfile.RequirePause(_api, _controllerClass, terminal: true);
         var module = GetModuleHandle("GameAssembly.dll");
         var back = _api.ResolveExactHook("framework.lifecycle.back-request", module, pause, "Back", Array.Empty<string>(), 0x3C3A50, ExactHookAbi.InstanceVoid);
         var update = _api.ResolveExactHook("framework.lifecycle.back-terminal", module, pause, "Update", Array.Empty<string>(), 0x3C3E20, ExactHookAbi.InstanceVoid);

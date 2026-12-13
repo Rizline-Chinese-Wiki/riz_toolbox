@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Adapter;
 using RizToolbox.Core.Diagnostics;
 using RizToolbox.Runtime;
@@ -31,12 +30,11 @@ public static class Bootstrap
             if (configuration.ConfigurationError is { } error)
                 log.Log(LogLevel.Error, error.Message + " " + configuration.ConfigurationDetail);
             log.Log(LogLevel.Info, $"Runtime mode {configuration.Mode}; full tick audit={configuration.FullAuditEachTick}; proof plugins={configuration.EnableProofPlugins}; optional writes={configuration.AllowOptionalWrites}; fixed at startup. {configuration.AssuranceBoundary}");
-            string hash;
-            using (var assemblyFile = File.OpenRead(Path.Combine(GameRoot, "GameAssembly.dll")))
-            using (var sha256 = SHA256.Create())
-                hash = Convert.ToHexString(sha256.ComputeHash(assemblyFile)).ToLowerInvariant();
+            var image = FileHash.RetainGameImage(Path.Combine(GameRoot, "GameAssembly.dll"));
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => image.Dispose();
+            var hash = image.Fingerprint;
             var profile = BuildProfiles.Select(Path.Combine(Path.GetDirectoryName(typeof(Bootstrap).Assembly.Location)!, "profiles"), hash);
-            log.Log(LogLevel.Info, $"RizToolbox 0.3 starting; adapter profile {profile.Id}; diagnostic session {log.SessionId}.");
+            log.Log(LogLevel.Info, $"RizToolbox {typeof(Bootstrap).Assembly.GetName().Version?.ToString(3)} starting; adapter profile {profile.Id}; diagnostic session {log.SessionId}.");
             var tick = profile.Types[profile.TickType];
             startup.AdapterProfileSelected(profile, tick);
             _bridge = new RuntimeBridge(tick.Assembly,

@@ -7,6 +7,41 @@ if (args.Length == 1 && args[0] == "--local-admission-dependency-checks")
     return LocalAdmissionDependencyChecks.Run();
 
 var checks = new (string Name, Action Run)[] {
+    ("Only validated Unity and controller images qualify for native events", () => {
+        const string steam = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
+        Check(ControllerEventProfile.Supports(steam, "2022.3.62f2"));
+        Check(!ControllerEventProfile.Supports(steam, "2022.3.62f1"));
+        Check(!ControllerEventProfile.Supports(new string('0', 64), "2022.3.62f2"));
+    }),
+    ("Only one read-locked game file can share its hash, and release invalidates it", () => {
+        var path = Path.GetTempFileName();
+        var other = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "first");
+            var original = FileHash.ComputeSha256(path);
+            using (var image = FileHash.RetainGameImage(path))
+            {
+                Equal(original, image.Fingerprint);
+                Equal(original, FileHash.ComputeSha256(path));
+                Check(original != FileHash.ComputeSha256(other));
+                var duplicate = false;
+                try { using var copy = FileHash.RetainGameImage(other); }
+                catch (InvalidOperationException) { duplicate = true; }
+                Check(duplicate);
+                if (OperatingSystem.IsWindows())
+                {
+                    var locked = false;
+                    try { File.WriteAllText(path, "write"); }
+                    catch (IOException) { locked = true; }
+                    Check(locked);
+                }
+            }
+            File.WriteAllText(path, "updated");
+            Check(original != FileHash.ComputeSha256(path));
+        }
+        finally { File.Delete(path); File.Delete(other); }
+    }),
     ("File fingerprints read current bytes without allocating a file-sized array", () => {
         var path = Path.GetTempFileName();
         try
