@@ -7,7 +7,7 @@ using A = RizToolbox.Runtime.NativeRuntime.Arg;
 namespace RizToolbox.Adapter;
 
 /// <summary>Main-thread sampling of actual Unity scenes, live gameplay flags and new result objects.</summary>
-internal sealed class GameEventObserver : IGameStateService, IGameLifecycleService, IDisposable
+internal sealed partial class GameEventObserver : IGameStateService, IGameLifecycleService, IDisposable
 {
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
@@ -121,6 +121,7 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
     {
         _main.VerifyAccess();
         if (_disposed) return;
+        _statisticsRun = null; _statistics = null;
         if (ScenesAvailable)
         {
             try
@@ -302,7 +303,6 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
         }
         catch (MissingFieldException) { return null; }
     }
-    public OperationResult<GameStateSnapshot> GetSnapshot() { _main.VerifyAccess(); return OperationResult<GameStateSnapshot>.Ok(_state.Snapshot()); }
     Result<GameLifecycleSnapshot> IGameLifecycleService.GetSnapshot() => _state.GetSnapshot();
     public Result<IGameLifecycleSubscription> Subscribe(Action<GameLifecycleChange> handler) => _state.Subscribe(handler);
     internal IGameLifecycleService ForPlugin(IPluginContext context) => _state.ForPlugin(context);
@@ -315,7 +315,7 @@ internal sealed class GameEventObserver : IGameStateService, IGameLifecycleServi
         _candidateSamples.Clear();
         CurrentResult = null; _copiedResultPointer = IntPtr.Zero;
         if (_observeScenes) _state.SetAvailability(scenes: false, reason: "Scene observer module was withdrawn.");
-        if (_observeRuns) _state.SetAvailability(runs: false, pause: false, reason: "Run observer module was withdrawn.");
+        if (_observeRuns) _state.WithdrawRuns();
     }
 }
 

@@ -117,6 +117,7 @@ var tests = new (string Name, Action Run)[]
     ("pause and skip do not require the paused-menu predicate while resume and retry do", PauseMenuPredicate),
     ("resume preparation is not mistaken for resumed chart playback", ResumePreparation),
     ("load time-ready over crash and UI transition each refuse control", InvalidStates),
+    ("back requires pause and releases command ownership without synthesizing a result", Back),
     ("retry requires pause and ends command ownership without fake rollback", Retry),
     ("skip requires playing and ends command ownership without fake rollback", Skip),
     ("speed and seek remain unsupported without backend dispatch", UnsupportedControls),
@@ -258,6 +259,15 @@ static void Retry()
     Check(receipt.ImmediatePostconditionObserved is null && f.Backend.Dispatches.Last() == GameplayControlAction.Retry, "Retry false full-flow postcondition.");
     Error(lease.Execute(GameplayControlAction.Retry), ErrorCode.TargetExpired); lease.Dispose();
     Check(f.Backend.Dispatches.Count == 2, "Retry lease disposal repeated or reversed command.");
+}
+static void Back()
+{
+    using var f = new Fixture(); var lease = Need(f.Controls.Acquire(true));
+    Error(lease.Execute(GameplayControlAction.Back), ErrorCode.InvalidGameState);
+    Need(lease.Execute(GameplayControlAction.Pause)); var receipt = Need(lease.Execute(GameplayControlAction.Back));
+    Check(receipt.ImmediatePostconditionObserved is null && f.Backend.Dispatches.Last() == GameplayControlAction.Back, "Back false full-flow postcondition.");
+    Error(lease.Execute(GameplayControlAction.Back), ErrorCode.TargetExpired); lease.Dispose();
+    Check(f.Backend.Dispatches.Count == 2, "Back lease disposal repeated or reversed command.");
 }
 static void Skip()
 {

@@ -45,6 +45,8 @@ var checks = new (string Name, Action Run)[]
         Task.Run(()=>Throws<InvalidOperationException>(()=>workerState.MatchesCurrentGameplayRun(101,201,workerState.RunId!,workerState.SceneGeneration))).GetAwaiter().GetResult();
     }),
     ("Same-chart old result cannot end a replacement run awaiting a result or temporarily missing", ResultOriginOldRun),
+    ("Live counters preserve the original run, exclude stale or invalid samples and never write", ReadNativeStatistics),
+    ("Withdrawing run demand forgets identities without inventing a cancellation", WithdrawRunObservation),
     ("An exact terminal result return reaches run events without an active result screen", ReturnedResultWithoutScreen),
     ("A rooted terminal result survives loss of the controller between two polls", ResultReturnedBetweenPolls),
     ("Losing the controller with an uncopied original return leaves the run open", () =>
@@ -721,6 +723,10 @@ static void StableCatalogTicks()
         module.Register(registration); registration.Complete();
         var catalog = registry.GetService<ICatalogService>(CapabilityIds.Catalog).Service!;
         var snapshots = registry.GetService<IDataSnapshotService>(DataCapabilityIds.Read).Service!;
+        var token = snapshots.GetHeader().Value!.Token;
+        var info = snapshots.GetCharts(new(token)).Value!.Items.Single();
+        Check(info is { Artist: "Example Artist", Designer: "Example Designer", MaxHit: 600, MaxScore: 1000000,
+            HarderDifficultyUnlocked: true, IsFavorite: false }, $"Original catalog metadata mismatch: {info}");
         for (var n = 0; n < 60; n++) Check(module.Tick().Ready, "stable tick");
         Equal(1, native.GetAllLevelCalls);
         scene++; Check(module.Tick().Ready, "scene refresh");
@@ -874,6 +880,49 @@ static RunFinished ConsumeResult(GameEventState state, long pointer, RunFinished
     Check(!duplicate, "Unexpected duplicate fixture result.");
     return state.Finish(result, origin, reason);
 }
+
+static void ReadNativeStatistics()
+{
+    using var f = new FakeNative();
+    f.ConfigureGameplay();
+    f.AddLiveCounters();
+    var api = f.GameplayApi;
+    using (var c = api.Root(f.GameplayController))
+    using (var i = api.Root(f.GameplayInformation))
+    {
+        var sample = GameEventObserver.ReadStatistics(api, c, i);
+        Check(sample is { Combo: 2, MaxCombo: 14, Perfect: 5, MaxPerfect: 11, Miss: 3, Bad: 1,
+            ComboScore: 400, MaxScore: 1000000, InChallengeTime: true, LeftDisplay: null, RightDisplay: null });
+        f.SetGameplayField("stats._nowCombo", 3);
+        Check(GameEventObserver.ReadStatistics(api, c, i)!.Combo == 3 && sample!.Combo == 2);
+        f.SetGameplayField("info.over", true);
+        Check(GameEventObserver.ReadStatistics(api, c, i) is null);
+        f.SetGameplayField("info.over", false);
+        f.GameplayActive = false;
+        Check(GameEventObserver.ReadStatistics(api, c, i) is null);
+        f.GameplayActive = true;
+        f.SetGameplayField("stats._nowPercent", float.NaN);
+        Check(GameEventObserver.ReadStatistics(api, c, i) is null);
+        f.SetGameplayField("controller.info", IntPtr.Zero);
+        Check(GameEventObserver.ReadStatistics(api, c, i) is null);
+    }
+    Equal(0, f.ActiveRoots);
+    Equal(0, f.GameplayCommandCalls);
+}
+
+static void WithdrawRunObservation()
+{
+    var s = Ready(); s.Scene("Level");
+    var changes = Changes(s);
+    var before = s.Controller(10, true, false, "chart", 20)!;
+    s.WithdrawRuns();
+    Check(s.Snapshot() is { RunId: null, ChartId: null, IsPlaying: false, Paused: null });
+    Check(changes.All(c => c.Kind != GameLifecycleChangeKind.RunEnded));
+    s.SetAvailability(runs:true);
+    var after = s.Controller(10, true, false, "chart", 20);
+    Check(after is not null && before.RunId != after.RunId);
+}
+
 static void ReturnedResultWithoutScreen()
 {
     using var main = new MainThreadDispatcher(); using var native = new FakeNative();

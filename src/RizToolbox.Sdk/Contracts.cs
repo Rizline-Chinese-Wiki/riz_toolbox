@@ -132,7 +132,20 @@ public static class CapabilityIds
 }
 
 /// <summary>DifficultyName is the game's string class (for example EZ/HD/IN); Rating is its numeric difficulty.</summary>
-public sealed record ChartInfo(string Id, string SongId, string Title, string DifficultyName, double? Rating = null);
+public sealed record ChartInfo(string Id, string SongId, string Title, string DifficultyName, double? Rating = null)
+{
+    /// <summary>Original MusicInfo.artist credit, as displayed by the game.</summary>
+    public string? Artist { get; init; }
+    /// <summary>Original ChartInfo.designer credit.</summary>
+    public string? Designer { get; init; }
+    public int? MaxHit { get; init; }
+    public int? MaxScore { get; init; }
+    /// <summary>Level.CheckIfHarderDifficultyUnlocked at capture time. This is a
+    /// song-level condition, not ownership or permission to start this chart.</summary>
+    public bool? HarderDifficultyUnlocked { get; init; }
+    /// <summary>Original song favorite flag, or null when the getter is unavailable.</summary>
+    public bool? IsFavorite { get; init; }
+}
 /// <summary>RawCompletion preserves the game's value without assuming its unit. Hit/Bad/Miss retain game terminology.</summary>
 public sealed record ScoreRecord(
     string ChartId, long Score, double RawCompletion,

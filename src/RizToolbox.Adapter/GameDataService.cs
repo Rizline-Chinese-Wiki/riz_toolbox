@@ -30,6 +30,39 @@ internal sealed class GameDataService:ICatalogService,IScoreService
             && owner.Target == Manager() && _api.Read<IntPtr>(owner.Target, "assetManager") == asset.Target;
     }
     private IntPtr Manager()=>_api.ReadStatic<IntPtr>(_managerType,"Instance");
+    // Optional enrichments never gate the catalog, never change a save, and
+    // never turn missing metadata into a false "locked" or zero-score claim.
+    private readonly Dictionary<(IntPtr, string), bool> _levelGetters = new();
+    private bool? SongFlag(IntPtr level, string member)
+    {
+        var cls = _api.ObjectClass(level);
+        var key = (cls, member);
+        if (!_levelGetters.TryGetValue(key, out var valid))
+        {
+            try { valid = _api.DescribeReturnType(_api.Method(cls, member, 0)) == "System.Boolean"; }
+            catch (Exception ex) when (ex is MissingMethodException or UnsupportedSignatureException or System.Reflection.AmbiguousMatchException)
+            { valid = false; }
+            _levelGetters[key] = valid;
+        }
+        if (!valid) return null;
+        try { return _api.Unbox<bool>(_api.Call(level, member)); }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException)) { return null; }
+    }
+    private string? Credit(IntPtr owner, string name)
+    {
+        if (owner == IntPtr.Zero) return null;
+        try
+        {
+            var value = _api.ReadString(owner, name);
+            return !string.IsNullOrWhiteSpace(value) && value.Length <= 4096 ? value : null;
+        }
+        catch (Exception ex) when (ex is MissingFieldException or UnsupportedSignatureException) { return null; }
+    }
+    private int? Maximum(IntPtr chart, string name)
+    {
+        try { var n = _api.Read<int>(chart, name); return n >= 0 ? n : null; }
+        catch (Exception ex) when (ex is MissingFieldException or UnsupportedSignatureException) { return null; }
+    }
     private DataSnapshotInput Capture(IntPtr levels, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
         var charts=new List<ChartInfo>();var scores=new List<ScoreRecord>();
@@ -37,12 +70,20 @@ internal sealed class GameDataService:ICatalogService,IScoreService
             var songId=_api.ReadString(level,"id");
             var music=_api.Read<IntPtr>(level,"musicInfo");
             var title=music==IntPtr.Zero?songId:_api.ReadString(music,"musicName");
+            var artist = Credit(music, "artist");
+            var unlocked = SongFlag(level, "CheckIfHarderDifficultyUnlocked");
+            var favorite = SongFlag(level, "get_IsFavorite");
             var differences=_api.Read<IntPtr>(level,"chartInfos");
             foreach(var difference in Items(differences,cancellationToken)) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var chart=_api.Read<IntPtr>(difference,"chartInfo");
                 var id=_api.ReadString(chart,"id");
-                charts.Add(new(id,songId,title,_api.ReadString(chart,"level"),_api.Read<float>(chart,"difficulty")));
+                charts.Add(new(id,songId,title,_api.ReadString(chart,"level"),_api.Read<float>(chart,"difficulty"))
+                {
+                    Artist = artist, Designer = Credit(chart, "designer"),
+                    MaxHit = Maximum(chart, "maxHit"), MaxScore = Maximum(chart, "maxScore"),
+                    HarderDifficultyUnlocked = unlocked, IsFavorite = favorite
+                });
                 var best=_api.Read<IntPtr>(difference,"bestScore");
                 if(best!=IntPtr.Zero)scores.Add(new(id,_api.Read<int>(best,"score"),_api.Read<float>(best,"completeRate"),
                     _api.Read<int>(best,"hit"),_api.Read<int>(best,"bad"),_api.Read<int>(best,"miss"),

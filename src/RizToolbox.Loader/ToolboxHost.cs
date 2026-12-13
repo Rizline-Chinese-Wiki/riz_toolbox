@@ -406,6 +406,7 @@ internal sealed class ToolboxHost
         var waiting = enabled && intentRecorded && error is { Retryable: true }
             && status is { State: PluginState.Waiting, DesiredEnabled: true };
         var outcome = result.Success ? "succeeded" : waiting ? "waiting" : "rejected";
+        if (waiting) message = $"Lifecycle command {action} {id}: waiting for capability activation. {error?.Message}";
         var fields = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["action"] = action,

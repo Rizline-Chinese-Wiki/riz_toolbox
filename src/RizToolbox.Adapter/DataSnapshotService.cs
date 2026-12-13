@@ -199,6 +199,9 @@ internal sealed class DataSnapshotService : IDataSnapshotService, IDisposable
             token.ThrowIfCancellationRequested(); if (chart is null) throw new InvalidDataException("Null chart entry.");
             Text(chart.Id, "chart ID", 4096, true); Text(chart.SongId, "song ID", 4096, true);
             Text(chart.Title, "title", 65536); Text(chart.DifficultyName, "difficulty name", 4096);
+            if (chart.Artist is not null) Text(chart.Artist, "artist", 4096);
+            if (chart.Designer is not null) Text(chart.Designer, "designer", 4096);
+            if (chart.MaxHit is < 0 || chart.MaxScore is < 0) throw new InvalidDataException("Negative chart maximum.");
             if (chart.Rating is double rating && !double.IsFinite(rating)) throw new InvalidDataException("Nonfinite chart rating.");
             if (!ids.Add(chart.Id)) throw new InvalidDataException("Duplicate chart ID: " + chart.Id);
             charts.Add(chart with { });
@@ -264,6 +267,12 @@ internal sealed class DataSnapshotService : IDataSnapshotService, IDisposable
         new DataFieldInfo("ChartInfo.Title", "display text", "Official Level.musicInfo.musicName", true),
         new DataFieldInfo("ChartInfo.DifficultyName", "game class name", "Official ChartInfo.level", true),
         new DataFieldInfo("ChartInfo.Rating", "game difficulty", "Official ChartInfo.difficulty", true, true, "Source may omit a numeric rating."),
+        new DataFieldInfo("ChartInfo.Artist", "credit", "MusicInfo.artist", true, true, "Credit unavailable."),
+        new DataFieldInfo("ChartInfo.Designer", "credit", "ChartInfo.designer", true, true, "Credit unavailable."),
+        new DataFieldInfo("ChartInfo.MaxHit", "hits", "ChartInfo.maxHit", true, true, "Maximum unavailable."),
+        new DataFieldInfo("ChartInfo.MaxScore", "points", "ChartInfo.maxScore", true, true, "Maximum unavailable."),
+        new DataFieldInfo("ChartInfo.HarderDifficultyUnlocked", "song condition only", "Level.CheckIfHarderDifficultyUnlocked", true, true, "No verified getter or not ready."),
+        new DataFieldInfo("ChartInfo.IsFavorite", "song flag", "Level.get_IsFavorite", true, true, "No verified getter or not ready."),
         new DataFieldInfo("ScoreRecord.ChartId", "opaque stable chart ID", "Best-score slot owner ChartInfo.id", true),
         new DataFieldInfo("ScoreRecord.Score", "game score points", "Official best score", true),
         new DataFieldInfo("ScoreRecord.RawCompletion", "game raw completion units", "Official best score completeRate", true),

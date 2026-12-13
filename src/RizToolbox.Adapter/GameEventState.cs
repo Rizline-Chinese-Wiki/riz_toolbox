@@ -143,6 +143,19 @@ internal sealed partial class GameEventState : IGameLifecycleService
             previousPhase, evidence);
     }
 
+    // Losing an observer is not an in-game exit. Never retain raw identity
+    // stamps after the observer releases its native roots (addresses can recur).
+    internal void WithdrawRuns()
+    {
+        Verify();
+        WithdrawPlaybackRunAssociation("Run observation was withdrawn.");
+        _openRun = _controllerPresent = _over = _startedForGraph = _hasResults = false;
+        _information = _controller = _lastResult = _playbackRunObservedScene = 0;
+        RunId = ChartId = null; _paused = null;
+        Phase = RunLifecyclePhase.Unknown;
+        SetAvailability(runs: false, pause: false, reason: "Run observer module was withdrawn.");
+    }
+
     internal void ControllerUnavailable()
     {
         Verify(); _controllerPresent = false;

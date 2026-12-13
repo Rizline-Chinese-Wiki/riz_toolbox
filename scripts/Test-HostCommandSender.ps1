@@ -156,6 +156,22 @@ try {
     } finally { $reader.Dispose() }
     Pass-Scenario 'replaced a snapshot while an existing delete-sharing reader retained the old version'
 
+    foreach ($state in 2,4) {
+        $before = New-Status 1 $session
+        $before.revision = 10
+        $mailbox = New-Mailbox "activation-$state" $before
+        $job = Start-Sender $mailbox @{ Action='enable'; PluginId='fixture.chart'; WaitSeconds=5; AwaitActivation=$true }
+        $command = Wait-Command $mailbox $job
+        Write-Snapshot $mailbox.Receipt (New-Receipt $command 'waiting')
+        $after = New-Status 1 $session
+        $after.revision = 11
+        $after.plugins = @(@{ Id='fixture.chart'; State=$state; DesiredEnabled=$true })
+        Write-Snapshot $mailbox.Status $after
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Error -and $run.Result.Succeeded -eq ($state -eq 2) -and
+            $run.Result.Receipt.outcome -ceq 'waiting' -and $run.Result.Id -ceq $command.id) "Unexpected activation outcome $state. $($run.Error)"
+        Pass-Scenario "observed the same session's activation state $state without replacing the waiting receipt"
+    }
     $mailbox = New-Mailbox 'legacy'
     $legacy = & $sender -GameDirectory $mailbox.Game -Action enable -PluginId fixture.chart
     $command = Get-Content -LiteralPath $mailbox.Command -Raw | ConvertFrom-Json -AsHashtable

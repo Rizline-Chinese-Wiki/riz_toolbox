@@ -80,8 +80,9 @@ internal sealed partial class JudgementModule : IAdapterModule
             var backendReadyMs = timer.ElapsedMilliseconds;
             backend.InitializeHoldLifecycle(_main);
             var lifecycleReadyMs = timer.ElapsedMilliseconds;
-            TryInstallHoldStops(broker, module, backend, image);
-            var stopsReadyMs = timer.ElapsedMilliseconds;
+            // The six global MonoBehaviour Stop hooks were admission evidence
+            // for the retired seek writer. Direct judgement observation needs
+            // only Start/Move. TickHoldLifecycle retires contexts at run loss.
             // Native owns the first MoveNext patch and delivers the raw AL
             // result; its capture also retains synchronous GetJudge context.
             _hold = broker.BindNativeCoroutineObservation(hold, NativeCoroutineKind.MoveNext,
@@ -99,38 +100,13 @@ internal sealed partial class JudgementModule : IAdapterModule
             if (observersReadyMs >= 100)
                 _log.Log(LogLevel.Warning, $"Judgement activation timings (ms): fingerprint={fingerprintMs}, " +
                     $"resolveAndValidate={targetsReadyMs - fingerprintMs}, backendSetup={backendReadyMs - targetsReadyMs}, " +
-                    $"holdLifecycle={lifecycleReadyMs - backendReadyMs}, holdStops={stopsReadyMs - lifecycleReadyMs}, " +
-                    $"observers={observersReadyMs - stopsReadyMs}.");
+                    $"holdLifecycle={lifecycleReadyMs - backendReadyMs}, " +
+                    $"observers={observersReadyMs - lifecycleReadyMs}.");
             _log.Log(LogLevel.Info, $"Judgement identity installed: caller@{outerRva:X}; inner@3C0310; " +
-                $"Hold Start@{image.CoroutineStartRva(false):X}; MoveNext@{moveRva:X}; Stop observers={_holdStops.Count(binding => binding is not null)}/6.");
+                $"Hold Start@{image.CoroutineStartRva(false):X}; MoveNext@{moveRva:X}; Stop observers not requested.");
             return ModuleProbe.Available;
         }
         catch { Release(); throw; }
-    }
-    private void TryInstallHoldStops(ExactHookBroker broker, IntPtr module, NativeJudgementBackend backend,
-        NativeFirstInstallImageProfile image)
-    {
-        try
-        {
-            // Reuse the native first-install channels. A missing bootstrap is
-            // an unavailable Stop observer, never permission for a late patch.
-            foreach (var row in CoroutineStopProfile.All)
-            {
-                var operation = row.Operation;
-                var target = _api.ResolveCoroutineStopHook(module, operation, image);
-                _holdStops[(int)operation] = broker.BindNativeOperationObservation(target, row.Kind,
-                    frame => backend.CaptureHoldStop(operation, frame), backend.CompleteHoldStop,
-                    (frame, reason) => backend.ObserveHoldStopFault(operation, frame, reason));
-            }
-            backend.CompleteHoldStopInstallation();
-        }
-        catch (Exception error)
-        {
-            // Keep partial bindings owned until Release. Judgement and its
-            // independent Start/Move observations continue without Stop credit.
-            backend.MarkHoldStopsUnavailable(error.Message);
-            try { _log.Log(LogLevel.Warning, "Hold StopUnavailable: " + error.Message); } catch { }
-        }
     }
     private void ReleaseHoldStops()
     {

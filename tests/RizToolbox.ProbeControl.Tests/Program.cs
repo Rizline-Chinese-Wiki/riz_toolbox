@@ -133,7 +133,12 @@ static void SampledReadiness()
 }
 static void Resume() => ValidAction("resume", GameplayControlAction.Resume, null, GameplayControlValueUnit.None);
 static void Speed() => ValidAction("set-speed", GameplayControlAction.SetSpeed, 0.75, GameplayControlValueUnit.PlaybackRateMultiplier, "rate");
-static void Retry() => ValidAction("retry", GameplayControlAction.Retry, null, GameplayControlValueUnit.None);
+static void Retry()
+{
+    ValidAction("retry", GameplayControlAction.Retry, null, GameplayControlValueUnit.None);
+    ValidAction("back", GameplayControlAction.Back, null, GameplayControlValueUnit.None);
+    ValidAction("skip", GameplayControlAction.Skip, null, GameplayControlValueUnit.None);
+}
 
 static void ValidAction(string action, GameplayControlAction expected, double? value, GameplayControlValueUnit unit, string? unitText = null)
 {
@@ -465,7 +470,9 @@ static void InvalidRequests()
         ("blank run", Encode(With(baseRequest, "expectedRunId", " "))),
         ("long run", Encode(With(baseRequest, "expectedRunId", new string('x', 129)))),
         ("generation zero", Encode(With(baseRequest, "expectedGeneration", 0))),
-        ("unsupported action", Encode(With(baseRequest, "action", "skip"))),
+        ("unsupported action", Encode(With(baseRequest, "action", "advance"))),
+        ("back with value", Encode(seed.Request("back", 1, "game-seconds"))),
+        ("skip with value", Encode(seed.Request("skip", 1, "game-seconds"))),
         ("expired", Encode(With(baseRequest, "expiresUtc", seed.Now.AddSeconds(-1).ToString("O")))),
         ("too-far expiry", Encode(With(baseRequest, "expiresUtc", seed.Now.AddSeconds(126).ToString("O")))),
         ("valueless with value", Encode(With(baseRequest, "value", 2.0))),

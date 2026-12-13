@@ -6,10 +6,14 @@ param(
     [string]$PluginId,
     [string]$Language,
     [ValidateRange(0,300)][int]$WaitSeconds = 0,
+    [switch]$AwaitActivation,
     [string[]]$PluginIds
 )
 $ErrorActionPreference='Stop'
 $Action=$Action.ToLowerInvariant()
+if ($AwaitActivation -and ($Action -cne 'enable' -or $WaitSeconds -le 0)) {
+    throw 'AwaitActivation requires enable and a positive WaitSeconds.'
+}
 $batch = $PSBoundParameters.ContainsKey('PluginIds')
 if ($batch) {
     if ($Action -notin @('enable', 'disable')) { throw 'PluginIds is only used by enable/disable.' }
@@ -113,6 +117,38 @@ function Wait-MailboxReceipt([Collections.IDictionary]$Command) {
     throw "No matching receipt for command $id within $WaitSeconds seconds. Its outcome is unknown. No retry was sent."
 }
 
+function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [Diagnostics.Stopwatch]$Elapsed) {
+    if (!$AwaitActivation -or $Receipt['outcome'] -cne 'waiting') { return $Receipt['outcome'] }
+    # A waiting receipt records intent only. Keep the exact receipt; a later
+    # snapshot can confirm its effect. Never send the same command a second time.
+    do {
+        $latest = Read-MailboxJson $statusPath
+        if ($latest -is [Collections.IDictionary]) {
+            if ($latest['stopped'] -ne $false -or $latest['diagnostics']['SessionId'] -cne $Receipt['sessionId']) {
+                throw 'Host session ended while waiting for activation. No retry was sent.'
+            }
+            if ($latest['revision'] -is [long] -and $latest['revision'] -gt $PriorRevision) {
+                $rows = @($latest['plugins'] | Where-Object { $_['Id'] -ceq $Receipt['pluginId'] })
+                if ($rows.Count -eq 1) {
+                    if ($rows[0]['State'] -eq 2 -and $rows[0]['DesiredEnabled'] -eq $true) { return 'succeeded' }
+                    if ($rows[0]['State'] -eq 4 -or $rows[0]['DesiredEnabled'] -eq $false) { return 'failed' }
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    } while ($Elapsed.Elapsed.TotalSeconds -lt $WaitSeconds)
+    return 'waiting'
+}
+
+function Get-PreCommandRevision([string]$Session) {
+    if (!$AwaitActivation) { return $null }
+    $prior = Read-MailboxJson $statusPath
+    if (!$prior -or $prior['diagnostics']['SessionId'] -cne $Session -or $prior['revision'] -isnot [long] -or $prior['stopped'] -ne $false) {
+        throw 'No current host revision. No command was sent.'
+    }
+    return $prior['revision']
+}
+
 # Hold the sender lock across all writes and receipt reads in this invocation.
 $lockPath = Join-Path $dataRoot 'command-sender.lock'
 try {
@@ -125,6 +161,8 @@ try {
     $session = $null
     if (-not $batch) {
         if ($WaitSeconds -gt 0) { $session = Get-ActiveMailboxSession }
+        $before = Get-PreCommandRevision $session
+        $elapsed = [Diagnostics.Stopwatch]::StartNew()
         $command = New-MailboxCommand $PluginId $session
         $id = $command['id']
         Write-MailboxCommand $command
@@ -133,9 +171,10 @@ try {
                 Message='Command saved. The running host must process it on the game thread; check status.json and toolbox.log for the result.'}
         }
         $receipt = Wait-MailboxReceipt $command
+        $outcome = Get-CommandOutcome $receipt $before $elapsed
         return [pscustomobject]@{
             Id=$id; Action=$Action; CommandPath=$target; StatusPath=$statusPath; Dispatched=$true
-            Outcome=$receipt.outcome; Succeeded=($receipt.outcome -ceq 'succeeded'); Receipt=$receipt
+            Outcome=$outcome; Succeeded=($outcome -ceq 'succeeded'); Receipt=$receipt
         }
     }
 
@@ -154,13 +193,15 @@ try {
                 } elseif ($currentSession -cne $session) {
                     throw "The host session changed before sending a command for '$requestedPlugin'. No command was sent."
                 }
+                $before = Get-PreCommandRevision $session
+                $elapsed = [Diagnostics.Stopwatch]::StartNew()
                 $command = New-MailboxCommand $requestedPlugin $session
                 Write-MailboxCommand $command
                 $id = $command['id']
                 $outcome = 'unknown'
                 $receipt = Wait-MailboxReceipt $command
-                $outcome = $receipt['outcome']
-                $message = $receipt['errorMessage']
+                $outcome = Get-CommandOutcome $receipt $before $elapsed
+                $message = if ($outcome -cne 'succeeded') { $receipt['errorMessage'] }
             } catch {
                 $message = $_.Exception.Message
             }

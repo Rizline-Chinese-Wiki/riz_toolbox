@@ -1,0 +1,12 @@
+{
+  "id": "sample.judgement-analysis",
+  "version": "0.1.0",
+  "entryAssembly": "JudgementAnalysis.dll",
+  "entryType": "JudgementAnalysis.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.gameplay.judgements"
+  ]
+}

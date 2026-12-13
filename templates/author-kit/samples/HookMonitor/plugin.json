@@ -1,0 +1,12 @@
+{
+  "id": "sample.hook-monitor",
+  "version": "0.1.0",
+  "entryAssembly": "HookMonitor.dll",
+  "entryType": "HookMonitor.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.hooks.observe"
+  ]
+}

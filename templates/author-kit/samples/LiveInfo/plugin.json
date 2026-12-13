@@ -1,0 +1,14 @@
+{
+  "id": "sample.live-info",
+  "version": "0.1.0",
+  "entryAssembly": "LiveInfo.dll",
+  "entryType": "LiveInfo.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.runs.read",
+    "riz.ui.windows",
+    "riz.gameplay.clock"
+  ]
+}

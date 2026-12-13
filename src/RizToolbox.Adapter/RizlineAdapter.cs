@@ -260,9 +260,10 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
 
     /// <summary>Adapter extensions register here; Loader never contains per-feature lifecycle branches.</summary>
     internal void RegisterModule(IAdapterModule module) => _modules.Add(module, IsDemandManaged(module));
-    // Only the scene/run observers track identity independently of plugin
-    // activation. Process-owned transports keep their own retirement pumps.
-    internal static bool IsDemandManaged(IAdapterModule module) => module is not ObservationModule;
+    // The scene header belongs to the host. No gameplay object discovery
+    // or result-screen scans are needed while no mod consumes those sources.
+    internal static bool IsDemandManaged(IAdapterModule module) =>
+        module is not ObservationModule || module.Manifest.Id != "rizline.scenes";
 
     // Companion services enrich a request but are not admission requirements.
     // A missing native callback must never disable observed/sampled state, and
@@ -272,6 +273,8 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         if (requested is null || requested.Count == 0) return requested;
         var result = new HashSet<string>(requested, StringComparer.Ordinal);
         if (result.Contains(DataCapabilityIds.Read)) result.Add(GameSettingsCapabilityIds.Read);
+        if (result.Contains(GameplayCapabilityIds.Clock) || result.Contains(CapabilityIds.Extensions))
+            result.Add(AdapterOperationCapabilityIds.RunRead);
         if (localPlay && result.Contains(AudioContentCapabilityIds.LocalCatalogSelection))
             result.Add(LocalRunProtectionModule.Capability);
         if (result.Contains(GameLifecycleCapabilityIds.Lifecycle) || result.Contains(GameCapabilityIds.Runs)
@@ -326,6 +329,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         var scene = _state.Snapshot().Scene;
         var observedScene = _capabilities.GetCapability(GameCapabilityIds.Scenes).Available ? scene : null;
         var localRun = _audioContent.RetainsResultUi;
+        _modules.SetRetainedCapability(GameCapabilityIds.Runs, localRun);
         _modules.SetRetainedCapability(UiInputCapabilityIds.Windows, localRun);
         _modules.SetRetainedCapability(LocalRunProtectionModule.Capability, localRun);
         _modules.Tick(now, observedScene, hostTickSequence);

@@ -47,6 +47,9 @@ internal sealed partial class NativeRuntime
     private readonly Ptr1 _typeName;
     private readonly FreePointer _free;
     private readonly Dictionary<(IntPtr,string,int,bool,string),IntPtr> _methodCache=new();
+    // Only stable IL2CPP metadata, scoped to this runtime. No object pointers or
+    // field values are cached. Explicit signature and layout checks stay fresh.
+    private readonly Dictionary<(IntPtr Class,string Name),IntPtr> _readFields=new();
     private readonly NewHandle _newHandle;
     private readonly FreeHandle _freeHandle;
     private readonly StringNew _stringNew;
@@ -195,7 +198,18 @@ internal sealed partial class NativeRuntime
         }
         throw new MissingFieldException($"{Utf8(_className(cls))}.{name}");
     }
-    internal T Read<T>(IntPtr obj,string name) where T:struct { VerifyAccess();RequireObject(obj);using var root=Root(obj);return ReadField<T>(obj,Field(_objectClass(obj),name),false); }
+    internal T Read<T>(IntPtr obj, string name) where T:struct
+    {
+        VerifyAccess(); RequireObject(obj);
+        using var root = Root(obj);
+        var cls = _objectClass(obj);
+        if (!_readFields.TryGetValue((cls, name), out var field))
+        {
+            field = Field(cls, name);
+            if (_readFields.Count < 4096) _readFields.Add((cls, name), field);
+        }
+        return ReadField<T>(obj, field, false);
+    }
     internal T ReadStatic<T>(IntPtr cls,string name) where T:struct => ReadField<T>(IntPtr.Zero,Field(cls,name),true);
     private T ReadField<T>(IntPtr obj,IntPtr field,bool isStatic) where T:struct {
         VerifyAccess();

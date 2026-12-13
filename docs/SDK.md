@@ -4,6 +4,14 @@
 
 新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [当前开发清单和能力查询](ROADMAP-0.4.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
 
+## SDK 1.8.0
+
+- `IDataSnapshotService.GetCharts` 在同一个数据版本中返回 `Artist`、`Designer`、`MaxHit`、`MaxScore`、`IsFavorite` 和 `HarderDifficultyUnlocked`。后两项取自原版歌曲对象，同曲多个谱面共享。缺数据时为 null。高难度解锁条件与购买状态和开局资格分别判断。
+- 请求 `riz.runs.read`，通过 `IGameStateService.GetSnapshot().Value?.Live` 读取实时值。仅首次读取时访问该采样周期的原版对象。切换局次、对象失效或未开局时可以为空。左右显示保留原版文本和枚举值。ComboScore 只是连击分，RawPercent 不能直接当准确率。完整分数使用关联的 `RunFinished.Score`。
+- 暂停菜单可提交 `GameplayControlAction.Back`。该操作使用原版 PauseUIControl.Back，确认离开需观察后续生命周期。Retry 在暂停菜单使用，Skip 在游玩中使用。三者都会释放独占操作租约。命令行探针同样接受 `back`、`retry`、`skip`。
+- `Send-HostCommand.ps1 -Action enable -PluginId <id> -WaitSeconds 30 -AwaitActivation` 可等按需模块就绪，原始命令回执保留在 Receipt。没有该开关时 waiting 只表示已接受启用意图。
+- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。LiveInfo 显示局内数据，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。示例均为可选安装。
+
 SDK 1.6.0 可在玩家确认后提交插件刚显示的官方谱面。宿主会比对谱面、场景和卡片身份，再核对当前原版按钮条件。 [官方 Play 用法](Ui-input-navigation.md#按已显示谱面提交官方-play)
 
 SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可核实的原版 Play 按钮状态单独返回。 [读取条件和返回字段](Ui-input-navigation.md#读取选曲页的当前官方谱面)

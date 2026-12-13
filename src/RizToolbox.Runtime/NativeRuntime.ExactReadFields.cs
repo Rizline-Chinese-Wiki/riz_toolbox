@@ -81,6 +81,15 @@ internal sealed partial class NativeRuntime
         return ReadInt32EnumStorage(value, field);
     }
 
+    internal int ReadScoreDisplayMode(RootHandle owner, bool right)
+    {
+        var cls = Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
+        var field = InspectExactDeclaredReadField(cls, right ? "_scoreDisplayTypeRight" : "_scoreDisplayTypeLeft",
+            "SettingsControl.ScoreDisplayType", false, right ? 0x2dc : 0x2d8);
+        var value = VerifyExactReadOwner(owner, field, false);
+        return ReadInt32EnumStorage(value, field);
+    }
+
     internal bool IsLeftPointerClick(RootHandle owner)
     {
         var pointer = Class("UnityEngine.UI.dll", "UnityEngine.EventSystems", "PointerEventData");

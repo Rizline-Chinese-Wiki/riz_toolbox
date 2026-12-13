@@ -84,7 +84,7 @@ public sealed class StockPlaybackProbe : IRizPlugin
                 Log("PROBE ERROR", new { observation.Revision, errorCode = failure.Code.ToString(), error = Bounded(failure.Message) });
             foreach (var operation in observation.Operations)
             {
-                if (operation.Action is GameplayControlAction.Seek or GameplayControlAction.Skip) continue;
+                if (operation.Action == GameplayControlAction.Seek) continue;
                 Log("OPERATION", new
                 {
                     runId = observation.State?.ObservedRunId, generation = observation.State?.ControllerGeneration,
