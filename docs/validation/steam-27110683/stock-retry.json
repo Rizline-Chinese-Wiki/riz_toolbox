@@ -11,7 +11,7 @@
     "close the test instance"
   ],
   "evidence": "The request, receipt and initial state shared a session, nonce where present, run and controller generation. The new run had independent game-clock samples. Run IDs are represented by the first 16 hex digits of their SHA-256 hashes.",
-  "interpretation": "The first session enabled automatic playback setup. The other two used the same chart and default original controls. Warning counts are reported events, not a frame-time benchmark. No song completion, submission, arbitrary seek or opt-in speed acceptance is inferred.",
+  "interpretation": "The first session enabled automatic playback setup. The other two used the same chart and default original controls. Warning counts are reported events, not a frame-time benchmark. The optional rate test used a separate launch. No song completion, submission or arbitrary seek is inferred.",
   "startupNote": "An earlier launch ended before the first host tick while Steam started. No command was sent in that launch.",
   "trials": [
     {
@@ -97,7 +97,18 @@
     "runtime": 403,
     "mailbox": 32,
     "solutionErrors": 0,
-    "solutionWarnings": 85
+    "solutionWarnings": 85,
+    "cliDiagnostics": 39
   },
-  "next": "For advanced playback, use --riztoolbox-playback-rate and activate controls before starting the song."
+  "optInRate": {
+    "argument": "--riztoolbox-playback-rate",
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "requestedRate": 0.75,
+    "resumeSucceeded": true,
+    "clockRevision": 3,
+    "mediaDeltaSeconds": 0.8159995079040527,
+    "dspDeltaSeconds": 1.0879999999999939,
+    "measuredRate": 0.749999547705935,
+    "exitCode": 0
+  }
 }
