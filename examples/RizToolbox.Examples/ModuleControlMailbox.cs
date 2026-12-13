@@ -146,7 +146,7 @@ internal sealed class ModuleControlMailbox : IDisposable
     {
         expires = default;
         var actionText = Text(root, "action");
-        var valued = actionText is "set-speed" or "seek";
+        var valued = actionText == "set-speed";
         var allowed = new HashSet<string>(StringComparer.Ordinal)
             { "schemaVersion", "sessionId", "nonce", "expectedRunId", "expectedGeneration", "action", "expiresUtc" };
         if (valued) { allowed.Add("value"); allowed.Add("unit"); }
@@ -168,23 +168,17 @@ internal sealed class ModuleControlMailbox : IDisposable
         var action = actionText switch
         {
             "pause" => GameplayControlAction.Pause, "resume" => GameplayControlAction.Resume,
-            "set-speed" => GameplayControlAction.SetSpeed, "seek" => GameplayControlAction.Seek,
-            _ => throw new FormatException("Only pause, resume, set-speed and seek are accepted.")
+            "set-speed" => GameplayControlAction.SetSpeed, "retry" => GameplayControlAction.Retry,
+            _ => throw new FormatException("Only pause, resume, retry and set-speed are accepted.")
         };
         double? value = null;
         var unit = GameplayControlValueUnit.None;
         if (valued)
         {
-            if (!root.GetProperty("value").TryGetDouble(out var number) || !double.IsFinite(number)
-                || action == GameplayControlAction.SetSpeed && number <= 0)
-                throw new FormatException("Control value must be finite; speed must also be positive.");
-            unit = (action, Text(root, "unit")) switch
-            {
-                (GameplayControlAction.SetSpeed, "rate") => GameplayControlValueUnit.PlaybackRateMultiplier,
-                (GameplayControlAction.Seek, "game-seconds") => GameplayControlValueUnit.GameSeconds,
-                (GameplayControlAction.Seek, "chart-coordinates") => GameplayControlValueUnit.ChartCoordinates,
-                _ => throw new FormatException("Set-speed requires unit 'rate'. Seek requires 'game-seconds' or 'chart-coordinates'.")
-            };
+            if (!root.GetProperty("value").TryGetDouble(out var number) || !double.IsFinite(number) || number <= 0)
+                throw new FormatException("Set-speed requires a positive finite value.");
+            if (Text(root, "unit") != "rate") throw new FormatException("Set-speed requires unit 'rate'.");
+            unit = GameplayControlValueUnit.PlaybackRateMultiplier;
             value = number;
         }
         return new(action, generation, run, value, unit);

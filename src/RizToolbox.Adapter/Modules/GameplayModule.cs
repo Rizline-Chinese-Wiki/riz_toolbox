@@ -8,12 +8,18 @@ namespace RizToolbox.Adapter.Modules;
 /// <summary>Independent raw clock probes and explicitly experimental, live-state-checked controls.</summary>
 internal sealed class GameplayModule : IAdapterModule
 {
+    // Normal controller commands need no playback hooks. Select the optional
+    // provider once at startup, before any song can begin.
+    internal const string PlaybackRateArgument = "--riztoolbox-playback-rate";
+    internal static NativePlaybackStockRateHost? SelectStockPlayback(NativePlaybackStockRateHost host, string[] arguments)
+        => arguments.Skip(1).Contains(PlaybackRateArgument, StringComparer.Ordinal) ? host : null;
+
     private readonly NativeRuntime _api; private readonly IMainThreadDispatcher _main; private readonly Func<GameLifecycleSnapshot?> _lifecycle;
     private readonly Action<RunModificationInput>? _recordModification;
     private readonly Func<long, long, string, long, bool> _matchesCurrentGameplayRun;
     private readonly INativePlaybackRateProvider? _rateProvider;
     private readonly bool _pumpAfterObservation;
-    private readonly Func<bool>? _playbackRequested, _rendererObservationRequested;
+    private readonly Func<bool>? _playbackRequested;
     private readonly Func<GameplayObservationBoundary>? _controlBoundary;
     private readonly Func<NativeRuntime.RootHandle?>? _observedController;
     private readonly CallbackPerformanceMonitor? _performance;
@@ -31,14 +37,13 @@ internal sealed class GameplayModule : IAdapterModule
         INativePlaybackRateProvider? rateProvider = null, bool pumpAfterObservation = false,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<NativeRuntime.RootHandle?>? observedController = null,
         CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null,
-        Func<bool>? rendererObservationRequested = null, string? gameAssemblyFingerprint = null)
+        string? gameAssemblyFingerprint = null)
     {
         _api = api; _main = main; _lifecycle = lifecycle; _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun ?? throw new ArgumentNullException(nameof(matchesCurrentGameplayRun));
         _rateProvider = rateProvider;
         _pumpAfterObservation = pumpAfterObservation;
         _playbackRequested = playbackRequested;
-        _rendererObservationRequested = rendererObservationRequested;
         _controlBoundary = controlBoundary;
         _observedController = observedController;
         _performance = performance;
@@ -72,7 +77,6 @@ internal sealed class GameplayModule : IAdapterModule
         if (_rateProvider is NativePlaybackStockRateHost stock)
         {
             var enabled = (!_pumpAfterObservation || _service is not null) && _playbackRequested?.Invoke() != false;
-            stock.MaintainRendererBorrowWindow(enabled && _rendererObservationRequested?.Invoke() == true);
             if (!enabled)
             {
                 stock.PumpInstallationAndRetirement();

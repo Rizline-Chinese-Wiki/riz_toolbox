@@ -20,6 +20,7 @@ sealed partial class FakeNative
     internal double GameplayDsp = 100;
     internal long GameplayPitchRevision = 1;
     internal int GameplayPitchWrites, GameplayCommandCalls;
+    internal IntPtr GameplayRetryReceiver;
     internal Action? AfterGameplayPitchWrite;
     internal Func<IntPtr, IntPtr, byte[]?>? ReadGameplayNativeField;
     internal string? MissingGameplayField;
@@ -173,7 +174,8 @@ sealed partial class FakeNative
                 GameplayCommandCalls++; SetGameplayField("pause.paused", true); SetGameplayField("progress.playing", false); return IntPtr.Zero;
             case "Resume":
                 GameplayCommandCalls++; SetGameplayField("pause.paused", false); SetGameplayField("progress.playing", true); return IntPtr.Zero;
-            case "Retry": case "Skip": GameplayCommandCalls++; return IntPtr.Zero;
+            case "Retry": GameplayRetryReceiver = instance; GameplayCommandCalls++; return IntPtr.Zero;
+            case "Skip": GameplayCommandCalls++; return IntPtr.Zero;
             default: throw new InvalidOperationException("Unexpected gameplay fixture method " + row.Name);
         }
     }

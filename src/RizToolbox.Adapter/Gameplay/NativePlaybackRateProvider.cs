@@ -46,7 +46,6 @@ internal interface INativePlaybackRateSourceDescriptorObservation
 internal interface INativePlaybackAvailabilityObservation
 {
     NativePlaybackRateProviderProbe ObserveRateAvailability();
-    NativePlaybackRateProviderProbe ObserveSeekAvailability();
 }
 
 /// <summary>One independently owned rooted source. Ownership transfers to the backend even when
@@ -73,7 +72,7 @@ internal static class NativePlaybackRateProviderAdoption
     internal static GameplayControlAvailability Availability(INativePlaybackRateProvider? provider, bool observationOnly = false)
     {
         const string target = "gameplay.controller/SetSpeed";
-        const string unavailable = "No complete native playback return, schedule and continuous pitch-writer provider is installed.";
+        const string unavailable = "Playback rate is disabled. Start the game with " + Modules.GameplayModule.PlaybackRateArgument + " to enable it.";
         if (provider is null) return new(GameplayControlAction.SetSpeed, false, unavailable,
             new(ErrorCode.OperationUnsupported, unavailable, GameplayCapabilityIds.Controls, target));
         try

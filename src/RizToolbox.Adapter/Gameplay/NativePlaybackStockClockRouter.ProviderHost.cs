@@ -153,9 +153,6 @@ internal sealed partial class NativePlaybackStockClockRouter
                     new(error is GameplayStateException state ? state.Code : ErrorCode.CapabilityUnavailable, error.Message));
             }
         }
-        public NativePlaybackRateProviderProbe ObserveSeekAvailability()
-            => new(false, "This rate host does not expose a Seek request entry.",
-                new(ErrorCode.OperationUnsupported, "Seek requires the complete gameplay host and its target preparation."));
         public NativePlaybackGetTimeHookLease CaptureGetTimeHook() => Resolve().CaptureGetTimeHook();
         public NativePlaybackClockReadout ReadPlaybackClock(NativePlaybackRateOrigin origin) => Resolve().ReadPlaybackClock(origin);
         public void VerifyPlaybackClock(NativePlaybackClockReadout readout)

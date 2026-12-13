@@ -210,7 +210,7 @@ class OfficialSeekProofTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is unavailable")
-class OfficialSeekSenderTests(unittest.TestCase):
+class OfficialControlSenderTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -226,7 +226,7 @@ class OfficialSeekSenderTests(unittest.TestCase):
     def command(self, run=RUN, wait=5):
         return ["pwsh", "-NoProfile", "-File", str(HERE.parent / "Send-ProbeControl.ps1"),
                 "-GameDirectory", str(self.root), "-ProbeId", PROBE, "-ExpectedProbeSessionId", SESSION,
-                "-ExpectedRunId", run, "-ExpectedGeneration", "2", "-Action", "seek", "-Value", "100", "-WaitSeconds", str(wait)]
+                "-ExpectedRunId", run, "-ExpectedGeneration", "2", "-Action", "retry", "-WaitSeconds", str(wait)]
 
     def test_stock_sender_writes_one_bound_request_and_returns_its_receipt(self):
         before = self.root / "status-before.json"
@@ -242,11 +242,13 @@ class OfficialSeekSenderTests(unittest.TestCase):
                 self.assertTrue(self.request.exists(), process.poll())
                 self.assertEqual(saved.read_bytes(), self.request.read_bytes())
                 request = json.loads(self.request.read_text(encoding="utf-8"))
-                self.assertEqual((request["sessionId"], request["expectedRunId"], request["expectedGeneration"], request["unit"]),
-                                 (SESSION, RUN, 2, "game-seconds"))
+                self.assertEqual((request["sessionId"], request["expectedRunId"], request["expectedGeneration"], request["action"]),
+                                 (SESSION, RUN, 2, "retry"))
+                self.assertNotIn("unit", request)
+                self.assertNotIn("value", request)
                 self.assertEqual(json.loads(before.read_text(encoding="utf-8")), self.status)
                 receipt = {"schemaVersion": 1, "sessionId": SESSION, "nonce": request["nonce"], "completedUtc": self.status["updatedUtc"],
-                           "action": "seek", "stage": "execute", "result": {"success": True}}
+                           "action": "retry", "stage": "execute", "result": {"success": True}}
                 temporary = self.mailbox / "reply.tmp"
                 raw = (json.dumps(receipt, indent=2).replace("\n", "\r\n") + "\r\n").encode("utf-8")
                 temporary.write_bytes(raw)
@@ -259,6 +261,15 @@ class OfficialSeekSenderTests(unittest.TestCase):
             finally:
                 if process.poll() is None:
                     process.kill()
+
+    def test_position_requests_never_restart_the_chart(self):
+        for action in ("seek", "retry"):
+            with self.subTest(action=action):
+                command = self.command(wait=1)
+                command[command.index("-Action") + 1] = action
+                result = subprocess.run(command + ["-Value", "0"], capture_output=True, text=True, timeout=8)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(self.request.exists())
 
     def test_wrong_run_does_not_publish(self):
         result = subprocess.run(self.command(run="e" * 32), capture_output=True, text=True, timeout=8)

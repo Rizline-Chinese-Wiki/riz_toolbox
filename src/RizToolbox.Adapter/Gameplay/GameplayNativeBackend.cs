@@ -151,7 +151,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             sources["controlSourceIdentity"] = ex.Message;
             if (_rateProvider is INativePlaybackRateSourceDescriptorProvider) _rateMetadataError ??= ex.Message;
         }
-        // Pause and Seek both depend on these native input and transition guards.
+        // Pause and playback rate changes depend on these native input and transition guards.
         try
         {
             if (preconditions is not null) throw new UnsupportedSignatureException(preconditions);
@@ -172,7 +172,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             {
                 var reason = action == GameplayControlAction.SetSpeed
                     ? "No synchronized playback-rate transaction is proven for MUGMusicPlayer/DspTimeService and progress. LevelInformation.speed is not a playback-rate setter."
-                    : "No complete audio schedule, progress, note/judge/hold/cursor reset and restoration transaction is proven for arbitrary positioning.";
+                    : "No verified game method repositions a full chart on this build. Use Retry from the pause menu to restart.";
                 operations.Add(new(action, false, reason, new(ErrorCode.OperationUnsupported, reason, GameplayCapabilityIds.Controls, "gameplay.controller/" + action)));
                 continue;
             }
@@ -204,7 +204,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                     ? new(GameplayControlAction.SetSpeed, false, "Native rate-control capture metadata is unavailable.",
                         new(ErrorCode.UnsupportedSignature, error, GameplayCapabilityIds.Controls, "gameplay.controller/SetSpeed"))
                     : NativePlaybackRateProviderAdoption.Availability(_rateProvider, observationOnly: true)
-                : operation.Action == GameplayControlAction.Seek ? CurrentSeekAvailability() : operation).ToArray())
+                : operation).ToArray())
         };
     }
     private GameplayClockNativeProfile? RefreshClockProfile(out string? error)
@@ -632,13 +632,14 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
                 }
                 _owner._api.Call(_pause.Target, action.ToString());
             }
-            else _owner._api.Call(_controller.Target, action.ToString());
+            else if (action is GameplayControlAction.Retry or GameplayControlAction.Skip)
+                _owner._api.Call(_controller.Target, action.ToString());
+            else throw new GameplayStateException(ErrorCode.OperationUnsupported, "No native controller command for " + action);
         }
         internal override bool? Postcondition(GameplayControlAction action) => action switch
         { GameplayControlAction.Pause => Paused && !Playing, GameplayControlAction.Resume => !Paused && Playing, _ => null };
         internal override GameplayPreparedControl Prepare(GameplayControlRequest request)
         {
-            if (request.Action == GameplayControlAction.Seek) return PrepareSeek(request);
             if (request.Action != GameplayControlAction.SetSpeed) return base.Prepare(request);
             var provider = _owner._rateProvider ?? throw new GameplayStateException(ErrorCode.OperationUnsupported,
                 "No complete native playback-rate provider is installed.");

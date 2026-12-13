@@ -1,0 +1,114 @@
+{
+  "steamBuild": 27110683,
+  "captured": "2026-12-13",
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "environment": "Isolated Windows x64 Basic preview. Developer logging, official Play and control probes. No changes to the Steam game directory.",
+  "commands": [
+    "Play Pastel Lines EASY",
+    "pause on first ready observation",
+    "retry once from an actionable pause menu",
+    "observe new RunStarted for the same chart and advancing game progress",
+    "close the test instance"
+  ],
+  "evidence": "The request, receipt and initial state shared a session, nonce where present, run and controller generation. The new run had independent game-clock samples. Run IDs are represented by the first 16 hex digits of their SHA-256 hashes.",
+  "interpretation": "The first session enabled automatic playback setup. The other two used the same chart and default original controls. Warning counts are reported events, not a frame-time benchmark. The optional rate test used a separate launch. No song completion, submission or arbitrary seek is inferred.",
+  "startupNote": "An earlier launch ended before the first host tick while Steam started. No command was sent in that launch.",
+  "trials": [
+    {
+      "mode": "automatic rate setup",
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "adapterSha256": "ccea8dd9fa70bcb2536960d9aac73d4651968612bfc2612aedc4200fdc9b5214",
+      "dispatchCount": 1,
+      "newRunObserved": true,
+      "oldRunHash": "0b94f7bc1c073b45",
+      "newRunHash": "9b3bed37a63a0e89",
+      "progressSeconds": [
+        -2.841552074998617,
+        18.233701888471842
+      ],
+      "sampleReadMilliseconds": [
+        2548.345,
+        2484.233
+      ],
+      "seekSupported": false,
+      "speedSupportedAtRequest": false,
+      "sourcePreparationStarts": 19,
+      "slowPlaybackMaintenanceWarnings": 9,
+      "longestReportedMaintenanceMs": 7423.4,
+      "exitCode": 0
+    },
+    {
+      "mode": "original controls by default",
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "adapterSha256": "5bd7854e9b357c6d2e9e0451a69a3e051c644f4e8fc36a96452a1634e6f3c200",
+      "dispatchCount": 1,
+      "newRunObserved": true,
+      "oldRunHash": "a2f6e154f9587090",
+      "newRunHash": "a77a87b815fc7460",
+      "progressSeconds": [
+        -2.8801432214677334,
+        -1.8747586570680141
+      ],
+      "sampleReadMilliseconds": [
+        5.717,
+        5.162
+      ],
+      "seekSupported": false,
+      "speedSupportedAtRequest": false,
+      "sourcePreparationStarts": 0,
+      "slowPlaybackMaintenanceWarnings": 0,
+      "longestReportedMaintenanceMs": null,
+      "exitCode": 0
+    },
+    {
+      "mode": "original controls by default",
+      "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+      "adapterSha256": "5bd7854e9b357c6d2e9e0451a69a3e051c644f4e8fc36a96452a1634e6f3c200",
+      "dispatchCount": 1,
+      "newRunObserved": true,
+      "oldRunHash": "efd60aee4a395047",
+      "newRunHash": "a033fb2c896483e8",
+      "progressSeconds": [
+        -2.868822630494833,
+        18.142965499311686
+      ],
+      "sampleReadMilliseconds": [
+        5.417,
+        5.104,
+        5.835,
+        5.154,
+        4.727,
+        5.194,
+        4.79,
+        5.135,
+        5.484,
+        4.994
+      ],
+      "seekSupported": false,
+      "speedSupportedAtRequest": false,
+      "sourcePreparationStarts": 0,
+      "slowPlaybackMaintenanceWarnings": 0,
+      "longestReportedMaintenanceMs": null,
+      "exitCode": 0
+    }
+  ],
+  "checks": {
+    "gameplay": 302,
+    "runtime": 403,
+    "mailbox": 32,
+    "solutionErrors": 0,
+    "solutionWarnings": 85,
+    "cliDiagnostics": 39
+  },
+  "optInRate": {
+    "argument": "--riztoolbox-playback-rate",
+    "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+    "requestedRate": 0.75,
+    "resumeSucceeded": true,
+    "clockRevision": 3,
+    "mediaDeltaSeconds": 0.8159995079040527,
+    "dspDeltaSeconds": 1.0879999999999939,
+    "measuredRate": 0.749999547705935,
+    "exitCode": 0
+  }
+}

@@ -1,17 +1,4 @@
-using RizToolbox.Adapter.Judgements;
-
 namespace RizToolbox.Adapter.Gameplay;
-
-/// <summary>The process-owned playback host exposes Seek through the same exact
-/// source and run as rate control. Preparation still validates the requested
-/// target's complete audio, progress, judge and renderer work before writing.</summary>
-internal interface INativePlaybackSeekProvider
-{
-    NativePlaybackRateProviderProbe ProbeSeek();
-    GameEventState GameState { get; }
-    INativePlaybackSeekSource CaptureSeek(NativePlaybackRateOrigin origin);
-    JudgementModule.SeekBackendAccess CaptureSeekJudgementBackend(GameEventState.PlaybackRunAssociation run);
-}
 
 internal interface INativePlaybackSeekSource : IDisposable
 {

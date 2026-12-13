@@ -1,6 +1,8 @@
 # 官方谱播放控制探针
 
-这个可选测试插件用公开 SDK 接收官方谱的 Pause、Resume、SetSpeed 和 Seek 请求，同时记录同一局的时钟读回。它与常规安装分开发放。
+这个可选测试插件用公开 SDK 接收官方谱的 Pause、Resume、Retry 和 SetSpeed 请求，同时记录同一局的时钟读回。它与常规安装分开发放。
+
+默认使用游戏自带的暂停、继续和重试。若要变速或读取同步媒体时钟，启动游戏时加 `--riztoolbox-playback-rate`，并在开局前启用探针。这会额外加载播放控制模块。只用基础控制可省略该参数。
 
 ## 构建并启用
 
@@ -35,7 +37,7 @@ steam.exe -applaunch 2272590 --riztoolbox-pause-first-ready=chart.PastelLines.Re
 
 稳定播放期间会停采，避免在游戏线程上周期性核对原生时钟。测量较长时间内的媒体与 DSP 倍率时，可以在该次启动参数中加 `--riztoolbox-probe-continuous-clock`，每五秒再采一对。慢读取后会延后下一次采样。
 
-用 `Send-ProbeControl.ps1 -ProbeId probe.r14.official-control -ExpectedRunId $run` 向该局发送一条命令。测试 Seek 时先暂停，再按请求指南保存命令前状态、实际发布的请求和原 SDK 回执。保持暂停直到宿主记下 `N2StockPlayback SAMPLE`，再导出当次宿主会话。正在刷新时可稍后重新导出到新的目录。 [发送与验证 Seek](../../../docs/Runtime-probe-control.md#issue-and-verify-one-official-seek)
+从 1.2.0 起，暂停菜单可操作时可用 `-Action retry` 调用原版重试。命令只发一次。原版重试会结束当前局，后续操作需使用新一局的 RunId。当前版本未确认能直接让游戏跳到指定时间的原版接口，已移除跳转命令。[发送重试命令](../../../docs/Runtime-probe-control.md#restart-the-current-song)
 
 ```powershell
 $status = Get-Content (Join-Path $dataRoot 'status.json') -Raw | ConvertFrom-Json
@@ -44,4 +46,4 @@ $eventExport = './exported-host'
     -SessionId $status.diagnostics.SessionId -OutputDirectory $eventExport
 ```
 
-把导出的目录作为 `verify_official_seek.py --events` 的输入。SDK 回执记录命令结果，单独的 `N2StockPlayback SAMPLE` 记录实际游戏进度与媒体位置。
+用回执确认命令是否返回，再从导出的事件里核对同一谱面是否出现新的 RunId 和持续推进的游戏时间。
