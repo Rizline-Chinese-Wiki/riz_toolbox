@@ -15,6 +15,7 @@ public sealed class InputActionBroker : IDisposable
     private readonly ILogger _log;
     private readonly Dictionary<string, ActionLease> _actions = new(StringComparer.Ordinal);
     private readonly List<FocusLease> _focus = new();
+    private IReadOnlyList<InputBindingOwner>? _bindings;
     private bool _disposed;
     private long _frame;
     public InputActionBroker(IMainThreadDispatcher main, ILogger log) => (_main, _log) = (main, log);
@@ -37,6 +38,7 @@ public sealed class InputActionBroker : IDisposable
         var lease = new ActionLease(this, owner, scope, id, definition.Binding, definition.Context,
             definition.WindowId is null ? null : UiLocalIds.Qualify(owner, definition.WindowId), callback, active, released);
         _actions.Add(id, lease);
+        _bindings = null;
         return Result<IInputActionHandle>.Ok(lease);
     }
     public IDisposable PushFocus(string owner, string window, bool modal, Func<bool> active)
@@ -61,7 +63,7 @@ public sealed class InputActionBroker : IDisposable
     public IReadOnlyList<InputBindingOwner> GetBindings()
     {
         _main.VerifyAccess(); Prune();
-        return Array.AsReadOnly(_actions.Values.OrderBy(x => x.Id, StringComparer.Ordinal)
+        return _bindings ??= Array.AsReadOnly(_actions.Values.OrderBy(x => x.Id, StringComparer.Ordinal)
             .Select(x => new InputBindingOwner(x.Owner, x.Id, x.Binding, x.Context, x.Window)).ToArray());
     }
     public void Dispatch(IReadOnlyCollection<InputBinding> pressed, InputActionContext current, bool externalTextEditing = false)
@@ -127,7 +129,7 @@ public sealed class InputActionBroker : IDisposable
         _main.VerifyAccess(); if (!lease.Live || _disposed || !Safe(lease.Active)) return Result.Fail(new(ErrorCode.ScopeExpired, "Input action expired."));
         var error = ValidateBinding(binding) ?? Conflicts(binding, lease.Context, lease);
         if (error is not null) return Result.Fail(error);
-        lease.Binding = binding; return Result.Ok();
+        lease.Binding = binding; _bindings = null; return Result.Ok();
     }
     private static Result<T> Fail<T>(ErrorCode code, string message) => Result<T>.Fail(new(code, message, UiInputCapabilityIds.Actions));
     public void Dispose()
@@ -147,7 +149,7 @@ public sealed class InputActionBroker : IDisposable
         public Result Rebind(InputBinding binding) => _broker.Rebind(this, binding);
         public void Dispose()
         {
-            _broker._main.VerifyAccess(); if (!Live) return; Live = false; _broker._actions.Remove(Id); Callback = null; Active = () => false;
+            _broker._main.VerifyAccess(); if (!Live) return; Live = false; _broker._actions.Remove(Id); _broker._bindings = null; Callback = null; Active = () => false;
             var released = _released; _released = null; try { released?.Invoke(); } catch { }
         }
     }

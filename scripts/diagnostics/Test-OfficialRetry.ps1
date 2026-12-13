@@ -25,53 +25,10 @@ $env:SteamAppId = '2272590'
 $env:SteamGameId = '2272590'
 $toolboxLog = Join-Path $data 'toolbox.log'
 $launchLabel = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffffff')
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-
-public static class RizControlProbeWindow
-{
-    private delegate bool VisitWindow(IntPtr window, IntPtr context);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr context);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int max);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
-
-    public static bool RequestClose(uint pid)
-    {
-        bool sent = false;
-        EnumWindows((window, context) =>
-        {
-            GetWindowThreadProcessId(window, out var owner);
-            if (owner != pid) return true;
-            var name = new StringBuilder(128);
-            GetClassName(window, name, name.Capacity);
-            if (name.ToString() != "UnityWndClass") return true;
-            sent = PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
-            return false;
-        }, IntPtr.Zero);
-        return sent;
-    }
-}
-'@
+. (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 $arguments = @('-logFile', ('"' + (Join-Path $Out 'player.log') + '"'), "--riztoolbox-pause-first-ready=$chart", "--riztoolbox-probe-continuous-clock")
 $child = Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -ArgumentList $arguments -WindowStyle Hidden -PassThru
 $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
-function Read-Status($path) {
-    if (Test-Path -LiteralPath $path) {
-        try { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -ErrorAction Stop } catch {}
-    }
-}
-function Wait-Observation([int]$seconds, [scriptblock]$predicate, [string]$label) {
-    $elapsed = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        if ($child.HasExited) { throw "Isolated game exited with code $($child.ExitCode) before $label." }
-        if (& $predicate) { return }
-        Start-Sleep -Seconds 1
-    } while ($elapsed.Elapsed.TotalSeconds -lt $seconds)
-    throw "No current observation for $label after $seconds seconds."
-}
 function Read-RunLog([switch]$IncludeHistory) {
     $sources = if ($IncludeHistory) { @("$toolboxLog.3", "$toolboxLog.2", "$toolboxLog.1", $toolboxLog) } else { @($toolboxLog) }
     foreach ($source in $sources) {
@@ -216,17 +173,5 @@ try {
         if (Test-Path -LiteralPath "$data/$name") { Copy-Item -LiteralPath "$data/$name" -Destination "$Out/$name" }
     }
     Read-RunLog -IncludeHistory | Set-Content -LiteralPath "$Out/toolbox.log"
-    if (!$child.HasExited) {
-        $owned = Get-Process -Id $child.Id -ErrorAction SilentlyContinue
-        $exe = (Resolve-Path -LiteralPath "$game/Rizline.exe").Path
-        if ($owned -and $owned.Path -ieq $exe -and [RizControlProbeWindow]::RequestClose([uint32]$child.Id)) {
-            $null = $child.WaitForExit(20000)
-        }
-    }
-    [pscustomobject]@{
-        processId = $child.Id
-        closed = $child.HasExited
-        exitCode = if ($child.HasExited) { $child.ExitCode } else { $null }
-    } | ConvertTo-Json -Compress | Set-Content -LiteralPath "$Out/closure.json"
-    if (!$child.HasExited) { throw "The isolated game window did not close, PID $($child.Id)." }
+    Close-IsolatedGame $child $game $Out
 }

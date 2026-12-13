@@ -14,6 +14,19 @@ var tests = new (string Name, Action Run)[]
         Check(s.TotalSamples == 100 && s.WindowSamples == 100 && s.P50Milliseconds == 50 && s.P95Milliseconds == 95 && s.P99Milliseconds == 99, "Percentile ranks differ.");
         Check(s.TotalAllocatedBytes == 10100 && s.MaximumAllocatedBytes == 200 && s.MaximumMilliseconds == 100, "Allocation or maximum units differ.");
     }),
+    ("Bounded windows distinguish warmup from interval stalls even after wrap", () => {
+        var m = new CallbackPerformanceMonitor(16);
+        m.Record("runtime", "total", 77);
+        var start = m.CaptureWindow();
+        foreach (var ms in new[] { 49.999, 50, 50.001 }) m.Record("runtime", "total", ms, enforceBudget: false);
+        for (int i = 0; i < 16; i++) m.Record("runtime", "total", .125);
+        var before = CallbackPerformanceMonitor.Summarize(start).Callbacks.Single();
+        var after = m.GetSnapshot().Callbacks.Single();
+        Check(before.WindowMaximumMilliseconds == 77 && after.WindowMaximumMilliseconds == .125 && after.MaximumMilliseconds == 77,
+            "Lifetime maximum leaked into a recent window.");
+        Check(after.SamplesAtLeast50Milliseconds - before.SamplesAtLeast50Milliseconds == 2 && after.OverBudget == 0,
+            "Slow calls were lost outside the retained window or changed enforcement.");
+    }),
     ("Ring window retains recent samples and preserves all-time counts", () => {
         var m = new CallbackPerformanceMonitor(16); for (int i = 1; i <= 100; i++) m.Record("p", "e", i);
         var s = m.GetSnapshot().Callbacks.Single(); Check(s.WindowSamples == 16 && s.TotalSamples == 100 && s.P50Milliseconds == 92 && s.P99Milliseconds == 100, "Window did not evict old values.");
@@ -157,6 +170,21 @@ var tests = new (string Name, Action Run)[]
         var m = new CallbackPerformanceMonitor(callbackBudgetMilliseconds: .000001, consecutiveLimit: 1); var original = new ApplicationException("original");
         Exception? observed = null; try { m.Invoke("p", "throw", () => throw original); } catch (Exception ex) { observed = ex; }
         Check(ReferenceEquals(original, observed) && m.GetSnapshot().Callbacks.Single().TotalSamples == 1, "Timing swallowed or replaced callback failure.");
+    }),
+    ("Event subscription snapshots survive nested publish, immediate disposal and priority ties", () => {
+        var bus = new EventHub(new CaptureLogger());
+        var order = new List<string>();
+        var removed = bus.Subscribe<int>(x => order.Add("removed" + x));
+        bus.Subscribe<int>(x => {
+            order.Add("a" + x);
+            if (x != 1) return;
+            removed.Dispose();
+            bus.Subscribe<int>(n => order.Add("c" + n), int.MaxValue);
+            bus.Publish(2);
+        }, 10);
+        bus.Subscribe<int>(x => order.Add("b" + x), 10);
+        bus.Publish(1);
+        Check(string.Join(",", order) == "a1,c2,a2,b2,b1", "Changed in-flight delivery or priority.");
     }),
     ("Formal PluginHost stops a measured slow owner after completion and keeps other subscribers", () => {
         using var f = new Fixture(.01); var effects = 0; var others = 0;

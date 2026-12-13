@@ -42,12 +42,13 @@ public sealed class CallbackPerformanceWindowCopy
     public long TotalAllocatedBytes { get; }
     public long MaximumAllocatedBytes { get; }
     public long OverBudget { get; }
+    public long SamplesAtLeast50Milliseconds { get; }
     public int ConsecutiveOverBudget { get; }
     public IReadOnlyList<double> Samples => _samples;
 
     internal CallbackPerformanceWindowCopy(string owner, string operation, long totalSamples,
         double maximumMilliseconds, long totalAllocatedBytes, long maximumAllocatedBytes,
-        long overBudget, int consecutiveOverBudget, double[] samples)
+        long overBudget, int consecutiveOverBudget, long samplesAtLeast50Milliseconds, double[] samples)
     {
         Owner = owner;
         Operation = operation;
@@ -56,6 +57,7 @@ public sealed class CallbackPerformanceWindowCopy
         TotalAllocatedBytes = totalAllocatedBytes;
         MaximumAllocatedBytes = maximumAllocatedBytes;
         OverBudget = overBudget;
+        SamplesAtLeast50Milliseconds = samplesAtLeast50Milliseconds;
         ConsecutiveOverBudget = consecutiveOverBudget;
         _samples = Array.AsReadOnly(samples);
     }
