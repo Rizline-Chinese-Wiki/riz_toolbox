@@ -29,6 +29,32 @@ try {
         !$rows[0].requested -or $rows[0].scenes[0] -cne 'Game' -or $first.changes.Count) {throw 'Capability report failed.'}
     & $Reader -StatusPath $path -Json | Set-Content -LiteralPath $before
     if ((& $Reader -StatusPath $path -CompareTo $before).changes.Count) {throw 'Unchanged report did not round trip.'}
+    try { $null=& $Reader -StatusPath $before -Overview; throw 'Accepted a non-live overview.' }
+    catch { if ($_.Exception.Message -notlike 'Overview requires*') { throw } }
+    $source.runtime=@{Mode='Developer'}
+    $source.processResources=@{processId=753}
+    $source.diagnostics=@{SnapshotAt='2026-12-14T01:00:01Z';QueueDropped=1}
+    $source.dispatcher=@{Pending=3}
+    $source.sceneGeneration=8
+    $source.developer=@{phase='Paused'; RunId='fixture-run'; ChartId='chart.test'; ControllerObserved=$true
+        InformationObserved=$true; Paused=$true; changes=@(@{Revision=40; SceneGeneration=8; kind='Paused'
+        phase='Paused'; source='SampledGameState'; endReason=$null})}
+    $source.plugins=@(@{Id='broken'; State=4; DesiredEnabled=$true; LastError="bad`ncommand"})
+    $source.pluginResources=@(@{PluginId='broken';Scopes=1;RetainedOwnedResources=2;CachedServiceViews=3})
+    $source.performance=@{Callbacks=@(foreach ($v in 1..12) {
+        @{Owner='host'; Operation="callback-$v"; WindowSamples=5; P95Milliseconds=.1; P99Milliseconds=$v
+          WindowMaximumMilliseconds=15; SamplesAtLeast50Milliseconds=7}
+    })}
+    Save-Input
+    $report=& $Reader -StatusPath $path -HistoryDirectory $dir.FullName -Overview -Json | ConvertFrom-Json -Depth 30
+    $view=$report.overview
+    if ($view.gameplay.changes[0].kind -cne 'Paused' -or $view.process -ne 753 -or $view.timings.Count -ne 8 -or
+        $view.timings[0].Operation -cne 'callback-12' -or $view.plugins[0].state -cne 'Faulted' -or
+        $view.plugins[0].resources -ne 2 -or $view.capabilityCounts.Dormant -ne 1) {throw 'Wrong Developer overview.'}
+    $lines=(& $Reader -StatusPath $path -Overview) -join "`n"
+    if ($lines -notmatch 'bad command' -or $lines -notmatch 'Controller=True' -or $lines -notmatch 'callback-12') { throw 'Unreadable overview.' }
+    $saved=Get-Content -LiteralPath (Join-Path $dir.FullName ("capabilities-"+('a'*64)+'.json')) -Raw
+    if ($saved.Contains('fixture-run') -or $saved.Contains('broken')) {throw 'Developer data leaked into capability history.'}
     $source.gameBuild.Fingerprint='b'*64
     $source.capabilityDetails[0].Available=$false
     $source.adapterModules[0].State=2

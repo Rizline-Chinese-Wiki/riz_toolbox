@@ -27,7 +27,7 @@ public interface IGameAdapter : IDisposable, IAdapterModuleStatusProvider
 
 internal interface ISceneStatusSource
 {
-    SceneStatus CaptureSceneStatus();
+    SceneStatus CaptureSceneStatus(bool developer);
 }
 
 internal static class AdapterFactory
@@ -291,7 +291,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         return result;
     }
 
-    SceneStatus ISceneStatusSource.CaptureSceneStatus() => _disposed ? default : _state.CaptureSceneStatus();
+    SceneStatus ISceneStatusSource.CaptureSceneStatus(bool developer) => _disposed ? default : _state.CaptureSceneStatus(developer);
 
     public IReadOnlyList<AdapterModuleStatus> GetModules() => _modules.GetModules();
     public void SetCapabilityDemand(IReadOnlyCollection<string>? capabilityIds) => _modules.SetCapabilityDemand(

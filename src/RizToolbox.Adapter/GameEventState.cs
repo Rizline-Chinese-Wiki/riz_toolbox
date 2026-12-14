@@ -7,7 +7,13 @@ internal sealed record ObservedRunCancellationToken(string SessionId, string Run
 internal enum SceneObservationState { Unavailable, AwaitingSample, Observed }
 
 internal readonly record struct SceneStatus(SceneObservationState Observation,
-    string? Name = null, long? SceneGeneration = null);
+    string? Name = null, long? SceneGeneration = null, DeveloperObservation? Developer = null);
+
+// Diagnostic values deliberately exclude object addresses, handles and result payloads.
+internal readonly record struct LifecycleRow(long Revision, long SceneGeneration, DateTimeOffset ObservedAtUtc,
+    GameLifecycleChangeKind Kind, RunLifecyclePhase Phase, LifecycleObservationSource Source, RunEndReason? EndReason);
+internal sealed record DeveloperObservation(long Revision, RunLifecyclePhase? Phase, string? RunId, string? ChartId,
+    bool? ControllerObserved, bool? InformationObserved, bool? Paused, IReadOnlyList<LifecycleRow> Changes);
 
 /// <summary>One main-thread lifecycle state shared by scene and run observers. Initial data is a baseline, not history.</summary>
 internal sealed partial class GameEventState : IGameLifecycleService
@@ -15,6 +21,8 @@ internal sealed partial class GameEventState : IGameLifecycleService
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly List<Subscription> _subscriptions = new();
     private readonly Queue<GameLifecycleChange> _pendingChanges = new();
+    private const int RecentLimit = 16;
+    private Queue<LifecycleRow>? _recent;
     private bool _publishing;
     private bool _hasScene, _hasResults, _openRun, _controllerPresent, _over, _startedForGraph;
     private string _scene = "";
@@ -277,13 +285,24 @@ internal sealed partial class GameEventState : IGameLifecycleService
         Emit(GameLifecycleChangeKind.RunEnded, previous, evidence, reason, source: LifecycleObservationSource.VerifiedCallback);
     }
 
-    internal SceneStatus CaptureSceneStatus()
+    internal SceneStatus CaptureSceneStatus(bool developer = false)
     {
         Verify();
-        if (!_scenesAvailable) return default;
-        return _hasCurrentSceneSample && !string.IsNullOrEmpty(_scene)
-            ? new(SceneObservationState.Observed, _scene, SceneGeneration)
-            : new(SceneObservationState.AwaitingSample);
+        var observed = _scenesAvailable && _hasCurrentSceneSample && !string.IsNullOrEmpty(_scene);
+        var scene = !_scenesAvailable ? default : observed
+            ? new SceneStatus(SceneObservationState.Observed, _scene, SceneGeneration)
+            : new SceneStatus(SceneObservationState.AwaitingSample);
+        if (!developer) return scene;
+
+        // Start recording only after the first Developer status request. Never
+        // wake an observer, read a native field or carry a graph across scenes.
+        _recent ??= new(RecentLimit);
+        var runs = observed && _runsAvailable;
+        var current = runs && _controllerPresent && _playbackRunObservedScene == SceneGeneration;
+        return scene with { Developer = new(Revision, runs ? Phase : null, current ? RunId : null,
+            current ? ChartId : null, runs ? current && _controller != 0 : null,
+            runs ? current && _information != 0 : null, current && _pauseAvailable ? _paused : null,
+            _recent.ToArray()) };
     }
 
     internal string? CompleteRunId() => RunId;
@@ -332,6 +351,11 @@ internal sealed partial class GameEventState : IGameLifecycleService
         Revision++;
         var change = new GameLifecycleChange(kind, previous, LifecycleSnapshot(), new(DateTimeOffset.UtcNow, source,
             source == LifecycleObservationSource.SampledGameState ? 250 : 0, evidence), reason, result);
+        if (_recent is { } recent)
+        {
+            if (recent.Count == RecentLimit) recent.Dequeue();
+            recent.Enqueue(new(Revision, SceneGeneration, change.Observation.ObservedAtUtc, kind, Phase, source, reason));
+        }
         _pendingChanges.Enqueue(change);
         if (_publishing) return;
         _publishing = true;

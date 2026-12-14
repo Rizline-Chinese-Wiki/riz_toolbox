@@ -24,6 +24,12 @@ $r.changes | Format-Table
 
 也可传 `-StatusPath <status.json>`，用 `-CompareTo` 指定旧状态文件或先前的 `-Json` 输出。报告只读取已写出的文件，不唤醒模块。`Dormant` 表示尚无需求，`Waiting` 表示条件未满足，`Unsupported` 表示该适配明确不可用。操作级别仍要检查 SDK 返回值。未声明场景的空数组不代表全场景支持。采样事件不能用来认定某个原版方法执行过。
 
+## 开发时查看现场
+
+在有效的 Developer 会话运行 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。面板复用最近一次宿主快照，显示场景、控制器和信息对象是否已观测到、生命周期、插件错误与资源数、能力状态和 P99 最高的八项回调。阶段是观察器最近报告的状态，当前局次标识与暂停状态只在同一场景的对象仍有效时显示。最近 16 项变化区分采样和原版回调。启用面板不会激活休眠模块。
+
+- 在隔离副本的《Pastel Lines》EASY 读取同一局的曲目、对象状态与暂停，再经原版返回选曲。局次和对象已移除，终止事件来源为 `VerifiedCallback`。宿主 37 项、游戏 96 项与脚本回归通过。前一批本地内容的 [Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49192562554) 已通过。
+
 ## 构建与验收
 
 - 本机用 `./scripts/Build.ps1 -SkipTests -PackageKind Runtime,Basic,Author -Steam27110683GameAssembly (Join-Path $game GameAssembly.dll)`。安装前确认玩家包清单的 `targetSteamBuildId`。不上传游戏文件。V5 旧引擎候选包有独立限制。

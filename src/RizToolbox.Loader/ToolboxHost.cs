@@ -620,8 +620,13 @@ internal sealed partial class ToolboxHost
     private HostStatusCopy CaptureStatus(long revision)
     {
         var budget = new StatusCopyBudget();
-        var scene = !_stopped && _adapter is ISceneStatusSource source ? source.CaptureSceneStatus() : default;
+        var scene = !_stopped && _adapter is ISceneStatusSource source
+            ? source.CaptureSceneStatus(_configuration.Mode == RuntimeMode.Developer && _configuration.IsValid) : default;
         scene = scene with { Name = budget.Text(scene.Name) };
+        if (scene.Developer is { } dev)
+            scene = scene with { Developer = dev with {
+                RunId = budget.Text(dev.RunId), ChartId = budget.Text(dev.ChartId),
+                Changes = budget.Rows(dev.Changes, row => row) } };
         var runtime = _configuration.CaptureStatus();
         runtime = runtime with { SourcePath = budget.Text(runtime.SourcePath),
             ConfigurationError = budget.Error(runtime.ConfigurationError),

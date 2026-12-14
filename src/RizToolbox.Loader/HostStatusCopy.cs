@@ -66,6 +66,16 @@ internal static class HostStatusPersistence
             shutdownFailures = copy.ShutdownFailures, sdkVersion = SdkInfo.Version.ToString(),
             scene = copy.Scene.Name, sceneGeneration = copy.Scene.SceneGeneration,
             sceneObservation = copy.Scene.Observation.ToString(),
+            developer = copy.Scene.Developer is { } dev ? new
+            {
+                dev.Revision, phase = dev.Phase?.ToString(), dev.RunId, dev.ChartId,
+                dev.ControllerObserved, dev.InformationObserved, dev.Paused,
+                changes = dev.Changes.Select(row => new
+                {
+                    row.Revision, row.SceneGeneration, row.ObservedAtUtc, kind = row.Kind.ToString(),
+                    phase = row.Phase.ToString(), source = row.Source.ToString(), endReason = row.EndReason?.ToString()
+                }).ToArray()
+            } : null,
             gameBuild = copy.GameBuild, plugins = copy.Plugins,
             capabilities = copy.Capabilities, capabilityDetails = copy.CapabilityDetails,
             diagnostics = copy.Diagnostics, dispatcher = copy.Dispatcher,

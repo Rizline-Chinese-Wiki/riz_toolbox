@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='File')][string]$StatusPath,
     [string]$CompareTo,
     [string]$HistoryDirectory,
+    [switch]$Overview,
     [switch]$Json
 )
 Set-StrictMode -Version Latest
@@ -12,7 +13,7 @@ $ErrorActionPreference='Stop'
 if ($PSCmdlet.ParameterSetName -eq 'Game') {
     $StatusPath=Join-Path $GameDirectory 'BepInEx/RizToolbox/status.json'
 }
-function Read-CapabilitySnapshot([string]$Path) {
+function Read-CapabilitySnapshot([string]$Path, [ref]$Live) {
     $file=Get-Item -LiteralPath $Path
     if ($file.PSIsContainer -or $file.Length -gt 32MB) { throw 'Expected one bounded host snapshot.' }
     $document=Get-Content -LiteralPath $file.FullName -Raw -Encoding utf8 | ConvertFrom-Json -Depth 50
@@ -24,6 +25,7 @@ function Read-CapabilitySnapshot([string]$Path) {
         }
         return $document
     }
+    if ($null -ne $Live) { $Live.Value=$document }
     if ($document.stopped) { throw 'The host stopped. Use a status snapshot captured while the game was open.' }
     if ($document.statusCapture.TruncatedValues -ne 0) { throw 'Incomplete host status. Capability diff would be unreliable.' }
     if ($document.gameBuild.Fingerprint -cnotmatch '^[a-fA-F0-9]{64}$') { throw 'Missing GameAssembly fingerprint.' }
@@ -64,7 +66,77 @@ function Read-CapabilitySnapshot([string]$Path) {
         scene=$document.scene; revision=$document.revision; capabilities=@($rows)
     }
 }
-$current=Read-CapabilitySnapshot $StatusPath
+# Build this separate view from the same captured revision. Do not put run IDs,
+# plugin exceptions or timing samples into capability history.
+function Get-HostOverview($Live, $Snapshot) {
+    $resources=@{}
+    foreach ($row in $Live.pluginResources) { $resources[$row.PluginId]=$row }
+    $states='Disabled','Enabling','Enabled','Disabling','Faulted','Waiting'
+    $plugins=foreach ($item in $Live.plugins) {
+        $owned=$resources[$item.Id]
+        [pscustomobject]@{
+            id=$item.Id; state=$states[$item.State]; wanted=$item.DesiredEnabled; error=$item.LastError
+            scopes=if ($owned) {$owned.Scopes}
+            resources=if ($owned) {$owned.RetainedOwnedResources}
+            serviceViews=if ($owned) {$owned.CachedServiceViews}
+        }
+    }
+    $costs=@($Live.performance.Callbacks | Where-Object WindowSamples -gt 0 |
+        Sort-Object P99Milliseconds -Descending | Select-Object -First 8 Owner,Operation,WindowSamples,
+            P95Milliseconds,P99Milliseconds,WindowMaximumMilliseconds,SamplesAtLeast50Milliseconds)
+    $counts=[ordered]@{}
+    foreach ($group in ($Snapshot.capabilities | Group-Object state)) { $counts[$group.Name]=$group.Count }
+    [pscustomobject][ordered]@{
+        mode=$Live.runtime.Mode; process=$Live.processResources.processId
+        observedAt=$Live.diagnostics.SnapshotAt; scene=$Live.scene; sceneGeneration=$Live.sceneGeneration
+        gameplay=if ($Live.PSObject.Properties['developer']) {$Live.developer}
+        plugins=@($plugins); capabilityCounts=$counts
+        unavailable=@($Snapshot.capabilities | Where-Object { $_.requested -and $_.state -ne 'Available' } |
+            Select-Object id,state,reason)
+        timings=$costs; dispatcher=$Live.dispatcher
+        droppedLogMessages=$Live.diagnostics.QueueDropped
+    }
+}
+
+function Format-OverviewValue($Value) {
+    if ($null -eq $Value) { return '-' }
+    $valueText=[string]$Value -replace '[\p{Cc}\p{Cf}]',' '
+    if ($valueText.Length -gt 200) { return $valueText.Substring(0,197)+'...' }
+    $valueText
+}
+
+function Show-HostOverview($View) {
+    "RizToolbox  |  $($View.mode)  |  PID $($View.process)  |  $($View.observedAt)"
+    "Scene   $(Format-OverviewValue $View.scene)  #$($View.sceneGeneration)"
+    $g=$View.gameplay
+    if ($g) {
+        "Run     $(Format-OverviewValue $g.phase)  $(Format-OverviewValue $g.RunId)  $(Format-OverviewValue $g.ChartId)"
+        "Objects Controller=$(Format-OverviewValue $g.ControllerObserved)  LevelInformation=$(Format-OverviewValue $g.InformationObserved)  Paused=$(Format-OverviewValue $g.Paused)"
+        foreach ($row in $g.changes) {
+            "  #$($row.Revision)  scene $($row.SceneGeneration)  $($row.kind)  $($row.phase)  $($row.endReason)  [$($row.source)]"
+        }
+    } else { 'Run and object observations require a Developer snapshot.' }
+    'Capabilities  ' + (($View.capabilityCounts.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '  ')
+    foreach ($row in $View.unavailable) {
+        "  $(Format-OverviewValue $row.id)  $($row.state)  $(Format-OverviewValue $row.reason)"
+    }
+    "Plugins  $($View.plugins.Count) registered"
+    foreach ($item in $View.plugins) {
+        if ($item.state -eq 'Disabled' -and !$item.error -and !$item.resources -and !$item.wanted) { continue }
+        "  $(Format-OverviewValue $item.id)  $($item.state)  owned=$(Format-OverviewValue $item.resources)  $(Format-OverviewValue $item.error)"
+    }
+    "Pending dispatches $($View.dispatcher.Pending)  |  Dropped logs $($View.droppedLogMessages)"
+    'Highest P99 callbacks in current windows (ms)  |  50+ counts are session totals'
+    foreach ($cost in $View.timings) {
+        '  {0}/{1}  n={2}  p95={3:N3}  p99={4:N3}  peak={5:N3}  50+={6}' -f
+            (Format-OverviewValue $cost.Owner),(Format-OverviewValue $cost.Operation),$cost.WindowSamples,
+            $cost.P95Milliseconds,$cost.P99Milliseconds,$cost.WindowMaximumMilliseconds,$cost.SamplesAtLeast50Milliseconds
+    }
+}
+
+$liveStatus=$null
+$current=Read-CapabilitySnapshot $StatusPath ([ref]$liveStatus)
+if ($Overview -and !$liveStatus) { throw 'Overview requires a live status.json snapshot, not capability history.' }
 $fingerprint=$current.build.Fingerprint
 if ($fingerprint -cnotmatch '^[a-fA-F0-9]{64}$') { throw 'Expected a game build fingerprint.' }
 if ($HistoryDirectory) {
@@ -110,4 +182,13 @@ if ($HistoryDirectory) {
     }
 }
 $report=[pscustomobject]@{snapshot=$current; comparedBuild=$previousBuild; changes=$changes}
+if ($Overview) {
+    $view=Get-HostOverview $liveStatus $current
+    if (!$Json) {
+        Show-HostOverview $view
+        if ($previousBuild) { $changes | Format-Table id,changes,before,after -AutoSize | Out-String }
+        return
+    }
+    $report | Add-Member -NotePropertyName overview -NotePropertyValue $view
+}
 if ($Json) { $report | ConvertTo-Json -Depth 20 } else { $report }

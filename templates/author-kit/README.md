@@ -6,6 +6,12 @@
 
 ---
 
+## 查看模组运行情况
+
+在 Developer 模式下启动游戏，执行 `./Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。用 `-Overview -Json` 可在输出的 `overview` 中取到当前场景、局次和原版对象观测、最近 16 条事件、模组错误、资源数和耗时。50 ms 以上的次数按会话累计，P95、P99 和峰值来自最近的采样窗口。
+
+离线查看可传 `-StatusPath <运行期间保存的 status.json>`。能力历史只保留版本与支持状态。未启动的功能不会因查看而启用，缺少观测时请勿推断对象不存在。
+
 ## 一条命令创建、编译和打包
 
 在解压目录打开 PowerShell 7.2 或更新版本，安装 .NET SDK 8。SDK 包随工具包提供。第一次还原 .NET 6 目标包时可能需要联网。
