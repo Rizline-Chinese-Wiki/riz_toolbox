@@ -14,9 +14,27 @@ if ($PSCmdlet.ParameterSetName -eq 'Game') {
     $StatusPath=Join-Path $GameDirectory 'BepInEx/RizToolbox/status.json'
 }
 function Read-CapabilitySnapshot([string]$Path, [ref]$Live) {
-    $file=Get-Item -LiteralPath $Path
-    if ($file.PSIsContainer -or $file.Length -gt 32MB) { throw 'Expected one bounded host snapshot.' }
-    $document=Get-Content -LiteralPath $file.FullName -Raw -Encoding utf8 | ConvertFrom-Json -Depth 50
+    # Bound and parse the same file instance while allowing the host to
+    # atomically replace it. Never retry a bad document or a stopped session.
+    $full=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            $stream=[IO.File]::Open($full, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
+            break
+        } catch [IO.IOException] {
+            $errorCode=$_.Exception.GetBaseException().HResult
+            if ($null -eq $Live -or $timer.ElapsedMilliseconds -ge 750 -or
+                $errorCode -notin 0x80070002,0x80070020) { throw }
+            Start-Sleep -Milliseconds 25
+        }
+    }
+    try {
+        if ($stream.Length -gt 32MB) { throw 'Expected one bounded host snapshot.' }
+        $reader=[IO.StreamReader]::new($stream)
+        try { $document=$reader.ReadToEnd() | ConvertFrom-Json -Depth 50 }
+        finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
     if ($document.PSObject.Properties['snapshot']) { $document=$document.snapshot }
     if ($document.PSObject.Properties['kind'] -and $document.kind -ceq 'RizToolbox.Capabilities/1') {
         if (!$document.capabilities -or $document.build.Fingerprint -cnotmatch '^[a-fA-F0-9]{64}$' -or

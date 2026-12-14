@@ -24,7 +24,9 @@
 
 编辑源码后，重新调用 `./New-RizMod.ps1 -Project ./MyMod` 即可。压缩包输出到项目的 `bin/packages`。需要部署时加 `-GameDirectory $game`，其中 `$game` 指向已安装框架的游戏目录。命令会保留已有同名模组。按模板保留项目名、程序集名和入口类，附加资源放在 `assets/` 下。
 
-示例在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
+在 `samples` 目录中试用 `./New-RizMod.ps1 -Project ./samples/SongBrowser`。SongBrowser 和 Theme 直接包含 Basic 版的对应实现源码。启用前先停用对应的 `basic.song-scores` 或 `basic.theme`，两份实现会互斥。前者可以用 `diff:ez sort:score` 搜索，输入当前页行号后点 **Select row**，核对原版卡片再点 **Play EZ**。后者演示按作用域覆盖并恢复原版菜单颜色。
+
+其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
 ## 开发中替换托管代码
 
@@ -69,20 +71,20 @@ dotnet build ./WikiHello/WikiHello.csproj -c Release --no-restore
 
 ---
 
-## 二、制作或试玩 LOCAL 自制谱曲包
+## 二、制作和浏览 LOCAL 自制谱曲包
 
-### 直接试玩成品示例曲
+### 导入成品示例曲
 
 如果想先看效果，可以在 GitHub Actions 的 Windows 构建页面下载 **`TideSignal-LOCAL-Mods.zip`**（里面自带示例曲 `demo.tide-signal` 和选曲窗口 `tools.local-catalog`）：
 
 1. 关闭游戏，把压缩包里的两个文件夹解压到 `<游戏目录>/BepInEx/RizToolbox/mods/`。
-2. 启动游戏，按下面的“启用并开打”步骤分别启用 `demo.tide-signal` 和 `tools.local-catalog`。
+2. 启动游戏，按下面的“启用并查看曲目”步骤分别启用 `demo.tide-signal` 和 `tools.local-catalog`。
 
-> **区分宿主版本**：需要支持当前游戏构建的 SDK 1.6 宿主。查看游戏目录下的 `.doorstop_version`：如果是 `4.5.0-riz-engine-transport-candidate.5`，说明装的是 Steam 专用候选版，升级请继续用同系列 Steam 候选包，不要和 Actions 的通用 Basic 预览包混装。
+> 目标为 Steam 27110683、框架 0.4.0 和 SDK 1.8.0。普通包支持注册、浏览与选谱。旧版引擎候选包有独立的版本限制，请勿混装。
 
 ### 用模板做自己的自制谱曲包
 
-`riz-song` 模板自带一首能直接玩的示例曲（含谱面、音频、封面）。建议先原样编通，再替换 `assets/` 里的文件并改 `Plugin.cs` 中的曲目信息：
+`riz-song` 模板自带一首示例曲（含谱面、音频、封面）。建议先原样编通，再替换 `assets/` 里的文件并改 `Plugin.cs` 中的曲目信息：
 
 ```powershell
 dotnet new install ./templates/riz-song
@@ -95,14 +97,14 @@ dotnet build ./MyTrack/MyTrack.csproj -c Release --no-restore
 1. 把 `MyTrack/bin/Release/net6.0/` 里的 `MyTrack.dll`、`plugin.json` 和整个 `assets/` 放到 `<游戏目录>/BepInEx/RizToolbox/mods/indie.my-track/`。
 2. 把本包的 `tools/tools.local-catalog/` 整个复制到 `<游戏目录>/BepInEx/RizToolbox/mods/`。
 
-### 启用并开打
+### 启用并查看曲目
 
-启动游戏后，在**玩家包**里包含 `scripts/` 的目录打开 PowerShell 7.2+（Steam 专用包就在解压根目录，通用预览包在 `delivery/`），把路径改成你的游戏目录并启用两个插件：
+在作者包目录打开 PowerShell 7.2 或更新版本，启动游戏后执行以下命令。把路径和曲包 ID 改成自己的配置。
 
 ```powershell
 $game = 'D:/SteamLibrary/steamapps/common/Rizline'
-./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId indie.my-track -WaitSeconds 30
-./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId indie.my-track -WaitSeconds 30
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
 ```
 
 - 第一条命令如果返回 `waiting`，说明宿主已经记住了启用请求、正在等依赖能力就绪，接着把第二条也跑完即可。

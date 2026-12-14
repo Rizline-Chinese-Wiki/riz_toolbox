@@ -127,7 +127,7 @@ function Receive-Batch($Job, [string[]]$PluginIds, [string[]]$Outcomes, [int]$Ex
         $outcome = $Outcomes[$index]
         Assert-Check ($result.PluginId -ceq $PluginIds[$index] -and $result.Outcome -ceq $outcome -and
             $result.Succeeded -is [bool] -and $result.Succeeded -eq ($outcome -ceq 'succeeded')
-        ) "Expected $outcome for $($PluginIds[$index]) but got $($result.Outcome) for $($result.PluginId)."
+        ) "Expected $outcome for $($PluginIds[$index]) but got $($result.Outcome) for $($result.PluginId). $($result.Message)"
         if ($outcome -ceq 'not-sent') {
             Assert-Check ($null -eq $result.Id -and $null -eq $result.Receipt) "The skipped plugin $($result.PluginId) has a dispatch ID or receipt."
         }
@@ -334,10 +334,27 @@ try {
         $results = Receive-Batch $job $pluginIds @('unknown', 'not-sent', 'not-sent') 1
         Assert-Check ($results[0].Id -ceq $command.id -and $results[0].SessionId -ceq $session -and
             $null -eq $results[0].Receipt -and
-            $results[0].Message -like "*$($case.Error)*") "The batch did not report an unknown outcome after $($case.Name)."
+            $results[0].Message -like "*$($case.Error)*") "The batch did not report an unknown outcome after $($case.Name). $($results[0].Message)"
         Assert-Check (-not [IO.File]::Exists($mailbox.Command)) "The batch retried or continued after $($case.Name)."
         Pass-Scenario "batch stopped after $($case.Name)"
     }
+
+    $mailbox = New-Mailbox 'batch-transient-status-gap' $active
+    $pair = $pluginIds[0..1]
+    $job = Start-Sender $mailbox @{ Action = 'disable'; PluginIds = $pair; WaitSeconds = 5 }
+    $first = Receive-PluginCommand $mailbox $job 'disable' $pair[0]
+    [IO.File]::Move($mailbox.Status, "$($mailbox.Status).old")
+    Write-Snapshot $mailbox.Receipt (New-Receipt $first 'succeeded')
+    Start-Sleep -Milliseconds 240
+    Assert-Check (-not [IO.File]::Exists($mailbox.Command)) 'A command was published without a live snapshot.'
+    Write-Snapshot $mailbox.Status $active
+    $second = Receive-PluginCommand $mailbox $job 'disable' $pair[1]
+    Write-Snapshot $mailbox.Receipt (New-Receipt $second 'succeeded')
+    $results = Receive-Batch $job $pair @('succeeded', 'succeeded') 0
+    Assert-BatchReceipt $results[0] $first
+    Assert-BatchReceipt $results[1] $second
+    Assert-Check ($first.id -cne $second.id -and -not [IO.File]::Exists($mailbox.Command)) 'The sender repeated an acknowledged command.'
+    Pass-Scenario 'batch crossed a transient status replacement without retrying a command'
 
     $mailbox = New-Mailbox 'batch-restart-before-next-publication' $active
     $job = Start-Sender $mailbox @{ Action = 'enable'; PluginIds = $pluginIds; WaitSeconds = 5 }

@@ -5,7 +5,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.BasicPlugins;
 
 /// <summary>A bounded page of copied song/score values. Native catalog capture happens on refresh, never every frame.</summary>
-public sealed class SongScoresPlugin : IRizPlugin
+public sealed partial class SongScoresPlugin : IRizPlugin
 {
     private const int MaximumCombinedEntries = 20000;
     private PluginRuntime? _runtime;
@@ -18,6 +18,7 @@ public sealed class SongScoresPlugin : IRizPlugin
     private int[] _matches = Array.Empty<int>();
     private DateTimeOffset? _capturedAt;
     private string? _lastRows, _lastStatus;
+    private long _displayedIssues = -1;
 
     public PluginManifest Manifest => PluginManifests.SongScores;
 
@@ -67,9 +68,10 @@ public sealed class SongScoresPlugin : IRizPlugin
                 characterLimit: 128), UiInputCapabilityIds.Windows, "filter");
             Button(ui, "apply-filter", "Apply filter", new(430, 590, 140, 42), ApplyFilter);
             Button(ui, "reload-settings", "Reload settings", new(585, 590, 135, 42), ReloadSettingsAndWindow);
-            Button(ui, "previous", "Previous", new(15, 650, 155, 44), () => ChangePage(-1));
-            Button(ui, "next", "Next", new(185, 650, 155, 44), () => ChangePage(1));
-            Button(ui, "refresh", "Refresh scores", new(355, 650, 200, 44), () => _refreshRequested = true);
+            Button(ui, "previous", "Previous", new(15, 650, 110, 44), () => ChangePage(-1));
+            Button(ui, "next", "Next", new(135, 650, 85, 44), () => ChangePage(1));
+            Button(ui, "refresh", "Refresh", new(230, 650, 115, 44), () => _refreshRequested = true);
+            if (runtime.Scene == "LevelList") AddChartActions(ui);
             _window = window;
             _lastRows = _lastStatus = null;
             runtime.Clear("window-controls");
@@ -78,7 +80,7 @@ public sealed class SongScoresPlugin : IRizPlugin
         {
             runtime.Fail("window-controls", PluginRuntime.Error(error, UiInputCapabilityIds.Windows));
             runtime.Release(window, "window-release");
-            _rowsLabel = _statusLabel = _filterField = null;
+            _rowsLabel = _statusLabel = _filterField = _rowField = null;
         }
     }
 
@@ -140,6 +142,7 @@ public sealed class SongScoresPlugin : IRizPlugin
         _rows = chartsResult.Value.Select(chart => new SongScoreRow(chart.Id,
             PluginRuntime.Clip(chart.SongId, 128), PluginRuntime.Clip(chart.Title, 56),
             PluginRuntime.Clip(chart.DifficultyName, 12), chart.Rating,
+            PluginRuntime.Clip(chart.Artist, 128), PluginRuntime.Clip(chart.Designer, 128), chart.IsFavorite,
             best.TryGetValue(chart.Id, out var score) ? score with { } : null))
             .OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase)
             .ThenBy(row => row.SongId, StringComparer.Ordinal).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
@@ -158,12 +161,8 @@ public sealed class SongScoresPlugin : IRizPlugin
 
     private void Refilter()
     {
-        var filter = _settings.Filter;
-        _matches = _rows.Select((row, index) => (row, index))
-            .Where(item => filter.Length == 0 || item.row.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-                item.row.SongId.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-                item.row.Id.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .Select(item => item.index).ToArray();
+        _matches = MatchRows(_settings.Filter);
+        ClearChoice();
         _lastRows = _lastStatus = null;
     }
 
@@ -177,6 +176,7 @@ public sealed class SongScoresPlugin : IRizPlugin
         if (next.Page == _settings.Page) return;
         if (!_runtime!.Save("song-scores", next, SettingsValidation.SongScores)) return;
         _settings = next;
+        ClearChoice();
         _lastRows = _lastStatus = null;
     }
 
@@ -216,6 +216,9 @@ public sealed class SongScoresPlugin : IRizPlugin
     {
         if (_window?.IsAlive != true || _rowsLabel is null || _statusLabel is null) return;
         var runtime = _runtime!;
+        // Only rebuild a page after input, a new snapshot, or a changed operation result.
+        if (_lastRows is not null && _lastStatus is not null && _displayedIssues == runtime.IssuesRevision) return;
+        _displayedIssues = runtime.IssuesRevision;
         var rows = new StringBuilder(1800);
         if (_capturedAt is null) rows.Append("Current song/score snapshot is unavailable. Use Refresh scores.");
         else if (_matches.Length == 0) rows.Append("No songs match the current filter.");
@@ -226,8 +229,10 @@ public sealed class SongScoresPlugin : IRizPlugin
             for (int offset = 0; offset < count; offset++)
             {
                 var row = _rows[_matches[first + offset]];
-                rows.Append(row.Title).Append(" · ").Append(row.Difficulty);
+                rows.Append(offset + 1).Append(". ").Append(row.Title).Append(" · ").Append(row.Difficulty);
                 if (row.Rating is double rating) rows.Append(' ').Append(rating.ToString("0.##", CultureInfo.InvariantCulture));
+                if (row.Favorite == true) rows.Append(" ★");
+                if (row.Artist.Length > 0) rows.Append(" · ").Append(PluginRuntime.Clip(row.Artist, 24));
                 rows.Append('\n');
                 if (row.Score is { } score)
                     rows.Append("Best ").Append(score.Score.ToString(CultureInfo.InvariantCulture))
@@ -240,7 +245,7 @@ public sealed class SongScoresPlugin : IRizPlugin
         var status = $"Page {EffectivePage + 1}/{PageCount} · {_matches.Length} matching charts · " +
             $"Scene {PluginRuntime.Clip(runtime.Scene, 48)}\n" +
             (_capturedAt is { } captured ? $"Snapshot {captured.ToLocalTime():HH:mm:ss}. Refresh after a new result." : "Waiting for a current snapshot.") +
-            runtime.IssuesText();
+            NavigationHint() + runtime.IssuesText();
         var rowsLabel = _rowsLabel;
         var statusLabel = _statusLabel;
         if (!SetLabel(rowsLabel, rows.ToString(), ref _lastRows)) return;
@@ -263,6 +268,7 @@ public sealed class SongScoresPlugin : IRizPlugin
 
     private void InvalidateSnapshot()
     {
+        ClearChoice();
         _rows = Array.Empty<SongScoreRow>();
         _matches = Array.Empty<int>();
         _capturedAt = null;
@@ -282,7 +288,8 @@ public sealed class SongScoresPlugin : IRizPlugin
     {
         _runtime?.Release(_window, "window-release");
         _window = null;
-        _rowsLabel = _statusLabel = _filterField = null;
+        ClearChoice();
+        _rowsLabel = _statusLabel = _filterField = _rowField = null;
         _lastRows = _lastStatus = null;
     }
 
@@ -294,5 +301,6 @@ public sealed class SongScoresPlugin : IRizPlugin
         _runtime = null;
     }
 
-    private sealed record SongScoreRow(string Id, string SongId, string Title, string Difficulty, double? Rating, ScoreRecord? Score);
+    private sealed record SongScoreRow(string Id, string SongId, string Title, string Difficulty, double? Rating,
+        string Artist, string Designer, bool? Favorite, ScoreRecord? Score);
 }

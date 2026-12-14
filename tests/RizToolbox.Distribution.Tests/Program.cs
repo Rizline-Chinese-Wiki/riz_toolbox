@@ -25,6 +25,7 @@ var tests = new (string Name, Action Run)[] {
     ("capability withdrawal stops templates and restoration reactivates cleanly", CapabilityRecovery),
     ("independent package services preserve declared and future error fields through the host proxy", PackagedErrors),
     ("independent package service views reject worker and expired scopes without provider calls", PackagedScopeErrors),
+    ("provider generations withdraw and recover with a single notification and no stale calls", PackagedProviderRecovery),
     ("both independent packages receive structured rejection for their private contracts", PackagedContractErrors),
     ("a packaged provider fault stops its owner and preserves the other package", PackagedFaultIsolation)
 };
@@ -34,8 +35,8 @@ Console.WriteLine($"SDK distribution checks: {tests.Length-failures}/{tests.Leng
 if(failures==0)
 {
     var sdk=typeof(IRizPlugin).Assembly;
-    var inventory=new {schemaVersion=1,sdkVersion=SdkInfo.Version.ToString(),assemblyIdentity=sdk.GetName().FullName,
-        runtimeAvailabilityMustBeQueried=true,implementationAcceptanceEvidence="See docs/IMPLEMENTATION-STATUS.md; API inventory is not proof of a game provider.",
+    var inventory=new {schemaVersion=1,checksPassed=tests.Length,sdkVersion=SdkInfo.Version.ToString(),assemblyIdentity=sdk.GetName().FullName,
+        runtimeAvailabilityMustBeQueried=true,implementationAcceptanceEvidence="Check docs/ROADMAP-0.4.md and the live host for provider availability.",
         capabilities=sdk.GetExportedTypes().Where(t=>t.IsAbstract&&t.IsSealed&&(t.Name.EndsWith("CapabilityIds")||t==typeof(CapabilityIds))).OrderBy(t=>t.FullName,StringComparer.Ordinal)
             .SelectMany(t=>t.GetFields(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static).Where(f=>f.IsLiteral&&f.FieldType==typeof(string))
                 .OrderBy(f=>f.Name,StringComparer.Ordinal).Select(f=>new{declaration=t.FullName+"."+f.Name,id=(string)f.GetRawConstantValue()!})).ToArray(),
@@ -165,6 +166,42 @@ void PackagedScopeErrors()
     Check(f.PluginServices("author.one").Lookup<IPluginDataService>(query).Service!.Invoke(new("fresh")).Success,"Fresh service view did not recover.");
     Check(services.Lookup<IPluginDataService>(query).Error?.Code==ErrorCode.ScopeExpired&&f.ProviderCalls("author.two")==1,"Reactivation revived the old scope.");
 }
+void PackagedProviderRecovery()
+{
+    using var f = new HostFixture(mods);
+    f.Start();
+    var consumer = f.PluginServices("author.one");
+    var query = new ServiceQuery("author.two.errors", new(1, 0), new(2, 0));
+    var observed = new List<ServiceAvailability>();
+    using var watch = consumer.Watch(query, observed.Add);
+    var previous = consumer.Lookup<IPluginDataService>(query);
+    Check(observed.Count == 1 && observed[0].Available && previous.Available &&
+        observed[0].Service == previous.Descriptor, "Missing initial service observation.");
+    for (int round = 1; round <= 20; round++)
+    {
+        Check(f.Host.Disable("author.two").Success, "Provider did not disable.");
+        Check(observed.Count == round * 2 && !observed[^1].Available &&
+            observed[^1].Error is { Code: ErrorCode.ServiceUnavailable, Retryable: true } &&
+            !consumer.Lookup<IPluginDataService>(query).Available, "Missing or repeated provider withdrawal.");
+        Check(f.Host.Enable("author.two").Success, "Provider did not re-enable.");
+        var current = consumer.Lookup<IPluginDataService>(query);
+        Check(observed.Count == round * 2 + 1 && observed[^1].Available &&
+            current.Available && current.Descriptor!.Generation > previous.Descriptor!.Generation &&
+            current.Descriptor == observed[^1].Service, "Consumer missed the new provider generation.");
+        var calls = f.ProviderCalls("author.two");
+        bool rejected = false;
+        try { previous.Service!.Invoke(new("stale")); }
+        catch (InvalidOperationException error) when (error.Message.Contains("ServiceUnavailable", StringComparison.Ordinal))
+        { rejected = true; }
+        Check(rejected && f.ProviderCalls("author.two") == calls, "A retired proxy reached a provider.");
+        Check(current.Service!.Invoke(new("fresh")).Success && f.ProviderCalls("author.two") == calls + 1,
+            "A recovered call was lost or duplicated.");
+        previous = current;
+    }
+    Check(f.Host.Disable("author.one").Success && f.Host.Disable("author.two").Success &&
+        f.Host.Enable("author.two").Success && observed.Count == 41, "Retired watcher received a callback.");
+}
+
 void PackagedContractErrors()
 {
     using var f=new HostFixture(mods);f.Start();

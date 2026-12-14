@@ -57,20 +57,25 @@ function Read-MailboxJson([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
-function Get-ActiveMailboxSession {
-    $status = Read-MailboxJson $statusPath
-    if ($null -eq $status) {
-        # On Windows an in-progress replacement can briefly hide the pathname.
-        Start-Sleep -Milliseconds 10
+function Get-ActiveMailboxStatus {
+    # Windows file replacement may temporarily hide the path or deny sharing.
+    # Retry only an absent read. Never retry a command or an invalid snapshot.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
         $status = Read-MailboxJson $statusPath
-    }
+        if ($null -ne $status -or $timer.ElapsedMilliseconds -ge 750) { break }
+        Start-Sleep -Milliseconds 25
+    } while ($true)
     if ($status -isnot [Collections.IDictionary] -or $status['stopped'] -isnot [bool] -or $status['stopped'] -or
         $status['commandReceiptVersion'] -isnot [long] -or $status['commandReceiptVersion'] -ne 1 -or
         $status['diagnostics'] -isnot [Collections.IDictionary] -or $status['diagnostics']['SessionId'] -isnot [string] -or
         [string]::IsNullOrWhiteSpace($status['diagnostics']['SessionId'])) {
         throw 'Waiting requires an active host status with commandReceiptVersion 1 and a session ID. No command was sent.'
     }
-    return $status['diagnostics']['SessionId']
+    if ($AwaitActivation -and $status['revision'] -isnot [long]) {
+        throw 'No current host revision. No command was sent.'
+    }
+    return $status
 }
 
 function New-MailboxCommand([string]$RequestedPlugin, [string]$SessionId) {
@@ -141,15 +146,6 @@ function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [
     return 'waiting'
 }
 
-function Get-PreCommandRevision([string]$Session) {
-    if (!$AwaitActivation) { return $null }
-    $prior = Read-MailboxJson $statusPath
-    if (!$prior -or $prior['diagnostics']['SessionId'] -cne $Session -or $prior['revision'] -isnot [long] -or $prior['stopped'] -ne $false) {
-        throw 'No current host revision. No command was sent.'
-    }
-    return $prior['revision']
-}
-
 # Hold the sender lock across all writes and receipt reads in this invocation.
 $lockPath = Join-Path $dataRoot 'command-sender.lock'
 try {
@@ -161,8 +157,12 @@ try {
 try {
     $session = $null
     if (-not $batch) {
-        if ($WaitSeconds -gt 0) { $session = Get-ActiveMailboxSession }
-        $before = Get-PreCommandRevision $session
+        $before = $null
+        if ($WaitSeconds -gt 0) {
+            $status = Get-ActiveMailboxStatus
+            $session = $status['diagnostics']['SessionId']
+            $before = $status['revision']
+        }
         $elapsed = [Diagnostics.Stopwatch]::StartNew()
         $command = New-MailboxCommand $PluginId $session
         $id = $command['id']
@@ -188,13 +188,14 @@ try {
             $message = 'The batch stopped at an earlier plugin. No command was sent.'
         } else {
             try {
-                $currentSession = Get-ActiveMailboxSession
+                $status = Get-ActiveMailboxStatus
+                $currentSession = $status['diagnostics']['SessionId']
                 if ($null -eq $session) {
                     $session = $currentSession
                 } elseif ($currentSession -cne $session) {
                     throw "The host session changed before sending a command for '$requestedPlugin'. No command was sent."
                 }
-                $before = Get-PreCommandRevision $session
+                $before = $status['revision']
                 $elapsed = [Diagnostics.Stopwatch]::StartNew()
                 $command = New-MailboxCommand $requestedPlugin $session
                 Write-MailboxCommand $command

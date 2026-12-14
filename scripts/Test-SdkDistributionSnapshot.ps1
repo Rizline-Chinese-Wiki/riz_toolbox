@@ -34,9 +34,9 @@ try{
     if($manifest.runnerExitCode -ne 0 -or $results.Count -ne 1){throw 'Actual SDK package/template distribution failed or returned ambiguous evidence.'}
     $manifest.result=[ordered]@{path=$results[0];sha256=Hash $results[0]}
     $result=Get-Content -LiteralPath $results[0] -Raw|ConvertFrom-Json
-    if($result.checksPassed -ne 14 -or $result.runtimeGameVerification -ne $false){throw 'The actual SDK distribution evidence has the wrong scope.'}
+    if($result.checksPassed -lt 15 -or $result.runtimeGameVerification -ne $false){throw 'The actual SDK distribution evidence has the wrong scope.'}
     foreach($row in @($proof.compiledSources)+@($manifest.additionalSources)){if((Hash $row.path) -ne $row.sha256){throw 'A declared SDK distribution input changed.'}}
-    $manifest.checks=14;$manifest.passed=$true
+    $manifest.checks=$result.checksPassed;$manifest.passed=$true
 }catch{$manifest.failure=$_.Exception.Message;throw}
 finally{foreach($lock in $locks){$lock.Dispose()};WriteJson $manifest (Join-Path $output 'test-result.json')}
-Write-Output "Actual isolated SDK package, two generated plugins and formal host loading passed all 14 checks."
+Write-Output "Actual isolated SDK package, two generated plugins and formal host loading passed all $($manifest.checks) checks."

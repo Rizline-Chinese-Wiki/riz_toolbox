@@ -82,6 +82,10 @@ jobs:
           & ./tests/RizToolbox.Loader.Tests/bin/Release/net8.0/RizToolbox.Loader.Tests.exe
           ./scripts/Test-HostCommandSender.ps1
 
+      - name: Verify the SDK package with independent service providers
+        shell: pwsh
+        run: ./scripts/Test-SdkDistribution.ps1 -SkipPack -FeedDirectory artifacts/sdk
+
       - name: Load the packaged official CLI probes in the Host
         shell: pwsh
         run: dotnet run --project tests/RizToolbox.Hosting.Tests -c Release --no-build -- --official-cli-packages "$env:RUNNER_TEMP/official-probes"

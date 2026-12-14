@@ -5,7 +5,7 @@ namespace RizToolbox.BasicPlugins;
 internal static class PluginManifests
 {
     internal static PluginManifest SongScores { get; } = Create("basic.song-scores",
-        CapabilityIds.Catalog, CapabilityIds.Scores, UiInputCapabilityIds.Windows, GameCapabilityIds.Scenes);
+        CapabilityIds.Catalog, CapabilityIds.Scores, UiInputCapabilityIds.Windows, GameCapabilityIds.Scenes) with { MinSdk = new(1, 8, 0) };
 
     internal static PluginManifest Theme { get; } = Create("basic.theme",
         GameCapabilityIds.Resources, GameCapabilityIds.Scenes);

@@ -19,11 +19,20 @@ foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1') {
     Copy-Item -LiteralPath "$repo/templates/author-kit/$file" -Destination $kit
 }
 Copy-Item -LiteralPath "$repo/LICENSE","$PSScriptRoot/Send-HostCommand.ps1","$PSScriptRoot/Get-RizCapabilities.ps1" -Destination $kit
+# Package the production plugin sources, not a fork of the examples.
+$shared=@('PluginRuntime.cs','Settings.cs','PluginManifests.cs')
+$basicSources=@{
+    SongBrowser=$shared+@('SongScoresPlugin.cs','SongScoresPlugin.Browser.cs')
+    Theme=$shared+@('ThemePlugin.cs')
+}
 foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/samples" -Directory) {
     $path=Join-Path $kit "samples/$($sample.Name)"
     $null=[IO.Directory]::CreateDirectory($path)
     foreach ($file in 'Plugin.cs','plugin.json',"$($sample.Name).csproj") {
         Copy-Item -LiteralPath (Join-Path $sample.FullName $file) -Destination $path
+    }
+    foreach ($source in $basicSources[$sample.Name]) {
+        Copy-Item -LiteralPath "$repo/examples/RizToolbox.BasicPlugins/$source" -Destination $path
     }
 }
 $sdk=Get-Content -LiteralPath "$kit/sdk/sdk-manifest.json" -Raw | ConvertFrom-Json -AsHashtable

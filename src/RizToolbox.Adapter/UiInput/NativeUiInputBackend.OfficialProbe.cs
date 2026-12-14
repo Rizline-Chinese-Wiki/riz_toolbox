@@ -12,8 +12,8 @@ internal sealed partial class NativeUiInputBackend
 {
     internal const string OpenOfficialLevelList = "game.main-menu.open-official-level-list";
     internal const string ContinueStockTitle = "game.title.continue";
-    internal const string SelectOfficialEasy = "game.level-list.select-official-easy/";
-    internal const string PlayOfficialEasy = "game.level-list.play-official-easy/";
+    internal const string SelectOfficialEasy = OfficialChartNavigation.SelectEasyPrefix;
+    internal const string PlayOfficialEasy = OfficialChartNavigation.PlayEasyPrefix;
 
     private Result NavigateOfficialProbe(string target)
     {
@@ -35,7 +35,7 @@ internal sealed partial class NativeUiInputBackend
             }
             var playing = target.StartsWith(PlayOfficialEasy, StringComparison.Ordinal);
             var chartId = target[(playing ? PlayOfficialEasy.Length : SelectOfficialEasy.Length)..];
-            if (!IsOfficialEasyId(chartId)) throw new UiBackendException(ErrorCode.InvalidArgument, "A bounded, exact official EASY chart ID is required.");
+            if (!OfficialChartNavigation.IsEasyId(chartId)) throw new UiBackendException(ErrorCode.InvalidArgument, "A bounded, exact official EASY chart ID is required.");
             if (playing)
             {
                 var observed = ReadOfficialChartSelection();
@@ -57,10 +57,6 @@ internal sealed partial class NativeUiInputBackend
         Result Fail(ErrorCode code, string message, bool retryable = false)
             => Result.Fail(new(code, message, UiInputCapabilityIds.Navigation, target, retryable));
     }
-
-    internal static bool IsOfficialEasyId(string value) => value.Length is > 9 and <= 160
-        && value.StartsWith("chart.", StringComparison.Ordinal) && value.EndsWith(".EZ", StringComparison.Ordinal)
-        && value.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.' or '-');
 
     // Verify the game entry the probe calls. Its own downstream calls stay on
     // the live game route, which may include framework-owned observation hooks.

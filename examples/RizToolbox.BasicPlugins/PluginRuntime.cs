@@ -146,11 +146,17 @@ internal sealed class PluginRuntime : IDisposable
         error = error with { CapabilityId = error.CapabilityId ?? capability, TargetId = error.TargetId ?? target };
         if (_issues.TryGetValue(operation, out var previous) && previous == error) return;
         _issues[operation] = error;
+        IssuesRevision++;
         Context.Log.Log(LogLevel.Warning, $"{operation} [{error.Code}]: {Clip(error.Message, 500)}; " +
             $"capability={error.CapabilityId ?? "N/A"}; target={Clip(error.TargetId, 256)}; retryable={error.Retryable}.");
     }
 
-    internal void Clear(string operation) => _issues.Remove(operation);
+    internal long IssuesRevision { get; private set; }
+
+    internal void Clear(string operation)
+    {
+        if (_issues.Remove(operation)) IssuesRevision++;
+    }
 
     internal string IssuesText()
     {

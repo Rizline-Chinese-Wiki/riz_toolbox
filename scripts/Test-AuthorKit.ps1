@@ -27,7 +27,7 @@ try { & $make -Project "$out/StarChart" -GameDirectory $game; throw 'Overwrote a
 catch { if ($_.Exception.Message -notlike 'Mod already exists*') { throw } }
 $song=& $make -Project "$out/SeaGlass" -Id demo.sea-glass -Template riz-song
 Check-Archive $song SeaGlass
-foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys') {
+foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme') {
     $plugin=& $make -Project "$kit/samples/$name"
     Check-Archive $plugin $name
 }

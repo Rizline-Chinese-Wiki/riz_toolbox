@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import official_play
 
@@ -32,6 +33,18 @@ class OfficialPlayCliTests(unittest.TestCase):
                 if getattr(error, "winerror", None) != 32 or time.monotonic() >= until:
                     raise
                 time.sleep(0.02)
+
+    def test_transient_host_status_sharing_violation(self):
+        self.publish_controls()
+        root = Path(self.root.name)
+        with mock.patch.object(official_play, "require_control_heartbeat",
+                               side_effect=[PermissionError(13, "being replaced"), None]) as read:
+            self.assertEqual(self.status, official_play.wait_for_status(root, 2, True))
+            self.assertEqual(read.call_count, 2)
+        with mock.patch.object(official_play, "require_control_heartbeat", side_effect=PermissionError(13, "denied")):
+            with self.assertRaises(PermissionError):
+                official_play.wait_for_status(root, 0, True)
+        self.assertFalse((self.folder / "config-request.json").exists())
 
     def publish_controls(self, *, enabled=True, active=True, started_seconds=-60, heartbeat_seconds=0):
         root = Path(self.root.name)
