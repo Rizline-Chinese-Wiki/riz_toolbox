@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -65,8 +64,8 @@ internal sealed partial class NativeLocalCutoutEventSourceBackend : INativeCutou
             Native(() => _api.RequireInstanceFieldLayout(_listClass, "_version", "System.Int32", 0x1C));
             Native(() => _api.RequireInstanceFieldLayout(_triggerClass, "events", "UnityEngine.Events.UnityEvent", 0x10));
             Native(() => _api.RequireInstanceFieldLayout(_triggerClass, "offset", "System.Single", 0x18));
-            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x15409B0);
-            _getGo = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536400);
+            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x1540AE0);
+            _getGo = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536530);
             _getTransform = Method(go, "get_transform", Array.Empty<string>(), "UnityEngine.Transform", false);
             _getItem = Method(_listClass, "get_Item", new[] { "System.Int32" }, triggerName, false);
             _target = Native(() => _api.ResolveExactHook("local.cutout.EventTrigger.StartEvents", _module, _eventClass,
@@ -248,11 +247,9 @@ internal sealed partial class NativeLocalCutoutEventSourceBackend : INativeCutou
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Cutout event source requires the pinned Windows x64 Unity image.");
-        using var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Cutout event source image differs from its pinned profile.");
     }
 }

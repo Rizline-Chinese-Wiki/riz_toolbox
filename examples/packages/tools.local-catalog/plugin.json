@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "entryAssembly": "RizToolbox.Examples.dll",
   "entryType": "RizToolbox.Examples.LocalCatalogBrowserPlugin",
-  "minSdk": "1.6.0",
+  "minSdk": "1.8.0",
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
   "requiredCapabilities": [

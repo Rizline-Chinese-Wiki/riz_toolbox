@@ -8,7 +8,6 @@
   "dependencies": [],
   "requiredCapabilities": [
     "riz.content.local.batch",
-    "riz.content.local.catalog",
-    "riz.content.workshop-chart"
+    "riz.content.local.catalog"
   ]
 }

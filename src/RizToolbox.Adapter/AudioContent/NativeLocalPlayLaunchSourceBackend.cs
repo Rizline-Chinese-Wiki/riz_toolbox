@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -45,7 +44,7 @@ internal sealed class NativeLocalPlayLaunchSourceBackend : INativeLocalPlayLaunc
             _api.RequireInstanceFieldLayout(_judgeClass, JudgeFields[i], "System.Single", 0x10 + i * 4);
         var alive = _api.InspectDeclaredStaticMethod(_api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object"),
             "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", _module);
-        if (alive.Entry?.Rva != 0x15409B0 || alive.GenericMethod || alive.InflatedMethod || (alive.Flags & 0x400) != 0)
+        if (alive.Entry?.Rva != 0x1540AE0 || alive.GenericMethod || alive.InflatedMethod || (alive.Flags & 0x400) != 0)
             throw new UnsupportedSignatureException("The exact native Unity liveness method changed.");
         _alive = alive.MethodInfo;
         var manager = _api.ReadStatic<IntPtr>(_managerClass, "Instance"); RequirePresent(manager, "GameManager.Instance");
@@ -62,7 +61,7 @@ internal sealed class NativeLocalPlayLaunchSourceBackend : INativeLocalPlayLaunc
         _api.RequireInstanceFieldLayout(_listClass, "_size", "System.Int32", 0x18);
         _api.RequireInstanceFieldLayout(_listClass, "_version", "System.Int32", 0x1C);
         var item = _api.InspectDeclaredMethod(_listClass, "get_Item", new[] { "System.Int32" }, "JudgeData", _module);
-        if (item.Entry?.Rva != 0x9A40B0 || item.GenericMethod || (item.Flags & 0x10) != 0 || (item.Flags & 0x400) != 0)
+        if (item.Entry?.Rva != 0x9A41E0 || item.GenericMethod || (item.Flags & 0x10) != 0 || (item.Flags & 0x400) != 0)
             throw new UnsupportedSignatureException("The actual closed native JudgeDataList item method differs from the pinned call site.");
         _getItem = item.MethodInfo;
         _count = _api.ReadWithPublication<int>(listRoot.Target, "_size");
@@ -172,11 +171,9 @@ internal sealed class NativeLocalPlayLaunchSourceBackend : INativeLocalPlayLaunc
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Native launch sources require the pinned Windows x64 Unity build.");
-        using var file = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Native launch source disk image differs from the pinned GameAssembly.");
     }
 }

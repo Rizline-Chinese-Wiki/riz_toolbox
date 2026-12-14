@@ -11,7 +11,7 @@ internal sealed partial class ExactHookBroker
     /// These are host isolation entries, never plugin mutation APIs or stock loaders.</summary>
     internal sealed class LocalRunCommandTarget
     {
-        private const string SupportedImage = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+        private const string SupportedImage = NativeFirstInstallImageProfile.Steam27110683;
         internal VerifiedHookTarget Target { get; }
         internal LocalRunCommand Command { get; }
         private LocalRunCommandTarget(VerifiedHookTarget target, LocalRunCommand command) => (Target, Command) = (target, command);
@@ -28,7 +28,7 @@ internal sealed partial class ExactHookBroker
             var (type, member, rva) = command switch
             {
                 LocalRunCommand.ControllerRetry => ("NormalModeInLevelController", "Retry", 0x3C1310),
-                LocalRunCommand.ResultRetry => ("LevelOverControl", "Retry", 0x3CFF20),
+                LocalRunCommand.ResultRetry => ("LevelOverControl", "Retry", 0x3CFFB0),
                 LocalRunCommand.ResultBack => ("LevelOverControl", "Back", 0x3CE020),
                 LocalRunCommand.ControllerLevelOver => ("NormalModeInLevelController", "LevelOver", 0x3C0C00),
                 _ => throw new UnsupportedSignatureException("Unknown LOCAL run command.")

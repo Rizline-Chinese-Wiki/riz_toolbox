@@ -6,7 +6,7 @@ namespace RizToolbox.Examples;
 public sealed class StatusPanelPlugin : IRizPlugin
 {
     private IPluginScope? _moduleProof;
-    public PluginManifest Manifest => ExampleManifest.Create("example.panel", CapabilityIds.Ui);
+    public PluginManifest Manifest => new("example.panel", new(0, 4, 0), new(1, 8, 0), new(2, 0, 0), RequiredCapabilities: new[] { CapabilityIds.Ui });
 
     public void Enable(IPluginContext context)
     {

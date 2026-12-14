@@ -20,7 +20,7 @@ internal sealed partial class ExactHookBroker
     /// metadata. No arbitrary native address or SDK mutation capability is exposed.</summary>
     internal sealed class LocalProgressIsolationTargets
     {
-        private const string SupportedImage = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+        private const string SupportedImage = NativeFirstInstallImageProfile.Steam27110683;
         internal VerifiedHookTarget Progress { get; }
         internal VerifiedHookTarget Mode { get; }
         internal VerifiedHookTarget Instantaneous { get; }
@@ -35,7 +35,7 @@ internal sealed partial class ExactHookBroker
             ArgumentNullException.ThrowIfNull(api);
             if (module == IntPtr.Zero) throw new UnsupportedSignatureException("Verified GameAssembly module is required.");
             var progress = api.ResolveExactHook("local.progress.update", module,
-                api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl"), "Update", Array.Empty<string>(), 0x400FE0, ExactHookAbi.InstanceVoid);
+                api.Class("Assembly-CSharp.dll", "InLevel", "ProgressControl"), "Update", Array.Empty<string>(), 0x401110, ExactHookAbi.InstanceVoid);
             var timeline = api.ResolveLocalTimelineClass();
             return new(progress,
                 api.ResolveLocalTimelineHook(module, timeline, ExactHookAbi.StaticTimelineModeVoid),

@@ -76,7 +76,12 @@ internal static partial class LocalCatalogRegression
         var second = Need(selector.Select(new(c.PluginId, "second"), "easy")); Equal(2L, second.Snapshot.Generation);
         Check(!first.IsCurrent && second.IsCurrent); first.Dispose(); Check(second.IsCurrent);
         Equal("second", Need(selector.ReadCurrent())!.Song.Song.Id);
-        Equal(ErrorCode.OperationUnsupported, second.RequestPlay().Error!.Code);
+        var support = selector.CheckPlaySupport();
+        Equal(ErrorCode.OperationUnsupported, support.Error!.Code);
+        Equal(ErrorCode.WrongThread, Task.Run(() => selector.CheckPlaySupport().Error!.Code).Result);
+        Equal(support.Error, second.RequestPlay().Error!);
+        Equal(support.Error, second.RequestPlayWithResult().Error!);
+        Check(second.IsCurrent && f.Catalog.PreparedRequestCount == 0);
     }
     private static void RevisionDuringOwnership()
     {
@@ -326,6 +331,7 @@ internal static partial class LocalCatalogRegression
         Equal(ErrorCode.OperationUnsupported, newSelection.RequestPlay().Error!.Code);
         Check(host.Disable("catalog.consumer").Success); Check(lifetime.IsCancellationRequested && !newSelection.IsCurrent);
         Equal(ErrorCode.ScopeExpired, newView.ReadCurrent().Error!.Code);
+        Equal(ErrorCode.ScopeExpired, newView.CheckPlaySupport().Error!.Code);
     }
     private static ModuleRegistration RegisterModule(LocalCatalogModule module, CapabilityRegistry capabilities)
     {

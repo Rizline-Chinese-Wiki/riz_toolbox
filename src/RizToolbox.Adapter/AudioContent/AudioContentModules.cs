@@ -34,15 +34,17 @@ internal sealed class AudioContentModules
     {
         var files=new ContentFileAccess(packageDirectoryByPluginId,dataDirectoryByPluginId);
         var shared=new Shared(main,log,files,audioBackend ?? (() => new NativeAudioBackend(api,main)),audit);
-        var content=new LocalContentModule(api,main,log,files);
+        var content=new LocalContentModule(api,main,log,files,profile);
         var protection = profile is not null && dobbyPath is not null && lifecycle is not null
             ? new LocalRunProtectionModule(api, main, log, profile, dobbyPath, hostUi,
                 lifecycle is GameEventState state && audit is not null ? launch => new(state, audit, launch) : null) : null;
-        var catalog = new LocalCatalogModule(api, main, log, () => content.Service, protection);
+        // Selection and listing work without the result window, judgement hooks or a native play backend.
+        var play = profile is not null && LocalContentBuild.HasPlayBackend(profile.GameAssemblySha256) ? protection : null;
+        var catalog = new LocalCatalogModule(api, main, log, () => content.Service, play);
         var modules=new List<IAdapterModule>{new AudioModule(api,main,log,shared,AudioContentCapabilityIds.Playback),
             new AudioModule(api,main,log,shared,AudioContentCapabilityIds.Replacement),new AudioModule(api,main,log,shared,AudioContentCapabilityIds.Mix),
             new AudioModule(api,main,log,shared,AudioContentCapabilityIds.Clock),content,catalog,
-            new LocalCatalogSelectionModule(api, main, log, catalog, requiresResultUi: protection is not null && hostUi is not null)};
+            new LocalCatalogSelectionModule(api, main, log, catalog, requiresResultUi: play is not null && hostUi is not null)};
         if(profile is not null&&dobbyPath is not null&&lifecycle is not null)
         {
             modules.Add(protection!);
@@ -174,9 +176,16 @@ internal sealed class AudioContentModules
     internal sealed class LocalContentModule:BuiltinModule
     {
         private readonly ContentFileAccess _files;private LocalContentService? _service;
-        internal LocalContentModule(NativeRuntime api,IMainThreadDispatcher main,ILogger log,ContentFileAccess files):base(api,main,log,
+        private readonly bool _canParseCharts;
+        internal LocalContentModule(NativeRuntime api,IMainThreadDispatcher main,ILogger log,ContentFileAccess files,
+            AdapterBuildProfile? profile = null):base(api,main,log,
             Definition("rizline.content.local",new[]{AudioContentCapabilityIds.LocalContent,AudioContentCapabilityIds.LocalContentBatch},Array.Empty<AdapterSymbolRequirement>(),
-            "Host-side atomic validation and retained CPU content. Charts require the independent experimental known-build WorkshopLevel.LoadChart boundary; audio/cover registration alone does not publish a playable song.",scenes:Array.Empty<string>()))=>_files=files;
+            "Host-side atomic validation and retained CPU content. LOCAL charts use the original JsonUtility on the verified game build. No Workshop replacement hook is required.",scenes:Array.Empty<string>()))
+        {
+            _files = files;
+            _canParseCharts = OperatingSystem.IsWindows() && IntPtr.Size == 8
+                && profile is { GameAssemblySha256: LocalContentBuild.Fingerprint, UnityVersion: "2022.3.62f2" };
+        }
         internal LocalContentService Service=>_service??throw new InvalidOperationException("The content registry module is not active.");
         public override ModuleProbe Probe()
         {
@@ -188,7 +197,13 @@ internal sealed class AudioContentModules
                 if(_service.RetainedCount!=0)return ModuleProbe.Waiting("Previous content consumers still retain resources; their quota reservations must end before this provider can recover.");
                 _service=null;
             }
-            _service??=new(Main,_files);return ModuleProbe.Available;
+            if (_service is null)
+            {
+                _service = new(Main, _files);
+                // No metadata lookups for a cover, music or catalog-only consumer.
+                if (_canParseCharts) _service.SetChartParser(new NativeChartParser(Api));
+            }
+            return ModuleProbe.Available;
         }
         public override void Register(ModuleRegistration registration)
         {

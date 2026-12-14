@@ -13,8 +13,7 @@ public sealed class Plugin : IRizPlugin
         MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[]
         {
             AudioContentCapabilityIds.LocalContentBatch,
-            AudioContentCapabilityIds.LocalCatalog,
-            AudioContentCapabilityIds.WorkshopChartReplacement
+            AudioContentCapabilityIds.LocalCatalog
         });
 
     public void Enable(IPluginContext context)

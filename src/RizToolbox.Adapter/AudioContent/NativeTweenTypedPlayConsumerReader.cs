@@ -27,8 +27,8 @@ internal static class NativeTweenTypedPlayConsumerReader
         var root = Root(target.Invokable);
         if (root.Target != frame.Invokable || ObjectClass(root.Target) != invokable) return null;
         var invoke = Native(() => api.InspectDeclaredMethod(invokable, "Invoke", Array.Empty<string>(), "System.Void", module));
-        if (invoke.Entry?.Rva != 0x154e5b0 || invoke.MethodInfo.ToInt64() != target.Method
-            || target.Target != module.ToInt64() + 0x154e5b0 || frame.ActualTarget.ToInt64() != target.Target) return null;
+        if (invoke.Entry?.Rva != NativeFirstInstall.ObservedImage.DirectListenerRva || invoke.MethodInfo.ToInt64() != target.Method
+            || target.Target != module.ToInt64() + NativeFirstInstall.ObservedImage.DirectListenerRva || frame.ActualTarget.ToInt64() != target.Target) return null;
         var field = Native(() => api.InspectExactDeclaredReadField(invokable, "Delegate", "UnityEngine.Events.UnityAction", false, 0x10));
         if (field.FieldClass != actionClass) return null;
         // Reference publishes and independently roots before any target metadata read.

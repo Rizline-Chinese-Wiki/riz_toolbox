@@ -35,9 +35,9 @@ internal sealed partial class NativeLocalTweenBackend : INativeTweenTargetDeathB
                 pointer => result = Hold(pointer, IntPtr.Zero, nullable, published: true)); RequireKnown();
             return result;
         }
-        var go = Call(componentRoot, component, "get_gameObject", "UnityEngine.GameObject", 0x1536400);
-        var tr = Call(Root(go), gameObject, "get_transform", "UnityEngine.Transform", 0x1539010);
-        var parent = Call(Root(tr), transform, "get_parent", "UnityEngine.Transform", 0x1560470, true);
+        var go = Call(componentRoot, component, "get_gameObject", "UnityEngine.GameObject", 0x1536530);
+        var tr = Call(Root(go), gameObject, "get_transform", "UnityEngine.Transform", 0x1539140);
+        var parent = Call(Root(tr), transform, "get_parent", "UnityEngine.Transform", 0x15605a0, true);
         return (go, tr, parent);
     }
 

@@ -19,7 +19,7 @@ internal sealed partial class NativeRuntime
     internal VerifiedHookTarget ResolveObservedInstanceSingle1(IntPtr module, IntPtr actualEventClass, int rva)
     {
         VerifyAccess();
-        if (module == IntPtr.Zero || actualEventClass == IntPtr.Zero || rva != 0xbc0ff0)
+        if (module == IntPtr.Zero || actualEventClass == IntPtr.Zero || rva != NativeFirstInstall.ObservedImage.SingleInvokeRva)
             throw new UnsupportedSignatureException("Single-event observation requires the fixed UnityEvent<float>.Invoke RVA.");
         var eventBase = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityEventBase");
         var single = Class("mscorlib.dll", "System", "Single");

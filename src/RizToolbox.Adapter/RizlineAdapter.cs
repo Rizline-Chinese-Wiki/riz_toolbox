@@ -206,7 +206,9 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         capabilities.DeclareMetadata(AudioContentCapabilityIds.LocalCatalogSelection, new(1, 1), CapabilityStability.Experimental, new[] {
             new CapabilityOperationInfo("select-request-play", OperationThread.MainThread, ObservationMode.NotApplicable,
                 CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
-                "Per-scope exact revisions dispatch through the formal LOCAL host composition with production startup admission."),
+                LocalContentBuild.HasPlayBackend(Build.Fingerprint)
+                    ? "CheckPlaySupport identifies the configured LOCAL backend. RequestPlay independently checks current admission."
+                    : "Browse and select only. Native LOCAL playback requires the verified startup profile and --riztoolbox-local-play."),
             new CapabilityOperationInfo("request-play-with-result", OperationThread.MainThread, ObservationMode.NotApplicable,
                 CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
                 "Uses the same admitted LOCAL launch and returns a scoped observation of that one request. Releasing the observation does not cancel gameplay."),
@@ -293,7 +295,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
 
     public IReadOnlyList<AdapterModuleStatus> GetModules() => _modules.GetModules();
     public void SetCapabilityDemand(IReadOnlyCollection<string>? capabilityIds) => _modules.SetCapabilityDemand(
-        ExpandDemand(capabilityIds, Build.Fingerprint == WorkshopChartModule.Fingerprint));
+        ExpandDemand(capabilityIds, LocalContentBuild.CanProbeProtection(Build.Fingerprint)));
 
     public void Tick(long hostTickSequence)
     {

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -98,7 +97,7 @@ internal sealed class NativeInactiveControllerFactory
                 throw new UnsupportedSignatureException("A scene controller instance cannot be cloned as the owned prefab source.");
             var instantiate = _api.InspectDeclaredStaticMethod(unityObject, "Instantiate",
                 new[] { "UnityEngine.Object", "UnityEngine.Transform", "System.Boolean" }, "UnityEngine.Object", _module);
-            if (instantiate.Entry is not { Rva: 0x153FAA0 })
+            if (instantiate.Entry is not { Rva: 0x153FBD0 })
                 throw new UnsupportedSignatureException("Parented non-generic Instantiate has no pinned executable entry at RVA 153FAA0.");
 
             // Keep the constructor name in this graph, rather than an inline owned Arg:
@@ -154,12 +153,10 @@ internal sealed class NativeInactiveControllerFactory
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Inactive controller construction requires the pinned Windows x64 Unity build.");
         if (_buildVerified) return;
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var stream = File.OpenRead(file); using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Inactive controller image fingerprint differs from the supported profile.");
         _buildVerified = true;
     }

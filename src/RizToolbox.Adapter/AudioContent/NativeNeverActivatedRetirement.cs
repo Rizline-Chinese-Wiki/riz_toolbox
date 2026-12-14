@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -402,7 +401,7 @@ internal sealed class NativeNeverActivatedRetirementBackend : INativeNeverActiva
         _unityObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
         _time = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time");
         var frame = _api.InspectDeclaredStaticMethod(_time, "get_frameCount", Array.Empty<string>(), "System.Int32", _module);
-        if (frame.Entry is not { Rva: 0x155EFD0 } || (frame.Flags & 0x10u) == 0 || (frame.Flags & 0x400u) != 0
+        if (frame.Entry is not { Rva: 0x155F100 } || (frame.Flags & 0x10u) == 0 || (frame.Flags & 0x400u) != 0
             || frame.GenericMethod || frame.InflatedMethod)
             throw new UnsupportedSignatureException("Unity frame getter must be the exact non-generic static Int32 entry at RVA 155EFD0.");
         _frameMethod = frame.MethodInfo;
@@ -491,11 +490,9 @@ internal sealed class NativeNeverActivatedRetirementBackend : INativeNeverActiva
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Never-active retirement requires the pinned Windows x64 Unity build.");
-        var path = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var file = File.OpenRead(path); using var hash = SHA256.Create();
-        if (Convert.ToHexString(hash.ComputeHash(file)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Never-active retirement image differs from the pinned native build.");
     }
 }

@@ -8,7 +8,7 @@ internal sealed class NativeFirstInstallImageProfile
     internal const string Steam25977441 = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     internal const string Steam27110683 = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba";
     internal static readonly NativeFirstInstallImageProfile Original = new(Steam25977441, 0);
-    private static readonly NativeFirstInstallImageProfile Updated = new(Steam27110683, 0x130);
+    internal static readonly NativeFirstInstallImageProfile Updated = new(Steam27110683, 0x130);
 
     private NativeFirstInstallImageProfile(string imageSha256, int displacement)
         => (ImageSha256, Displacement) = (imageSha256, displacement);
@@ -22,6 +22,7 @@ internal sealed class NativeFirstInstallImageProfile
     internal int UnityEndRva => 0x156454e + Displacement;
     internal int UnityMidReturnRva => 0x1564420 + Displacement;
     internal int DirectListenerRva => 0x154e5b0 + Displacement;
+    internal int SingleInvokeRva => 0xbc0ff0 + Displacement;
     internal int SingleMidReturnRva => 0xbc108c + Displacement;
     internal int SingleLoopRva => 0xbc1090 + Displacement;
     internal uint OperationRva(uint index, uint originalRva)

@@ -54,7 +54,7 @@ internal sealed partial class NativeLocalCutoutEventSource
     {
         ArgumentNullException.ThrowIfNull(main); main.VerifyAccess(); ArgumentNullException.ThrowIfNull(launch);
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || module == IntPtr.Zero
-            || profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || profile.UnityVersion != "2022.3.62f2")
+            || profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Cutout source requires the pinned Windows x64 Unity profile before root observation.");
         ArgumentNullException.ThrowIfNull(actualController); launch.VerifyPendingOwnership(launch.Registry);
         var state = launch.Read();

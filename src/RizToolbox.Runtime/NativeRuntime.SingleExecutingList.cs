@@ -231,7 +231,7 @@ internal sealed partial class NativeRuntime
         if (frame.Site == 1)
         {
             var declaration = InspectDeclaredMethod(plain, "Invoke", Array.Empty<string>(), "System.Void", module);
-            if (cls != plain || declaration.Entry?.Rva != 0x154e5b0 || frame.ActualTarget != IntPtr.Add(module, 0x154e5b0) || frame.ArgRdx != IntPtr.Zero
+            if (cls != plain || declaration.Entry?.Rva != NativeFirstInstall.ObservedImage.DirectListenerRva || frame.ActualTarget != IntPtr.Add(module, NativeFirstInstall.ObservedImage.DirectListenerRva) || frame.ArgRdx != IntPtr.Zero
                 || (declaration.Flags & (0x10u | 0x40u | 0x400u | 0x2000u)) != 0
                 || declaration.GenericMethod || declaration.InflatedMethod
                 || declaration.DeclaringClass.Class != plain)

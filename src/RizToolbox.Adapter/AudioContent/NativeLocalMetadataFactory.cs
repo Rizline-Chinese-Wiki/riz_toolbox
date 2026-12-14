@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -20,7 +19,6 @@ internal sealed record LocalNativeMetadataObservation(string From, string MusicN
 /// </summary>
 internal sealed class NativeLocalMetadataFactory
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private const string ColorMapType = "System.Collections.Generic.Dictionary<System.String,UnityEngine.Color>";
     private const string DifferenceListType = "System.Collections.Generic.List<LevelDifference>";
     private const string StringListType = "System.Collections.Generic.List<System.String>";
@@ -202,12 +200,10 @@ internal sealed class NativeLocalMetadataFactory
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("LOCAL metadata requires the pinned Windows x64 Unity 2022.3.62f2 build.");
         if (_buildVerified) return;
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var stream = File.OpenRead(file); using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("LOCAL metadata game image fingerprint differs from the pinned profile.");
         _buildVerified = true;
     }

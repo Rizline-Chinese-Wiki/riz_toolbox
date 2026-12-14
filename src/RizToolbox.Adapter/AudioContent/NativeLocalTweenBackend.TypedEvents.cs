@@ -68,7 +68,7 @@ internal sealed partial class NativeLocalTweenBackend : INativeTweenTypedEventSo
                 || actualClass != cls)
                 throw new UnsupportedSignatureException("Tween onTween membership is not the one exact closed Single event class.");
         }
-        var target = Native(() => _api.ResolveObservedInstanceSingle1(_module, actualClass, 0xbc0ff0));
+        var target = Native(() => _api.ResolveObservedInstanceSingle1(_module, actualClass, NativeFirstInstallImageProfile.Updated.SingleInvokeRva));
         ExactHookBroker.Binding Binding(Func<NativeOperationFrame, IDisposable?> actualCapture,
             Action<IDisposable, NativeOperationFrame, NativeOperationExitFlags> actualComplete,
             Action<NativeOperationFrame, string> actualFault)

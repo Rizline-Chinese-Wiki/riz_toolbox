@@ -320,5 +320,5 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
     }
     private static IntPtr Pointer(ulong value) => new(unchecked((long)value));
     private static bool IsZero(ReadOnlySpan<byte> values) { foreach (var value in values) if (value != 0) return false; return true; }
-    private static void Require(bool value, string reason) { if (!value) throw new UnsupportedSignatureException(reason); }
+    private static void Require([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool value, string reason) { if (!value) throw new UnsupportedSignatureException(reason); }
 }

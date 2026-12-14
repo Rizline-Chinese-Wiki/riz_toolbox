@@ -101,6 +101,6 @@ $game = 'D:/SteamLibrary/steamapps/common/Rizline'
 
 - 第一条命令如果返回 `waiting`，说明宿主已经记住了启用请求、正在等依赖能力就绪，接着把第二条也跑完即可。
 - 查看 `<游戏目录>/BepInEx/RizToolbox/status.json`，等两个插件在 `plugins` 列表里都变成 `State: 2`（已启用）。
-- 进入游戏选曲页（默认 Standard 模式），在 **LOCAL catalog** 窗口点 **Tide Signal** → **Request play** 即可开始游玩。
+- 在 **LOCAL catalog** 窗口选择 **Tide Signal** 和 **Easy**。当前普通包仅能浏览和选谱，显示 **Browse only**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否支持开局。曲包无需声明工坊替换权限。
 
 替换成自己的谱面/音频/封面的具体格式要求，以及没看到曲目时的排查步骤，见生成项目里的 `README.md`。

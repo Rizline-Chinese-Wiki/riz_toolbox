@@ -112,8 +112,31 @@ internal interface IParsedLocalChart:IDisposable { ValidatedChartJson Source{get
 internal interface ILocalChartParser { IParsedLocalChart Parse(byte[] bytes,CancellationToken token); }
 internal sealed class NativeChartParser:ILocalChartParser
 {
-    private readonly NativeRuntime _api;private readonly IntPtr _chart,_json;
-    internal NativeChartParser(NativeRuntime api){_api=api;_chart=api.Class("Assembly-CSharp.dll","InLevel","Chart");_json=api.Class("UnityEngine.JSONSerializeModule.dll","UnityEngine","JsonUtility");}
+    private readonly NativeRuntime _api;
+    private IntPtr _chart, _fromJson;
+    internal NativeChartParser(NativeRuntime api) => _api = api;
+
+    private void ResolveOriginalParser()
+    {
+        if (_fromJson != IntPtr.Zero) return;
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("LOCAL chart parsing requires the verified Steam 27110683 image.");
+        var chart = _api.Class("Assembly-CSharp.dll", "InLevel", "Chart");
+        _api.RequireInstanceFieldLayout(chart, "fileVersion", "System.Int32", 0x10);
+        _api.RequireInstanceFieldLayout(chart, "bPM", "System.Single", 0x30);
+        _api.RequireInstanceFieldLayout(chart, "lines", "System.Collections.Generic.List<InLevel.Line>", 0x40);
+        var json = _api.Class("UnityEngine.JSONSerializeModule.dll", "UnityEngine", "JsonUtility");
+        var method = _api.InspectDeclaredStaticMethod(json, "FromJson", new[] { "System.String", "System.Type" },
+            "System.Object", GetModuleHandle("GameAssembly.dll"));
+        if (method.Entry?.Rva != 0x1580460 || method.GenericMethod || method.InflatedMethod)
+            throw new UnsupportedSignatureException("JsonUtility.FromJson does not match the verified chart parser.");
+        _chart = chart;
+        _fromJson = method.MethodInfo;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr GetModuleHandle(string name);
+
     public IParsedLocalChart Parse(byte[] bytes,CancellationToken token)
     {
         var source=ChartJsonValidator.Validate(bytes,token);token.ThrowIfCancellationRequested();var chart=Instantiate(source);
@@ -121,8 +144,8 @@ internal sealed class NativeChartParser:ILocalChartParser
     }
     internal ParsedNativeChart Instantiate(ValidatedChartJson source)
     {
-        var method=_api.Method(_json,"FromJson",2,true,new[]{"System.String","System.Type"});
-        var pointer=_api.Invoke(method,IntPtr.Zero,_api.Str(source.Json),A.Ref(_api.Type(_chart)));var root=_api.Root(pointer);
+        ResolveOriginalParser();
+        var pointer=_api.Invoke(_fromJson,IntPtr.Zero,_api.Str(source.Json),A.Ref(_api.Type(_chart)));var root=_api.Root(pointer);
         try
         {
             if(!_api.ExactHookReceiverMatches(root.Target,_chart)||_api.Read<int>(root.Target,"fileVersion")!=0||Math.Abs(_api.Read<float>(root.Target,"bPM")-source.Bpm)>.0001f)

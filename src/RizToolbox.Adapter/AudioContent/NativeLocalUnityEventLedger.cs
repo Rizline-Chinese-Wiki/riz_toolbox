@@ -325,11 +325,11 @@ internal sealed partial class NativeLocalUnityEventLedger
         try
         {
             if (_busy || !frame.IsValid || frame.Event.ToInt64() != context._receiver || frame.Executing == IntPtr.Zero
-                || frame.ReturnPc != (identity.ConfiguredMidReturnPc != IntPtr.Zero ? identity.ConfiguredMidReturnPc : new IntPtr(checked(_module + 0x1564420)))
+                || frame.ReturnPc != (identity.ConfiguredMidReturnPc != IntPtr.Zero ? identity.ConfiguredMidReturnPc : new IntPtr(checked(_module + NativeFirstInstall.ObservedImage.UnityMidReturnRva)))
                 || !context._native || !context._active || context._after
                 || !ReferenceEquals(_current, context) || PhysicalTop != context._receiver || context._record is not { } row
                 || row.Generation != context._generation || row.Inline is not null
-                || identity.Entry.Address.ToInt64() != checked(_module + 0x15642E0) || identity.Entry.Abi != ExactHookAbi.NativeVoid0
+                || identity.Entry.Address.ToInt64() != checked(_module + NativeFirstInstall.ObservedImage.UnityRva) || identity.Entry.Abi != ExactHookAbi.NativeVoid0
                 || identity.Token == 0 || !identity.IsCurrentFor(context) || identity.ThreadId != Environment.CurrentManagedThreadId
                 || identity.Frame.Self.ToInt64() != context._receiver || identity.Frame.Caller.ToInt64() != context._nativeCaller
                 || identity.Frame.Method.ToInt64() != context._nativeMethod)

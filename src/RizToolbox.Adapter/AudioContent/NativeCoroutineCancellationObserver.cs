@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -62,15 +61,13 @@ internal sealed partial class NativeCoroutineCancellationObserver
         try
         {
             if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || module == IntPtr.Zero
-                || profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || profile.UnityVersion != "2022.3.62f2")
+                || profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || profile.UnityVersion != "2022.3.62f2")
                 throw new UnsupportedSignatureException("Coroutine stop observation requires the pinned Windows x64 Unity build.");
-            using (var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll")))
-            using (var sha = SHA256.Create())
-                if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                    throw new UnsupportedSignatureException("Coroutine stop image differs from the pinned build.");
+            if (!LocalContentBuild.MatchesImage())
+                throw new UnsupportedSignatureException("Coroutine stop image differs from the pinned build.");
             foreach (var row in CoroutineStopProfile.All)
             {
-                owner.RequireKnown(); owner._targets[(int)row.Operation] = api.ResolveCoroutineStopHook(module, row.Operation); owner.RequireKnown();
+                owner.RequireKnown(); owner._targets[(int)row.Operation] = api.ResolveCoroutineStopHook(module, row.Operation, image: NativeFirstInstallImageProfile.Updated); owner.RequireKnown();
             }
             foreach (var row in CoroutineStopProfile.All)
             {

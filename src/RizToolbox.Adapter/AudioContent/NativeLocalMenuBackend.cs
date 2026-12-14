@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -35,12 +34,10 @@ internal sealed class NativeLocalMenuBackend : INativeLocalMenuBackend
     {
         _main.VerifyAccess(); if (_captured || _roots.Any(item => item is not null)) throw new InvalidOperationException("Menu backend capture is once-only.");
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Menu handoff requires the pinned Windows x64 Unity build.");
-        using (var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll")))
-        using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                throw new UnsupportedSignatureException("Menu image differs from its pinned profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Menu image differs from its pinned profile.");
         try
         {
             _manager = _api.Class("Assembly-CSharp.dll", "", "GameManager");
@@ -50,15 +47,15 @@ internal sealed class NativeLocalMenuBackend : INativeLocalMenuBackend
             _camera = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Camera");
             _go = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
             var component = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Component");
-            _alive = Method(_api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object"), "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x15409B0);
-            _getGo = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536400);
-            _active = Method(_go, "get_activeSelf", Array.Empty<string>(), "System.Boolean", false, 0x1538EF0);
+            _alive = Method(_api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object"), "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x1540AE0);
+            _getGo = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536530);
+            _active = Method(_go, "get_activeSelf", Array.Empty<string>(), "System.Boolean", false, 0x1539020);
             _api.RequireInstanceFieldLayout(_manager, "mainCamera", "UnityEngine.Camera", 0x40);
             _api.RequireInstanceFieldLayout(_manager, "mainParticle", "BackgroundParticleControl", 0x48);
             _api.RequireInstanceFieldLayout(_multi, "count", "System.Int32", 0x10);
             _api.RequireStaticFieldLayout(_touch, "normalLock", "MultiLock", 0);
             _api.RequireStaticFieldLayout(_bottom, "<BackLock>k__BackingField", "MultiLock", 0x20);
-            _targets[0] = _api.ResolveExactHook("local.menu.SetActive", _module, _go, "SetActive", new[] { "System.Boolean" }, 0x1538AB0, ExactHookAbi.InstanceBooleanVoid);
+            _targets[0] = _api.ResolveExactHook("local.menu.SetActive", _module, _go, "SetActive", new[] { "System.Boolean" }, 0x1538BE0, ExactHookAbi.InstanceBooleanVoid);
             _targets[1] = _api.ResolveExactHook("local.menu.Lock", _module, _multi, "Lock", Array.Empty<string>(), 0x38B2D0, ExactHookAbi.InstanceVoid);
             _targets[2] = _api.ResolveExactHook("local.menu.Unlock", _module, _multi, "Unlock", Array.Empty<string>(), 0x38B350, ExactHookAbi.InstanceVoid);
             _targets[3] = _api.ResolveExactHook("local.menu.UnlockAll", _module, _multi, "UnlockAll", Array.Empty<string>(), 0x38B310, ExactHookAbi.InstanceVoid);

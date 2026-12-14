@@ -49,7 +49,7 @@ internal sealed partial class ExactHookBroker
         private static readonly Site UpdatedStart = Start with { Rva = UpdatedLevelStartBodyRva };
         private static readonly Site Getter = new(0x3bedf0, "GetInsideLevelParams", 1, ExactHookAbi.LocalInitializationReference1,
             new byte[] { 0x40, 0x53, 0x57, 0x48, 0x83, 0xec, 0x78 },
-            "999644175601ad558a75caf9ef921cde73032f75a8d06eb1ea4f966699589c75");
+            "843bee0e39ef20482eb03d647d1f22206d2672b944245199b5181d9a78b7b90c");
         private sealed record Site(int Rva, string Name, byte Parameters, ExactHookAbi Abi, byte[] Prefix, string PreimageSha256);
 
         private readonly Entry _entry;

@@ -170,7 +170,7 @@ internal static class NativeLocalResultCaptureRegression
         using var main = new MainThreadDispatcher(); using var native = new FakeNative();
         using var borrowed = native.Api.Root(native.Instance); native.FieldType = native.Object;
         native.FieldBytes = BitConverter.GetBytes(native.OtherObject.ToInt64()); native.FailFreeHandle = 2;
-        var profile = new AdapterBuildProfile("fixture", WorkshopChartModule.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
+        var profile = new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
         var backend = new NativeLocalResultCaptureBackend(native.Api, main, profile, new IntPtr(1), borrowed);
         typeof(NativeLocalResultCaptureBackend).GetField("_verified", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(backend, true);
         typeof(NativeLocalResultCaptureBackend).GetField("_normal", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(backend, native.Api.ObjectClass(native.Instance));

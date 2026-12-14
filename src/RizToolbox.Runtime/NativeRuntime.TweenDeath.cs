@@ -1,3 +1,4 @@
+using RizToolbox.Runtime.Hooks;
 namespace RizToolbox.Runtime;
 
 /// <summary>A stable observation of a strongly held TweenInfo wrapper. Native
@@ -23,7 +24,7 @@ internal sealed partial class NativeRuntime
         var time = Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time");
         var alive = InspectDeclaredStaticMethod(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", module);
         var frame = InspectDeclaredStaticMethod(time, "get_frameCount", Array.Empty<string>(), "System.Int32", module);
-        RequireTweenDeathMethod(alive, 0x15409B0, "op_Implicit"); RequireTweenDeathMethod(frame, 0x155EFD0, "get_frameCount");
+        RequireTweenDeathMethod(alive, 0x15409B0 + NativeFirstInstall.ObservedImage.Displacement, "op_Implicit"); RequireTweenDeathMethod(frame, 0x155EFD0 + NativeFirstInstall.ObservedImage.Displacement, "get_frameCount");
         var beforeFrame = InvokeValueWithPublication<int>(frame.MethodInfo, IntPtr.Zero);
         var before = ObserveUnityCoroutineOwner(root, receiver.ToInt64());
         var beforeAlive = InvokeValueWithPublication<bool>(alive.MethodInfo, IntPtr.Zero, Arg.Ref(receiver));

@@ -30,7 +30,7 @@ wiki.song/
 
 ---
 
-## 2. 在游戏里选曲开打
+## 2. 在游戏里浏览本地谱
 
 作者包里自带了可选的选曲窗口插件 `tools.local-catalog`（默认 Standard 模式就能用）：
 
@@ -43,10 +43,11 @@ $game = 'D:/SteamLibrary/steamapps/common/Rizline'
 ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
 ```
 
-3. 如果第一次返回 `waiting`，说明宿主正在等能力就绪，两条命令都执行完即可。等 `status.json` 里两个插件的状态都变成 `State: 2`（已启用）：
-   - 进入选曲页，在 **LOCAL catalog** 窗口选 **Tide Signal** → 点 **Request play** 就能开打（也可以先在主菜单选好曲，再到选曲页点播放）。
-   - 打完返回选曲页或主菜单后，窗口底部会显示这次游玩的结算（曲名、难度、分数、完成度、四项判定和结束状态）。
-   - **没看到曲目？** 先看 `<游戏目录>/BepInEx/RizToolbox/status.json` 里的插件状态和能力是否就绪，再看 `toolbox.log` 里的资源校验报错。
+3. 如果第一次返回 `waiting`，可在 `status.json` 里确认两个插件都已启用。进入 **LOCAL catalog** 窗口，选择 **Tide Signal** 和 **Easy**。若找不到曲目，请检查 `toolbox.log` 中的资源校验错误。
+
+在 Steam 27110683 中，注册和浏览由本地内容服务负责，谱面使用游戏原有的 `JsonUtility.FromJson` 解析。普通曲包只需 `riz.content.local.batch` 和 `riz.content.local.catalog`，不需要创意工坊替换权限。
+
+当前普通包会显示 **Browse only**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主能否发起本地游玩。普通包没有引擎启动验证，调用 `RequestPlay()` 会返回 `OperationUnsupported`。仅添加启动参数无法解锁该功能。
 
 ---
 

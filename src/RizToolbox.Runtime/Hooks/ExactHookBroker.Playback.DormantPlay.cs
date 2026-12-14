@@ -17,8 +17,9 @@ internal sealed partial class ExactHookBroker
 
     internal static bool TryVerifyDormantProgressPlayBody(IntPtr module, IntPtr address, int length, string sha256)
     {
-        if (module == IntPtr.Zero || address != IntPtr.Add(module, 0x400700) || length != 272
-            || !string.Equals(sha256, "b3514fac283f1f83e31092b96e98c904fc1fe2821bbe37de731fbf530b65b3b3", StringComparison.OrdinalIgnoreCase))
+        var play = PlaybackStockBodies.Steam27110683.Single(body => body.Role == NativePlaybackSourceRole.ProgressPlay);
+        if (module == IntPtr.Zero || address != IntPtr.Add(module, play.Rva) || length != play.Length
+            || !string.Equals(sha256, play.Sha256, StringComparison.OrdinalIgnoreCase))
             return false;
         lock (Gate)
         {

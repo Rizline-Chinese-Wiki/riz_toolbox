@@ -1,0 +1,172 @@
+#requires -Version 7.2
+[CmdletBinding()]
+param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
+      [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong)
+if ($RunSong) { $ProbeProtection=$true }
+
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
+$game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
+if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
+    throw 'Use an idle, isolated test copy outside Steam.'
+}
+$data=Join-Path $game 'BepInEx/RizToolbox'
+$activation=Join-Path $data 'activation.json'
+$kit=(Resolve-Path -LiteralPath $KitDirectory).Path
+$make=Join-Path $kit 'New-RizMod.ps1'
+$sender=Join-Path $kit 'Send-HostCommand.ps1'
+$id='fixture.local-catalog'
+$target=Join-Path $data "mods/$id"
+if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $Out)) { throw 'Use a fresh output and an unoccupied test ID.' }
+$config=Get-Content -LiteralPath "$data/runtime.json" -Raw | ConvertFrom-Json
+if ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Use Developer mode without proof plugins.'}
+foreach ($p in @("$game/Rizline.exe",$activation,"$data/mods")) {
+    while ($p) {
+        if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked path refused: $p" }
+        $p=Split-Path -Parent $p
+    }
+}
+$Out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+if ([IO.Path]::GetPathRoot($Out) -ine [IO.Path]::GetPathRoot($game)) {throw 'Keep results on the same drive as the isolated game.'}
+$null=New-Item -ItemType Directory -Path $Out
+$project=Join-Path $Out 'CatalogCheck'
+$original=[IO.File]::ReadAllBytes($activation)
+[IO.File]::WriteAllBytes("$Out/activation.before.json",$original)
+$settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
+if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'Unexpected activation history for this test ID.'}
+foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
+$settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
+$child=$null
+$deployed=$false
+$tag=[guid]::NewGuid().ToString('N')
+function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
+    # Status is replaced atomically. Retry only a missing read, never a command.
+    $snapshot=$null
+    for ($attempt=0; $attempt -lt 20 -and !$snapshot; $attempt++) {
+        $snapshot=Read-Status "$data/status.json"
+        if (!$snapshot) { Start-Sleep -Milliseconds 100 }
+    }
+    if (!$snapshot) { throw "Status unavailable before $Action." }
+    if ($child.HasExited -or $snapshot.stopped -or $snapshot.processResources.processId -ne $child.Id -or
+        $snapshot.diagnostics.SessionId -cne $session) {
+        throw "Session changed before $Action. Expected $($child.Id) / $session, observed $($snapshot.processResources.processId) / $($snapshot.diagnostics.SessionId). Exited $($child.HasExited)."
+    }
+    $r=& $sender -GameDirectory $game -Action $Action -PluginId $id -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
+    $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
+    if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Receipt.errorMessage)" }
+}
+try {
+    # Use the published SDK and author template. Add a consumer to the generated
+    # project only. The normal provider needs neither selection nor replacement.
+    $null=& $make -Project $project -Id $id -Template riz-song
+    $manifest=Read-Status "$project/plugin.json"
+    if (($manifest.requiredCapabilities -join ',') -cne 'riz.content.local.batch,riz.content.local.catalog') {
+        throw 'Unexpected template requirements.'
+    }
+    $manifest.requiredCapabilities += 'riz.content.local.selection'
+    $extra='AudioContentCapabilityIds.LocalCatalogSelection'
+    if ($RunSong) {
+        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores')
+        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores'
+        Copy-Item -LiteralPath "$PSScriptRoot/local-song-probe/LocalSongProbe.cs" -Destination $project
+    }
+    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
+    $source=Get-Content -LiteralPath "$project/Plugin.cs" -Raw
+    $check=@'
+        var service = context.GetService<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection).Service
+            ?? throw new InvalidOperationException("No selection service");
+        var snapshot = catalog.Service.Read().Value!.Songs.Single(x => x.Song == song.Value.Snapshot.Song);
+        using var selection = service.SelectRevision(snapshot, ChartId).Value!;
+        if (!selection.IsCurrent || service.ReadCurrent().Value?.Song.Revision != snapshot.Revision)
+            throw new InvalidOperationException("Wrong LOCAL selection revision");
+        // DENIAL
+        context.Log.Log(LogLevel.Info, "TAG selected");
+'@
+    if ($RunSong) {
+        $check=$check.Replace('using var selection = service.SelectRevision(snapshot, ChartId).Value!;', 'var selection = context.Own(service.SelectRevision(snapshot, ChartId).Value!);')
+        $check=$check.Replace('// DENIAL', 'new RizToolbox.Diagnostics.LocalSongProbe(context, selection, "TAG");')
+    } else {
+        $check=$check.Replace('// DENIAL', 'if (service.CheckPlaySupport().Error?.Code != ErrorCode.OperationUnsupported || selection.RequestPlay().Error?.Code != ErrorCode.OperationUnsupported) throw new InvalidOperationException("Expected no native play backend");')
+    }
+    $source=$source.Replace("`r`n","`n")
+    $source=$source.Replace('AudioContentCapabilityIds.LocalCatalog' + [char]10, 'AudioContentCapabilityIds.LocalCatalog, ' + $extra + [char]10)
+    $source=$source.Replace('        context.Log.Log(', $check.Replace('TAG',$tag) + [char]10 + '        context.Log.Log(')
+    $source | Set-Content -LiteralPath "$project/Plugin.cs"
+    $installed=& $make -Project $project -GameDirectory $game
+    $deployed=$true
+    if ($installed.PluginId -cne $id) {throw 'Unexpected deployment path.'}
+    if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) {throw 'Another session started.'}
+    $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $activation -Encoding utf8
+    $env:SteamAppId='2272590'
+    $env:SteamGameId='2272590'
+    $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
+    if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
+    if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag" }
+    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
+    $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
+    Wait-Observation 120 {
+        $s=Read-Status "$data/status.json"
+        $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
+            ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
+            (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag selected" -Quiet)
+    } 'registered and selected LOCAL fixture'
+    $s=Read-Status "$data/status.json"
+    $session=$s.diagnostics.SessionId
+    if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
+    if ($RunSong) {
+        Wait-Observation 130 {
+            (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag finished " -Quiet) -or
+            (Get-Content -LiteralPath "$data/toolbox.log" -Tail 30 | Select-String 'LocalRunComposition .*"unknown":true' -Quiet)
+        } 'LOCAL request and result'
+        $rows=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line)
+        $rows | Tee-Object -FilePath "$Out/song.log"
+        if (@($rows -match ' dispatch before=').Count -ne 1 -or @($rows -match ' accepted ').Count -ne 1 -or
+            @($rows -match ' captured ').Count -ne 1 -or @($rows -match ' finished matched ').Count -ne 1) {
+            throw 'No exact LOCAL result with unchanged score snapshot.'
+        }
+        return
+    }
+    function Test-CatalogState($snapshot,[bool]$enabled) {
+        if (!$snapshot -or $snapshot.stopped -or $snapshot.processResources.processId -ne $child.Id -or $snapshot.diagnostics.SessionId -cne $session) { return $false }
+        $active=@()
+        if ($enabled) {
+            $active=@('content.local','content.local-catalog','content.local-catalog-selection')
+            if ($ProbeProtection) { $active+=@('local-run-protection','judgement-identity') }
+        }
+        foreach ($name in 'content.local','content.local-catalog','content.local-catalog-selection','content.workshop-chart','local-run-protection','judgement-identity','ui-input') {
+            $row=@($snapshot.adapterModules | Where-Object { $_.Manifest.Id -ceq "rizline.$name" })
+            $expected=if($active -contains $name){1}else{5}
+            if ($row.Count -ne 1 -or $row[0].State -ne $expected) { return $false }
+        }
+        return $true
+    }
+    Wait-Observation 50 {Test-CatalogState (Read-Status "$data/status.json") $true} 'on-demand module set'
+    Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/active.json"
+    Send-Checked disable
+    Wait-Observation 30 {Test-CatalogState (Read-Status "$data/status.json") $false} 'released catalog'
+    Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/disabled.json"
+    Send-Checked enable
+    Wait-Observation 50 {Test-CatalogState (Read-Status "$data/status.json") $true} 'restored catalog'
+    Wait-Observation 15 { @(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag selected").Count -eq 2 } 'two distinct enable callbacks'
+    [ordered]@{session=$session;pid=$child.Id;activations=2;protection=$ProbeProtection.IsPresent;launched=$false} |
+        ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/catalog.json"
+} finally {
+    if ($child) {
+        Get-Content -LiteralPath "$data/toolbox.log" -Tail 350 -ErrorAction SilentlyContinue |
+            Select-String "LocalRun|LOCAL|$tag|fixture.local|local-run-protection" | ForEach-Object Line |
+            Set-Content -LiteralPath "$Out/trace.log" -ErrorAction SilentlyContinue
+        Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/latest.json" -ErrorAction SilentlyContinue
+        Close-IsolatedGame $child $game $Out
+    }
+    if (!$child -or $child.HasExited) {
+        if ($deployed) {
+            $actual=Get-Item -LiteralPath $target
+            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.local-catalog") -or
+                ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected fixture path.'}
+            [IO.Directory]::Move($actual.FullName,"$Out/installed")
+        }
+        if ($child -or !(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
+            [IO.File]::WriteAllBytes($activation,$original)
+        }
+    }
+}

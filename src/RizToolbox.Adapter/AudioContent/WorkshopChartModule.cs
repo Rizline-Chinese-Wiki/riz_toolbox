@@ -9,7 +9,6 @@ namespace RizToolbox.Adapter.AudioContent;
 
 internal sealed class WorkshopChartModule:IAdapterModule
 {
-    internal const string Fingerprint="853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api;private readonly IMainThreadDispatcher _main;private readonly ILogger _log;private readonly AdapterBuildProfile _profile;
     private readonly string _dobby;private readonly IGameLifecycleService _lifecycle;private readonly Func<LocalContentService> _content;
     private readonly RunEffectRecorder? _audit;
@@ -30,15 +29,17 @@ internal sealed class WorkshopChartModule:IAdapterModule
             new AdapterSymbolRequirement("chart.bpm","Assembly-CSharp.dll","InLevel","Chart",AdapterSymbolKind.Field,"bPM"){ExpectedType="System.Single"},
             new AdapterSymbolRequirement("chart.lines","Assembly-CSharp.dll","InLevel","Chart",AdapterSymbolKind.Field,"lines"){ExpectedType="System.Collections.Generic.List<InLevel.Line>"},
             new AdapterSymbolRequirement("chart.parse","UnityEngine.JSONSerializeModule.dll","UnityEngine","JsonUtility",AdapterSymbolKind.Method,"FromJson",true,new[]{"System.String","System.Type"}){ExpectedType="System.Object"}},
-        "Experimental existing workshop chart replacement only. Known GameAssembly SHA256 and MethodInfo+RVA 3E0D00; static direct call at 3C1138 passes result to InsideLevelParams.ctor at 3C1251. No new catalog entries or local music/cover resolution is declared.");
+        "Experimental existing workshop chart replacement only. Known GameAssembly SHA256 and MethodInfo+RVA 3E0E30; static direct call at 3C1138 passes result to InsideLevelParams.ctor at 3C1251. No new catalog entries or local music/cover resolution is declared.");
     public double IntervalSeconds=>1;
     public ModuleProbe Probe()
     {
         _main.VerifyAccess();if(_hook is not null)return ModuleProbe.Available;
-        if(_profile.GameAssemblySha256!=Fingerprint||_profile.UnityVersion!="2022.3.62f2"||!OperatingSystem.IsWindows()||IntPtr.Size!=8)
-            return ModuleProbe.Unsupported("UnsupportedBuild: the workshop parser hook is pinned to Steam 25977441 Windows x64.");
+        if(_profile.GameAssemblySha256!=LocalContentBuild.Fingerprint||_profile.UnityVersion!="2022.3.62f2"||!OperatingSystem.IsWindows()||IntPtr.Size!=8)
+            return ModuleProbe.Unsupported("UnsupportedBuild: the workshop parser hook is pinned to Steam 27110683 Windows x64.");
+        if(!LocalContentBuild.WorkshopRequested)
+            return ModuleProbe.Unsupported("Experimental workshop replacement requires " + LocalContentBuild.WorkshopArgument + ".");
         var file=Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!,"GameAssembly.dll");
-        if(FileHash.ComputeSha256(file)!=Fingerprint)return ModuleProbe.Unsupported("UnsupportedBuild: on-disk GameAssembly differs from the parser hook profile.");
+        if(FileHash.ComputeSha256(file)!=LocalContentBuild.Fingerprint)return ModuleProbe.Unsupported("UnsupportedBuild: on-disk GameAssembly differs from the parser hook profile.");
         // This marker remains metadata-only; native resource operations require their own marker.
         var referenceMarker=Path.Combine(Path.GetDirectoryName(file)!,"BepInEx","RizToolbox","probes","local-resource-reference.enabled");
         if(!_referenceEvidenceCaptured&&File.Exists(referenceMarker))
@@ -96,7 +97,7 @@ internal sealed class WorkshopChartModule:IAdapterModule
             _nativeBundleProbe.TryStart();
         }
         var declaring=_api.Class("Assembly-CSharp.dll","","WorkshopLevel");
-        var target=_api.ResolveExactHook("game.workshop.chart.resolve",GetModuleHandle("GameAssembly.dll"),declaring,"LoadChart",Array.Empty<string>(),0x3E0D00,ExactHookAbi.InstanceReferenceReturn0);
+        var target=_api.ResolveExactHook("game.workshop.chart.resolve",GetModuleHandle("GameAssembly.dll"),declaring,"LoadChart",Array.Empty<string>(),0x3E0E30,ExactHookAbi.InstanceReferenceReturn0);
         var parser=new NativeChartParser(_api);var backend=new NativeWorkshopChartBackend(_api);var store=_content();
         try
         {
@@ -106,7 +107,7 @@ internal sealed class WorkshopChartModule:IAdapterModule
             _hook=new ExactHookBroker(_dobby,_main,_log).BindReferenceResult(target,
                 receiver=>_api.ExactHookReceiverMatches(receiver,declaring),receiver=>_api.Root(receiver),value=>_api.RetainExactHookResult(target,value),
                 (receiver,original)=>service.AdoptResult(receiver));
-            store.SetChartParser(parser);return ModuleProbe.Available;
+            return ModuleProbe.Available;
         }
         catch{Release();throw;}
     }
@@ -119,7 +120,7 @@ internal sealed class WorkshopChartModule:IAdapterModule
         _localParametersProbe?.Dispose();_localParametersProbe=null;
         _localMetadataProbe?.Dispose();_localMetadataProbe=null;
         _referenceFactoryProbe?.Dispose();_referenceFactoryProbe=null;
-        _hook?.Dispose();_hook=null;try{_content().SetChartParser(null);}catch(InvalidOperationException){}
+        _hook?.Dispose();_hook=null;
         _service?.Dispose();_service=null;
     }
     [DllImport("kernel32",CharSet=CharSet.Unicode)]private static extern IntPtr GetModuleHandle(string name);

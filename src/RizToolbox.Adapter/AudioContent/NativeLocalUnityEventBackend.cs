@@ -1,7 +1,6 @@
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
-using System.Security.Cryptography;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
 
 namespace RizToolbox.Adapter.AudioContent
@@ -125,8 +124,8 @@ internal sealed partial class NativeLocalUnityEventBackend : ICutoutListenerBack
         Field(multicast, "delegates", "System.Delegate[]", 0x78);
         _delegateArrayClass = Native(() => _api.InspectMetadataFieldClass(multicast, "delegates", "System.Delegate[]")).FieldClass.Class;
         Native(() => _api.RequireAssignable(_eventBase, _eventClass)); Native(() => _api.RequireAssignable(multicast, _actionClass));
-        _invoke = Native(() => _api.ResolveObservedInstanceVoid0(_module, _eventClass, "Invoke", 0x15642E0));
-        _prepare = Native(() => _api.ResolveObservedReferenceReturn0(_module, _callsClass, "PrepareInvoke", _baseListClass, 0x154E1D0));
+        _invoke = Native(() => _api.ResolveObservedInstanceVoid0(_module, _eventClass, "Invoke", NativeFirstInstallImageProfile.Updated.UnityRva));
+        _prepare = Native(() => _api.ResolveObservedReferenceReturn0(_module, _callsClass, "PrepareInvoke", _baseListClass, 0x154E300));
     }
     public NativeUnityEventGraph ReadGraph(int eventSlot)
     {
@@ -495,11 +494,9 @@ internal sealed partial class NativeLocalUnityEventBackend : ICutoutListenerBack
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Listener graph requires the pinned Windows x64 Unity build.");
-        using var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Listener graph image differs from its pinned profile.");
     }
 }

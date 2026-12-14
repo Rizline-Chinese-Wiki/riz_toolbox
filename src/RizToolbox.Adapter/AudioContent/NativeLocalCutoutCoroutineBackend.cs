@@ -71,8 +71,8 @@ internal sealed partial class NativeLocalCutoutCoroutineBackend : ICutoutCorouti
                 _api.ResolveExactHook("local.cutout-coroutine.reset." + index, _module, _enumClasses[index],
                     "System.Collections.IEnumerator.Reset", Array.Empty<string>(), index == 0 ? 0x3AF250 : 0x39B5A0, ExactHookAbi.InstanceVoid);
             }
-            VerifyCode(0x3AF250, 0x40, "5fedf6fbaf76fa2fda445b22667bd7e53381344359dda551f968ba31cd6ecc7b");
-            VerifyCode(0x39B5A0, 0x40, "9464093dd95239ed94645e8c6890529d87a3759f879cc9ba49a76bf5bab03926");
+            VerifyCode(0x3AF250, 0x40, "b2989d765e1c765f2c3f985b320e3032bb44ab31b7fe2158dc5791fc7997e887");
+            VerifyCode(0x39B5A0, 0x40, "f5747803382a6d2e43a94518be8102f99a1656dec37867e1b9bf1c5089da050e");
             _api.RequireInstanceFieldLayout(_enumClasses[0], "seconds", "System.Single", 0x20);
             _api.RequireInstanceFieldLayout(_enumClasses[0], "todo", "System.Action", 0x28);
             _api.RequireInstanceFieldLayout(_enumClasses[0], "<deltaTimeProvider>5__2", "System.Func<System.Single>", 0x30);
@@ -94,8 +94,8 @@ internal sealed partial class NativeLocalCutoutCoroutineBackend : ICutoutCorouti
             if (layout.VirtualMethodPointer != _resetAction.Address || (layout.Flags & 0x40) != 0)
                 throw new UnsupportedSignatureException("The exact EventTrigger reset Action is not its declared nonvirtual entry.");
             VerifyCode(0x38A700, 0x10, "b904053c62926849e6cffc4eb7246680105082ac087f21564c410c77257f2ca0");
-            var start = _api.ResolveCoroutineStartHook(_module);
-            var alias = _api.ResolveCoroutineStartHook(_module, automaticAlias: true); _coroutineClass = start.ReturnClass;
+            var start = _api.ResolveCoroutineStartHook(_module, image: NativeFirstInstallImageProfile.Updated);
+            var alias = _api.ResolveCoroutineStartHook(_module, automaticAlias: true, image: NativeFirstInstallImageProfile.Updated); _coroutineClass = start.ReturnClass;
             // Existing physical patches are shared by exact target and native kind.
             _bindings[0] = _broker.BindNativeCoroutineObservation(start, NativeCoroutineKind.Start,
                 owner.CaptureStart, owner.CompleteStart, owner.ObserveFault, alias);
@@ -237,11 +237,9 @@ internal sealed partial class NativeLocalCutoutCoroutineBackend : ICutoutCorouti
     private void RequireBuild()
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Cutout coroutines require the pinned Windows x64 Unity build.");
-        using var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Cutout coroutine image differs from the pinned profile.");
     }
     private void VerifyCode(int rva, int size, string expected)

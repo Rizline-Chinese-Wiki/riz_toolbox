@@ -18,7 +18,7 @@ SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可
 
 SDK 1.3.0 新增了三处可直接用于插件界面的信息：
 
-- 显示曲目目录时，读取 `LocalSongChartSnapshot.HasPlaybackContent` 判断该版本是否有可播放的谱面数据。
+- 用 `ILocalCatalogSelectionService.CheckPlaySupport()` 判断当前宿主是否提供本地开局，再读取 `LocalSongChartSnapshot.HasPlaybackContent` 检查谱面内容。Steam 27110683 普通包返回 `OperationUnsupported`，仍可注册和选择。
 - 玩家点击某个目录项时，把当时显示的曲目快照和谱面 ID 传给 `ILocalCatalogSelectionService.SelectRevision`。曲目在此期间更新时，按返回的错误刷新目录。实际开局看选中项的 `RequestPlay` 回执。
 - 显示游玩控制按钮时，读取该动作的 `GameplayControlAvailability.StateReadiness`。有成功的就绪采样时可以启用按钮，采样失败时可以显示具体原因；空值表示尚无该项采样。执行时仍需处理场景或控制器变化。
 

@@ -91,7 +91,7 @@ internal sealed partial class NativeLocalUnityEventLedger : INativeLocalActiveCo
                 new NativeUnityEventWriterSourceCheck(NativeUnityEventWriterSourceObligation.SerializationCallbacks,
                     empty ? NativeLocalActiveConsumerProofState.Proven : NativeLocalActiveConsumerProofState.Pending,
                     empty ? "No UnityEvent object belongs to the current complete adopted set."
-                        : "UnityEventBase serialization aliases at 0x1563CF0 and PersistentCall aliases at 0x1549E50 have no exact source-owned closure receipt."),
+                        : "UnityEventBase serialization aliases at 0x1563E20 and PersistentCall aliases at 0x1549F80 have no exact source-owned closure receipt."),
                 new NativeUnityEventWriterSourceCheck(NativeUnityEventWriterSourceObligation.DirectFieldAndListWriters,
                     empty ? NativeLocalActiveConsumerProofState.Proven : NativeLocalActiveConsumerProofState.Pending,
                     empty ? "No adopted event/list/delegate object has a local direct-write obligation."

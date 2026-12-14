@@ -377,7 +377,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
     }
     private static NativeLocalRunTerminationBoundaryBackend Production(FakeNative native, MainThreadDispatcher main)
     {
-        var profile = new AdapterBuildProfile("fixture", WorkshopChartModule.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
+        var profile = new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
         var backend = new NativeLocalRunTerminationBoundaryBackend(native.Api, main, profile, new(1), new(new Engine(), main, new Logger()));
         // Skip pinned-image/layout discovery only. Actual NativeRuntime value/field
         // publication remains in use; this controlled export test is not game acceptance.
@@ -460,7 +460,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         if (OperatingSystem.IsWindows() && IntPtr.Size == 8)
         {
             using var native = new FakeNative();
-            var profile = new AdapterBuildProfile("fixture", WorkshopChartModule.Fingerprint, "fixture", "2022.3.62f2",
+            var profile = new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2",
                 "fixture", "fixture", new Dictionary<string, TypeBinding>());
             var module = new LocalRunProtectionModule(native.Api, main, new Logger(), profile, "unused");
             typeof(LocalRunProtectionModule).GetField("_host", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(module, host);

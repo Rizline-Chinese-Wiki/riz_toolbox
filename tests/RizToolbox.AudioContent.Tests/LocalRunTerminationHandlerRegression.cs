@@ -368,7 +368,7 @@ internal static class LocalRunTerminationHandlerRegression
         var registry = new LocalRunSessionRegistry(main); var boundaries = new Boundaries(); var sink = new Sink();
         var session = registry.RegisterPrepared(new(new("termination.test", "native-read"), 1, "chart"), 78_999_999, new Lease());
         var commit = registry.BeginCommit(session); registry.BindPendingController(commit, native.Instance.ToInt64(), new Lease()); registry.Commit(commit);
-        var profile = new AdapterBuildProfile("fixture", WorkshopChartModule.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
+        var profile = new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture", new Dictionary<string, TypeBinding>());
         var backend = new NativeLocalResultCaptureBackend(native.Api, main, profile, new(1), borrowed);
         typeof(NativeLocalResultCaptureBackend).GetField("_verified", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(backend, true);
         typeof(NativeLocalResultCaptureBackend).GetField("_normal", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(backend, native.Api.ObjectClass(native.Instance));

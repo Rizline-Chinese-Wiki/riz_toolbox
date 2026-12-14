@@ -38,6 +38,16 @@ internal static class LocalAdmissionDependencyChecks
         Check(f.LocalOnDemand && f.JudgeOnDemand, "Both production owners must follow demand.");
         Check(RizlineAdapter.ExpandDemand(null, false) is null, "Diagnostic demand must remain explicit.");
         var selection = new[] { AudioContentCapabilityIds.LocalCatalogSelection };
+        const string play = LocalContentBuild.PlayArgument;
+        Check(!LocalContentBuild.Requested(new[] { play }, play)
+            && !LocalContentBuild.Requested(new[] { "game", play + "=0", LocalContentBuild.WorkshopArgument }, play)
+            && LocalContentBuild.Requested(new[] { "game", play }, play)
+            && !LocalContentBuild.CanProbeProtection("unknown") && !LocalContentBuild.HasPlayBackend(LocalContentBuild.Fingerprint), "Experimental LOCAL entry requires independent explicit startup selection and a known build.");
+        var defaults = AudioContentModules.Create(null!, f.Main, f.Core.Log, _ => null, _ => null,
+            new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture",
+                new Dictionary<string, TypeBinding>()), "unused-dobby.dll", new GameEventState(), hostUi: () => throw new Exception());
+        Check(!defaults.Modules.OfType<LocalCatalogSelectionModule>().Single().Manifest.RequiredCapabilities.Contains(UiInputCapabilityIds.Windows),
+            "Default LOCAL catalog selection must not mount a native result UI.");
         Check(!RizlineAdapter.ExpandDemand(selection, false)!.Contains(LocalRunProtectionModule.Capability)
             && !RizlineAdapter.ExpandDemand(new[] { AudioContentCapabilityIds.LocalCatalog }, true)!.Contains(LocalRunProtectionModule.Capability),
             "Browsing or unsupported play woke LOCAL protection.");

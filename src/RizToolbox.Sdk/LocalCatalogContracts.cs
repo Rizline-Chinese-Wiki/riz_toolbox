@@ -83,6 +83,9 @@ public interface ILocalCatalogSelection : IDisposable
 /// Provider/content withdrawal or reconstruction invalidates new requests; old prepared host consumers retain resources.</summary>
 public interface ILocalCatalogSelectionService
 {
+    /// <summary>Checks host support without starting a run, resolving a controller or changing selection.
+    /// Success means a launcher is configured. The scene, chart and live protection still need admission at dispatch.</summary>
+    Result CheckPlaySupport();
     Result<ILocalCatalogSelection> Select(LocalContentId song, string chartId, CancellationToken cancellationToken = default);
     /// <summary>Select the exact published snapshot obtained from the catalog or registration.
     /// A withdrawn or replaced row returns TargetExpired and preserves the current selection.</summary>

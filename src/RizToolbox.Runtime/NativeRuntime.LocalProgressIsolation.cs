@@ -29,12 +29,12 @@ internal sealed partial class NativeRuntime
         VerifyAccess();
         var (name, rva, parameters) = abi switch
         {
-            ExactHookAbi.StaticTimelineModeVoid => ("SetTimelineGameMode", 0x48A950, new[] { "Steamworks.TimelineGameMode" }),
-            ExactHookAbi.StaticTimelineInstantaneousHandle => ("AddInstantaneousTimelineEvent", 0x48A3E0,
+            ExactHookAbi.StaticTimelineModeVoid => ("SetTimelineGameMode", 0x48AA80, new[] { "Steamworks.TimelineGameMode" }),
+            ExactHookAbi.StaticTimelineInstantaneousHandle => ("AddInstantaneousTimelineEvent", 0x48A510,
                 new[] { "System.String", "System.String", "System.String", "System.UInt32", "System.Single", "Steamworks.TimelineEventClipPriority" }),
-            ExactHookAbi.StaticTimelineEndRangeVoid => ("EndRangeTimelineEvent", 0x48A730,
+            ExactHookAbi.StaticTimelineEndRangeVoid => ("EndRangeTimelineEvent", 0x48A860,
                 new[] { "Steamworks.Data.TimelineEventHandle", "System.Single" }),
-            ExactHookAbi.StaticTimelineTooltipVoid => ("SetTimelineTooltip", 0x48A980, new[] { "System.String", "System.Single" }),
+            ExactHookAbi.StaticTimelineTooltipVoid => ("SetTimelineTooltip", 0x48AAB0, new[] { "System.String", "System.Single" }),
             _ => throw new UnsupportedSignatureException("No sealed Timeline ABI exists for this operation.")
         };
         if (module == IntPtr.Zero || cls == IntPtr.Zero || Utf8(_className(cls)) != "SteamTimeline" || Utf8(_classNamespace(cls)) != "Steamworks")
