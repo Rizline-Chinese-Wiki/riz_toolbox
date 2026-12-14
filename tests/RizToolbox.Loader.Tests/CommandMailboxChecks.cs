@@ -22,6 +22,7 @@ internal static class CommandMailboxChecks
         ("language receipts reflect selection, validation and a failing callback", LanguageReceipts),
         ("status and shutdown receipts follow the actual status write and never sign a failed stop", StatusWriteOrdering),
         ("status and receipt replacement preserve already-open delete-sharing snapshots", ReplaceOpenSnapshots),
+        ("only the completed snapshot retries after a short exclusive reader", TransientSnapshotContention),
         ("receipt polling continues through a Windows sharing violation", ReceiptPollSharingViolation),
         ("a blocked receipt file does not replay an already dispatched command", ReceiptWriteFailure)
     };
@@ -166,7 +167,11 @@ internal static class CommandMailboxChecks
         Check(host.Probe.Enables == 0 && host.PluginStatus.State == PluginState.Waiting
             && host.PluginStatus.DesiredEnabled && store.Load().Value!.Single().DesiredEnabled,
             "The command must preserve the actual waiting state and recorded intent.");
-        CheckPluginResult(host.Result("wait-enable", "enable", "waiting", "example.panel"), "Waiting", true, true, "CapabilityUnavailable");
+        var pending = host.Result("wait-enable", "enable", "waiting", "example.panel");
+        CheckPluginResult(pending, "Waiting", true, true, "CapabilityUnavailable");
+        Check(pending.GetProperty("activationAfterRevision").GetInt64() >= 0,
+            "A waiting activation requires a game-thread status boundary.");
+        Equal(JsonValueKind.Null, pending.GetProperty("statusRevision").ValueKind);
         var waiting = host.Receipt("wait-enable");
         CheckReceipt(waiting, "enable", "example.panel", "waiting", intentRecorded: true, coreSuccess: false, "Info");
         var waitFields = waiting.GetProperty("fields");
@@ -390,6 +395,36 @@ internal static class CommandMailboxChecks
         Equal("before-open-snapshot", oldReceipt.RootElement.GetProperty("commandId").GetString());
         Check(oldStatus.RootElement.GetProperty("revision").GetInt64() < second.GetProperty("statusRevision").GetInt64(),
             "Replacing status changed what the existing reader could observe.");
+    }
+
+    private static void TransientSnapshotContention()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var files = new MailboxFiles();
+        var publish = Reflect.HostType.Assembly.GetType("RizToolbox.Loader.HostMailboxSnapshot", true)!
+            .GetMethod("PublishAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var temporary = files.Status + ".tmp";
+        Task Send() => (Task)publish.Invoke(null, new object[] { temporary, files.Status })!;
+        File.WriteAllText(files.Status, "previous");
+        File.WriteAllText(temporary, "captured");
+        Task pending;
+        using (var held = File.Open(files.Status, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            pending = Send();
+            Check(!pending.IsCompleted, "A transient sharing collision was not deferred.");
+            Equal("previous", File.ReadAllText(files.Status));
+        }
+        Check(pending.Wait(TimeSpan.FromSeconds(3)), "Publication did not resume.");
+        Equal("captured", File.ReadAllText(files.Status));
+        Check(!File.Exists(temporary));
+
+        File.WriteAllText(temporary, "unpublished");
+        using var blocked = File.Open(files.Status, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var timeout = Send();
+        Check(Task.WhenAny(timeout, Task.Delay(3000)).GetAwaiter().GetResult() == timeout
+            && timeout.Exception?.GetBaseException() is IOException, "A persistent lock must produce a bounded failure.");
+        Equal("captured", File.ReadAllText(files.Status));
+        File.Delete(temporary);
     }
 
     private static void ReceiptPollSharingViolation()

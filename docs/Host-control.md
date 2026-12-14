@@ -16,7 +16,7 @@ $result = ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -Pl
 $result.Receipt | Format-List
 ```
 
-看返回对象的 `Outcome`。插件启用命令返回 `waiting` 时，可在稍后查询 `status.json`，查看依赖就绪后的实际状态。
+看返回对象的 `Outcome`。启用命令返回 `waiting` 时，宿主已记录启用意愿。配合正数 `-WaitSeconds` 使用 `-AwaitActivation`，可在同一次调用中等待依赖就绪。命令行只认同一会话中版本号大于回执 `activationAfterRevision` 的状态，忽略宿主处理命令前的定时快照。原始回执保留在 `Receipt` 中。超时仍为 `waiting` 时可稍后查询 `status.json`。版本号缺失或无效时无法确认结果，工具不会重发命令。
 
 | Outcome | 含义 |
 | --- | --- |

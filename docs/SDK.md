@@ -6,6 +6,14 @@
 
 ## SDK 1.8.0
 
+在仓库根目录运行以下命令，可以用保存的能力快照检查这个模组声明的 SDK 范围、必需能力和原版操作。作者包也带有同名脚本和 `samples`，请在解压目录运行。`-Overview` 还能在同一份宿主状态中展示模组与场景，实际启用仍由宿主检查依赖和互斥关系。
+
+```powershell
+$report = ./scripts/Get-RizCapabilities.ps1 -StatusPath ./status.json -PluginManifest ./templates/author-kit/samples/LiveInfo/plugin.json
+$report.plugin.sdkInRange
+$report.plugin.required | Format-Table id,state,verification,reason
+```
+
 - `IDataSnapshotService.GetCharts` 在同一个数据版本中返回 `Artist`、`Designer`、`MaxHit`、`MaxScore`、`IsFavorite` 和 `HarderDifficultyUnlocked`。后两项取自原版歌曲对象，同曲多个谱面共享。缺数据时为 null。高难度解锁条件与购买状态和开局资格分别判断。
 - 请求 `riz.runs.read`，通过 `IGameStateService.GetSnapshot().Value?.Live` 读取实时值。仅首次读取时访问该采样周期的原版对象。切换局次、对象失效或未开局时可以为空。左右显示保留原版文本和枚举值。ComboScore 只是连击分，RawPercent 不能直接当准确率。完整分数使用关联的 `RunFinished.Score`。
 - 暂停菜单可提交 `GameplayControlAction.Back`。该操作使用原版 PauseUIControl.Back，确认离开需观察后续生命周期。Retry 在暂停菜单使用，Skip 在游玩中使用。三者都会释放独占操作租约。命令行探针同样接受 `back`、`retry`、`skip`。

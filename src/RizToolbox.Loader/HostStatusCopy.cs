@@ -92,7 +92,7 @@ internal static class HostStatusPersistence
         var json = JsonSerializer.Serialize(document, Json);
         var temporary = copy.TargetPath + ".tmp";
         await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
-        HostMailboxSnapshot.Publish(temporary, copy.TargetPath);
+        await HostMailboxSnapshot.PublishAsync(temporary, copy.TargetPath).ConfigureAwait(false);
     }
 
     private static object[] PackageUpdates(HostStatusCopy copy) => copy.PackageUpdates.Select(x => (object)new

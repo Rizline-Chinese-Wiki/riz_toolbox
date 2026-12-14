@@ -27,7 +27,17 @@ try { & $make -Project "$out/StarChart" -GameDirectory $game; throw 'Overwrote a
 catch { if ($_.Exception.Message -notlike 'Mod already exists*') { throw } }
 $song=& $make -Project "$out/SeaGlass" -Id demo.sea-glass -Template riz-song
 Check-Archive $song SeaGlass
+# Exercise the shipped report without a host, DLL loading or game files.
+$history="$out/isolated-capabilities.json"
+@{kind='RizToolbox.Capabilities/1';build=@{Fingerprint=('a'*64)};sdk='1.8.0'
+  capabilities=@(@{id='fixture.only';state='Dormant'})} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $history
 foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme') {
+    $path="$kit/samples/$name/plugin.json"
+    $manifest=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $view=(& "$kit/Get-RizCapabilities.ps1" -StatusPath $history -PluginManifest $path).plugin
+    if (!$view.sdkInRange -or $view.id -cne $manifest.id -or !$view.required.Count -or
+        ($view.required.id -join ',') -cne ($manifest.requiredCapabilities -join ',') -or
+        @($view.required | Where-Object state -cne 'Missing').Count) {throw "Incorrect offline capability report for $name."}
     $plugin=& $make -Project "$kit/samples/$name"
     Check-Archive $plugin $name
 }

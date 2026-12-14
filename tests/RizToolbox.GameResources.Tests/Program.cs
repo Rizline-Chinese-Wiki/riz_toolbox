@@ -4,6 +4,28 @@ using RizToolbox.Sdk;
 using static TestColors;
 
 var tests=new (string Name,Action Run)[]{
+    ("Idle UI discovery does not impersonate a color restore or log every receiver",()=>{
+        using var f=new Fixture();
+        var first=f.Add("first");var second=f.AddTmp("second");
+        f.Service.Refresh(true);second.Color=Green;f.Service.Refresh(true);
+        Equal(1,f.Log.Messages.Count(x=>x.StartsWith("Real game resource discovered:",StringComparison.Ordinal)));
+        int Reports(string text)=>f.Log.Messages.Count(x=>x.StartsWith("Game resource read-back verified:",StringComparison.Ordinal)&&x.Contains(text));
+        Equal(0,Reports("layers="));
+        using(var low=Need(f.Service.OverrideColor(new(first.GenericAlias,Red,10))))
+        {
+            f.Service.Refresh(true);f.Service.Refresh();
+            Equal(1,Reports("layers=1; topPriority=10;"));
+            using(var high=Need(f.Service.OverrideColor(new(first.GenericAlias,Green,20))))
+            {
+                f.Service.Refresh();Equal(1,Reports("layers=2; topPriority=20;"));
+            }
+            f.Service.Refresh();Equal(2,Reports("layers=1; topPriority=10;"));
+        }
+        f.Service.Refresh();Equal(first.Original,first.Color);
+        first.Color=Blue;second.Color=Red;f.Service.Refresh(true);
+        Equal(1,Reports("layers=0; topPriority=baseline;"));
+        Equal(0,Reports("/second/"));Equal(4,Reports("layers="));
+    }),
     ("Color metadata requires exact parameter, declaring-class and return signatures",()=>{
         var calls=new List<string>();
         var bound=NativeGameColorAccessors.Bind(new IntPtr(10),(name,parameters)=>{calls.Add(name+"("+string.Join(",",parameters)+")");return new(name=="get_color"?11:12);},
@@ -180,7 +202,11 @@ static void Equal<T>(T expected,T actual){if(!EqualityComparer<T>.Default.Equals
 static T Need<T>(OperationResult<T> result)=>result.Success?result.Value!:throw new InvalidOperationException(result.Error?.Message);
 static void Throws<T>(Action run)where T:Exception{try{run();}catch(T){return;}throw new InvalidOperationException("Expected "+typeof(T).Name);}
 
-sealed class Logger:ILogger{public void Log(LogLevel level,string message,Exception? exception=null){}}
+sealed class Logger:ILogger
+{
+    internal List<string> Messages {get;}=new();
+    public void Log(LogLevel level,string message,Exception? exception=null)=>Messages.Add(message);
+}
 static class TestColors
 {
     internal static ResourceColor Red=>new(1,0,0);

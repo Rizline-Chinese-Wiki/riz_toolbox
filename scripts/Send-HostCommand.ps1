@@ -52,27 +52,34 @@ function Read-MailboxJson([string]$Path) {
     }
     try {
         $reader = [IO.StreamReader]::new($stream)
-        try { return ($reader.ReadToEnd() | ConvertFrom-Json -AsHashtable -ErrorAction Stop) }
+        try { $text = $reader.ReadToEnd() }
         finally { $reader.Dispose() }
     } finally { $stream.Dispose() }
+    return ($text | ConvertFrom-Json -AsHashtable -ErrorAction Stop)
 }
 
 function Get-ActiveMailboxStatus {
     # Windows file replacement may temporarily hide the path or deny sharing.
     # Retry only an absent read. Never retry a command or an invalid snapshot.
+    # With a blocked publisher a missing snapshot can last until the next
+    # two-second status tick. Never outwait the caller's per-item budget.
+    $maxReadMs = [Math]::Min(3000, 1000 * $WaitSeconds)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $status = Read-MailboxJson $statusPath
-        if ($null -ne $status -or $timer.ElapsedMilliseconds -ge 750) { break }
+        if ($null -ne $status -or $timer.ElapsedMilliseconds -ge $maxReadMs) { break }
         Start-Sleep -Milliseconds 25
     } while ($true)
     if ($status -isnot [Collections.IDictionary] -or $status['stopped'] -isnot [bool] -or $status['stopped'] -or
         $status['commandReceiptVersion'] -isnot [long] -or $status['commandReceiptVersion'] -ne 1 -or
         $status['diagnostics'] -isnot [Collections.IDictionary] -or $status['diagnostics']['SessionId'] -isnot [string] -or
         [string]::IsNullOrWhiteSpace($status['diagnostics']['SessionId'])) {
-        throw 'Waiting requires an active host status with commandReceiptVersion 1 and a session ID. No command was sent.'
+        $reason = if ($null -eq $status) { "snapshot missing or busy after $maxReadMs ms" }
+                  elseif ($status -is [Collections.IDictionary] -and $status['stopped'] -eq $true) { 'host stopped' }
+                  else { 'invalid snapshot' }
+        throw "Waiting requires an active host status with commandReceiptVersion 1 and a session ID ($reason). No command was sent."
     }
-    if ($AwaitActivation -and $status['revision'] -isnot [long]) {
+    if ($AwaitActivation -and ($status['revision'] -isnot [long] -or $status['revision'] -lt 0)) {
         throw 'No current host revision. No command was sent.'
     }
     return $status
@@ -125,17 +132,21 @@ function Wait-MailboxReceipt([Collections.IDictionary]$Command) {
 
 function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [Diagnostics.Stopwatch]$Elapsed) {
     if (!$AwaitActivation -or $Receipt['outcome'] -cne 'waiting') { return $Receipt['outcome'] }
-    # A waiting receipt records intent only. Keep the exact receipt; a later
-    # snapshot can confirm its effect. Never send the same command a second time.
+    # A periodic snapshot may already be newer than our preflight when the host
+    # receives the command. Use the exclusive boundary from its game thread.
+    $boundary = $Receipt['activationAfterRevision']
+    if ($boundary -isnot [long] -or $boundary -lt $PriorRevision) {
+        throw 'No valid activation revision in the waiting receipt. The outcome is unknown. No retry was sent.'
+    }
     do {
         $latest = Read-MailboxJson $statusPath
         if ($latest -is [Collections.IDictionary]) {
             if ($latest['stopped'] -ne $false -or $latest['diagnostics']['SessionId'] -cne $Receipt['sessionId']) {
                 throw 'Host session ended while waiting for activation. No retry was sent.'
             }
-            if ($latest['revision'] -is [long] -and $latest['revision'] -gt $PriorRevision) {
+            if ($latest['revision'] -is [long] -and $latest['revision'] -gt $boundary) {
                 $rows = @($latest['plugins'] | Where-Object { $_['Id'] -ceq $Receipt['pluginId'] })
-                if ($rows.Count -eq 1) {
+                if ($rows.Count -eq 1 -and $rows[0]['State'] -is [long] -and $rows[0]['DesiredEnabled'] -is [bool]) {
                     if ($rows[0]['State'] -eq 2 -and $rows[0]['DesiredEnabled'] -eq $true) { return 'succeeded' }
                     if ($rows[0]['State'] -eq 4 -or $rows[0]['DesiredEnabled'] -eq $false) { return 'failed' }
                 }

@@ -61,7 +61,7 @@ internal sealed partial class ToolboxHost
 
     private sealed record CommandExecution(string Outcome, OperationError? Error = null,
         PluginStatus? Plugin = null, bool? IntentRecorded = null, Task<StatusPublication>? Status = null,
-        long? StatusRevision = null);
+        long? StatusRevision = null, long? ActivationAfterRevision = null);
 
     private static readonly TimeSpan CommandStatusTimeout = TimeSpan.FromSeconds(5);
 
@@ -242,6 +242,10 @@ internal sealed partial class ToolboxHost
                 execution = action != "reload" ? ExecuteCommand(action, command.PluginId, command.Language, command.Id)
                     : reload.Error is not null ? new CommandExecution("rejected", reload.Error)
                     : CommitReload(reload.Image!);
+                // A periodic capture can occur after a sender reads status but before this
+                // command runs. Only a later game-thread capture can confirm activation.
+                if (action == "enable" && execution.Outcome == "waiting")
+                    execution = execution with { ActivationAfterRevision = _statusRevision };
                 if (action == "status" && execution.Outcome == "succeeded")
                 {
                     _commandStatusCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -304,12 +308,13 @@ internal sealed partial class ToolboxHost
                 outcome = execution.Outcome, errorCode = execution.Error?.Code.ToString(),
                 errorMessage = execution.Error?.Message, errorRetryable = execution.Error?.Retryable,
                 pluginState = execution.Plugin?.State.ToString(), desiredEnabled = execution.Plugin?.DesiredEnabled,
-                intentRecorded = execution.IntentRecorded, statusRevision = execution.StatusRevision
+                intentRecorded = execution.IntentRecorded, statusRevision = execution.StatusRevision,
+                activationAfterRevision = execution.ActivationAfterRevision
             };
             // Shutdown cancels intake but must leave the running command's
             // outcome publishable after the final host status has been written.
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(document));
-            HostMailboxSnapshot.Publish(temporary, target);
+            await HostMailboxSnapshot.PublishAsync(temporary, target).ConfigureAwait(false);
         }
         catch (Exception error) { _log.TryLog(LogLevel.Warning, "Cannot publish host command receipt.", error); }
         finally { try { File.Delete(temporary); } catch { } }

@@ -46,7 +46,8 @@ var checks = new (string Name, Action Run)[]
     }),
     ("Same-chart old result cannot end a replacement run awaiting a result or temporarily missing", ResultOriginOldRun),
     ("Live counters preserve the original run, exclude stale or invalid samples and never write", ReadNativeStatistics),
-    ("Withdrawing run demand forgets identities without inventing a cancellation", WithdrawRunObservation),
+    ("Reacquiring a live chart refreshes identity without a second start or a false exit", WithdrawRunObservation),
+    ("Changing charts, crossing scenes and finishing discard the reactivation baseline", WithdrawnRunBoundaries),
     ("An exact terminal result return reaches run events without an active result screen", ReturnedResultWithoutScreen),
     ("A rooted terminal result survives loss of the controller between two polls", ResultReturnedBetweenPolls),
     ("Losing the controller with an uncopied original return leaves the run open", () =>
@@ -920,7 +921,34 @@ static void WithdrawRunObservation()
     Check(changes.All(c => c.Kind != GameLifecycleChangeKind.RunEnded));
     s.SetAvailability(runs:true);
     var after = s.Controller(10, true, false, "chart", 20);
-    Check(after is not null && before.RunId != after.RunId);
+    Check(after is null && s.RunId is not null && before.RunId != s.RunId && s.IsPlaying);
+    Check(changes[^1].Kind == GameLifecycleChangeKind.SnapshotChanged && changes[^1].Snapshot.RunId == s.RunId);
+    var freshId = s.RunId;
+    s.ObservePause(false); s.ObservePause(true);
+    s.WithdrawRuns(); s.SetAvailability(runs: true, pause: true);
+    Check(s.Controller(11, false, false, "chart", 21) is null);
+    s.WithdrawRuns(); s.SetAvailability(runs: true, pause: true);
+    Check(s.Controller(11, true, false, "chart", 21) is null && s.IsPlaying && s.RunId != freshId);
+    Check(changes.Count(c => c.Kind == GameLifecycleChangeKind.RunStarted) == 1);
+    Check(changes.All(c => c.Kind != GameLifecycleChangeKind.RunEnded));
+    Check(s.Controller(12, true, false, "chart", 22) is not null);
+}
+
+static void WithdrawnRunBoundaries()
+{
+    foreach (var boundary in new[] { "scene", "chart", "finished", "scene-loss" })
+    {
+        var s = Ready(); s.Scene("Level");
+        var changes = Changes(s);
+        Check(s.Controller(10, true, false, "chart", 20) is not null);
+        s.WithdrawRuns();
+        if (boundary == "scene") { s.Scene("LevelList"); s.Scene("Level"); }
+        if (boundary == "scene-loss") { s.SetAvailability(scenes: false); s.SetAvailability(scenes: true); s.Scene("Level"); }
+        s.SetAvailability(runs: true);
+        if (boundary == "finished") Check(s.Controller(10, true, true, "chart", 20) is null);
+        var next = s.Controller(11, true, false, boundary == "chart" ? "another" : "chart", 21);
+        Check(next is not null && changes.Count(c => c.Kind == GameLifecycleChangeKind.RunStarted) == 2);
+    }
 }
 
 static void ReturnedResultWithoutScreen()

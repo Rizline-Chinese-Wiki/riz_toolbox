@@ -12,6 +12,28 @@
 
 离线查看可传 `-StatusPath <运行期间保存的 status.json>`。能力历史只保留版本与支持状态。未启动的功能不会因查看而启用，缺少观测时请勿推断对象不存在。
 
+### 查看单个模组需要什么
+
+在作者包根目录运行，`$game` 指向装有框架的游戏目录。也可用 `-StatusPath` 指向保存的状态或能力快照，离线查看。
+
+```powershell
+$r = ./Get-RizCapabilities.ps1 -GameDirectory $game -PluginManifest ./samples/LiveInfo/plugin.json
+$r.plugin | Format-List id,sdk,minSdk,maxSdkExclusive,sdkInRange
+$r.plugin.required | Format-Table id,state,verification,reason
+($r.plugin.required | Where-Object id -eq 'riz.runs.read').operations
+```
+
+`sdkInRange` 检查 SDK 版本。`Available` 表示采样时可用，`Dormant` 表示尚未被唤醒，`Waiting` 表示正在等游戏对象或依赖，`Unsupported` 表示当前适配不支持，`Missing` 表示快照里查不到该能力。脚本仅读取清单声明的必需能力，不加载 DLL。依赖、冲突和具体场景仍由宿主检查。
+
+| 想实现的功能 | 先看哪个示例 | 注意事项 |
+| --- | --- | --- |
+| 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 通过 `GetSnapshot()` 读取原版显示。只有与当前局匹配的结算才记为最终成绩 |
+| 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 跳过缺失或单位不明的偏差。Miss 不代表偏差为零 |
+| 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按调用标识配对前后事件。采样结果无法证明方法执行过 |
+| 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
+| 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
+| 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |
+
 ## 一条命令创建、编译和打包
 
 在解压目录打开 PowerShell 7.2 或更新版本，安装 .NET SDK 8。SDK 包随工具包提供。第一次还原 .NET 6 目标包时可能需要联网。
@@ -24,7 +46,7 @@
 
 编辑源码后，重新调用 `./New-RizMod.ps1 -Project ./MyMod` 即可。压缩包输出到项目的 `bin/packages`。需要部署时加 `-GameDirectory $game`，其中 `$game` 指向已安装框架的游戏目录。命令会保留已有同名模组。按模板保留项目名、程序集名和入口类，附加资源放在 `assets/` 下。
 
-在 `samples` 目录中试用 `./New-RizMod.ps1 -Project ./samples/SongBrowser`。SongBrowser 和 Theme 直接包含 Basic 版的对应实现源码。启用前先停用对应的 `basic.song-scores` 或 `basic.theme`，两份实现会互斥。前者可以用 `diff:ez sort:score` 搜索，输入当前页行号后点 **Select row**，核对原版卡片再点 **Play EZ**。后者演示按作用域覆盖并恢复原版菜单颜色。
+在作者包根目录试用 `./New-RizMod.ps1 -Project ./samples/SongBrowser`。SongBrowser 和 Theme 直接包含 Basic 版的对应实现源码。启用前先停用对应的 `basic.song-scores` 或 `basic.theme`，两份实现会互斥。前者可以用 `diff:ez sort:score` 搜索，输入当前页行号后点 **Select row**，核对原版卡片再点 **Play EZ**。后者演示按作用域覆盖并恢复原版菜单颜色。
 
 其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 

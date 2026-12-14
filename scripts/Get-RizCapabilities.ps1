@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='File')][string]$StatusPath,
     [string]$CompareTo,
     [string]$HistoryDirectory,
+    [string]$PluginManifest,
     [switch]$Overview,
     [switch]$Json
 )
@@ -32,9 +33,10 @@ function Read-CapabilitySnapshot([string]$Path, [ref]$Live) {
     try {
         if ($stream.Length -gt 32MB) { throw 'Expected one bounded host snapshot.' }
         $reader=[IO.StreamReader]::new($stream)
-        try { $document=$reader.ReadToEnd() | ConvertFrom-Json -Depth 50 }
+        try { $text=$reader.ReadToEnd() }
         finally { $reader.Dispose() }
     } finally { $stream.Dispose() }
+    $document=$text | ConvertFrom-Json -Depth 50
     if ($document.PSObject.Properties['snapshot']) { $document=$document.snapshot }
     if ($document.PSObject.Properties['kind'] -and $document.kind -ceq 'RizToolbox.Capabilities/1') {
         if (!$document.capabilities -or $document.build.Fingerprint -cnotmatch '^[a-fA-F0-9]{64}$' -or
@@ -152,9 +154,57 @@ function Show-HostOverview($View) {
     }
 }
 
+# Read only the declared SDK range and requirements. The actual package
+# loader remains responsible for admission, dependencies and conflicts.
+function Get-PluginRequirements([string]$Path, $Snapshot) {
+    $full=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $stream=[IO.File]::OpenRead($full)
+    try {
+        if ($stream.Length -gt 65536) { throw 'plugin.json exceeds 64 KiB.' }
+        $options=[Text.Json.JsonDocumentOptions]::new()
+        $options.MaxDepth=16
+        $doc=[Text.Json.JsonDocument]::Parse($stream,$options)
+    } finally { $stream.Dispose() }
+    try {
+        $fields=[Collections.Generic.Dictionary[string,Text.Json.JsonElement]]::new([StringComparer]::Ordinal)
+        foreach ($field in $doc.RootElement.EnumerateObject()) {
+            if (!$fields.TryAdd($field.Name,$field.Value)) { throw 'Duplicate manifest property.' }
+        }
+        $id=$fields['id'].GetString()
+        if ($id -cnotmatch '^[a-z0-9][a-z0-9._-]{0,127}\z') { throw 'Missing or invalid plugin ID.' }
+        $min=[version]::Parse($fields['minSdk'].GetString())
+        $max=if ($fields.ContainsKey('maxSdkExclusive')) { [version]::Parse($fields['maxSdkExclusive'].GetString()) }
+        if ($max -and $max -le $min) { throw 'Empty SDK range.' }
+        $sdk=[version]::Parse($Snapshot.sdk)
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $known=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        foreach ($row in $Snapshot.capabilities) { $known.Add($row.id,$row) }
+        $requirements=@(
+            if ($fields.ContainsKey('requiredCapabilities')) {
+                foreach ($item in $fields['requiredCapabilities'].EnumerateArray()) {
+                    $key=$item.GetString()
+                    if ([string]::IsNullOrWhiteSpace($key) -or !$seen.Add($key)) { throw 'Empty or repeated capability ID.' }
+                    if ($known.ContainsKey($key)) { $known[$key] }
+                    else {
+                        [pscustomobject]@{id=$key; state='Missing'; provider=$null; verification=$null
+                            operations=@(); reason='No provider in this snapshot.'}
+                    }
+                }
+            }
+        )
+        [pscustomobject][ordered]@{
+            id=$id; sdk=$Snapshot.sdk; minSdk=$min.ToString()
+            maxSdkExclusive=if ($max) { $max.ToString() }
+            sdkInRange=($sdk -ge $min -and (!$max -or $sdk -lt $max))
+            required=$requirements
+        }
+    } finally { $doc.Dispose() }
+}
+
 $liveStatus=$null
 $current=Read-CapabilitySnapshot $StatusPath ([ref]$liveStatus)
 if ($Overview -and !$liveStatus) { throw 'Overview requires a live status.json snapshot, not capability history.' }
+$requirements=if ($PluginManifest) { Get-PluginRequirements $PluginManifest $current }
 $fingerprint=$current.build.Fingerprint
 if ($fingerprint -cnotmatch '^[a-fA-F0-9]{64}$') { throw 'Expected a game build fingerprint.' }
 if ($HistoryDirectory) {
@@ -200,9 +250,16 @@ if ($HistoryDirectory) {
     }
 }
 $report=[pscustomobject]@{snapshot=$current; comparedBuild=$previousBuild; changes=$changes}
+if ($requirements) { $report | Add-Member -NotePropertyName plugin -NotePropertyValue $requirements }
 if ($Overview) {
     $view=Get-HostOverview $liveStatus $current
     if (!$Json) {
+        if ($requirements) {
+            "Plugin  $($requirements.id)  SDK $($requirements.sdk)  in range=$($requirements.sdkInRange)"
+            foreach ($row in $requirements.required) {
+                "  $(Format-OverviewValue $row.id)  $(Format-OverviewValue $row.state)  $(Format-OverviewValue $row.reason)"
+            }
+        }
         Show-HostOverview $view
         if ($previousBuild) { $changes | Format-Table id,changes,before,after -AutoSize | Out-String }
         return

@@ -25,6 +25,9 @@ internal sealed partial class GameEventState : IGameLifecycleService
     private Queue<LifecycleRow>? _recent;
     private bool _publishing;
     private bool _hasScene, _hasResults, _openRun, _controllerPresent, _over, _startedForGraph;
+    // An observer can be withdrawn in the middle of playback. Remember only
+    // that a start was already delivered, never native identity or an old token.
+    private (long Scene, string? Chart)? _interruptedPlayback;
     private string _scene = "";
     private long _lastResult, _information, _controller;
     private bool? _paused;
@@ -55,7 +58,11 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (scenes is not null && (_scenesAvailable != scenes.Value || (!scenes.Value && _scenesReason != reason)))
         {
             _scenesAvailable = scenes.Value; _scenesReason = scenes.Value ? null : reason;
-            if (!scenes.Value) _hasCurrentSceneSample = false;
+            if (!scenes.Value)
+            {
+                _hasCurrentSceneSample = false;
+                _interruptedPlayback = null;
+            }
             changed = true;
         }
         if (runs is not null && (_runsAvailable != runs.Value || (!runs.Value && _runsReason != reason)))
@@ -81,6 +88,7 @@ internal sealed partial class GameEventState : IGameLifecycleService
         }
         if (current == _scene) return null;
         string previous = _scene; _scene = current; SceneGeneration++;
+        _interruptedPlayback = null;
         // Scene exit is not evidence of cancellation: result UI can live in another scene.
         var result = new GameSceneChanged(previous, current) { SessionId = SessionId, Revision = Revision + 1, SceneGeneration = SceneGeneration };
         Emit(GameLifecycleChangeKind.SceneChanged, Phase, "Active scene name changed.");
@@ -109,6 +117,9 @@ internal sealed partial class GameEventState : IGameLifecycleService
                 "New live controller/information graph; no start until actual playback is observed.");
         }
         _over = over;
+        if (_interruptedPlayback is { } prior &&
+            (over || prior.Scene != SceneGeneration || (chartId is not null && prior.Chart is not null && chartId != prior.Chart)))
+            _interruptedPlayback = null;
         if (over)
         {
             if (Phase != RunLifecyclePhase.Finished && Phase != RunLifecyclePhase.AwaitingResult)
@@ -124,6 +135,16 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (!playbackStarted) return null;
         _startedForGraph = true; _openRun = true; RunId = Guid.NewGuid().ToString("N"); ChartId = chartId;
         var before = Phase; Phase = RunLifecyclePhase.Playing;
+        if (_interruptedPlayback.HasValue)
+        {
+            // The sampler saw playback again on the same scene. There is no
+            // evidence of another start during the gap. A fresh observation ID
+            // prevents old control receipts from being used against this graph.
+            _interruptedPlayback = null;
+            Emit(GameLifecycleChangeKind.SnapshotChanged, before,
+                "Playback was observed after reactivation in the same scene. No additional start was observed.");
+            return null;
+        }
         var started = new RunStarted(RunId, ChartId) { SessionId = SessionId, Revision = Revision + 1, SceneGeneration = SceneGeneration };
         Emit(GameLifecycleChangeKind.RunStarted, before, "ProgressControl.isPlaying && timeReady observed for this controller/information graph.");
         return started;
@@ -156,6 +177,9 @@ internal sealed partial class GameEventState : IGameLifecycleService
     internal void WithdrawRuns()
     {
         Verify();
+        if (_openRun && !_over && _startedForGraph && _hasCurrentSceneSample &&
+            _playbackRunObservedScene == SceneGeneration && SceneGeneration > 0)
+            _interruptedPlayback = (SceneGeneration, ChartId);
         WithdrawPlaybackRunAssociation("Run observation was withdrawn.");
         _openRun = _controllerPresent = _over = _startedForGraph = _hasResults = false;
         _information = _controller = _lastResult = _playbackRunObservedScene = 0;

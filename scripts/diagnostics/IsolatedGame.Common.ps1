@@ -33,8 +33,19 @@ public static class RizControlProbeWindow
 '@
 }
 function Read-Status($path) {
-    if (Test-Path -LiteralPath $path) {
-        try { Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -ErrorAction Stop } catch {}
+    # Release the file before decoding. The host may replace even a large
+    # Developer snapshot while the diagnostic client is reading it.
+    try {
+        $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+        try {
+            $reader=[IO.StreamReader]::new($stream)
+            try { $text=$reader.ReadToEnd() } finally { $reader.Dispose() }
+        } finally { $stream.Dispose() }
+        $text | ConvertFrom-Json -ErrorAction Stop
+    } catch [IO.FileNotFoundException] {
+    } catch [IO.DirectoryNotFoundException] {
+    } catch [IO.IOException] {
+        if (!$IsWindows -or $_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }
     }
 }
 function Wait-Observation([int]$seconds, [scriptblock]$predicate, [string]$label) {

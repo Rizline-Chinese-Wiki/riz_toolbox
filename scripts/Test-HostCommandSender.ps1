@@ -162,15 +162,39 @@ try {
         $mailbox = New-Mailbox "activation-$state" $before
         $job = Start-Sender $mailbox @{ Action='enable'; PluginId='fixture.chart'; WaitSeconds=5; AwaitActivation=$true }
         $command = Wait-Command $mailbox $job
-        Write-Snapshot $mailbox.Receipt (New-Receipt $command 'waiting')
+        # This capture happened between sender preflight and dispatch. It
+        # contradicts the final state in both directions and must be ignored.
+        $interim = New-Status 1 $session
+        $interim.revision = 11
+        $interim.plugins = @(@{ Id='fixture.chart'; State=$(if ($state -eq 2) { 0 } else { 2 }); DesiredEnabled=($state -eq 4) })
+        Write-Snapshot $mailbox.Status $interim
+        $receipt = New-Receipt $command 'waiting'
+        $receipt.activationAfterRevision = 11
+        Write-Snapshot $mailbox.Receipt $receipt
+        Start-Sleep -Milliseconds 450
         $after = New-Status 1 $session
-        $after.revision = 11
+        $after.revision = 12
         $after.plugins = @(@{ Id='fixture.chart'; State=$state; DesiredEnabled=$true })
         Write-Snapshot $mailbox.Status $after
         $run = Receive-Sender $job
-        Assert-Check ($null -eq $run.Error -and $run.Result.Succeeded -eq ($state -eq 2) -and
+        Assert-Check ($null -eq $run.Error -and $run.Result.Outcome -ceq $(if ($state -eq 2) { 'succeeded' } else { 'failed' }) -and
+            $run.Result.Succeeded -eq ($state -eq 2) -and
             $run.Result.Receipt.outcome -ceq 'waiting' -and $run.Result.Id -ceq $command.id) "Unexpected activation outcome $state. $($run.Error)"
         Pass-Scenario "observed the same session's activation state $state without replacing the waiting receipt"
+    }
+    foreach ($boundary in $null,9,'11') {
+        $before = New-Status 1 $session
+        $before.revision = 10
+        $mailbox = New-Mailbox "bad-boundary-$boundary" $before
+        $job = Start-Sender $mailbox @{ Action='enable'; PluginId='fixture.chart'; WaitSeconds=5; AwaitActivation=$true }
+        $command = Receive-PluginCommand $mailbox $job 'enable' 'fixture.chart'
+        $receipt = New-Receipt $command 'waiting'
+        if ($null -ne $boundary) { $receipt.activationAfterRevision = $boundary }
+        Write-Snapshot $mailbox.Receipt $receipt
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Result -and $run.Error -like '*No valid activation revision*No retry was sent.*' -and
+            -not [IO.File]::Exists($mailbox.Command)) "Invalid activation boundary '$boundary'. $($run.Error)"
+        Pass-Scenario "rejected invalid activation boundary '$boundary' without resending"
     }
     $mailbox = New-Mailbox 'legacy'
     $legacy = & $sender -GameDirectory $mailbox.Game -Action enable -PluginId fixture.chart
@@ -345,7 +369,7 @@ try {
     $first = Receive-PluginCommand $mailbox $job 'disable' $pair[0]
     [IO.File]::Move($mailbox.Status, "$($mailbox.Status).old")
     Write-Snapshot $mailbox.Receipt (New-Receipt $first 'succeeded')
-    Start-Sleep -Milliseconds 240
+    Start-Sleep -Milliseconds 1150
     Assert-Check (-not [IO.File]::Exists($mailbox.Command)) 'A command was published without a live snapshot.'
     Write-Snapshot $mailbox.Status $active
     $second = Receive-PluginCommand $mailbox $job 'disable' $pair[1]

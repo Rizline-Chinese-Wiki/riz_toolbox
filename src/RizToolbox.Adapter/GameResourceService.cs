@@ -10,7 +10,8 @@ namespace RizToolbox.Adapter;
 /// <summary>Adapter-private discovery seam. Roots transfer only after target registration succeeds.</summary>
 internal sealed record GameColorCandidate(string Identity,string CanonicalBase,TargetMetadata Metadata,
     IReadOnlyList<string> Aliases,Func<ResourceColor> Read,Action<ResourceColor> Write,
-    Func<bool> IsAlive,Func<bool> IsEligible,Func<IDisposable> Retain);
+    // IsActive is only queried immediately after the receiver and its scene passed IsAlive.
+    Func<bool> IsAlive,Func<bool> IsActive,Func<IDisposable> Retain);
 internal interface IGameColorBackend { IEnumerable<GameColorCandidate> Discover(int maximumScanned); }
 
 /// <summary>All real game Image.color and TMP_Text.color paths share the same registry and per-property mutation channel.</summary>
@@ -26,7 +27,7 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
     private readonly bool _ownsSharedServices;
     private readonly Stopwatch _clock=Stopwatch.StartNew();
     private double _nextDiscovery;
-    private bool _disposed,_limitLogged;
+    private bool _disposed,_limitLogged,_discoveryLogged;
     internal SemanticTargetRegistry Targets=>_targets;
     internal MutationCoordinator Mutations=>_mutations;
     private sealed class BoundColor
@@ -34,7 +35,7 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
         internal GameColorCandidate Source=null!;
         internal TargetHandle<ResourceColor> Target=null!;
         internal MutationChannel<ResourceColor> Channel=null!;
-        internal string? LastReport;
+        internal (int Count, string? Owner, int? Priority, ResourceColor Baseline, ResourceColor Effective)? LastReport;
     }
 
     internal GameResourceService(NativeRuntime api,IMainThreadDispatcher main,ILogger log,IntPtr managerType)
@@ -60,7 +61,7 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
         foreach(var binding in _bindings.Values.ToArray())
         {
             if(!Safe(binding.Source.IsAlive)) Remove(binding,false);
-            else if(!Safe(binding.Source.IsEligible)||!binding.Channel.Valid) Remove(binding,true);
+            else if(!Safe(binding.Source.IsActive)||!binding.Channel.Valid) Remove(binding,true);
         }
         if(forceDiscovery||_bindings.Count==0||_clock.Elapsed.TotalSeconds>=_nextDiscovery)
         {
@@ -70,9 +71,9 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
         {
             var result=binding.Channel.Refresh();
             if(!result.Success)_log.Log(LogLevel.Warning,"Game color coordination failed: "+result.Error);
+            else if(binding.Channel.Valid && (binding.Channel.HasHolders || binding.LastReport is not null))
+                Report(binding);
         }
-        foreach(var binding in _bindings.Values.ToArray())
-            if(binding.Channel.Valid)Report(binding);
         return _bindings.Count;
     }
 
@@ -82,7 +83,7 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
         foreach(var candidate in _backend.Discover(MaximumScannedImages))
         {
             if(++count>MaximumScannedImages)break;
-            if(candidate is null||candidate.Metadata.Template||!candidate.Metadata.Active||!Safe(candidate.IsAlive)||!Safe(candidate.IsEligible))continue;
+            if(candidate is null||candidate.Metadata.Template||!candidate.Metadata.Active||!Safe(candidate.IsAlive)||!Safe(candidate.IsActive))continue;
             if(_bindings.TryGetValue(candidate.Identity,out var existing))
             {
                 var aliases=_targets.SetAliases(existing.Target,candidate.Aliases);
@@ -114,7 +115,11 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
                 ExternalWritePolicy.AdoptAndReapply,ValidateColor,ColorComparer.Instance);
             if(!channel.Success)throw new AdapterOperationException(channel.Error!);
             _bindings.Add(candidate.Identity,new(){Source=candidate,Target=target,Channel=channel.Value!});
-            _log.Log(LogLevel.Info,$"Real game resource discovered: {key}; generation={target.Generation}; aliases={string.Join(",",candidate.Aliases)}.");
+            if (!_discoveryLogged)
+            {
+                _discoveryLogged=true;
+                _log.Log(LogLevel.Info,$"Real game resource discovered: {key}; generation={target.Generation}; aliases={string.Join(",",candidate.Aliases)}.");
+            }
         }
         catch(Exception ex)
         {
@@ -176,8 +181,21 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
     {
         var snapshot=binding.Channel.Describe();
         var winner=snapshot.Holders.FirstOrDefault(x=>x.Winner);
-        var report=$"{snapshot.Holders.Count}:{winner?.Owner}:{snapshot.Baseline}:{snapshot.Effective}";
-        if(report==binding.LastReport)return;binding.LastReport=report;
+        // Initial discovery and later game-driven colour changes are not
+        // evidence of releasing a plugin override. Only report a return to
+        // baseline once after an observed, successfully coordinated layer.
+        if (snapshot.Holders.Count == 0)
+        {
+            if (binding.LastReport is null) return;
+            binding.LastReport=null;
+            if (snapshot.LastError is not null || snapshot.Baseline != snapshot.Effective) return;
+        }
+        else
+        {
+            var report=(snapshot.Holders.Count,winner?.Owner,winner?.Priority,snapshot.Baseline,snapshot.Effective);
+            if (report == binding.LastReport) return;
+            binding.LastReport=report;
+        }
         _log.Log(LogLevel.Info,$"Game resource read-back verified: {binding.Target.Key}; layers={snapshot.Holders.Count}; topPriority={winner?.Priority.ToString()??"baseline"}; owners={string.Join(",",snapshot.Holders.Select(x=>x.Owner))}; generation={binding.Target.Generation}; baseline={snapshot.Baseline}; effective={snapshot.Effective}.");
     }
     public void Dispose()
@@ -250,7 +268,8 @@ internal sealed class NativeGameColorBackend:IGameColorBackend
         return _api.Unbox<bool>(_api.CallStatic(_scene,"IsValidInternal",A.Value(handle)))&&
             _api.Unbox<bool>(_api.CallStatic(_scene,"GetIsLoadedInternal",A.Value(handle)));
     }
-    private bool Eligible(IntPtr image)=>Loaded(image)&&_api.Unbox<bool>(_api.Call(image,"get_isActiveAndEnabled"));
+    private bool Active(IntPtr image)=>_api.Unbox<bool>(_api.Call(image,"get_isActiveAndEnabled"));
+    private bool Eligible(IntPtr image)=>Loaded(image)&&Active(image);
     public IEnumerable<GameColorCandidate> Discover(int maximumScanned)
     {
         _main.VerifyAccess();if(maximumScanned<0)throw new ArgumentOutOfRangeException(nameof(maximumScanned));
@@ -273,7 +292,7 @@ internal sealed class NativeGameColorBackend:IGameColorBackend
             // Pointer/instance identity is shared across aliases and scans. The same receiver never creates competing color channels.
             yield return new($"{id}:{image.ToInt64():x}",$"game.ui/{slot.AliasKind}/{id}",
                 new(Scene:sceneName,Role:slot.Role,ResourceId:slot.ResourceId,Description:$"Live game {slot.ReceiverType}.color: {rootName}/{name}"),
-                names,()=>Read(holder.Pointer,accessors),value=>Write(holder.Pointer,accessors,value),()=>Loaded(holder.Pointer),()=>Eligible(holder.Pointer),holder.Retain);
+                names,()=>Read(holder.Pointer,accessors),value=>Write(holder.Pointer,accessors,value),()=>Loaded(holder.Pointer),()=>Active(holder.Pointer),holder.Retain);
             count++;
         }
         if(_lastScanned!=count){_lastScanned=count;_log.Log(LogLevel.Debug,$"Game UI resource scan: {count} live non-template Image/TMP color receivers eligible.");}

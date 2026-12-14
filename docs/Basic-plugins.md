@@ -1,6 +1,6 @@
 # 基础模组预览
 
-当前预览面向 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。三个模组都只引用 SDK，按需启用。各场景的实测范围见[开发清单](ROADMAP-0.4.md)。
+当前预览面向 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。三个模组都只引用 SDK，按需启用。在 Developer 模式下运行 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview` 可查看当前场景和模组状态。
 
 | 模组 | 可操作内容 | 何时更新 |
 | --- | --- | --- |
@@ -8,7 +8,7 @@
 | `basic.theme` | 菜单按钮颜色及指定颜色目标 | 配置在启用时读取，目标声明每 5 秒检查 |
 | `basic.quick-panel` | F8 显示/隐藏面板，选择并播放、停止自有 WAV | 显式点击播放/停止；换场景和停用请求停止 |
 
-每个模组声明其所需能力。能力尚未就绪时，宿主会记住启用意愿并等待。Windows Steam 的 Basic 玩家包包含表中的三个模组。解压 ZIP，按根目录的《安装说明.md》操作。纯底层 Runtime 版供自行安装其他模组的玩家使用。
+每个模组声明其所需能力。能力尚未就绪时，宿主会记住启用意愿并等待。Windows Steam 的 Basic 玩家包包含表中的三个模组。解压 ZIP，按 `delivery/DELIVERY.md` 的指引操作。纯底层 Runtime 版供自行安装其他模组的玩家使用。
 
 以下构建命令在完整源码仓库根目录执行；交付 ZIP 提供预编译载荷和安装脚本。默认 Runtime 不选择模组；从源码构建时可显式选择：
 
