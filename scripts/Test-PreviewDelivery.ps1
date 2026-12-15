@@ -146,7 +146,7 @@ function ConvertFrom-DeliveryJson([byte[]]$Bytes) {
 function Get-DeliverySupportPaths {
     'dependencies.lock.json', '.tools/bepinex-789.zip'
     foreach ($name in @('Install.ps1','Install.Common.ps1','Uninstall.ps1','Prepare-Dependencies.ps1',
-        'PackageDistribution.Common.ps1','Send-HostCommand.ps1','Export-Diagnostics.ps1',
+        'PackageDistribution.Common.ps1','Send-HostCommand.ps1','Export-Diagnostics.ps1','Get-RizCapabilities.ps1',
         'New-PreviewAcceptanceRecord.ps1','Test-PreviewAcceptanceRecord.ps1','Collect-DistributionEvidence.ps1')) { "scripts/$name" }
     foreach ($name in @('Basic-plugins.md','Runtime-modes.md','Host-control.md','Diagnostics.md')) { "docs/$name" }
     foreach ($name in @('song-scores','theme','quick-panel')) { "examples/RizToolbox.BasicPlugins/configuration/$name.example.json" }

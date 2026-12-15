@@ -1,0 +1,914 @@
+{
+  "schema": 1,
+  "target": "steam-27110683",
+  "headers": {
+    "Steam27110683FirstInstall.generated.h": "6584bbf2b5006084e5fd84c03461d9c9e0dcf3d11242eea59ceb2965379451db",
+    "Steam27110683TweenSource.generated.h": "5128b237aa6f9858f0297b156982cd1abb1652b32de529e23af6128441c6e26a"
+  },
+  "locations": [
+    {
+      "width": 1,
+      "delta": -248,
+      "fields": {
+        "Operation3Bytes": [
+          43
+        ]
+      }
+    },
+    {
+      "width": 1,
+      "delta": -240,
+      "fields": {
+        "Operation12Bytes": [
+          38
+        ],
+        "Operation25Bytes": [
+          10
+        ]
+      }
+    },
+    {
+      "width": 1,
+      "delta": 24,
+      "fields": {
+        "Operation20Bytes": [
+          101,
+          991,
+          2587
+        ],
+        "Operation22Bytes": [
+          120,
+          2945
+        ],
+        "Operation23Bytes": [
+          517,
+          1260,
+          2469,
+          3485
+        ]
+      }
+    },
+    {
+      "width": 1,
+      "delta": 56,
+      "fields": {
+        "Operation20Bytes": [
+          29,
+          41,
+          113,
+          125,
+          137,
+          353,
+          611,
+          779,
+          934,
+          1190,
+          1289,
+          1324,
+          1490,
+          1557,
+          1872,
+          2091,
+          2273,
+          2389,
+          2530,
+          2667,
+          3204,
+          3299,
+          3335,
+          3392,
+          3425
+        ],
+        "Operation21Bytes": [
+          28,
+          118
+        ],
+        "Operation22Bytes": [
+          48,
+          60,
+          72,
+          144,
+          302,
+          1689,
+          2419,
+          2730,
+          4399,
+          4555,
+          4603,
+          5269,
+          5393,
+          5615,
+          5686,
+          5821
+        ],
+        "Operation23Bytes": [
+          42,
+          54,
+          66,
+          90,
+          102,
+          469,
+          529,
+          652,
+          761,
+          916,
+          1074,
+          1196,
+          1413,
+          1515,
+          2421,
+          2433,
+          2481,
+          2787,
+          2933,
+          3114,
+          3424,
+          3672,
+          3837,
+          4221,
+          4304,
+          4330,
+          4464,
+          4490,
+          4551,
+          4600,
+          4658,
+          4702,
+          4716,
+          4752,
+          4870,
+          4903,
+          4998
+        ],
+        "Operation24Bytes": [
+          21,
+          45,
+          57,
+          69,
+          88,
+          160,
+          172,
+          196,
+          238
+        ]
+      }
+    },
+    {
+      "width": 1,
+      "delta": 64,
+      "fields": {
+        "Operation20Bytes": [
+          16,
+          148,
+          2413,
+          2446,
+          2691,
+          2724
+        ],
+        "Operation21Bytes": [
+          12,
+          51
+        ],
+        "Operation22Bytes": [
+          20
+        ],
+        "Operation23Bytes": [
+          25,
+          173,
+          456,
+          540,
+          2492
+        ],
+        "Operation24Bytes": [
+          8,
+          80
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": -304,
+      "fields": {
+        "Operation0Bytes": [
+          33,
+          38,
+          52,
+          57,
+          70,
+          118,
+          222,
+          247,
+          253
+        ],
+        "Operation10Bytes": [
+          26,
+          38,
+          45,
+          50
+        ],
+        "Operation11Bytes": [
+          36,
+          48,
+          60,
+          72,
+          301,
+          320,
+          345,
+          351,
+          357,
+          363
+        ],
+        "Operation12Bytes": [
+          32,
+          114,
+          142
+        ],
+        "Operation13Bytes": [
+          32,
+          114,
+          142
+        ],
+        "Operation14Bytes": [
+          36,
+          41,
+          76,
+          81,
+          114,
+          119,
+          127,
+          142,
+          163,
+          168,
+          179,
+          192,
+          200,
+          215,
+          236,
+          241,
+          252
+        ],
+        "Operation15Bytes": [
+          36,
+          41,
+          76,
+          81,
+          114,
+          119,
+          127,
+          142,
+          163,
+          168,
+          179,
+          192,
+          200,
+          215,
+          236,
+          241,
+          252
+        ],
+        "Operation16Bytes": [
+          24,
+          29
+        ],
+        "Operation17Bytes": [
+          31,
+          36
+        ],
+        "Operation18Bytes": [
+          31,
+          36
+        ],
+        "Operation19Bytes": [
+          36
+        ],
+        "Operation1Bytes": [
+          43,
+          160,
+          180,
+          186
+        ],
+        "Operation25Bytes": [
+          34,
+          39,
+          51,
+          63,
+          75
+        ],
+        "Operation25Continuation0Bytes": [
+          96,
+          197,
+          297,
+          313,
+          348,
+          380,
+          407
+        ],
+        "Operation25Continuation1Bytes": [
+          1,
+          11,
+          17,
+          23
+        ],
+        "Operation25Continuation2Bytes": [
+          1
+        ],
+        "Operation2Bytes": [
+          26
+        ],
+        "Operation3Bytes": [
+          36,
+          48,
+          55,
+          60
+        ],
+        "Operation4Bytes": [
+          43,
+          55,
+          62,
+          67
+        ],
+        "Operation5Bytes": [
+          50
+        ],
+        "Operation6Bytes": [
+          33,
+          150,
+          170,
+          176
+        ],
+        "Operation7Bytes": [
+          33,
+          150,
+          170,
+          176
+        ],
+        "Operation8Bytes": [
+          45,
+          57,
+          69,
+          81,
+          93,
+          105,
+          117,
+          124,
+          129,
+          136,
+          141,
+          155,
+          165,
+          336,
+          365,
+          370,
+          462,
+          473,
+          553,
+          587
+        ],
+        "Operation9Bytes": [
+          26,
+          38,
+          45,
+          50
+        ],
+        "UnityPrefix": [
+          21,
+          26,
+          38,
+          50,
+          62
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": -248,
+      "fields": {
+        "MidWindow": [
+          28
+        ],
+        "Operation0Bytes": [
+          113,
+          141
+        ],
+        "Operation10Bytes": [
+          21,
+          33
+        ],
+        "Operation11Bytes": [
+          31,
+          43,
+          55,
+          67,
+          114,
+          179,
+          293,
+          310
+        ],
+        "Operation12Bytes": [
+          27,
+          88
+        ],
+        "Operation13Bytes": [
+          27,
+          88
+        ],
+        "Operation14Bytes": [
+          187
+        ],
+        "Operation15Bytes": [
+          187
+        ],
+        "Operation1Bytes": [
+          38,
+          66
+        ],
+        "Operation25Bytes": [
+          46,
+          58,
+          70
+        ],
+        "Operation25Continuation0Bytes": [
+          51,
+          175,
+          260,
+          287
+        ],
+        "Operation3Bytes": [
+          31
+        ],
+        "Operation4Bytes": [
+          38,
+          50
+        ],
+        "Operation6Bytes": [
+          28,
+          56
+        ],
+        "Operation7Bytes": [
+          28,
+          56
+        ],
+        "Operation8Bytes": [
+          40,
+          52,
+          64,
+          76,
+          88,
+          100,
+          112,
+          172,
+          233,
+          302,
+          325,
+          422,
+          480,
+          506,
+          525
+        ],
+        "Operation9Bytes": [
+          21,
+          33
+        ],
+        "UnityPrefix": [
+          33,
+          45,
+          57
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": -240,
+      "fields": {
+        "Operation0Bytes": [
+          17,
+          44,
+          103,
+          124
+        ],
+        "Operation10Bytes": [
+          8,
+          56
+        ],
+        "Operation11Bytes": [
+          21,
+          78
+        ],
+        "Operation12Bytes": [
+          11
+        ],
+        "Operation13Bytes": [
+          11,
+          38
+        ],
+        "Operation14Bytes": [
+          24,
+          48,
+          64,
+          88
+        ],
+        "Operation15Bytes": [
+          24,
+          48,
+          64,
+          88
+        ],
+        "Operation16Bytes": [
+          9,
+          36
+        ],
+        "Operation17Bytes": [
+          13,
+          43
+        ],
+        "Operation18Bytes": [
+          13,
+          43
+        ],
+        "Operation19Bytes": [
+          13,
+          43
+        ],
+        "Operation1Bytes": [
+          28,
+          49
+        ],
+        "Operation25Bytes": [
+          81
+        ],
+        "Operation3Bytes": [
+          21,
+          66
+        ],
+        "Operation4Bytes": [
+          28,
+          73
+        ],
+        "Operation6Bytes": [
+          12,
+          39
+        ],
+        "Operation7Bytes": [
+          12,
+          39
+        ],
+        "Operation8Bytes": [
+          21,
+          147
+        ],
+        "Operation9Bytes": [
+          8,
+          56
+        ],
+        "UnityPrefix": [
+          8,
+          68
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": -208,
+      "fields": {
+        "Operation14Bytes": [
+          207
+        ],
+        "Operation15Bytes": [
+          207
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": 56,
+      "fields": {
+        "Operation20Bytes": [
+          53,
+          451,
+          1760,
+          2033,
+          2886,
+          2989,
+          3024,
+          3368
+        ],
+        "Operation22Bytes": [
+          36,
+          132,
+          398,
+          881,
+          3810,
+          4470,
+          5203,
+          5469,
+          5788
+        ],
+        "Operation23Bytes": [
+          78,
+          481,
+          3284,
+          4803,
+          4965
+        ],
+        "Operation24Bytes": [
+          216
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": 64,
+      "fields": {
+        "Operation22Bytes": [
+          155
+        ],
+        "Operation23Bytes": [
+          2408
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": 264,
+      "fields": {
+        "Operation23Bytes": [
+          162,
+          4242
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": 304,
+      "fields": {
+        "Operation20Bytes": [
+          249,
+          293,
+          426,
+          524,
+          684,
+          754,
+          966,
+          1025,
+          1079,
+          1155,
+          1165,
+          1299,
+          1397,
+          1457,
+          1483,
+          1520,
+          1550,
+          1608,
+          1633,
+          1847,
+          1959,
+          2026,
+          2178,
+          2248,
+          2382,
+          2562,
+          2618,
+          2660,
+          2775,
+          2851,
+          2861,
+          2999,
+          3111,
+          3197,
+          3292,
+          3361,
+          3418
+        ],
+        "Operation21Bytes": [
+          163,
+          252
+        ],
+        "Operation22Bytes": [
+          281,
+          535,
+          556,
+          630,
+          685,
+          764,
+          782,
+          856,
+          1018,
+          1039,
+          1113,
+          1164,
+          1297,
+          1419,
+          1440,
+          1490,
+          1826,
+          1847,
+          1921,
+          1972,
+          2105,
+          2223,
+          2294,
+          2394,
+          2523,
+          2544,
+          2805,
+          2826,
+          2852,
+          2920,
+          3020,
+          3041,
+          3098,
+          3152,
+          3209,
+          3341,
+          3362,
+          3412,
+          3448,
+          3469,
+          3519,
+          3571,
+          3627,
+          3645,
+          3695,
+          3785,
+          3962,
+          3983,
+          4362,
+          4383,
+          4422,
+          4475,
+          4521,
+          4539,
+          4578,
+          4740,
+          4761,
+          4835,
+          4886,
+          5019,
+          5123,
+          5144,
+          5172,
+          5196,
+          5234,
+          5262,
+          5360,
+          5386,
+          5432,
+          5462,
+          5538,
+          5556,
+          5584,
+          5608,
+          5651,
+          5679,
+          5738,
+          5763,
+          5814
+        ],
+        "Operation23Bytes": [
+          316,
+          441,
+          598,
+          827,
+          985,
+          1294,
+          1584,
+          1661,
+          1697,
+          1746,
+          1793,
+          1818,
+          1846,
+          1856,
+          1941,
+          1953,
+          2008,
+          2054,
+          2256,
+          2393,
+          2550,
+          2879,
+          2994,
+          3055,
+          3184,
+          3259,
+          3460,
+          3519,
+          3554,
+          3637,
+          3647,
+          3907,
+          3982,
+          3999,
+          4066,
+          4249,
+          4311,
+          4408,
+          4471,
+          4558,
+          4611,
+          4638,
+          4665,
+          4709,
+          4729,
+          4763,
+          4813,
+          4896,
+          4991
+        ],
+        "Operation24Bytes": [
+          119,
+          153,
+          189,
+          274,
+          318
+        ],
+        "Operation25Continuation0Unwind": [
+          24,
+          28
+        ],
+        "Operation25Continuation1Unwind": [
+          24,
+          28
+        ],
+        "Operation25Continuation2Unwind": [
+          4,
+          8
+        ],
+        "Site0Bytes": [
+          1
+        ],
+        "Site10Bytes": [
+          1
+        ],
+        "Site11Bytes": [
+          1
+        ],
+        "Site12Bytes": [
+          1
+        ],
+        "Site17Bytes": [
+          1
+        ],
+        "Site18Bytes": [
+          1
+        ],
+        "Site19Bytes": [
+          1
+        ],
+        "Site1Bytes": [
+          1
+        ],
+        "Site20Bytes": [
+          1
+        ],
+        "Site21Bytes": [
+          1
+        ],
+        "Site7Bytes": [
+          1
+        ],
+        "Site8Bytes": [
+          1
+        ],
+        "Site9Bytes": [
+          1
+        ]
+      }
+    },
+    {
+      "width": 2,
+      "delta": 480,
+      "fields": {
+        "Operation14Bytes": [
+          134
+        ],
+        "Operation15Bytes": [
+          134
+        ]
+      }
+    },
+    {
+      "width": 3,
+      "delta": -304,
+      "fields": {
+        "Operation19Bytes": [
+          31
+        ]
+      }
+    },
+    {
+      "width": 3,
+      "delta": 304,
+      "fields": {
+        "Operation20Bytes": [
+          3171,
+          3262
+        ],
+        "Operation22Bytes": [
+          2244
+        ]
+      }
+    }
+  ]
+}

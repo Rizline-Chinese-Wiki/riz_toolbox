@@ -149,7 +149,7 @@ internal sealed class LocalResourceReferenceDiagnostics
     private void RequireBuild(IntPtr module)
     {
         if (module == IntPtr.Zero || !OperatingSystem.IsWindows() || IntPtr.Size != 8
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Read-only ResourceReference diagnostics require the pinned Windows x64 Unity 2022.3.62f2 build and GameAssembly module.");
     }
     private static string Interface(string resource) => "IResourceReference<" + resource + ">";

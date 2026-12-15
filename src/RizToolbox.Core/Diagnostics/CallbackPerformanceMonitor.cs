@@ -16,7 +16,7 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
     {
         public double[] Samples = null!;
         public int Next, Count, Consecutive;
-        public long Total, Allocated, MaximumAllocation, OverBudget;
+        public long Total, Allocated, MaximumAllocation, OverBudget, AtLeast50;
         public double Maximum;
     }
     public CallbackPerformanceMonitor(int retainedSamplesPerSeries = 2048, int maximumSeries = 256,
@@ -29,10 +29,15 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
     }
     public void Invoke(string owner, string operation, Action callback)
     {
+        ArgumentNullException.ThrowIfNull(callback);
+        Invoke(owner, operation, static action => action(), callback);
+    }
+    internal void Invoke<T>(string owner, string operation, Action<T> callback, T message)
+    {
         Verify(); ArgumentNullException.ThrowIfNull(callback); ValidateKey(owner, operation);
         long start = Stopwatch.GetTimestamp(), allocation = GC.GetAllocatedBytesForCurrentThread();
         bool completed = false, violation = false;
-        try { callback(); completed = true; }
+        try { callback(message); completed = true; }
         finally
         {
             violation = Record(owner, operation, (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency,
@@ -43,11 +48,13 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
     }
     public bool Record(string owner, string operation, double milliseconds, long allocatedBytes = 0, bool enforceBudget = true)
     {
-        Verify(); ValidateKey(owner, operation);
+        Verify();
         if (!double.IsFinite(milliseconds) || milliseconds < 0 || allocatedBytes < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         var key = (owner, operation);
         if (!_series.TryGetValue(key, out var series))
         {
+            // Once inserted, the immutable string keys have already passed validation.
+            ValidateKey(owner, operation);
             if (_series.Count >= _maximumSeries) { _dropped++; return false; }
             _series.Add(key, series = new() { Samples = new double[_window] });
         }
@@ -55,6 +62,7 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
         series.Count = Math.Min(_window, series.Count + 1); series.Total++;
         series.Allocated += allocatedBytes; series.MaximumAllocation = Math.Max(series.MaximumAllocation, allocatedBytes);
         series.Maximum = Math.Max(series.Maximum, milliseconds);
+        if (milliseconds >= 50) series.AtLeast50++;
         bool over = enforceBudget && _budget is double budget && milliseconds > budget;
         if (over) { series.OverBudget++; series.Consecutive++; } else series.Consecutive = 0;
         return over && series.Consecutive >= _consecutiveLimit;
@@ -75,7 +83,7 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
             Array.Copy(s.Samples, start, samples, 0, first);
             if (first < s.Count) Array.Copy(s.Samples, 0, samples, first, s.Count - first);
             result[index++] = new(item.Key.Owner, item.Key.Operation, s.Total, s.Maximum,
-                s.Allocated, s.MaximumAllocation, s.OverBudget, s.Consecutive, samples);
+                s.Allocated, s.MaximumAllocation, s.OverBudget, s.Consecutive, s.AtLeast50, samples);
         }
         return new(_session, capturedAt, _window, _maximumSeries, _dropped, _budget, _consecutiveLimit, result);
     }
@@ -92,7 +100,11 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
             Array.Sort(sorted);
             result[i] = new(s.Owner, s.Operation, s.TotalSamples, s.WindowSamples,
                 Percentile(sorted, .5), Percentile(sorted, .95), Percentile(sorted, .99), s.MaximumMilliseconds,
-                s.TotalAllocatedBytes, s.MaximumAllocatedBytes, s.OverBudget, s.ConsecutiveOverBudget);
+                s.TotalAllocatedBytes, s.MaximumAllocatedBytes, s.OverBudget, s.ConsecutiveOverBudget)
+            {
+                WindowMaximumMilliseconds = sorted[^1],
+                SamplesAtLeast50Milliseconds = s.SamplesAtLeast50Milliseconds
+            };
         }
         Array.Sort(result, static (left, right) =>
         {
@@ -108,10 +120,15 @@ public sealed class CallbackPerformanceMonitor : IPerformanceService
     private static double Percentile(double[] sorted, double rank)
         => sorted[Math.Max(0, (int)Math.Ceiling(sorted.Length * rank) - 1)];
     private void Verify() { if (Environment.CurrentManagedThreadId != _thread) throw new InvalidOperationException("Performance collection requires the verified host thread."); }
+    private static bool HasControl(string value)
+    {
+        foreach (var c in value) if (char.IsControl(c)) return true;
+        return false;
+    }
     private static void ValidateKey(string owner, string operation)
     {
         if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(operation) || owner.Length > 128 || operation.Length > 512 ||
-            owner.Any(char.IsControl) || operation.Any(char.IsControl)) throw new ArgumentException("Bounded owner and operation identities are required.");
+            HasControl(owner) || HasControl(operation)) throw new ArgumentException("Bounded owner and operation identities are required.");
     }
 }
 public sealed class CallbackBudgetExceededException : InvalidOperationException

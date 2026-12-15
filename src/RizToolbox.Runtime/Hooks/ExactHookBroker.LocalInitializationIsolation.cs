@@ -141,11 +141,11 @@ internal sealed partial class ExactHookBroker
             VerifiedHookTarget mode, VerifiedHookTarget tooltip) => (Start, Getter, Play, Mode, Tooltip) = (start, getter, play, mode, tooltip);
         internal static LocalInitializationIsolationTargets Resolve(NativeRuntime api, IntPtr module, string imageSha256)
         {
-            if (!string.Equals(imageSha256, "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(imageSha256, NativeFirstInstallImageProfile.Steam27110683, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("LOCAL initialization requires its pinned GameAssembly image.");
             ArgumentNullException.ThrowIfNull(api); if (module == IntPtr.Zero) throw new UnsupportedSignatureException("No verified GameAssembly module.");
             var start = api.ResolveExactHook("local.initialization.start", module, api.Class("Assembly-CSharp.dll", "InLevel", "LevelControl"),
-                "Start", Array.Empty<string>(), 0x3EA580, ExactHookAbi.InstanceVoid);
+                "Start", Array.Empty<string>(), 0x3EA6B0, ExactHookAbi.InstanceVoid);
             var getter = api.ResolveLocalInitializationHook(module, true); var play = api.ResolveLocalInitializationHook(module, false);
             var timeline = api.ResolveLocalTimelineClass();
             return new(start, getter, play, api.ResolveLocalTimelineHook(module, timeline, ExactHookAbi.StaticTimelineModeVoid),

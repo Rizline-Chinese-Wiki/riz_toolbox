@@ -5,9 +5,12 @@ param(
     [string]$OutputDirectory,
     [string]$DobbyPath,
     [string]$Steam27110683GameAssembly,
+    [switch]$Steam27110683Profile,
     [switch]$SkipFixture,
     [string]$Python = ''
 )
+if ($Steam27110683GameAssembly -and $Steam27110683Profile) { throw 'Select exactly one input mode for Steam 27110683.' }
+$target27110683 = $Steam27110683Profile -or $Steam27110683GameAssembly
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 if (-not $VcVars) { $VcVars = Get-RizVcVarsPath }
 if (-not $Python) { $Python = Get-RizPythonPath }
@@ -38,6 +41,9 @@ try{
     if ($Steam27110683GameAssembly) {
         $gameAssembly = (Resolve-Path -LiteralPath $Steam27110683GameAssembly).Path
         $sourceLocks.Add([IO.File]::Open($gameAssembly, 'Open', 'Read', 'Read'))
+    }
+    if ($target27110683) {
+        $declared += Join-Path $sourceRoot 'Steam27110683.layout.json'
         $declared += $generator
         $declared += Join-Path $repoRoot 'docs/validation/steam-27110683/operation-port.json'
         $declared += Join-Path $repoRoot 'docs/validation/steam-27110683/tween-span-port.json'
@@ -57,13 +63,20 @@ try{
     $buildEvidence.sourceArchive=@{path=$archive;sha256=Hash $archive}
 
 $profileCompilerOptions = ''
-if ($Steam27110683GameAssembly) {
+if ($target27110683) {
     $generated = Join-Path $nativeOutput 'local-profile'
-    & $Python -B $generator --game-assembly $gameAssembly --output $generated
+    if ($Steam27110683Profile) {
+        & $Python -B $generator --declared-profile --output $generated
+    } else {
+        & $Python -B $generator --game-assembly $gameAssembly --output $generated
+    }
     if ($LASTEXITCODE) { throw 'The fixed Steam 27110683 profile could not be generated.' }
     $profileCompilerOptions = "/DRIZ_FIRST_INSTALL_STEAM_27110683 /I`"$generated`" "
     $buildEvidence.targetSteamBuildId = 27110683
-    $buildEvidence.targetGameAssemblySha256 = Hash $gameAssembly
+    $buildEvidence.profileSource = if ($Steam27110683Profile) { 'declared' } else { 'local-image' }
+    $buildEvidence.targetGameAssemblySha256 = if ($Steam27110683Profile) {
+        '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba'
+    } else { Hash $gameAssembly }
     $buildEvidence.generatedProfile = @(Get-ChildItem -LiteralPath $generated -File | ForEach-Object {
         @{name=$_.Name;sha256=Hash $_.FullName;bytes=$_.Length}
     })
@@ -176,7 +189,7 @@ $buildEvidence.files=@(Get-ChildItem -LiteralPath $nativeOutput -File | Where-Ob
     @{path=$_.FullName;sha256=Hash $_.FullName;bytes=$_.Length}
 })
 foreach($row in $buildEvidence.sources){if((Hash $row.path) -cne $row.sha256){throw 'A native declared source changed during its build.'}}
-if ($Steam27110683GameAssembly) {
+if ($target27110683) {
     foreach ($row in $buildEvidence.generatedProfile) {
         if ((Hash (Join-Path $generated $row.name)) -cne $row.sha256) { throw 'A temporary profile header changed during native compilation.' }
     }

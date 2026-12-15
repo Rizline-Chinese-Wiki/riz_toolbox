@@ -127,7 +127,7 @@ function Receive-Batch($Job, [string[]]$PluginIds, [string[]]$Outcomes, [int]$Ex
         $outcome = $Outcomes[$index]
         Assert-Check ($result.PluginId -ceq $PluginIds[$index] -and $result.Outcome -ceq $outcome -and
             $result.Succeeded -is [bool] -and $result.Succeeded -eq ($outcome -ceq 'succeeded')
-        ) "Expected $outcome for $($PluginIds[$index]) but got $($result.Outcome) for $($result.PluginId)."
+        ) "Expected $outcome for $($PluginIds[$index]) but got $($result.Outcome) for $($result.PluginId). $($result.Message)"
         if ($outcome -ceq 'not-sent') {
             Assert-Check ($null -eq $result.Id -and $null -eq $result.Receipt) "The skipped plugin $($result.PluginId) has a dispatch ID or receipt."
         }
@@ -156,6 +156,46 @@ try {
     } finally { $reader.Dispose() }
     Pass-Scenario 'replaced a snapshot while an existing delete-sharing reader retained the old version'
 
+    foreach ($state in 2,4) {
+        $before = New-Status 1 $session
+        $before.revision = 10
+        $mailbox = New-Mailbox "activation-$state" $before
+        $job = Start-Sender $mailbox @{ Action='enable'; PluginId='fixture.chart'; WaitSeconds=5; AwaitActivation=$true }
+        $command = Wait-Command $mailbox $job
+        # This capture happened between sender preflight and dispatch. It
+        # contradicts the final state in both directions and must be ignored.
+        $interim = New-Status 1 $session
+        $interim.revision = 11
+        $interim.plugins = @(@{ Id='fixture.chart'; State=$(if ($state -eq 2) { 0 } else { 2 }); DesiredEnabled=($state -eq 4) })
+        Write-Snapshot $mailbox.Status $interim
+        $receipt = New-Receipt $command 'waiting'
+        $receipt.activationAfterRevision = 11
+        Write-Snapshot $mailbox.Receipt $receipt
+        Start-Sleep -Milliseconds 450
+        $after = New-Status 1 $session
+        $after.revision = 12
+        $after.plugins = @(@{ Id='fixture.chart'; State=$state; DesiredEnabled=$true })
+        Write-Snapshot $mailbox.Status $after
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Error -and $run.Result.Outcome -ceq $(if ($state -eq 2) { 'succeeded' } else { 'failed' }) -and
+            $run.Result.Succeeded -eq ($state -eq 2) -and
+            $run.Result.Receipt.outcome -ceq 'waiting' -and $run.Result.Id -ceq $command.id) "Unexpected activation outcome $state. $($run.Error)"
+        Pass-Scenario "observed the same session's activation state $state without replacing the waiting receipt"
+    }
+    foreach ($boundary in $null,9,'11') {
+        $before = New-Status 1 $session
+        $before.revision = 10
+        $mailbox = New-Mailbox "bad-boundary-$boundary" $before
+        $job = Start-Sender $mailbox @{ Action='enable'; PluginId='fixture.chart'; WaitSeconds=5; AwaitActivation=$true }
+        $command = Receive-PluginCommand $mailbox $job 'enable' 'fixture.chart'
+        $receipt = New-Receipt $command 'waiting'
+        if ($null -ne $boundary) { $receipt.activationAfterRevision = $boundary }
+        Write-Snapshot $mailbox.Receipt $receipt
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Result -and $run.Error -like '*No valid activation revision*No retry was sent.*' -and
+            -not [IO.File]::Exists($mailbox.Command)) "Invalid activation boundary '$boundary'. $($run.Error)"
+        Pass-Scenario "rejected invalid activation boundary '$boundary' without resending"
+    }
     $mailbox = New-Mailbox 'legacy'
     $legacy = & $sender -GameDirectory $mailbox.Game -Action enable -PluginId fixture.chart
     $command = Get-Content -LiteralPath $mailbox.Command -Raw | ConvertFrom-Json -AsHashtable
@@ -173,10 +213,11 @@ try {
     foreach ($case in @(
         @{ Outcome = 'succeeded'; Options = @{ Action = 'STATUS' } }
         @{ Outcome = 'waiting'; Options = @{ Action = 'enable'; PluginId = 'fixture.chart' } }
+        @{ Outcome = 'succeeded'; Options = @{ Action = 'reload'; PluginId = 'fixture.chart' } }
         @{ Outcome = 'rejected'; Options = @{ Action = 'disable'; PluginId = 'fixture.chart' } }
         @{ Outcome = 'failed'; Options = @{ Action = 'set-language'; Language = 'zh-Hans' } }
     )) {
-        $mailbox = New-Mailbox $case.Outcome $active
+        $mailbox = New-Mailbox "$($case.Options.Action)-$($case.Outcome)" $active
         $job = Start-Sender $mailbox ($case.Options + @{ WaitSeconds = 5 })
         $command = Wait-Command $mailbox $job
         Assert-Check ($command.expectedSessionId -ceq $session -and $command.action -ceq $case.Options.Action.ToLowerInvariant() -and
@@ -188,7 +229,7 @@ try {
             $result.Id -ceq $command.id -and $result.Action -ceq $command.action -and $result.Outcome -ceq $case.Outcome -and
             $result.Succeeded -eq ($case.Outcome -ceq 'succeeded') -and
             $result.Receipt.errorMessage -ceq "fixture $($case.Outcome)") "Unexpected result for $($case.Outcome). $($run.Error)"
-        Pass-Scenario "matched $($case.Outcome) receipt"
+        Pass-Scenario "matched $($case.Options.Action) $($case.Outcome) receipt"
     }
 
     if ($IsWindows) {
@@ -317,10 +358,27 @@ try {
         $results = Receive-Batch $job $pluginIds @('unknown', 'not-sent', 'not-sent') 1
         Assert-Check ($results[0].Id -ceq $command.id -and $results[0].SessionId -ceq $session -and
             $null -eq $results[0].Receipt -and
-            $results[0].Message -like "*$($case.Error)*") "The batch did not report an unknown outcome after $($case.Name)."
+            $results[0].Message -like "*$($case.Error)*") "The batch did not report an unknown outcome after $($case.Name). $($results[0].Message)"
         Assert-Check (-not [IO.File]::Exists($mailbox.Command)) "The batch retried or continued after $($case.Name)."
         Pass-Scenario "batch stopped after $($case.Name)"
     }
+
+    $mailbox = New-Mailbox 'batch-transient-status-gap' $active
+    $pair = $pluginIds[0..1]
+    $job = Start-Sender $mailbox @{ Action = 'disable'; PluginIds = $pair; WaitSeconds = 5 }
+    $first = Receive-PluginCommand $mailbox $job 'disable' $pair[0]
+    [IO.File]::Move($mailbox.Status, "$($mailbox.Status).old")
+    Write-Snapshot $mailbox.Receipt (New-Receipt $first 'succeeded')
+    Start-Sleep -Milliseconds 1150
+    Assert-Check (-not [IO.File]::Exists($mailbox.Command)) 'A command was published without a live snapshot.'
+    Write-Snapshot $mailbox.Status $active
+    $second = Receive-PluginCommand $mailbox $job 'disable' $pair[1]
+    Write-Snapshot $mailbox.Receipt (New-Receipt $second 'succeeded')
+    $results = Receive-Batch $job $pair @('succeeded', 'succeeded') 0
+    Assert-BatchReceipt $results[0] $first
+    Assert-BatchReceipt $results[1] $second
+    Assert-Check ($first.id -cne $second.id -and -not [IO.File]::Exists($mailbox.Command)) 'The sender repeated an acknowledged command.'
+    Pass-Scenario 'batch crossed a transient status replacement without retrying a command'
 
     $mailbox = New-Mailbox 'batch-restart-before-next-publication' $active
     $job = Start-Sender $mailbox @{ Action = 'enable'; PluginIds = $pluginIds; WaitSeconds = 5 }

@@ -37,7 +37,7 @@ internal sealed class NativeResourceReferenceFactory
     {
         _main.VerifyAccess();
         if (resource == IntPtr.Zero) throw new TargetExpiredException("Cannot wrap a null Unity resource.");
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint
             || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("ResourceReference construction requires the pinned Windows x64 Unity 2022.3.62f2 build.");
         using var reservation = NativeResourceReferenceHandle.Reserve();

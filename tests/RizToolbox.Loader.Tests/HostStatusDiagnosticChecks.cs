@@ -13,6 +13,7 @@ internal static class HostStatusDiagnosticChecks
 {
     internal static readonly (string Name, Action Run)[] All =
     {
+        ("Developer status projects the current graph and bounded lifecycle history without new observations", DeveloperState),
         ("real host writes fresh scene observations at status cadence and omits them after shutdown", ObservedScenes),
         ("real host status capture faults preserve frames and recover with bounded failure evidence", CaptureFailure),
         ("real host copies remain detached during concurrent reads and terminal shutdown", DetachedDuringShutdown),
@@ -62,6 +63,56 @@ internal static class HostStatusDiagnosticChecks
     {
         Reflect.Set(h.Host, "_statusRequested", true);
         h.Tick();
+    }
+
+    private static void DeveloperState()
+    {
+        var state = new GameEventState();
+        state.SetAvailability(scenes: true, runs: true, pause: true);
+        state.Scene("GameStart");
+        using (var standard = new HostHarness(false, false, configurationJson: "{\"mode\":\"Standard\"}"))
+        {
+            standard.Adapter.GameEvents = state;
+            standard.WriteStatus();
+            using var status = standard.Status();
+            Check(status.RootElement.GetProperty("developer").ValueKind == JsonValueKind.Null,
+                "Standard mode must not collect Developer history.");
+        }
+        using var h = new HostHarness(false, false);
+        h.Adapter.GameEvents = state;
+        h.WriteStatus();
+        using (var initial = h.Status())
+            Check(initial.RootElement.GetProperty("developer").GetProperty("changes").GetArrayLength() == 0,
+                "Initial capture fabricated historical events.");
+        for (var i = 0; i < 22; i++) state.Scene("menu-" + i);
+        state.Scene("Level");
+        state.Controller(101, true, false, "fixture.easy", 201);
+        state.ObservePause(false);
+        state.ObservePause(true);
+        var revision = state.Revision;
+        RequestTickStatus(h);
+        using var live = h.Status();
+        var dev = live.RootElement.GetProperty("developer");
+        var changes = dev.GetProperty("changes");
+        Check(dev.GetProperty("ControllerObserved").GetBoolean() && dev.GetProperty("InformationObserved").GetBoolean()
+            && dev.GetProperty("Paused").GetBoolean() && dev.GetProperty("ChartId").GetString() == "fixture.easy"
+            && dev.GetProperty("RunId").GetString() == state.RunId && changes.GetArrayLength() == 16
+            && changes[15].GetProperty("kind").GetString() == "Paused"
+            && changes[0].GetProperty("Revision").GetInt64() == revision - 15
+            && changes[15].GetProperty("Revision").GetInt64() == revision && state.Revision == revision,
+            "Developer status changed observation or lost the current controller and recent events.");
+        state.Scene("LevelList");
+        RequestTickStatus(h);
+        using var after = h.Status();
+        var menu = after.RootElement.GetProperty("developer");
+        Check(!menu.GetProperty("ControllerObserved").GetBoolean() && !menu.GetProperty("InformationObserved").GetBoolean()
+            && menu.GetProperty("RunId").ValueKind == JsonValueKind.Null && menu.GetProperty("Paused").ValueKind == JsonValueKind.Null
+            && dev.GetProperty("Paused").GetBoolean(), "A live graph leaked across scene generations.");
+        state.SetAvailability(runs: false);
+        RequestTickStatus(h);
+        using var unavailable = h.Status();
+        Check(unavailable.RootElement.GetProperty("developer").GetProperty("ControllerObserved").ValueKind == JsonValueKind.Null,
+            "Unavailable controller observation must not look like an absent object.");
     }
 
     private static void ObservedScenes()

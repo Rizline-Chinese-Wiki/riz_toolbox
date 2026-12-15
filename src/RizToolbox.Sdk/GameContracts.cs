@@ -31,12 +31,29 @@ public sealed record RunFinished(string? RunId, string? ChartId, long Score, dou
     public bool AssociatedWithObservedStart { get; init; }
     public RunEndReason EndReason { get; init; }
 }
+/// <summary>One active original scoreboard label. RawMode is the game's
+/// SettingsControl.ScoreDisplayType value. Text retains formatting and units.</summary>
+public sealed record RunScoreDisplay(int RawMode, string Text);
+
+/// <summary>Read-only copy from a single observed controller. Perfect and MaxPerfect
+/// are separate native counters. ComboScore is not total score, RawPercent is not
+/// normalized accuracy. Read RunFinished for the game's authoritative final score.</summary>
+public sealed record RunStatistics(int Combo, int MaxCombo, int Perfect, int MaxPerfect, int Bad,
+    int Miss, int ComboScore, int MaxScore, float RawPercent, float RawLife, float ChartTime, bool InChallengeTime)
+{
+    public RunScoreDisplay? LeftDisplay { get; init; }
+    public RunScoreDisplay? RightDisplay { get; init; }
+}
+
 public sealed record GameStateSnapshot(string Scene, string? RunId, string? ChartId, bool IsPlaying)
 {
     public string? SessionId { get; init; }
     public long Revision { get; init; }
     public long SceneGeneration { get; init; }
     public bool? Paused { get; init; }
+    /// <summary>Sampled at most once per observation tick on a run service.
+    /// Null outside an observed run or if the original source cannot be verified.</summary>
+    public RunStatistics? Live { get; init; }
 }
 public interface IGameStateService
 {

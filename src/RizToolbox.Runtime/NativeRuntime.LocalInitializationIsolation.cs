@@ -12,7 +12,7 @@ internal sealed partial class NativeRuntime
         var name = getter ? "GetInsideLevelParams" : "Play";
         var parameter = getter ? "InLevel.LevelInformation" : "System.Boolean";
         var returns = getter ? "InsideLevelParams" : "System.Void";
-        var rva = getter ? 0x3BEDF0 : 0x400700;
+        var rva = getter ? 0x3BEDF0 : 0x400830;
         var method = InspectDeclaredMethod(cls, name, new[] { parameter }, returns, module);
         if (method.Entry?.Rva != rva || (method.Flags & (0x10 | 0x400)) != 0 || method.GenericMethod || method.InflatedMethod)
             throw new UnsupportedSignatureException("LOCAL initialization requires its exact declared non-generic instance entry.");

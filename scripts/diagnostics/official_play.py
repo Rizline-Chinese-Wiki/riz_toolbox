@@ -65,7 +65,9 @@ def wait_for_status(data_root, seconds, require_controls):
             if require_controls:
                 require_control_heartbeat(data_root, play)
             return play
-        except (FileNotFoundError, StaleStatus) as error:
+        # On Windows File.Replace can briefly expose a path which exists
+        # but denies a shared open. This loop only reads, before publication.
+        except (FileNotFoundError, PermissionError, StaleStatus) as error:
             if seconds == 0:
                 raise
             remaining = deadline - time.monotonic()

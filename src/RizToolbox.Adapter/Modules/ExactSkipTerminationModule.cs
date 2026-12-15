@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -10,7 +9,6 @@ namespace RizToolbox.Adapter.Modules;
 internal sealed class ExactSkipTerminationModule : IAdapterModule
 {
     public const string Capability = GameLifecycleCapabilityIds.SkipTermination;
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
@@ -51,13 +49,10 @@ internal sealed class ExactSkipTerminationModule : IAdapterModule
     public ModuleProbe Probe()
     {
         _main.VerifyAccess(); if (_binding is not null) return ModuleProbe.Available;
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
-            return ModuleProbe.Unsupported("UnsupportedBuild: Skip termination is pinned to the verified Windows x64 build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var stream = File.OpenRead(file); using var hash = SHA256.Create();
-        if (Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-            return ModuleProbe.Unsupported("UnsupportedBuild: Skip termination fingerprint differs.");
+        if (!ControllerEventProfile.Matches(_profile))
+            return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var cls = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"); var module = GetModuleHandle("GameAssembly.dll");
+        ControllerEventProfile.RequirePause(_api, cls, terminal: true);
         var skip = _api.ResolveExactHook("framework.lifecycle.skip-terminal", module, cls, "Skip", Array.Empty<string>(), 0x3C17D0, ExactHookAbi.InstanceVoid);
         // Verify the static callee whose enabled transition is used as direct after evidence; do not patch it.
         _api.ResolveExactHook("framework.lifecycle.skip-level-over-proof", module, cls, "LevelOver", Array.Empty<string>(), 0x3C0C00, ExactHookAbi.InstanceVoid);

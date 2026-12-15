@@ -10,8 +10,12 @@ internal static class Program
     {
         var cases = new (string Name, Action Run)[]
         {
+            ("External live info and hook examples ignore stale or repeated results", AuthorSampleChecks.Results),
+            ("External judgement example preserves float boundaries, unknown units and sentinel observations", AuthorSampleChecks.Timing),
             ("Actual plugins wait, activate, withdraw and recover through the host", WaitingAndProviderRecovery),
             ("Song pages and filters persist while copied scores avoid frame recapture", SongPaginationAndSavedFilter),
+            ("Song query combines credits, difficulty, result filters and stable sorting", SongFiltersAndSorting),
+            ("Official selection and Play are explicit, checked and single-use", SongSelectionAndPlay),
             ("Invalid song configuration is preserved until an explicit valid reload", InvalidSongConfigurationAndReload),
             ("A failed explicit score refresh invalidates the previous displayed snapshot", FailedSongRefreshInvalidatesCache),
             ("The stock title defers initial panel work to the menu or an explicit F8", TitleDefersAutomaticPanels),
@@ -160,6 +164,99 @@ internal static class Program
         Check.Equal("echo", f.SongWindow.Text("filter"), "Saved filter is loaded by a fresh activation");
         Check.Contains(f.SongWindow.Text("rows"), "Echo", "Reactivated plugin applies saved configuration");
         Check.Equal(2, f.Catalog.Reads, "New activation captures one fresh catalog snapshot");
+    }
+
+    private static void SongFiltersAndSorting()
+    {
+        using var f = new HostFixture();
+        var i = f.Catalog.Charts.FindIndex(chart => chart.Id == "chart-c");
+        f.Catalog.Charts[i] = f.Catalog.Charts[i] with { Artist = "雪山", Designer = "Guest", IsFavorite = true };
+        f.Scores.Records.Add(new("chart-d", 450, .321, 1, 2, 3));
+        f.Start(new SongScoresPlugin());
+        var time = f.Elapsed;
+        string Search(string terms)
+        {
+            f.SongWindow.Enter("filter", terms);
+            f.SongWindow.Click("apply-filter");
+            f.Tick(++time);
+            return f.SongWindow.Text("rows");
+        }
+        var credit = Search("Guest 雪山 is:favorite diff:EZ is:unrecorded");
+        Check.Contains(credit, "Charlie", "Credits, favorite, difficulty and score absence combine");
+        Check.Excludes(credit, "Alpha", "All terms must match");
+        Check.Contains(Search("is:fc is:clear"), "Alpha", "FC implies clear for the query");
+        Check.Contains(Search("is:uncleared"), "Delta", "A non-cleared best score is a recorded result");
+        Check.Excludes(Search("is:uncleared"), "Charlie", "Missing data is not a failed score");
+        Check.Contains(Search("is:recorded sort:score"), "1. Echo", "Largest best score first");
+        Check.Contains(Search("is:recorded sort:completion"), "1. Alpha", "Sort by raw completion separately");
+        Check.Contains(Search("diff:in sort:rating"), "1. Echo", "Difficulty rating sorts descending");
+        Check.Contains(Search("sort:score"), "4. Bravo", "Missing scores trail actual records with stable ties");
+        Check.Contains(Search("is:anything"), "No songs", "Unknown query tokens are literal");
+        Check.Equal(1, f.Catalog.Reads, "Filtering and sorting reuse the copied snapshot");
+        Check.Equal(1, f.Scores.Reads, "Sorting never rereads the original scores");
+    }
+
+    private sealed class StockNavigation : IGameNavigationService, IOfficialChartSelectionService
+    {
+        internal readonly List<string> Requests = new();
+        internal string Current = "chart.Other.0.EZ";
+        internal bool Refuse;
+        public IReadOnlyList<GameNavigationTarget> GetTargets() => Array.Empty<GameNavigationTarget>();
+        public Result Navigate(string target)
+        {
+            Requests.Add(target);
+            return Refuse ? Result.Fail(new(ErrorCode.OperationUnsupported, "Not on this disc.")) : Result.Ok();
+        }
+        public Result<OfficialChartSelectionSnapshot> ReadCurrent() =>
+            Result<OfficialChartSelectionSnapshot>.Ok(new(Current, 11, 22, 33, null));
+    }
+
+    private static void SongSelectionAndPlay()
+    {
+        using var f = new HostFixture();
+        var stock = new StockNavigation();
+        const string id = "chart.C.0.EZ";
+        f.Catalog.Charts[f.Catalog.Charts.FindIndex(chart => chart.Id == "chart-c")] =
+            new(id, "c", "Charlie", "Easy");
+        f.ChangeScene("LevelList", 2);
+        f.Start(new SongScoresPlugin());
+        var window = f.SongWindow;
+        window.Enter("row", "3");
+        window.Click("play");
+        window.Click("select"); // Navigation is optional. Read-only use must remain available.
+        Check.Equal(PluginState.Enabled, f.Status(BasicIds.Songs).State, "Missing navigation must not disable search");
+        f.Capabilities.Register<IGameNavigationService>(UiInputCapabilityIds.Navigation, stock);
+        f.Capabilities.Register<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, stock);
+        foreach (var bad in new[] { "chart.a.HD", "chart.a.EZ/", "chart..EZ", "chart.a.b.ez", "chart." + new string('x', 160) + ".EZ" })
+            Check.True(!stock.SelectOfficialEasy(bad).Success && !stock.PlaySelectedOfficialEasy(bad).Success, "Invalid targets are refused before navigation");
+        foreach (var invalid in new[] { "1", "0", "6", "X" }) { window.Enter("row", invalid); window.Click("select"); }
+        Check.Equal(0, stock.Requests.Count, "Non-EZ and off-page rows cannot trigger native requests");
+        window.Enter("row", "3");
+        window.Click("select");
+        Check.Equal("game.level-list.select-official-easy/" + id, stock.Requests.Single(), "Only select after explicit input");
+        window.Click("play");
+        stock.Current = id;
+        window.Click("play");
+        Check.Equal(1, stock.Requests.Count, "Mismatched selection cannot trigger a later Play");
+        stock.Refuse = true;
+        window.Click("select");
+        window.Click("play");
+        Check.Equal(2, stock.Requests.Count, "A rejected selection cannot authorize Play");
+        stock.Refuse = false;
+        window.Click("select");
+        window.Click("play");
+        window.Click("play");
+        Check.Equal(4, stock.Requests.Count, "Explicit Play consumes intent exactly once");
+        Check.Equal("game.level-list.play-official-easy/" + id, stock.Requests.Last(), "Dispatch uses the original chart action");
+        window.Click("select");
+        window.Enter("filter", "diff:ez");
+        window.Click("apply-filter");
+        f.Tick(f.Elapsed + 1);
+        window.Enter("row", "1");
+        window.Click("play");
+        Check.Equal(5, stock.Requests.Count, "Refiltering invalidates the selected row even if the chart survives");
+        f.ChangeScene("Level", 3);
+        Check.True(!window.IsAlive, "Scene changes release the selection controls");
     }
 
     private static void InvalidSongConfigurationAndReload()

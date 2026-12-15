@@ -16,6 +16,17 @@ sealed partial class FakeNative
     internal bool ReturnNullLevelList;
     internal Action? AfterGetAllLevel, AfterLevelItem;
 
+    internal void AddLiveCounters()
+    {
+        var type = _boxedTypes[GameplayController];
+        foreach (var (name, n) in new[] { ("_nowCombo", 2), ("_maxCombo", 14), ("_perfect", 5), ("_maxPerfect", 11),
+            ("_miss", 3), ("_bad", 1), ("_comboScore", 400), ("_maxScore", 1000000) })
+            GameplayField("stats." + name, type, name, Int32, GameplayController, n);
+        GameplayField("stats._nowPercent", type, "_nowPercent", Single, GameplayController, 20f);
+        GameplayField("stats._life", type, "_life", Single, GameplayController, 15f);
+        GameplayField("stats.ct", _boxedTypes[GameplayInformation], "inChallengeTime", Boolean, GameplayInformation, true);
+    }
+
     internal void ConfigureScoreCapture()
     {
         ConfigureGameplay();
@@ -24,6 +35,9 @@ sealed partial class FakeNative
         var controlType = AddType("LevelControl", 18, false, IntPtr.Size);
         var levelType = AddType("Level", 18, false, IntPtr.Size);
         var differenceType = AddType("LevelDifference", 18, false, IntPtr.Size);
+        var musicType = AddType("MusicInfo", 18, false, IntPtr.Size);
+        GameplayMethodAdd(levelType, "CheckIfHarderDifficultyUnlocked", false, Boolean);
+        GameplayMethodAdd(levelType, "get_IsFavorite", false, Boolean);
         var chartType = AddType("ChartInfo", 18, false, IntPtr.Size);
         var scoreType = AddType("BestScore", 18, false, IntPtr.Size);
         var levelListType = AddListType("Level");
@@ -71,13 +85,19 @@ sealed partial class FakeNative
             AddScoreField(manager, "levelControl", controlType, control);
             AddScoreField(assets, "loadAssetListOver", Boolean, true);
             AddScoreField(level, "id", String, MakeString(id));
-            AddScoreField(level, "musicInfo", Object, IntPtr.Zero);
+            var music = Create(musicType);
+            AddScoreField(music, "artist", String, MakeString("Example Artist"));
+            AddScoreField(music, "musicName", String, MakeString(id));
+            AddScoreField(level, "musicInfo", musicType, music);
             AddScoreField(level, "chartInfos", chartListType, charts);
             AddScoreField(difference, "chartInfo", chartType, chart);
             AddScoreField(difference, "bestScore", scoreType, score);
             AddScoreField(chart, "id", String, MakeString(id + ".chart"));
             AddScoreField(chart, "level", String, MakeString("IN"));
             AddScoreField(chart, "difficulty", Single, 10f);
+            AddScoreField(chart, "designer", String, MakeString("Example Designer"));
+            AddScoreField(chart, "maxHit", Int32, 600);
+            AddScoreField(chart, "maxScore", Int32, 1000000);
             AddScoreField(score, "score", Int32, points);
             AddScoreField(score, "completeRate", Single, .5f);
             foreach (var field in new[] { "hit", "bad", "miss" }) AddScoreField(score, field, Int32, 1);
@@ -110,6 +130,8 @@ sealed partial class FakeNative
         Marshal.WriteIntPtr(exception, IntPtr.Zero);
         switch (_gameplayMethods[method].Name)
         {
+            case "CheckIfHarderDifficultyUnlocked": return Box(Boolean, BitConverter.GetBytes(true));
+            case "get_IsFavorite": return Box(Boolean, BitConverter.GetBytes(false));
             case "GetAllLevel":
                 GetAllLevelCalls++;
                 var levels = _scoreLevels[instance];

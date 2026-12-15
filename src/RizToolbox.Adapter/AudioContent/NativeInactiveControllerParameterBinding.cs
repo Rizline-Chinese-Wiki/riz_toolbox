@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -321,12 +320,10 @@ internal sealed class NativeInactiveControllerParameterBindingBackend : IInactiv
     {
         _main.VerifyAccess();
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Inactive parameter injection requires the pinned Windows x64 Unity 2022.3.62f2 build.");
         if (_buildVerified) return;
-        var image = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var file = File.OpenRead(image); using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Inactive parameter injection image differs from the supported build.");
         _buildVerified = true;
     }

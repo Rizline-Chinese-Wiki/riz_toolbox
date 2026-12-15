@@ -1,8 +1,26 @@
 # 编写插件包
 
-当前开发版本采用框架 0.3.0 和 SDK 1.7.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
+当前开发版本采用框架 0.4.0 和 SDK 1.8.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
 
-新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [验收状态](IMPLEMENTATION-STATUS.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
+新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [当前开发清单和能力查询](ROADMAP-0.4.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
+
+## SDK 1.8.0
+
+在仓库根目录运行以下命令，可以用保存的能力快照检查这个模组声明的 SDK 范围、必需能力和原版操作。作者包也带有同名脚本和 `samples`，请在解压目录运行。`-Overview` 还能在同一份宿主状态中展示模组与场景，实际启用仍由宿主检查依赖和互斥关系。
+
+```powershell
+$report = ./scripts/Get-RizCapabilities.ps1 -StatusPath ./status.json -PluginManifest ./templates/author-kit/samples/LiveInfo/plugin.json
+$report.plugin.sdkInRange
+$report.plugin.required | Format-Table id,state,verification,reason
+```
+
+- `IDataSnapshotService.GetCharts` 在同一个数据版本中返回 `Artist`、`Designer`、`MaxHit`、`MaxScore`、`IsFavorite` 和 `HarderDifficultyUnlocked`。后两项取自原版歌曲对象，同曲多个谱面共享。缺数据时为 null。高难度解锁条件与购买状态和开局资格分别判断。
+- 请求 `riz.runs.read`，通过 `IGameStateService.GetSnapshot().Value?.Live` 读取实时值。仅首次读取时访问该采样周期的原版对象。切换局次、对象失效或未开局时可以为空。左右显示保留原版文本和枚举值。ComboScore 只是连击分，RawPercent 不能直接当准确率。完整分数使用关联的 `RunFinished.Score`。
+- 暂停菜单可提交 `GameplayControlAction.Back`。该操作使用原版 PauseUIControl.Back，确认离开需观察后续生命周期。Retry 在暂停菜单使用，Skip 在游玩中使用。三者都会释放独占操作租约。命令行探针同样接受 `back`、`retry`、`skip`。
+- `Send-HostCommand.ps1 -Action enable -PluginId <id> -WaitSeconds 30 -AwaitActivation` 可等按需模块就绪，原始命令回执保留在 Receipt。没有该开关时 waiting 只表示已接受启用意图。
+- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。LiveInfo 显示局内数据，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。SongBrowser 和 Theme 复用基础模组源码，分别演示原版选曲和颜色恢复。作者包构建会一同复制所需源文件。示例均为可选安装。
+- 在 `LevelList` 上通过 `IGameNavigationService.SelectOfficialEasy(chartId)` 请求选曲。用 `IOfficialChartSelectionService.ReadCurrent()` 核对原版卡片，玩家确认后再调用 `PlaySelectedOfficialEasy(chartId)`。仅支持当前曲包内的官方 EASY，返回成功只确认原版处理函数已接收。见[查询与选曲](Basic-plugins.md#查成绩和切换官方谱面)。
+- 当全部游玩观察者停用后，重新观察相同场景、相同曲目的播放状态会发出 `SnapshotChanged` 并分配新的观察标识。旧标识不能继续发送控制命令。监听 `IGameLifecycleService` 时先读 `InitialSnapshot`，再接收后续变化。
 
 SDK 1.6.0 可在玩家确认后提交插件刚显示的官方谱面。宿主会比对谱面、场景和卡片身份，再核对当前原版按钮条件。 [官方 Play 用法](Ui-input-navigation.md#按已显示谱面提交官方-play)
 
@@ -10,7 +28,7 @@ SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可
 
 SDK 1.3.0 新增了三处可直接用于插件界面的信息：
 
-- 显示曲目目录时，读取 `LocalSongChartSnapshot.HasPlaybackContent` 判断该版本是否有可播放的谱面数据。
+- 用 `ILocalCatalogSelectionService.CheckPlaySupport()` 判断当前宿主是否提供本地开局，再读取 `LocalSongChartSnapshot.HasPlaybackContent` 检查谱面内容。Steam 27110683 普通包返回 `OperationUnsupported`，仍可注册和选择。
 - 玩家点击某个目录项时，把当时显示的曲目快照和谱面 ID 传给 `ILocalCatalogSelectionService.SelectRevision`。曲目在此期间更新时，按返回的错误刷新目录。实际开局看选中项的 `RequestPlay` 回执。
 - 显示游玩控制按钮时，读取该动作的 `GameplayControlAvailability.StateReadiness`。有成功的就绪采样时可以启用按钮，采样失败时可以显示具体原因；空值表示尚无该项采样。执行时仍需处理场景或控制器变化。
 
@@ -26,7 +44,7 @@ r16 作者包已使用包内离线源编译模板。模块和接口的实机验�
 
 ## 在选曲时查看播放控制准备状态
 
-需要变速或跳转的模组可以在主线程每次刷新加载界面时调用 `IGameplayControlService.GetPlaybackPreparation()`。尚未开局时也能读取。查询只读取当前进度，SDK 会在后续的宿主帧推进准备工作。
+任意跳转暂不支持。启动游戏时显式传入 `--riztoolbox-playback-rate` 后，需要变速的模组可以在主线程每次刷新加载界面时调用 `IGameplayControlService.GetPlaybackPreparation()`。尚未开局时也能读取。查询只读取当前进度，SDK 会在后续的宿主帧推进准备工作。
 
 | 返回阶段 | 模组可以显示的状态 |
 | --- | --- |
@@ -36,7 +54,7 @@ r16 作者包已使用包内离线源编译模板。模块和接口的实机验�
 | `Ready` | 通用组件已就绪，可以结束模组自己的预加载提示 |
 | `Unavailable` | 本次查询时组件缺失、宿主已关闭或此平台未提供播放控制 |
 
-进入歌曲后，仍要读取 `GetState()` 成功结果里的 `Operations`，判断当前曲目的变速或跳转是否可用。等待下一帧时把控制权还给游戏。手动点击游戏的 PLAY 仍使用游戏原有的开局流程。
+进入歌曲后，仍要读取 `GetState()` 成功结果里的 `Operations`，判断当前曲目的变速是否可用。等待下一帧时把控制权还给游戏。手动点击游戏的 PLAY 仍使用游戏原有的开局流程。
 
 若模组需要等候再开局，可在玩家点播放时保存当时显示的谱面快照，逐帧查询准备状态，遇到 `Ready` 后调用 `SubmitOfficialPlay(expected)` 一次。玩家取消或更换选曲时丢弃请求，遇到 `Unavailable` 时结束等待并显示原因。每首歌自己的音源要在开局后才能取得，倍率还要等待该局首次暂停的读回。[双曲实测记录](validation/stock-playback-20261128/stock-preload-two-songs-20261203.json)
 
@@ -88,7 +106,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
   "version": "0.2.0",
   "entryAssembly": "Wiki.Hello.dll",
   "entryType": "Wiki.Hello.HelloPanel",
-  "minSdk": "1.7.0",
+  "minSdk": "1.8.0",
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
   "requiredCapabilities": ["riz.ui"]
@@ -107,7 +125,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
 
 代码对应 `Dependencies: new[] { new PluginDependency("wiki.base", new Version(0, 2, 0), new Version(1, 0, 0)) }`。插件依赖控制版本与生命周期，不共享该插件的私有程序集。
 
-每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载，修改 DLL 后重启游戏。
+每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载。Developer 模式下可显式重载已停用的单 DLL 模组，见[作者包重载流程](../templates/author-kit/README.md#开发中替换托管代码)。其他包改动后需要重启游戏。
 
 ## 生命周期、线程与清理
 

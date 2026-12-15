@@ -51,7 +51,7 @@ public interface IGameplayClockService
         CancellationToken cancellationToken = default);
 }
 
-public enum GameplayControlAction { Pause, Resume, Retry, Skip, SetSpeed, Seek }
+public enum GameplayControlAction { Pause, Resume, Retry, Skip, SetSpeed, Seek, Back }
 public enum GameplayControlValueUnit { None, PlaybackRateMultiplier, GameSeconds, ChartCoordinates }
 /// <summary>Every explicit request targets one observed run and controller generation. SetSpeed requires a
 /// positive finite playback-rate multiplier; Seek requires a finite position with an explicit game-time unit.
@@ -123,7 +123,7 @@ public interface IGameplayControlSubscription : IDisposable
     GameplayControlObservationSnapshot InitialSnapshot { get; }
 }
 
-/// <summary>Explicit experimental, exclusive operation ownership. Dispose releases access; it does not undo Retry/Skip or auto-resume.</summary>
+/// <summary>Explicit experimental, exclusive operation ownership. Dispose releases access; it does not undo Retry/Skip/Back or auto-resume.</summary>
 public interface IGameplayControlLease : IDisposable
 {
     long ControllerGeneration { get; }
@@ -131,7 +131,7 @@ public interface IGameplayControlLease : IDisposable
     /// <summary>Queues one command for the host command phase. Scope expiry or token cancellation before dispatch prevents execution.</summary>
     Result<IGameplayControlCommand> Submit(GameplayControlRequest request, CancellationToken cancellationToken = default);
     Result<GameplayControlReceipt> Execute(GameplayControlRequest request, CancellationToken cancellationToken = default);
-    /// <summary>Convenience for the valueless Pause/Resume/Retry/Skip commands. Speed/Seek require an explicit request.</summary>
+    /// <summary>Convenience for the valueless Pause/Resume/Retry/Skip/Back commands. Speed/Seek require an explicit request.</summary>
     Result<GameplayControlReceipt> Execute(GameplayControlAction action, CancellationToken cancellationToken = default);
 }
 /// <summary>Process-wide preparation for advanced stock playback. Ready means the

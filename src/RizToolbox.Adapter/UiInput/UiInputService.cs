@@ -41,6 +41,9 @@ internal interface IUiInputBackend : IDisposable
     IReadOnlyList<UiMountInfo> GetMounts();
     IReadOnlyList<InputDeviceInfo> GetDevices();
     IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition);
+    // Polling backends still need a frame to discover edges. A queued backend can
+    // avoid focus and pointer queries while there are no owned windows or edges.
+    bool HasPendingInput => true;
     UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings);
     void SetInputBindingSource(Func<IReadOnlyList<InputBindingOwner>> source) { }
     void SetInputFocusSource(Func<IReadOnlyList<InputFocusInfo>> source) { }
@@ -81,6 +84,7 @@ internal sealed class UiInputService : IDisposable
         _main.VerifyAccess(); if (_disposed) return;
         var scene = _backend.SceneIdentity;
         if (scene != _scene) { _scene = scene; foreach (var window in _windows.Values.ToArray()) Cleanup(window); _input.ClearFocus(); _backend.ClearInput(); }
+        if (_windows.Count == 0 && !_backend.HasPendingInput) return;
         foreach (var window in _windows.Values.ToArray()) if (!window.IsAlive) Cleanup(window);
         var frame = _backend.Capture(_input.GetBindings());
         if (frame.Updates is not null)

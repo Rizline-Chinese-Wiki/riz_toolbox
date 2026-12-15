@@ -1,6 +1,6 @@
 {
   "id": "basic.theme",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "entryAssembly": "RizToolbox.BasicPlugins.dll",
   "entryType": "RizToolbox.BasicPlugins.ThemePlugin",
   "minSdk": "1.2.0",

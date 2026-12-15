@@ -1,0 +1,119 @@
+using RizToolbox.Core.Hooks;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.BasicPlugins.Tests;
+
+// The samples run on the existing host with controlled game inputs.
+internal static class AuthorSampleChecks
+{
+    internal static void Results()
+    {
+        using var f = new HostFixture();
+        using var hooks = new HookDispatcher(f.Main, f.Log);
+        Check.Ok(hooks.Declare(GameHookPoints.Judge, "judge", "fixture", "test"), "judge");
+        Check.Ok(hooks.Declare(GameHookPoints.Pause, "pause", "fixture", "test"), "pause");
+        Check.Ok(hooks.Declare(GameHookPoints.Resume, "resume", "fixture", "test"), "resume");
+        f.Capabilities.RegisterScoped<IHookService>(HookCapabilityIds.Observe, context => hooks.ForPlugin(context));
+        f.Capabilities.Register<IGameStateService>(AdapterOperationCapabilityIds.RunRead, f.Scenes);
+        f.Capabilities.Register<IGameplayClockService>(GameplayCapabilityIds.Clock, new UnavailableClock());
+        f.Scenes.Snapshot = new("Level", "live", "song", true)
+        {
+            Live = new(8, 9, 7, 6, 1, 0, 1000, 1000000, .3f, 1, 3, false)
+                { LeftDisplay = new(0, "123,456"), RightDisplay = new(1, "98.23%") }
+        };
+        // Late activation must not depend on replaying a start event.
+        f.Start(new LiveInfo.Plugin());
+        f.Start(new HookMonitor.Plugin());
+        var window = f.Ui.Windows.Single(x => x.IsAlive);
+        Check.Contains(window.Text("counters"), "123,456", "Original score display");
+        Check.Contains(window.Text("counters"), "98.23%", "Original percentage display");
+        void Finish(string? run, bool associated, int score) => f.Events.Publish(
+            new RunFinished(run, "song", score, 1, 9, 6, 1, 0, false, false)
+                { AssociatedWithObservedStart = associated, EndReason = RunEndReason.Completed });
+        hooks.Publish(GameHookPoints.Judge, HookPhase.Before, new JudgeHookObservation(123, 0, .01f));
+        Finish("previous", true, 20);
+        Finish(null, false, 30);
+        Finish("live", false, 40);
+        Check.True(window.IsAlive && !f.Log.Has("Final score") && !f.Log.Has("GetJudge live:"),
+            "A stale or unassociated result closed the panel or consumed counters.");
+        hooks.Publish(GameHookPoints.Judge, HookPhase.After, new JudgeHookObservation(123, 0, .01f));
+        Finish("live", true, 123456);
+        Finish("live", true, 123456);
+        Check.True(!window.IsAlive && f.Log.Has("Final score 123456") && f.Log.Has("GetJudge live: 1 before, 1 after, 1 paired."),
+            "Matching finish must close the panel and preserve the paired call.");
+        Check.Equal(1, f.Log.Entries.Count(row => row.Message.Contains("Final score ")), "Final score duplicated");
+        Check.Equal(1, f.Log.Entries.Count(row => row.Message.Contains("GetJudge live:")), "Judge count duplicated");
+        f.Events.Publish(new RunStarted("retry", "song"));
+        hooks.Publish(GameHookPoints.Judge, HookPhase.Before, new JudgeHookObservation(124, 0, 0));
+        f.Events.Publish(new RunStarted("next", "song"));
+        hooks.Publish(GameHookPoints.Judge, HookPhase.After, new JudgeHookObservation(124, 0, 0));
+        Finish("retry", true, 999);
+        Finish("next", true, 333);
+        Check.True(!f.Log.Has("GetJudge retry:") && f.Log.Has("GetJudge next: 0 before, 1 after, 0 paired."),
+            "A pending pair or a delayed result crossed the retry boundary.");
+        f.Disable("sample.hook-monitor");
+        f.Disable("sample.live-info");
+    }
+
+    internal static void Timing()
+    {
+        using var f = new HostFixture();
+        var source = new Judgements();
+        f.Capabilities.Register<IGameplayJudgementService>(JudgementCapabilityIds.Observe, source);
+        f.Start(new JudgementAnalysis.Plugin());
+        int index = 0;
+        void Submit(float delta, JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference,
+            GameplayClockUnit unit = GameplayClockUnit.Seconds, bool returned = true, bool associated = true)
+        {
+            source.Callback!(new(++index, 0, delta, null, "fixture", unit, "fixture")
+            {
+                DeltaKind = kind, OriginalReturned = returned,
+                RuntimeNote = associated ? new("session", "run", index) : null,
+                CountersAfter = new(1, 1, 9, 3, 4, 8, 0)
+            });
+        }
+        Submit(0);
+        Submit(MathF.BitDecrement(.030f));
+        Submit(-.030f);
+        Submit(MathF.BitDecrement(.060f));
+        Submit(.060f);
+        Submit(MathF.BitDecrement(.090f));
+        Submit(-.090f);
+        Submit(.120f);
+        Submit(0, JudgementDeltaKind.Sentinel);
+        Submit(float.NaN);
+        Submit(.01f, unit: GameplayClockUnit.Unknown);
+        Submit(.01f, returned: false);
+        Submit(.01f, associated: false);
+        f.ChangeScene("LevelList", 2);
+        f.ChangeScene("MainMenu", 3);
+        var report = f.Log.Entries.Single(x => x.Message.Contains("Judgement analysis run:")).Message;
+        Check.Contains(report, "11 associated returns, early 3, late 4, 8 timed, 1 uncalibrated", "Units and association");
+        Check.Contains(report, "2 / 2 / 2 / 2", "Half-open time ranges");
+        f.Disable("sample.judgement-analysis");
+        Check.True(source.Callback is null, "Subscription survived plugin shutdown.");
+    }
+
+    private sealed class Judgements : IGameplayJudgementService, IDisposable
+    {
+        internal Action<GameplayJudgementObservation>? Callback;
+        public Result<JudgementObserverStatus> GetStatus() => throw new NotSupportedException();
+        public Result<IDisposable> Subscribe(Action<GameplayJudgementObservation> observer, int priority = 0)
+        {
+            Callback = observer;
+            return Result<IDisposable>.Ok(this);
+        }
+        public void Dispose() => Callback = null;
+    }
+
+    private sealed class UnavailableClock : IGameplayClockService
+    {
+        public Result<GameplayClockSnapshot> Read(CancellationToken cancellationToken = default,
+            GameplayClockObservationPolicy? observationPolicy = null) =>
+            Result<GameplayClockSnapshot>.Fail(new(ErrorCode.NotReady, "No verified seconds in this snapshot."));
+        public Result<GameplayTimeConversion> Convert(GameplayTimeConversionRequest request,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Result<GameplayObservedClockConversion> ConvertObserved(GameplayObservedClockConversionRequest request,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}

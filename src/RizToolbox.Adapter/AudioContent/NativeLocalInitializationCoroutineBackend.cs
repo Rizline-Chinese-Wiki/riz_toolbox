@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -38,12 +37,10 @@ internal sealed class NativeLocalInitializationCoroutineBackend : IInitializatio
         try
         {
             if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-                || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+                || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
                 throw new UnsupportedSignatureException("Initialization coroutines require the pinned Windows x64 build.");
-            using (var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll")))
-            using (var sha = SHA256.Create())
-                if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                    throw new UnsupportedSignatureException("Coroutine image differs from the pinned profile.");
+            if (!LocalContentBuild.MatchesImage())
+                throw new UnsupportedSignatureException("Coroutine image differs from the pinned profile.");
             var simple = Native(() => _api.Class("Assembly-CSharp.dll", "", "SimpleCoroutine"));
             _controllerClass = Native(() => _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"));
             _closure = Native(() => _api.NestedClass(_controllerClass, "<>c"));
@@ -88,7 +85,7 @@ internal sealed class NativeLocalInitializationCoroutineBackend : IInitializatio
                 if (layout.VirtualMethodPointer != target.Address || (layout.Flags & 0x40) != 0)
                     throw new UnsupportedSignatureException("Closed getter delegates require their exact nonvirtual direct entry.");
             }
-            _targets[0] = Native(() => _api.ResolveCoroutineStartHook(_module)); var alias = Native(() => _api.ResolveCoroutineStartHook(_module, true));
+            _targets[0] = Native(() => _api.ResolveCoroutineStartHook(_module, image: NativeFirstInstallImageProfile.Updated)); var alias = Native(() => _api.ResolveCoroutineStartHook(_module, true, image: NativeFirstInstallImageProfile.Updated));
             RequireObservationKnown();
             _bindings[0] = _broker.BindNativeCoroutineObservation(_targets[0]!, NativeCoroutineKind.Start, owner.CaptureStart, owner.CompleteStart, owner.ObserveFault, alias);
             RequireObservationKnown();

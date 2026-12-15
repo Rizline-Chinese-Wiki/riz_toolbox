@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -9,7 +8,6 @@ namespace RizToolbox.Adapter.Modules;
 /// <summary>Observes accepted Retry only. Back/scene disappearance are not cancellation evidence.</summary>
 internal sealed class ExactRunCancellationModule : IAdapterModule
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api;
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
@@ -47,13 +45,10 @@ internal sealed class ExactRunCancellationModule : IAdapterModule
     {
         _main.VerifyAccess();
         if (_binding is not null) return ModuleProbe.Available;
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
-            return ModuleProbe.Unsupported("UnsupportedBuild: Retry cancellation is pinned to the verified Windows x64 build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using var stream = File.OpenRead(file); using var hash = SHA256.Create();
-        if (Convert.ToHexString(hash.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-            return ModuleProbe.Unsupported("UnsupportedBuild: Retry cancellation fingerprint differs.");
+        if (!ControllerEventProfile.Matches(_profile))
+            return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var cls = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
+        ControllerEventProfile.RequirePause(_api, cls, terminal: false);
         var target = _api.ResolveExactHook("framework.lifecycle.retry", GetModuleHandle("GameAssembly.dll"), cls,
             "Retry", Array.Empty<string>(), 0x3C1310, ExactHookAbi.InstanceVoid);
         var broker = new ExactHookBroker(_dobby, _main, _log);

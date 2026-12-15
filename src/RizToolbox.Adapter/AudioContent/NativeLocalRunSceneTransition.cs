@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -355,12 +354,10 @@ internal sealed class NativeLocalRunSceneTransitionBackend : ILocalRunSceneTrans
         if (_captured || _roots.Any(root => root is not null) || CleanupUnknown || _releaseAttempted)
             throw new InvalidOperationException("Native scene capture is one-shot.");
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Scene transition requires the pinned Windows x64 Unity build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(file)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                throw new UnsupportedSignatureException("Scene-transition image fingerprint differs from its profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Scene-transition image fingerprint differs from its profile.");
         Observe(() => {
             _managerClass = _api.Class("Assembly-CSharp.dll", "", "GameManager");
             _sceneManagerClass = _api.Class("Assembly-CSharp.dll", "Rizline", "SceneManager");
@@ -368,14 +365,14 @@ internal sealed class NativeLocalRunSceneTransitionBackend : ILocalRunSceneTrans
             var unitySceneManager = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager");
             var scene = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "Scene");
             var unityObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
-            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x15409B0);
+            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x1540AE0);
             _startNextScene = Method(_sceneManagerClass, "StartNextScene",
-                new[] { "System.String", "System.Single", "System.Func<System.Boolean>" }, "System.Void", false, 0x402170);
-            _getActiveScene = Method(unitySceneManager, "GetActiveScene", Array.Empty<string>(), "UnityEngine.SceneManagement.Scene", true, 0x1559790);
-            _getName = Method(scene, "GetNameInternal", new[] { "System.Int32" }, "System.String", true, 0x155A830);
-            _valid = Method(scene, "IsValidInternal", new[] { "System.Int32" }, "System.Boolean", true, 0x155A8B0);
-            _loaded = Method(scene, "GetIsLoadedInternal", new[] { "System.Int32" }, "System.Boolean", true, 0x155A7F0);
-            _done = Method(_asyncClass, "get_isDone", Array.Empty<string>(), "System.Boolean", false, 0x1534390);
+                new[] { "System.String", "System.Single", "System.Func<System.Boolean>" }, "System.Void", false, 0x4022a0);
+            _getActiveScene = Method(unitySceneManager, "GetActiveScene", Array.Empty<string>(), "UnityEngine.SceneManagement.Scene", true, 0x15598c0);
+            _getName = Method(scene, "GetNameInternal", new[] { "System.Int32" }, "System.String", true, 0x155A960);
+            _valid = Method(scene, "IsValidInternal", new[] { "System.Int32" }, "System.Boolean", true, 0x155A9E0);
+            _loaded = Method(scene, "GetIsLoadedInternal", new[] { "System.Int32" }, "System.Boolean", true, 0x155A920);
+            _done = Method(_asyncClass, "get_isDone", Array.Empty<string>(), "System.Boolean", false, 0x15344c0);
             if (_api.DescribeFieldType(_managerClass, "Instance") != "GameManager")
                 throw new UnsupportedSignatureException("GameManager.Instance metadata changed.");
             _api.RequireInstanceFieldLayout(_managerClass, "sceneManager", "Rizline.SceneManager", 0x20);

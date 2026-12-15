@@ -19,7 +19,7 @@ internal sealed partial class GameplayService
             var name = action switch
             {
                 GameplayControlAction.Pause => "Pause", GameplayControlAction.Resume => "Resume",
-                GameplayControlAction.Retry => "Retry", GameplayControlAction.Skip => "Skip",
+                GameplayControlAction.Back => "Back", GameplayControlAction.Retry => "Retry", GameplayControlAction.Skip => "Skip",
                 GameplayControlAction.SetSpeed => "SetSpeed", GameplayControlAction.Seek => "Seek",
                 _ => "Unknown"
             };

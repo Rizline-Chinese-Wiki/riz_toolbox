@@ -13,7 +13,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.Loader;
 
 /// <summary>Composition and diagnostics only. Game-specific logic belongs to Adapter; examples are external packages.</summary>
-internal sealed class ToolboxHost
+internal sealed partial class ToolboxHost
 {
     private readonly StructuredDiagnosticLogger _log;
     private readonly MainThreadDispatcher _main = new();
@@ -21,7 +21,7 @@ internal sealed class ToolboxHost
     private readonly PluginHost _plugins;
     private readonly EventHub _events;
     private readonly IGameAdapter _adapter;
-    private readonly PluginLoadResult _packages;
+    private PluginLoadResult _packages;
     private readonly IReadOnlySet<string> _loadedPackageIds;
     private readonly NativeRuntime _api;
     private readonly Settings _settings;
@@ -61,7 +61,7 @@ internal sealed class ToolboxHost
 
     private sealed record CommandExecution(string Outcome, OperationError? Error = null,
         PluginStatus? Plugin = null, bool? IntentRecorded = null, Task<StatusPublication>? Status = null,
-        long? StatusRevision = null);
+        long? StatusRevision = null, long? ActivationAfterRevision = null);
 
     private static readonly TimeSpan CommandStatusTimeout = TimeSpan.FromSeconds(5);
 
@@ -232,13 +232,20 @@ internal sealed class ToolboxHost
     private async Task DispatchCommand(Command command)
     {
         var action = command.Action ?? string.Empty;
+        var reload = action == "reload" ? PrepareReload(command) : default;
         CommandExecution? execution = null;
         await _main.InvokeAsync(() =>
         {
             if (_stopped) return;
             try
             {
-                execution = ExecuteCommand(action, command.PluginId, command.Language, command.Id);
+                execution = action != "reload" ? ExecuteCommand(action, command.PluginId, command.Language, command.Id)
+                    : reload.Error is not null ? new CommandExecution("rejected", reload.Error)
+                    : CommitReload(reload.Image!);
+                // A periodic capture can occur after a sender reads status but before this
+                // command runs. Only a later game-thread capture can confirm activation.
+                if (action == "enable" && execution.Outcome == "waiting")
+                    execution = execution with { ActivationAfterRevision = _statusRevision };
                 if (action == "status" && execution.Outcome == "succeeded")
                 {
                     _commandStatusCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -297,16 +304,17 @@ internal sealed class ToolboxHost
             var document = new
             {
                 schemaVersion = 1, sessionId = _log.SessionId, commandId = command.Id, action,
-                pluginId = action is ("enable" or "disable") ? command.PluginId : null,
+                pluginId = action is ("enable" or "disable" or "reload") ? command.PluginId : null,
                 outcome = execution.Outcome, errorCode = execution.Error?.Code.ToString(),
                 errorMessage = execution.Error?.Message, errorRetryable = execution.Error?.Retryable,
                 pluginState = execution.Plugin?.State.ToString(), desiredEnabled = execution.Plugin?.DesiredEnabled,
-                intentRecorded = execution.IntentRecorded, statusRevision = execution.StatusRevision
+                intentRecorded = execution.IntentRecorded, statusRevision = execution.StatusRevision,
+                activationAfterRevision = execution.ActivationAfterRevision
             };
             // Shutdown cancels intake but must leave the running command's
             // outcome publishable after the final host status has been written.
             await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(document));
-            HostMailboxSnapshot.Publish(temporary, target);
+            await HostMailboxSnapshot.PublishAsync(temporary, target).ConfigureAwait(false);
         }
         catch (Exception error) { _log.TryLog(LogLevel.Warning, "Cannot publish host command receipt.", error); }
         finally { try { File.Delete(temporary); } catch { } }
@@ -406,6 +414,7 @@ internal sealed class ToolboxHost
         var waiting = enabled && intentRecorded && error is { Retryable: true }
             && status is { State: PluginState.Waiting, DesiredEnabled: true };
         var outcome = result.Success ? "succeeded" : waiting ? "waiting" : "rejected";
+        if (waiting) message = $"Lifecycle command {action} {id}: waiting for capability activation. {error?.Message}";
         var fields = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["action"] = action,
@@ -616,8 +625,13 @@ internal sealed class ToolboxHost
     private HostStatusCopy CaptureStatus(long revision)
     {
         var budget = new StatusCopyBudget();
-        var scene = !_stopped && _adapter is ISceneStatusSource source ? source.CaptureSceneStatus() : default;
+        var scene = !_stopped && _adapter is ISceneStatusSource source
+            ? source.CaptureSceneStatus(_configuration.Mode == RuntimeMode.Developer && _configuration.IsValid) : default;
         scene = scene with { Name = budget.Text(scene.Name) };
+        if (scene.Developer is { } dev)
+            scene = scene with { Developer = dev with {
+                RunId = budget.Text(dev.RunId), ChartId = budget.Text(dev.ChartId),
+                Changes = budget.Rows(dev.Changes, row => row) } };
         var runtime = _configuration.CaptureStatus();
         runtime = runtime with { SourcePath = budget.Text(runtime.SourcePath),
             ConfigurationError = budget.Error(runtime.ConfigurationError),

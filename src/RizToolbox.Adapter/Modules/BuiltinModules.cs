@@ -51,10 +51,13 @@ internal sealed class DataModule : BuiltinModule
     private DataSnapshotService? _snapshots;
     private readonly Func<(bool Available, RunFinished? Result)>? _currentResult;
     private readonly Func<Result<IReadOnlyList<GameSettingSnapshot>>>? _settings;
+    private readonly Func<(long Scene, string? Settings, long Revision)>? _boundary;
+    private (long Scene, string? Settings, long Revision) _capturedBoundary;
     public override double IntervalSeconds => 2;
     internal DataModule(NativeRuntime api, IMainThreadDispatcher main, ILogger log, IntPtr manager,
         Func<(bool Available, RunFinished? Result)>? currentResult = null,
-        Func<Result<IReadOnlyList<GameSettingSnapshot>>>? settings = null)
+        Func<Result<IReadOnlyList<GameSettingSnapshot>>>? settings = null,
+        Func<(long Scene, string? Settings, long Revision)>? boundary = null)
         : base(api, main, log, Definition("rizline.data", new[] { CapabilityIds.Catalog, CapabilityIds.Scores,
             AdapterOperationCapabilityIds.CatalogRead, AdapterOperationCapabilityIds.ScoresRead, DataCapabilityIds.Read }, new[] {
                 Field("manager.asset", "GameManager", "assetManager"), Field("manager.levels", "GameManager", "levelControl"),
@@ -63,7 +66,7 @@ internal sealed class DataModule : BuiltinModule
                 Field("level.charts", "Level", "chartInfos"), Field("difference.chart", "LevelDifference", "chartInfo"),
                 Field("difference.score", "LevelDifference", "bestScore"), Field("chart.id", "ChartInfo", "id") },
             "Runtime catalog capture validates reads; historical 444-chart startup evidence is build-specific."))
-    { _manager = manager; _currentResult = currentResult; _settings = settings; }
+    { _manager = manager; _currentResult = currentResult; _settings = settings; _boundary = boundary; }
     public override ModuleProbe Probe()
     {
         _service ??= new(Api, Main, _manager);
@@ -83,17 +86,25 @@ internal sealed class DataModule : BuiltinModule
     }
     public override ModuleProbe Tick()
     {
-        var capture = _snapshots!.Refresh();
+        // The result observer invalidates the header when a copied result changes.
+        // Stable ticks only check source identity. Explicit SDK Refresh still rescans.
+        if (_snapshots!.GetHeader().Success && _capturedBoundary == (_boundary?.Invoke() ?? default)
+            && _service!.IsSourceCurrent()) return ModuleProbe.Available;
+        var capture = _snapshots.Refresh();
         return capture.Success ? ModuleProbe.Available : Failure(capture.Error!);
     }
     private static ModuleProbe Failure(OperationError error) => error.KnownCode is ErrorCode.UnsupportedSignature or ErrorCode.UnsupportedBuild
         ? ModuleProbe.Unsupported(error.Message) : ModuleProbe.Waiting(error.Message);
-    public override void Release() { _snapshots?.Dispose(); _snapshots=null; _service = null; }
+    public override void Release() { _snapshots?.Dispose(); _snapshots=null; _service?.Release(); _service = null; }
     private Result<DataSnapshotInput> Capture(CancellationToken token)
     {
-        var captured = _service!.CaptureSnapshot(token);
+        var stamp = _boundary?.Invoke() ?? default;
+        var captured = _service!.CaptureSnapshot(token, trackSource: true);
         if (!captured.Success) return captured;
         var settings = _settings?.Invoke();
+        if (stamp != (_boundary?.Invoke() ?? default))
+            return Result<DataSnapshotInput>.Fail(new(ErrorCode.NotReady, "Scene or settings changed during game data capture.", Retryable: true));
+        _capturedBoundary = stamp;
         return Result<DataSnapshotInput>.Ok(captured.Value! with { Settings = settings?.Success == true ? settings.Value : null });
     }
 }

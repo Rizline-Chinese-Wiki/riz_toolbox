@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -40,27 +39,25 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
         try
         {
             if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-                || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+                || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
                 throw new UnsupportedSignatureException("Active destruction observations require the pinned Windows x64 Unity build.");
-            var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-            using (var stream = File.OpenRead(file)) using (var sha = SHA256.Create())
-                if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                    throw new UnsupportedSignatureException("Active destruction image fingerprint differs from the supported profile.");
+            if (!LocalContentBuild.MatchesImage())
+                throw new UnsupportedSignatureException("Active destruction image fingerprint differs from the supported profile.");
             _controllerClass = Native(() => _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"));
             _goClass = Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject"));
             _transformClass = Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Transform"));
             var unityObject = Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object"));
             var component = Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Component"));
             var time = Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time"));
-            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x15409B0);
-            _frame = Method(time, "get_frameCount", Array.Empty<string>(), "System.Int32", true, 0x155EFD0);
-            _componentGameObject = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536400);
-            _goTransform = Method(_goClass, "get_transform", Array.Empty<string>(), "UnityEngine.Transform", false, 0x1539010);
-            _parent = Method(_transformClass, "get_parent", Array.Empty<string>(), "UnityEngine.Transform", false, 0x1560470);
-            _childCount = Method(_transformClass, "get_childCount", Array.Empty<string>(), "System.Int32", false, 0x1561340);
-            _activeSelf = Method(_goClass, "get_activeSelf", Array.Empty<string>(), "System.Boolean", false, 0x1538EF0);
-            _activeHierarchy = Method(_goClass, "get_activeInHierarchy", Array.Empty<string>(), "System.Boolean", false, 0x1538EB0);
-            _destroy = Method(unityObject, "Destroy", new[] { "UnityEngine.Object" }, "System.Void", true, 0x153E680);
+            _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x1540AE0);
+            _frame = Method(time, "get_frameCount", Array.Empty<string>(), "System.Int32", true, 0x155F100);
+            _componentGameObject = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536530);
+            _goTransform = Method(_goClass, "get_transform", Array.Empty<string>(), "UnityEngine.Transform", false, 0x1539140);
+            _parent = Method(_transformClass, "get_parent", Array.Empty<string>(), "UnityEngine.Transform", false, 0x15605a0);
+            _childCount = Method(_transformClass, "get_childCount", Array.Empty<string>(), "System.Int32", false, 0x1561470);
+            _activeSelf = Method(_goClass, "get_activeSelf", Array.Empty<string>(), "System.Boolean", false, 0x1539020);
+            _activeHierarchy = Method(_goClass, "get_activeInHierarchy", Array.Empty<string>(), "System.Boolean", false, 0x1538FE0);
+            _destroy = Method(unityObject, "Destroy", new[] { "UnityEngine.Object" }, "System.Void", true, 0x153E7B0);
             Native(() => _factory.BorrowActiveDestructionRoots(_launch, AdoptRoot));
             if (_roots.Any(root => root is null) || _identities.Any(identity => identity == 0) || _identities.Distinct().Count() != 5
                 || _identities[0] != _launch.Read().Controller)

@@ -1,26 +1,26 @@
 # 基础模组预览
 
-本轮提供三个独立的普通 SDK 模组，使用 Standard。代码已接入主工程，当前候选的离线结果见交付报告。三个游戏内场景、停用后的可见恢复、重启和实机成本仍待验证，包状态保持 `preview/unverified`。
+当前预览面向 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。三个模组都只引用 SDK，按需启用。在 Developer 模式下运行 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview` 可查看当前场景和模组状态。
 
 | 模组 | 可操作内容 | 何时更新 |
 | --- | --- | --- |
-| `basic.song-scores` | 歌曲与最好成绩面板、搜索、翻页、手动刷新 | 首次显示、换场景、点击刷新；失败最多每 5 秒重试 |
+| `basic.song-scores` | 歌曲与最好成绩、组合筛选和排序、原版 EASY 选曲和开局 | 首次显示、换场景、点击刷新；失败最多每 5 秒重试 |
 | `basic.theme` | 菜单按钮颜色及指定颜色目标 | 配置在启用时读取，目标声明每 5 秒检查 |
 | `basic.quick-panel` | F8 显示/隐藏面板，选择并播放、停止自有 WAV | 显式点击播放/停止；换场景和停用请求停止 |
 
-每个模组声明其所需能力。能力尚未就绪时，宿主会记住启用意愿并等待。Windows Steam 的 Basic 玩家包包含表中的三个模组。解压 ZIP，按根目录的《安装说明.md》操作。纯底层 Runtime 版供自行安装其他模组的玩家使用。
+每个模组声明其所需能力。能力尚未就绪时，宿主会记住启用意愿并等待。Windows Steam 的 Basic 玩家包包含表中的三个模组。解压 ZIP，按 `delivery/DELIVERY.md` 的指引操作。纯底层 Runtime 版供自行安装其他模组的玩家使用。
 
 以下构建命令在完整源码仓库根目录执行；交付 ZIP 提供预编译载荷和安装脚本。默认 Runtime 不选择模组；从源码构建时可显式选择：
 
 ```powershell
-./scripts/Build.ps1 -SkipTests -PackageKind Runtime `
+./scripts/Build.ps1 -SkipTests -Steam27110683Profile -PackageKind Runtime `
   -BasicPluginIds @('basic.song-scores','basic.theme','basic.quick-panel') `
   -DistributionOutputDirectory 'C:/riz-preview'
 ```
 
 `-SkipTests` 只控制这次构建是否运行检查，不赋予验收状态。Author/Validation 也接受同一选择参数，其作者或验证材料留在分发目录。清单中的 `basicPlugins` 必须与实际载荷一致。
 
-Windows Steam 玩家包使用随包的 `Install-EngineTransportCandidate.ps1`。从源码单独构建的预览分发目录使用 `Install.ps1 -GameDirectory <游戏目录> -DistributionDirectory <含清单的目录>`。安装器记录所选模组的归属，遇到用户修改或自装的同名文件会在写入前停止。升级会保留原有模组和配置。
+当前预览使用随包的 `Install.ps1`，安装时指定 `-DistributionDirectory`。从源码单独构建的预览分发目录使用 `Install.ps1 -GameDirectory <游戏目录> -DistributionDirectory <含清单的目录>`。安装器记录所选模组的归属，遇到用户修改或自装的同名文件会在写入前停止。升级会保留原有模组和配置。
 
 首次安装没有启用意愿文件时，所选基础模组采用宿主默认启用。已有 `activation.json` 会保留；新增模组需要显式启用。可在运行后发送一条命令，再等 `status.json` 和日志的实际处理结果：
 
@@ -37,7 +37,23 @@ Windows Steam 玩家包使用随包的 `Install-EngineTransportCandidate.ps1`。
 
 配置样例在 `examples/RizToolbox.BasicPlugins/configuration/`。歌曲和快捷面板有 Reload settings 按钮；主题须先停用、编辑 `config-theme.json`，再启用。主题默认选择当前菜单按钮颜色，最多 16 个目标；也可配置 `TargetKeys`。撤回颜色层后，由宿主恢复基线或剩余层，实际画面恢复仍需验证。
 
-默认 WAV 的完整路径相对游戏目录为：
+## 查成绩和切换官方谱面
+
+在搜索框中用空格组合条件，再点 **Apply filter**。普通文字匹配歌名、曲目或谱面 ID、曲师和谱师。例如 `Reku diff:ez sort:rating` 只看匹配 Reku 的 EASY 谱面，并按定数降序排列。
+
+| 输入 | 筛选范围 |
+| --- | --- |
+| `diff:ez`、`diff:hd`、`diff:in`、`diff:at`、`diff:sp` | 对应难度 |
+| `is:favorite` | 原版已收藏的曲目 |
+| `is:recorded`、`is:unrecorded` | 有或无最好成绩记录。无记录不能推断从未游玩 |
+| `is:clear`、`is:fc`、`is:uncleared` | 最好成绩显示通关、全连、已有记录但未通关 |
+| `sort:score`、`sort:completion`、`sort:rating`、`sort:title` | 分数、原始完成度、定数降序，或标题升序。缺失值排最后 |
+
+在原版选曲页输入当前页的行号，点 **Select row**。确认卡片已切换后点 **Play EZ**。目前仅支持当前曲包的官方 EASY。换页、筛选、刷新和离开当前界面都会取消上一次选择。原版拒绝或卡片变化时不会自动重试。播放按钮成功返回后，仍要等实际开局事件。
+
+## 播放自有音频
+
+默认 WAV 位于游戏目录下的这个路径。
 
 ```text
 BepInEx/RizToolbox/plugin-storage/storage/plugin-basic.quick-panel/data/audio/owned.wav

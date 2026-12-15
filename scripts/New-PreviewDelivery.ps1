@@ -100,13 +100,29 @@ if (@($manifest.basicPlugins) -ccontains 'basic.theme') {
     $pluginCommand = "pwsh -NoProfile -File .\scripts\Send-HostCommand.ps1 -GameDirectory 'D:\SteamLibrary\steamapps\common\Rizline' -Action disable -PluginId basic.theme"
     $pluginGuidance += ' The disable example below applies to the basic.theme selected by this package.'
 }
+$targetBuild = Get-RuntimeDistributionSteamBuildId $manifest
+$edition = if ($manifest.packageKind -ceq 'Runtime' -and @($manifest.basicPlugins).Count) { 'Basic' } else { $manifest.packageKind }
 $instructions = @'
-# RizToolbox preview delivery
+# RizToolbox {VERSION} · {EDITION} · Steam {BUILD}
 
-Status: `preview/unverified`. PackageKind: {PACKAGE_KIND}. Selected basic plugins: {BASIC_PLUGINS}.
-This package has file/ZIP consistency checks. The three in-game plugin scenarios, visible recovery after disabling,
-restart behavior and real-machine cost remain unverified. Speed/倍率, Seek and full B01–B19 acceptance remain incomplete.
-Old proof results and the dependency lock's historical build status do not grant acceptance to these bytes.
+**Windows x64 开发预览** · `preview/unverified`
+
+此包包含的基础模组为 {BASIC_PLUGINS}。先退出游戏，解压后在 `delivery` 目录打开 PowerShell 7.2 或更高版本。把下面的路径改成自己的游戏目录。
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\Rizline'
+./scripts/Install.ps1 -GameDirectory $game -CheckCompatibility
+./scripts/Install.ps1 -GameDirectory $game -PackageKind {PACKAGE_KIND} -DistributionDirectory './{PUBLICATION}'
+```
+
+请核对查询结果中的 `steamBuildId` 为 `{BUILD}` 再安装。升级时运行同样的安装命令。保留原有模组和配置，首次安装默认使用 Standard。卸载前先关闭游戏，再运行 `./scripts/Uninstall.ps1 -GameDirectory $game`。卸载会保留修改过的文件与生成的数据。
+
+启用开发模式后可用 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview` 查看现场。使用说明见 [运行模式](docs/Runtime-modes.md) 和 [基础模组](docs/Basic-plugins.md)。普通 27110683 预览包的 LOCAL 窗口仅供浏览与选谱，任意时间跳转未开放。
+
+## Installation and verification
+
+This archive targets Steam {BUILD} on Windows x64. File checks cover the distribution and ZIP contents.
+Game verification depends on the installed build, enabled plugins and current scene.
 
 If the game's `.doorstop_version` contains `4.5.0-riz-engine-transport-candidate.5`, use the Steam transport candidate's
 `Install-EngineTransportCandidate.ps1` to upgrade that installation. The Runtime and Basic previews here use a different bootstrap.
@@ -146,6 +162,7 @@ Author/Validation resources stay in the distribution and are not installed by th
 Build commands in the docs require the full source repository; this delivery contains prebuilt payloads and installation scripts.
 Validation fixtures and proof require an explicit separate decision. Delivery creation/readback executes no payload programs, installer or game.
 '@
+$instructions = $instructions.Replace('{VERSION}', [string]$manifest.version).Replace('{BUILD}', [string]$targetBuild).Replace('{EDITION}', $edition)
 $instructions = $instructions.Replace('{PACKAGE_KIND}', [string]$manifest.packageKind).Replace('{BASIC_PLUGINS}', $basicText).Replace('{PUBLICATION}', $publication.Replace('/', '\')).Replace('{PLUGIN_GUIDANCE}', $pluginGuidance).Replace('{PLUGIN_COMMAND}', $pluginCommand)
 Write-DeliveryNewBytes (Get-DeliveryTarget $output 'delivery/DELIVERY.md') ([Text.UTF8Encoding]::new($false).GetBytes($instructions + "`n"))
 

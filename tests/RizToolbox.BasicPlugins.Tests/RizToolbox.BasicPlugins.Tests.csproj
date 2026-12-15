@@ -9,5 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
     <ProjectReference Include="../../examples/RizToolbox.BasicPlugins/RizToolbox.BasicPlugins.csproj" />
+    <!-- Exercise the SDK-only sample sources that ship in the author kit. -->
+    <Compile Include="../../templates/author-kit/samples/LiveInfo/Plugin.cs" Link="Samples/LiveInfo.cs" />
+    <Compile Include="../../templates/author-kit/samples/JudgementAnalysis/Plugin.cs" Link="Samples/JudgementAnalysis.cs" />
+    <Compile Include="../../templates/author-kit/samples/HookMonitor/Plugin.cs" Link="Samples/HookMonitor.cs" />
   </ItemGroup>
 </Project>

@@ -45,8 +45,10 @@ internal static class LocalProgressIsolationTests
     private static void Authority()
     {
         Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalProgressIsolationTargets.Resolve(null!, new(1), "wrong"));
+        Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalProgressIsolationTargets.Resolve(null!, new(1),
+            NativeFirstInstallImageProfile.Steam25977441));
         Throws<ArgumentNullException>(() => ExactHookBroker.LocalProgressIsolationTargets.Resolve(null!, new(1),
-            "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79"));
+            NativeFirstInstallImageProfile.Steam27110683));
         Check(typeof(ExactHookBroker.LocalProgressIsolationTargets).GetConstructors().Length == 0);
         Check(Marshal.SizeOf<ExactHookBroker.TimelineEventHandle>() == 8
             && Marshal.OffsetOf<ExactHookBroker.TimelineEventHandle>(nameof(ExactHookBroker.TimelineEventHandle.Value)) == IntPtr.Zero);

@@ -639,11 +639,11 @@ sealed class FakeAdapter : IGameAdapter, ISceneStatusSource
     }
     public IReadOnlyList<AdapterModuleStatus> GetModules()
     { ModuleReads++; CheckAlive(); return OnGetModules?.Invoke() ?? Array.Empty<AdapterModuleStatus>(); }
-    SceneStatus ISceneStatusSource.CaptureSceneStatus()
+    SceneStatus ISceneStatusSource.CaptureSceneStatus(bool developer)
     {
         CheckAlive();
         SceneStatusReads++;
-        return GameEvents?.CaptureSceneStatus() ?? default;
+        return GameEvents?.CaptureSceneStatus(developer) ?? default;
     }
     public void Dispose() { Disposals++; OnDispose?.Invoke(); }
 }

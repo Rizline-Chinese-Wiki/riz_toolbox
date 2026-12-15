@@ -169,7 +169,8 @@ internal sealed class ModuleControlMailbox : IDisposable
         {
             "pause" => GameplayControlAction.Pause, "resume" => GameplayControlAction.Resume,
             "set-speed" => GameplayControlAction.SetSpeed, "retry" => GameplayControlAction.Retry,
-            _ => throw new FormatException("Only pause, resume, retry and set-speed are accepted.")
+            "back" => GameplayControlAction.Back, "skip" => GameplayControlAction.Skip,
+            _ => throw new FormatException("Only pause, resume, retry, back, skip and set-speed are accepted.")
         };
         double? value = null;
         var unit = GameplayControlValueUnit.None;

@@ -6,10 +6,9 @@ using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.Modules;
 
-/// <summary>Exact machine-entry observations for one explicitly validated Windows game build.</summary>
+/// <summary>Exact machine-entry observations for explicitly validated Windows game builds.</summary>
 internal sealed class ExactGameplayHookModule : IAdapterModule
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly NativeRuntime _api; private readonly IMainThreadDispatcher _main; private readonly ILogger _log;
     private readonly AdapterBuildProfile _profile; private readonly HookDispatcher _dispatcher; private readonly string _dobby;
     private readonly List<ExactHookBroker.Binding> _bindings = new();
@@ -30,11 +29,8 @@ internal sealed class ExactGameplayHookModule : IAdapterModule
     {
         _main.VerifyAccess();
         if (_installed) return ModuleProbe.Available;
-        if (_profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2" || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
-            return ModuleProbe.Unsupported("UnsupportedBuild: exact-hook ABI and MethodInfo layout are pinned to the verified Windows x64 build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        var actual = FileHash.ComputeSha256(file);
-        if (actual != Fingerprint) return ModuleProbe.Unsupported("UnsupportedBuild: on-disk GameAssembly fingerprint differs from the pinned exact-hook profile.");
+        if (!ControllerEventProfile.Matches(_profile))
+            return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var module = GetModuleHandle("GameAssembly.dll");
         var controller = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         // The supplied runtime dump records the exported type_get_name spelling verbatim; enum storage is independently checked.
@@ -57,7 +53,7 @@ internal sealed class ExactGameplayHookModule : IAdapterModule
     }
     private void Declare<T>(HookPoint<T> point, string signature)
     {
-        var result = _dispatcher.Declare(point, signature, Fingerprint, "dump.cs exact method + exported metadata + Unity2022 MethodInfo cross-check + executable RVA equality.");
+        var result = _dispatcher.Declare(point, signature, _profile.GameAssemblySha256, "dump.cs exact method + exported metadata + Unity2022 MethodInfo cross-check + executable RVA equality.");
         if (!result.Success) throw new UnsupportedSignatureException(result.Error!.Message);
     }
     private void Bind(VerifiedHookTarget target, ExactHookBroker broker, Action<HookPhase, long, int, float> deliver)

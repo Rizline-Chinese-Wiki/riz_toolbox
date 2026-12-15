@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -19,12 +18,10 @@ internal sealed class NativeLocalRunBoundaryTransport : ILocalRunBoundaryTranspo
     {
         main.VerifyAccess();
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || gameAssembly == IntPtr.Zero
-            || profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || profile.UnityVersion != "2022.3.62f2")
+            || profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("LOCAL run gates require the pinned Windows x64 Unity build.");
-        var image = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(image)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                throw new UnsupportedSignatureException("LOCAL gate image differs from its pinned profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("LOCAL gate image differs from its pinned profile.");
         var start = ExactHookBroker.LocalResultStartTarget.Resolve(api, gameAssembly, profile.GameAssemblySha256);
         var commands = new[] { ExactHookBroker.LocalRunCommand.ControllerRetry, ExactHookBroker.LocalRunCommand.ResultRetry,
             ExactHookBroker.LocalRunCommand.ResultBack, ExactHookBroker.LocalRunCommand.ControllerLevelOver }.Select(command => ExactHookBroker.LocalRunCommandTarget.Resolve(

@@ -38,7 +38,7 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
     public ModuleProbe Probe()
     {
         _main.VerifyAccess();
-        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint
             || _profile.UnityVersion != "2022.3.62f2")
             return ModuleProbe.Unsupported("LOCAL run protection requires the pinned Windows x64 Unity build.");
         if (_host is not null)
@@ -49,6 +49,10 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
             else if (previous.StopRequested) return ModuleProbe.Waiting("Previous LOCAL consumers still require their retained protection host.");
             else return Tick();
         }
+        // Opt-in controls new installations. Retained hosts must always report
+        // their actual cleanup status, including an unresolved prior failure.
+        if (!LocalContentBuild.PlayRequested)
+            return ModuleProbe.Unsupported("Experimental LOCAL protection requires " + LocalContentBuild.PlayArgument + ".");
         try
         {
             var transport = NativeLocalRunBoundaryTransport.Resolve(_api, _main, _log, _profile, GetModuleHandle("GameAssembly.dll"), _dobby);

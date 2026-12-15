@@ -26,6 +26,8 @@ var checks = new (string Name, Action Run)[]
     ("setter unknown read-back rejects layer and preserves unknown value without stale restoration", ReadBackMismatch),
     ("write-then-throw rolls back only while read-back proves ownership and retains prior layer", WriteThenThrow),
     ("live setting leases are automatically released on plugin stop and stale views reject", AutomaticOwnership),
+    ("settings and UI layers survive 20 alternating plugin shutdowns and restore current baselines", SharedScopeRestoration.Cycles),
+    ("partial plugin activation releases both the settings and UI layer", SharedScopeRestoration.FailedActivation),
     ("module release restores valid owned setting then expires old leases", ModuleRelease),
     ("scope stop during slider range capture refuses the next setting write", StopDuringRangeProbe),
     ("nested setting writes cannot borrow an unfinished slider probe", ReentrantRangeProbe),
@@ -208,7 +210,7 @@ static void WriteThenThrow()
     f.Backend.ThrowOnceAfterWrite = true;
     var update = prior.SetValue(.4f);
     Check(update.Error?.Code == ErrorCode.MutationWriteFailed && update.Error.CapabilityId == TargetCapabilityIds.Mutations
-        && update.Error.TargetId == failed.Error.TargetId && prior.IsActive, "Failed lease update lost its structured failure or valid owned prior candidate.");
+        && update.Error.TargetId == failed.Error!.TargetId && prior.IsActive, "Failed lease update lost its structured failure or valid owned prior candidate.");
     Equal(.3f, f.Backend.Values["music"]); prior.Dispose(); Equal(.8f, f.Backend.Values["music"]);
 }
 

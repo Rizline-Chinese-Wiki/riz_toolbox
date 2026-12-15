@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Adapter.Visual;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
@@ -27,12 +26,10 @@ internal sealed class NativeLocalPlayBundleFactory
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(judgeSource);
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("LOCAL bundles require the pinned Windows x64 Unity build.");
-        var path = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var file = File.OpenRead(path)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(file)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                throw new UnsupportedSignatureException("LOCAL bundle image differs from its pinned profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("LOCAL bundle image differs from its pinned profile.");
         // Reserve before retaining CPU/native responsibility; failures after adoption carry
         // the owner back to the caller and remain strongly process-owned even if abandoned.
         var owner = new OwnedNativeLocalPlayBundle(_api, _main);

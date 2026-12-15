@@ -626,12 +626,10 @@ internal sealed partial class NativeLocalRunTerminationBoundaryBackend : INative
     {
         _main.VerifyAccess();
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Native LOCAL termination state requires the pinned Windows x64 Unity build.");
         if (_buildVerified) return;
-        using var input = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll"));
-        using var sha = SHA256.Create();
-        if (Convert.ToHexString(sha.ComputeHash(input)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
+        if (!LocalContentBuild.MatchesImage())
             throw new UnsupportedSignatureException("Native termination state image differs from the pinned profile.");
         _buildVerified = true;
     }
@@ -659,11 +657,11 @@ internal sealed partial class NativeLocalRunTerminationBoundaryBackend : INative
             InstallationStage = "resolve judge activity targets";
             _judgeTargets = new[] {
                 _api.ResolveExactHook("local.judge.caller-activity", _module, _api.Class("Assembly-CSharp.dll", "InLevel", "GetJudgeControl"),
-                    "GetJudge", new[] { "System.Int32", "System.Single" }, 0x3E8030, ExactHookAbi.InstanceInt32SingleVoid),
+                    "GetJudge", new[] { "System.Int32", "System.Single" }, 0x3E8160, ExactHookAbi.InstanceInt32SingleVoid),
                 _api.ResolveExactHook("local.judge.inner-activity", _module, _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"),
                     "GetJudge", new[] { "InLevelController.JudgeType", "System.Single" }, 0x3C0310, ExactHookAbi.InstanceEnum32SingleVoid),
                 _api.ResolveExactHook("local.judge.hold-activity", _module, _api.NestedClass(_api.Class("Assembly-CSharp.dll", "InLevel", "NoteJudgeControl"), "<CheckHold>d__32"),
-                    "MoveNext", Array.Empty<string>(), 0x402670, ExactHookAbi.InstanceBooleanReturn0)
+                    "MoveNext", Array.Empty<string>(), 0x4027a0, ExactHookAbi.InstanceBooleanReturn0)
             };
             InstallationStage = "verify graph/frame layout";
             ResolveLayout();
@@ -709,7 +707,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryBackend : INative
         if (_api.DescribeReturnType(_alive) != "System.Boolean") throw new UnsupportedSignatureException("Native progress Unity liveness signature changed.");
         var frame = _api.InspectDeclaredStaticMethod(_api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time"),
             "get_frameCount", Array.Empty<string>(), "System.Int32", _module);
-        if (frame.Entry?.Rva != 0x155EFD0 || (frame.Flags & 0x10) == 0 || (frame.Flags & 0x400) != 0 || frame.GenericMethod || frame.InflatedMethod)
+        if (frame.Entry?.Rva != 0x155F100 || (frame.Flags & 0x10) == 0 || (frame.Flags & 0x400) != 0 || frame.GenericMethod || frame.InflatedMethod)
             throw new UnsupportedSignatureException("The exact Unity frame-count static getter metadata/RVA changed.");
         _frame = frame.MethodInfo; _layoutVerified = true;
     }

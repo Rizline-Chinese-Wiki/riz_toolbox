@@ -550,7 +550,7 @@ internal sealed partial class GameplayService : IDisposable
                     "Control returned after its exact run association ended; dispatch evidence is unassociated and no run-bound receipt is issued."), action));
             }
             AddModification(modification, origin);
-            if (action is GameplayControlAction.Retry or GameplayControlAction.Skip) lease.Dispose();
+            if (action is GameplayControlAction.Retry or GameplayControlAction.Skip or GameplayControlAction.Back) lease.Dispose();
             return Result<GameplayControlReceipt>.Ok(new(modification, confirmation.Observed, confirmation.Evidence));
         }
         catch (Exception ex) { lease.Dispose(); return Result<GameplayControlReceipt>.Fail(ControlError(Error(ex), action)); }
@@ -624,8 +624,8 @@ internal sealed partial class GameplayService : IDisposable
         if (!(sampled?.LoadOver ?? capture.LoadOver) || !(sampled?.TimeReady ?? capture.TimeReady)
             || (sampled?.LevelOver ?? capture.LevelOver) || (sampled?.Crashed ?? capture.Crashed))
             return new(ErrorCode.InvalidGameState, "The run is not ready, is over, or has crashed.");
-        if (action is GameplayControlAction.Resume or GameplayControlAction.Retry)
-            return PauseMenuReady() ? null : new(ErrorCode.InvalidGameState, "Resume/Retry requires the live paused, non-ending pause UI.");
+        if (action is GameplayControlAction.Resume or GameplayControlAction.Retry or GameplayControlAction.Back)
+            return PauseMenuReady() ? null : new(ErrorCode.InvalidGameState, "Resume/Retry/Back requires the live paused, non-ending pause UI.");
         if (action is GameplayControlAction.SetSpeed or GameplayControlAction.Seek)
         {
             if (!PauseMenuReady())

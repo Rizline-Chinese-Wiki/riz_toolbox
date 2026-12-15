@@ -1,0 +1,94 @@
+# RizToolbox 0.4.0 开发清单
+
+当前只维护这份进度表。目标为 Windows x64、Steam 27110683、SDK 1.8.0。状态为开发预览。安装、实测和交付都按同一版本的文件验收。历史记录保留在 [validation](validation/)。
+
+| 批次 | 本轮实现与验证 | 仍需完成 |
+| --- | --- | --- |
+| 1 运行成本、版本和生命周期 | 宿主只常驻场景观察。其余模块由启用的插件声明唤醒。曲库按场景、设置、原对象身份和结果变化失效。9 个旧跳转实现移至历史测试。添加能力快照及差异命令。原版 Retry、Back、Skip、GetJudge、Pause、Resume 按当前已核对的入口接入。已核验空框架与 Basic 的游玩开销，连续换曲 20 轮通过 | 正常通关的完整生命周期 |
+| 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
+| 3 界面与设置 | 复用原版导航、输入、资源、设置和音频服务。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 真实设置页的联动恢复 |
+| 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复 | 长时间运行的整体内存趋势仍需观察，不能用插件计数代替进程内存 |
+| 5 本地内容 | 原版 JsonUtility 独立解析，目录注册、选曲和启停已实测。SDK 可提前查询开局支持。新版五个保护入口在隔离游戏中启用 | 普通包仅能浏览。验证 27110683 的引擎启动条件、本地开局、独立结算和官方成绩隔离 |
+| 6 作者交付 | 从作者压缩包独立创建两种项目，编译六个 SDK 示例。构建脚本可离线指定 27110683 | 主分支构建与正式发布条件 |
+
+## 怎样判断某项能力能否使用
+
+开发者模式下，在需要核对的游戏场景运行以下命令。保存历史时会按 GameAssembly 指纹区分游戏版本，并自动选择最近的另一版对比。同版本切换模组组合、场景或进度也会改变运行状态，请尽量在相同条件下比较。
+
+```powershell
+$r = ./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -HistoryDirectory ./history
+$r.snapshot.capabilities | Format-Table id, state, verification, reason
+$r.changes | Format-Table
+($r.snapshot.capabilities | Where-Object id -eq 'riz.catalog.read').operations
+```
+
+也可传 `-StatusPath <status.json>`，用 `-CompareTo` 指定旧状态文件或先前的 `-Json` 输出。报告只读取已写出的文件，不唤醒模块。`Dormant` 表示尚无需求，`Waiting` 表示条件未满足，`Unsupported` 表示该适配明确不可用。操作级别仍要检查 SDK 返回值。未声明场景的空数组不代表全场景支持。采样事件不能用来认定某个原版方法执行过。
+
+检查具体模组时加 `-PluginManifest ./templates/author-kit/samples/LiveInfo/plugin.json`。`$r.plugin.sdkInRange` 显示 SDK 是否在清单指定的范围内，`$r.plugin.required` 按清单顺序列出能力和操作。`Missing` 表示快照中查不到该能力。此检查不加载插件，不会更改能力历史。依赖、冲突和当前场景中的实际调用结果以宿主为准。
+
+## 开发时查看现场
+
+在有效的 Developer 会话运行 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。面板复用最近一次宿主快照，显示场景、控制器和信息对象是否已观测到、生命周期、插件错误与资源数、能力状态和 P99 最高的八项回调。阶段是观察器最近报告的状态，当前局次标识与暂停状态只在同一场景的对象仍有效时显示。最近 16 项变化区分采样和原版回调。启用面板不会激活休眠模块。
+
+- 在隔离副本的《Pastel Lines》EASY 读取同一局的曲目、对象状态与暂停，再经原版返回选曲。局次和对象已移除，终止事件来源为 `VerifiedCallback`。宿主 37 项、游戏 96 项与脚本回归通过。前一批本地内容的 [Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49192562554) 已通过。
+
+## 构建与验收
+
+在隔离副本运行 `scripts/diagnostics/Test-FrameworkSoak.ps1 -IsolatedGameDirectory $game -Out $freshDirectory`。每次使用新的输出目录。需要 Developer 模式，关闭验证插件。游玩与换曲还需要安装两个开发探针 `probe.stock-official-play` 和 `probe.r14.official-control`。脚本只关闭自己启动的进程，结束时核对启用记录。
+
+| 命令参数 | 核对内容 |
+| --- | --- |
+| `-Scenario Gameplay -SteadySeconds 20` | 原版重试进入新局，停用探针。空框架和 Basic 各采样至少 20 秒。重新观察时应更换控制标识，同一局不重复发开局和结束 |
+| `-Scenario SceneCycles -Cycles 20` | 交替开局《Pastel Lines》和《Gleam》EASY，每轮暂停并返回选曲，停用再启用三个 Basic 模组。检查场景和局次、事件顺序、资源和服务视图 |
+| `-Scenario Title -Cycles 0 -SteadySeconds 20` | 在标题页分别记录两组稳态窗口 |
+
+### 当前预览包
+
+2026-12-15。玩家包来自 `40bca992` 的交付 ZIP。实测在隔离的 Steam 27110683 副本中进行，安装后逐项对照清单。`RizToolbox.Loader.dll` 的 SHA-256 前 12 位为 `3a33208333ee`，`RizToolbox.Adapter.dll` 为 `b89426e199ce`。示例源码与测试独立打包，更新示例不会替换宿主。该提交的 [Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49324074228) 已通过。
+
+| 《Pastel Lines》EASY 片段 | 采样次数 | 最差窗口 P95 | 最差窗口 P99 | 窗口内最高值 | ≥ 50 ms 次数 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 空框架 | 32,889 | 0.0738 ms | 0.1324 ms | 2.2776 ms | 0 |
+| Basic | 25,673 | 0.1237 ms | 0.2405 ms | 19.4014 ms | 0 |
+
+- 在原版 Retry 后停用两个探针，分别预热 8 秒、测量 20 秒，读取 10 个窗口。`runtime/after-entry-total` 只统计原版回调返回后的框架开销。慢调用用全区间计数差，最高值仅统计读到的窗口。恢复观察后仍在同局，新控制标识生效，没有重复开局、退出或暂停。
+- 20 轮连续换曲一次跑完，20 个局次各有一次开始、一次原版自动暂停和一次返回结束。未将已经暂停的状态计作主动暂停命令。每次返回后停用三个模组，作用域、资源与服务视图均清零，启用后计数一致。最后一次快照前状态发布 253 次，失败 0 次，进程正常退出并原样恢复启用记录。第 5、10、15、20 轮工作集分别为 689、694、698、694 MiB。前一次测试在第 16 轮中断，已恢复配置，其数据未合入此次统计。
+- 对照上一个同场景 20 轮测试，UI 发现日志由 4,357 条减至 21 条。没有实际覆盖时，零层颜色日志由 4,248 条减至 0 条。颜色 33、设置 60、游戏 97、模块 62、游玩 303、宿主 38 项通过。
+- `scripts/diagnostics/Test-PreviewLifecycle.ps1 -GameDirectory $game -RuntimeDelivery $runtime -BasicDelivery $basic -Out $freshDirectory` 使用两个解压目录内的 `delivery` 文件夹。首次安装 Runtime、升级到 Basic、卸载、重装四项通过。保留修改过的配置、启用偏好和两个原版文件的哈希。独立安装恢复测试的 13 个失败场景通过。
+- 作者包独立创建两个工程并编译六个示例，SDK 分发 15 项、Basic 与示例 21 项、命令脚本 38 项通过。示例测试覆盖重试后的迟到结算及重复结果、缺失计时单位和哨兵值。统计绝对偏差时按原生浮点秒比较，30、60、90 ms 均计入从该边界开始的区间。
+- `scripts/diagnostics/Test-OfficialRetry.ps1 -WithSamples -FinishAction Result -IsolatedGameDirectory $game -Out $freshDirectory` 用同一局的原版结果核对实时面板、回调配对和判定统计，记录快捷键注册。加 `-RequireClear` 时必须同时有原版通关与有效偏差。11 项脚本测试只检查日志解析与拒绝条件。
+- 同批作者包中的四个示例在《Pastel Lines》EASY 同局运行。重试后新局出现一次原版失败结算，实时面板与原版分数一致。100 次 GetJudge 调用前后全部配对，逐音符关联 100 次，100 个 Miss，没有有效偏差，四个区间都为 0。F6、F7 已注册，未按键。首次启动在宿主就绪前退出，未计入结果。
+
+### 运行时修复
+
+- 2026-12-14 修复了启用命令接受旧状态的问题。`waiting` 回执带有宿主处理命令时的版本，CLI 只接受同一会话的更新状态。临时文件占用只在后台重试发布同一份已生成的快照。宿主 38 项、命令发送器 38 项以及能力报告脚本通过，含未就绪、旧快照、宿主重启、缺少版本、锁定文件和单模组报告。
+- 同日用 27110683 的隔离副本完成 20 轮跨场景回归。20 个不同局次分别收到一次原版暂停和返回，停用后作用域、资源和缓存视图清零，重新启用后三组计数为 `2/9/3、1/3/1、1/3/1`。最后一次采样前发布状态 289 次，写入失败为 0。原进程正常退出并恢复启用记录。该轮 Loader 为 `ef38d7755985`，Adapter 为 `ee5e4565fc74`，早于 UI 日志优化。
+- 设置和颜色联合测试使用可控原版读写端、真实宿主和修改协调服务。覆盖高低优先级交换停用、外部改值、设置页消失和启用过程中抛错。闲置颜色不再逐个写入恢复日志。
+
+<details>
+<summary>此前各批次结果，按当时的源码和验证范围保留</summary>
+
+
+- 2026-12-14 Basic 19、UI 与输入 115、SDK 10 项通过。SongBrowser 和 Theme 的作者项目复用 Basic 源码，声明与对应原模组互斥。开发包解压到独立目录后，两种新建项目和六种示例的 DLL、清单和压缩包检查通过。选曲只应在原版页面显式操作，详见[使用说明](Basic-plugins.md#查成绩和切换官方谱面)。
+- 同日 SDK 的独立打包测试发现 NuGet 自述文件仍引用旧版本，已改为 1.8.0 并在工作流中增加校验。重新打包后通过 15 项，含两个独立上下文里的 20 轮提供者停用和恢复。消费者收到一次初始状态和每轮两次变化，旧代理均无法再次调用，订阅随消费者停用撤回。
+- 选曲和宿主命令在原子替换状态文件期间可短暂重读，命令不重发。发送器 35 项、选曲 CLI 6 项、能力快照回归通过。
+
+- 本机用 `./scripts/Build.ps1 -SkipTests -PackageKind Runtime,Basic,Author -Steam27110683GameAssembly (Join-Path $game GameAssembly.dll)`。安装前确认玩家包清单的 `targetSteamBuildId`。不上传游戏文件。V5 旧引擎候选包有独立限制。
+- 2026-12-13 第一批离线回归通过 SDK 10、Basic 17、模块 60、游戏 94、数据 30、设置 58、UI 与输入 113，共 382 项。另通过 `Test-RizCapabilities.ps1`。只在旧宿主快照上检查报告格式，不据此签署新版实测。
+- 2026-12-13 在上述版本上复核控制器、暂停菜单和结算字段。入口地址与方法签名不变。继续逐方法核对加载模块、元数据和返回类型。启动时校验 Windows 只读文件句柄，在同一进程复用指纹，停用后不缓存可变文件。模块、Hook、游戏回归 62 + 216 + 94 通过，解决方案编译 0 错误。
+- 隔离副本实测 `scripts/diagnostics/Test-OfficialRetry.ps1 -IsolatedGameDirectory $game -Out $freshDirectory` 通过。需 Developer 模式、Basic、official-play 和 official-control 两个测试插件。原版《Pastel Lines》EASY 暂停后 Retry，旧局只出现一次明确结束，新局为同谱不同 ID，计时走到 18.126 秒，进程正常退出。第一轮在异步日志刷出前读到了状态文件，脚本已改为有界等待。测试版 Adapter SHA-256 为 `0b65d04e702dddfde48feed6c52ef13a5543dbbbcd43f0a120c2fee324341df3`。Back 和 Skip 此轮仅确认注册。
+- 2026-12-13 第二批离线通过游戏 96、模块 62、数据 30、运行时 403、玩法 303、控制信箱 32、命令发送器 33 个场景。四个外部项目使用独立包缓存编译。用 `-WithSamples -FinishAction Back` 和 `Skip` 分别跑同谱重试。两个终止动作均只产生一次匹配旧局的结束事件。原版 Back 验证了请求和后续 Update 的终止变化。Adapter 指纹 `bcb802cde46fc0e4e6c744f4a23d6287e41ecaa8890a9b79cda0603fd0cbea4d`。
+- 同日把旧跳转所需的六个 Stop 监听移出普通判定启用流程。保留 Hold 开始、迭代和失去局次时的清理。在相同隔离游戏运行四个样例，判定模块启用从 800.6 及 961.8 ms 降至单次 101.0 ms，不能用作稳态帧耗时结论。`-FinishAction Resume` 实测同局暂停并恢复，重试后原版时间推进至 18.144 s，完整捕获第一对判定调用，F6 和 F7 注册成功。Adapter 指纹 `2aa6012b6ec1fae51ae1373d568217ad2697ca0c2c03c212e840f8d3460423ff`。相邻版本的动作记录分别保留。
+- 同一 Adapter 上以 `-FinishAction Result` 测试未操作的《Pastel Lines》EASY。重试进入新局，100 个 Miss 对应 100 次关联判定，无有效时间偏差。原版结算为失败，SDK 只关联一次，进程正常退出。未由此认定正常通关或实打偏差已通过。
+- GitHub 构建使用 `-Steam27110683Profile -PackageKind Runtime,Basic,Author,Validation`，不分发游戏二进制。两个生成的原生头文件都已与本机指定原版文件的生成结果逐字节核对。独立解压作者包后验证创建插件与曲包、首次部署、重复部署保护和四个示例的压缩包内容。
+- [Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49087541364) 已验证 4c5bddfe 的目标版本、玩家包、验证包、SDK 和外部作者包。后续提交以相应检查为准。
+- 2026-12-13 在隔离游戏的 GameStart 用 `scripts/diagnostics/Test-FrameworkSoak.ps1 -IsolatedGameDirectory $game -Out $freshDirectory`。需已启动过一次的 Developer Basic 副本，关闭验证插件和游戏进程。脚本备份启用配置，收尾后恢复。禁用全部模组和只启用 Basic 各测 30 秒，均排除启动和切换，观察 15 个 2048 次调用窗口。数据来自 `runtime/after-entry-total`，只含原版调用返回后的框架开销。慢调用取累计计数差，包含窗口间的样本。Adapter SHA-256 为 `31b70189949857cb1f4d31f9dec1d1d10c326ce5ec817477bafcb5a724fca98a`。
+  - 空框架 96,181 次，最差窗口 P95 / P99 为 0.0717 / 0.1045 ms。Basic 66,958 次，为 0.0861 / 0.1385 ms。两个区间均无 ≥ 50 ms 调用。Basic 每次 managed-update 平均托管分配从 19,856 降至 6,416 字节。
+  - 20 轮 Basic 停用后，作用域、资源与缓存服务视图均清零，启用后资源数稳定在 5 / 3 / 3。进程正常退出，启用配置逐字节恢复。性能 18、UI 与输入 115、核心 27 项通过，解决方案 0 错误。此测试未切换场景。
+- 2026-12-13 `scripts/diagnostics/Test-ManagedReload.ps1` 在隔离 27110683 上用作者包创建两版同清单插件。进程 40488 先拒绝活动实例重载，经停用、替换 DLL、重载、启用后收到新版标记，两个标记各一次，再次停用并正常退出。测试安装已移出，启用配置哈希恢复。首轮脚本遇到状态文件替换窗口，现仅重读缺失的状态，不重发命令。Loader SHA-256 为 `85f5df0cd317548b7c5f70782949644fdda3620672f9493f347d2e63be6e8ab5`。宿主 36、包加载 24、发送器 34 项通过，覆盖损坏文件、清单漂移和非开发会话拒绝。
+- 2026-12-14 使用 `scripts/diagnostics/verify_local_steam_profile.py` 比较两个固定版本。除方法地址外类型声明与字段偏移相同，75 个入口中 40 个移动，另核对 2 个共享地址、12 个调用位置和 7 段方法体哈希。音频与内容 1089 项通过，随后补充作用域撤回断言并重跑相关 4 项，UI 与输入 115、模块 62、Hook 216、运行时 403 项通过。
+- 2026-12-14 使用 `scripts/diagnostics/Test-LocalCatalog.ps1 -IsolatedGameDirectory $game -KitDirectory $kit -Out $freshDirectory` 实测，Adapter 哈希为 `da59759a2a78108803ea6299d9881758251ac629cb692ff98397fcc23eff6bc3`。进程 38588 通过 SDK 登记并选中《Tide Signal》，仅启用场景和三个目录相关模块。进程 40300 加 `-ProbeProtection` 后报告五个保护入口已安装，未接收新局。两次均停用再启用，游戏退出码为 0，配置哈希还原。首次启动 Steam 时提前退出的一次未计入通过。
+- 早期候选在原版选曲页被拒绝，普通构建缺少引擎启动验证。当前 `CheckPlaySupport()` 和请求均返回 `OperationUnsupported`，无需进入选曲页试错。`-RunSong` 专用于验证具备该条件的独立候选，只有取得对应单局结算并核对官方成绩摘要才算通过。
+</details>
+
+- 使用原版开局、暂停、继续和重试。变速须显式选择 `--riztoolbox-playback-rate` 并确认当局就绪。任意跳转搁置。未验证的写入操作保持关闭。

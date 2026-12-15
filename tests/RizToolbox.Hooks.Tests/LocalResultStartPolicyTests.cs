@@ -46,8 +46,10 @@ internal static class LocalResultStartPolicyTests
     private static void TargetAuthority()
     {
         Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalResultStartTarget.Resolve(null!, new(1), "unsupported"));
+        Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalResultStartTarget.Resolve(null!, new(1),
+            NativeFirstInstallImageProfile.Steam25977441));
         Throws<ArgumentNullException>(() => ExactHookBroker.LocalResultStartTarget.Resolve(null!, new(1),
-            "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79"));
+            NativeFirstInstallImageProfile.Steam27110683));
         Check(typeof(ExactHookBroker.LocalResultStartTarget).GetConstructors().Length == 0,
             "An unverified public address constructor was exposed.");
     }

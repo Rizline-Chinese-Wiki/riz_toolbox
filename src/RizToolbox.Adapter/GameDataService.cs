@@ -11,7 +11,58 @@ internal sealed class GameDataService:ICatalogService,IScoreService
     private readonly IMainThreadDispatcher _main;
     private readonly IntPtr _managerType;
     internal GameDataService(NativeRuntime api,IMainThreadDispatcher main,IntPtr managerType){_api=api;_main=main;_managerType=managerType;}
+    // Addresses are equality stamps only. Never dereference an earlier sample.
+    private (IntPtr Manager, IntPtr Assets, IntPtr Levels) _capturedSource;
+    private bool _released;
+    internal void Release() => _released = true;
+    internal bool IsSourceCurrent()
+    {
+        _main.VerifyAccess();
+        if (_released || _capturedSource.Manager == IntPtr.Zero) return false;
+        var manager = Manager();
+        if (manager != _capturedSource.Manager) return false;
+        using var owner = _api.Root(manager);
+        var assets = _api.Read<IntPtr>(owner.Target, "assetManager");
+        if (assets != _capturedSource.Assets) return false;
+        using var asset = _api.Root(assets);
+        return _api.Read<bool>(asset.Target, "loadAssetListOver")
+            && _api.Read<IntPtr>(owner.Target, "levelControl") == _capturedSource.Levels
+            && owner.Target == Manager() && _api.Read<IntPtr>(owner.Target, "assetManager") == asset.Target;
+    }
     private IntPtr Manager()=>_api.ReadStatic<IntPtr>(_managerType,"Instance");
+    // Optional enrichments never gate the catalog, never change a save, and
+    // never turn missing metadata into a false "locked" or zero-score claim.
+    private readonly Dictionary<(IntPtr, string), bool> _levelGetters = new();
+    private bool? SongFlag(IntPtr level, string member)
+    {
+        var cls = _api.ObjectClass(level);
+        var key = (cls, member);
+        if (!_levelGetters.TryGetValue(key, out var valid))
+        {
+            try { valid = _api.DescribeReturnType(_api.Method(cls, member, 0)) == "System.Boolean"; }
+            catch (Exception ex) when (ex is MissingMethodException or UnsupportedSignatureException or System.Reflection.AmbiguousMatchException)
+            { valid = false; }
+            _levelGetters[key] = valid;
+        }
+        if (!valid) return null;
+        try { return _api.Unbox<bool>(_api.Call(level, member)); }
+        catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException)) { return null; }
+    }
+    private string? Credit(IntPtr owner, string name)
+    {
+        if (owner == IntPtr.Zero) return null;
+        try
+        {
+            var value = _api.ReadString(owner, name);
+            return !string.IsNullOrWhiteSpace(value) && value.Length <= 4096 ? value : null;
+        }
+        catch (Exception ex) when (ex is MissingFieldException or UnsupportedSignatureException) { return null; }
+    }
+    private int? Maximum(IntPtr chart, string name)
+    {
+        try { var n = _api.Read<int>(chart, name); return n >= 0 ? n : null; }
+        catch (Exception ex) when (ex is MissingFieldException or UnsupportedSignatureException) { return null; }
+    }
     private DataSnapshotInput Capture(IntPtr levels, CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
         var charts=new List<ChartInfo>();var scores=new List<ScoreRecord>();
@@ -19,12 +70,20 @@ internal sealed class GameDataService:ICatalogService,IScoreService
             var songId=_api.ReadString(level,"id");
             var music=_api.Read<IntPtr>(level,"musicInfo");
             var title=music==IntPtr.Zero?songId:_api.ReadString(music,"musicName");
+            var artist = Credit(music, "artist");
+            var unlocked = SongFlag(level, "CheckIfHarderDifficultyUnlocked");
+            var favorite = SongFlag(level, "get_IsFavorite");
             var differences=_api.Read<IntPtr>(level,"chartInfos");
             foreach(var difference in Items(differences,cancellationToken)) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var chart=_api.Read<IntPtr>(difference,"chartInfo");
                 var id=_api.ReadString(chart,"id");
-                charts.Add(new(id,songId,title,_api.ReadString(chart,"level"),_api.Read<float>(chart,"difficulty")));
+                charts.Add(new(id,songId,title,_api.ReadString(chart,"level"),_api.Read<float>(chart,"difficulty"))
+                {
+                    Artist = artist, Designer = Credit(chart, "designer"),
+                    MaxHit = Maximum(chart, "maxHit"), MaxScore = Maximum(chart, "maxScore"),
+                    HarderDifficultyUnlocked = unlocked, IsFavorite = favorite
+                });
                 var best=_api.Read<IntPtr>(difference,"bestScore");
                 if(best!=IntPtr.Zero)scores.Add(new(id,_api.Read<int>(best,"score"),_api.Read<float>(best,"completeRate"),
                     _api.Read<int>(best,"hit"),_api.Read<int>(best,"bad"),_api.Read<int>(best,"miss"),
@@ -41,9 +100,13 @@ internal sealed class GameDataService:ICatalogService,IScoreService
         for(var i=0;i<count;i++){cancellationToken.ThrowIfCancellationRequested();yield return _api.Call(list,"get_Item",A.Value(i));}
     }
     /// <summary>Both collections come from one synchronous traversal; no second native capture is needed by the revision cache.</summary>
-    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken=default)
+    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken = default)
+        => CaptureSnapshot(cancellationToken, trackSource: false);
+
+    internal Result<DataSnapshotInput> CaptureSnapshot(CancellationToken cancellationToken, bool trackSource)
     {
         if(!_main.IsMainThread)return Failure(ErrorCode.WrongThread,"Game data capture requires the Unity main thread.");
+        if (_released) return Failure(ErrorCode.TargetExpired, "The catalog service generation was released.");
         if(cancellationToken.IsCancellationRequested)return Failure(ErrorCode.Cancelled,"Game data capture was cancelled.");
         try
         {
@@ -75,6 +138,8 @@ internal sealed class GameDataService:ICatalogService,IScoreService
                 && _api.Read<IntPtr>(manager, "levelControl") == controlRoot.Target
                 && Manager() == manager;
             cancellationToken.ThrowIfCancellationRequested();
+            if (_released) return Failure(ErrorCode.TargetExpired, "The catalog service generation was released.");
+            if (sourceStillReady && trackSource) _capturedSource = (manager, assets, controlRoot.Target);
             return sourceStillReady ? Result<DataSnapshotInput>.Ok(captured)
                 : Failure(ErrorCode.NotReady, "Game catalog/score source changed during capture.", true);
         }

@@ -1,0 +1,20 @@
+{
+  "id": "sample.song-browser",
+  "version": "0.1.0",
+  "entryAssembly": "SongBrowser.dll",
+  "entryType": "SongBrowser.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.catalog",
+    "riz.scores",
+    "riz.ui.windows",
+    "riz.scenes"
+  ],
+  "conflicts": [
+    {
+      "id": "basic.song-scores"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+using RizToolbox.Runtime.Hooks;
 namespace RizToolbox.Runtime;
 
 // This is a concrete Unity Object sample, not a TweenInfo/source death ticket.
@@ -18,7 +19,7 @@ internal sealed partial class NativeRuntime
         var alive = InspectDeclaredStaticMethod(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", module);
         var time = Class("UnityEngine.CoreModule.dll", "UnityEngine", "Time");
         var frame = InspectDeclaredStaticMethod(time, "get_frameCount", Array.Empty<string>(), "System.Int32", module);
-        RequireTweenDeathMethod(alive, 0x15409B0, "op_Implicit"); RequireTweenDeathMethod(frame, 0x155EFD0, "get_frameCount");
+        RequireTweenDeathMethod(alive, 0x15409B0 + NativeFirstInstall.ObservedImage.Displacement, "op_Implicit"); RequireTweenDeathMethod(frame, 0x155EFD0 + NativeFirstInstall.ObservedImage.Displacement, "get_frameCount");
         var firstFrame = InvokeValueWithPublication<int>(frame.MethodInfo, IntPtr.Zero);
         var firstCached = ReadExactField<IntPtr>(root, cached);
         var firstAlive = InvokeValueWithPublication<bool>(alive.MethodInfo, IntPtr.Zero, Arg.Ref(identity));

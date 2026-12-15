@@ -67,6 +67,7 @@ sealed partial class FakeNative
         GameplayMethodAdd(resources, "FindObjectsOfTypeAll", true, Object, _gameplayType);
         GameplayMethodAdd(unityObject, "op_Implicit", true, Boolean, unityObject);
         GameplayMethodAdd(controller, "get_isActiveAndEnabled", false, Boolean);
+        GameplayMethodAdd(pause, "Back", false, Void);
         GameplayMethodAdd(controller, "Pause", false, Void); GameplayMethodAdd(controller, "Retry", false, Void); GameplayMethodAdd(controller, "Skip", false, Void);
         GameplayMethodAdd(pause, "Pause", false, Void); GameplayMethodAdd(pause, "Resume", false, Void);
         GameplayMethodAdd(pause, "get_CanDoOperation", false, Boolean); GameplayMethodAdd(pause, "get_isActiveAndEnabled", false, Boolean);
@@ -175,6 +176,9 @@ sealed partial class FakeNative
             case "Resume":
                 GameplayCommandCalls++; SetGameplayField("pause.paused", false); SetGameplayField("progress.playing", true); return IntPtr.Zero;
             case "Retry": GameplayRetryReceiver = instance; GameplayCommandCalls++; return IntPtr.Zero;
+            case "Back":
+                if (instance != GameplayPause) throw new InvalidOperationException("Wrong Back receiver.");
+                GameplayCommandCalls++; return IntPtr.Zero;
             case "Skip": GameplayCommandCalls++; return IntPtr.Zero;
             default: throw new InvalidOperationException("Unexpected gameplay fixture method " + row.Name);
         }

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -369,13 +368,11 @@ internal sealed class NativeInactiveControllerActivationBackend : IInactiveContr
         _main.VerifyAccess();
         if (CleanupUnknown || _arguments.CleanupUnknown) throw new InvalidOperationException("Native activation cleanup/outcome is unknown.");
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Controller activation requires the pinned Windows x64 Unity build.");
         if (_verified) return;
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(file)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                throw new UnsupportedSignatureException("Controller activation image fingerprint differs from its profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Controller activation image fingerprint differs from its profile.");
         Observe(() => {
             _normalClass = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
             _goClass = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
@@ -387,13 +384,13 @@ internal sealed class NativeInactiveControllerActivationBackend : IInactiveContr
             _activeSelf = Method(_goClass, "get_activeSelf", Array.Empty<string>(), "System.Boolean");
             _activeHierarchy = Method(_goClass, "get_activeInHierarchy", Array.Empty<string>(), "System.Boolean");
             _parentGetter = Method(_transformClass, "get_parent", Array.Empty<string>(), "UnityEngine.Transform");
-            _gameObjectGetter = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", rva: 0x1536400);
+            _gameObjectGetter = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", rva: 0x1536530);
             _transformGetter = Method(_goClass, "get_transform", Array.Empty<string>(), "UnityEngine.Transform");
             _scene = Method(_goClass, "get_scene", Array.Empty<string>(), "UnityEngine.SceneManagement.Scene");
-            _validScene = Method(scene, "IsValidInternal", new[] { "System.Int32" }, "System.Boolean", isStatic: true, rva: 0x155A8B0);
-            _loadedScene = Method(scene, "GetIsLoadedInternal", new[] { "System.Int32" }, "System.Boolean", isStatic: true, rva: 0x155A7F0);
-            _setActive = Method(_goClass, "SetActive", new[] { "System.Boolean" }, "System.Void", rva: 0x1538AB0);
-            _setParent = Method(_transformClass, "SetParent", new[] { "UnityEngine.Transform", "System.Boolean" }, "System.Void", rva: 0x1560D80);
+            _validScene = Method(scene, "IsValidInternal", new[] { "System.Int32" }, "System.Boolean", isStatic: true, rva: 0x155A9E0);
+            _loadedScene = Method(scene, "GetIsLoadedInternal", new[] { "System.Int32" }, "System.Boolean", isStatic: true, rva: 0x155A920);
+            _setActive = Method(_goClass, "SetActive", new[] { "System.Boolean" }, "System.Void", rva: 0x1538BE0);
+            _setParent = Method(_transformClass, "SetParent", new[] { "UnityEngine.Transform", "System.Boolean" }, "System.Void", rva: 0x1560EB0);
             var declaring = _api.Class("Assembly-CSharp.dll", "", "InLevelController");
             _api.RequireInstanceFieldLayout(declaring, "LevelParams", "InsideLevelParams", 0x20);
             _api.RequireInstanceFieldLayout(declaring, "LevelInformation", "InLevel.LevelInformation", 0x28);

@@ -6,7 +6,7 @@ public sealed class OfficialPlayProbe : IRizPlugin
 {
     internal const string Id = "probe.stock-official-play";
     private OfficialPlayRun? _run;
-    public PluginManifest Manifest => new(Id, new(1, 0, 0), new(1, 7, 0), new(2, 0, 0), RequiredCapabilities: new[]
+    public PluginManifest Manifest => new(Id, new(1, 0, 0), new(1, 8, 0), new(2, 0, 0), RequiredCapabilities: new[]
     {
         GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, UiInputCapabilityIds.OfficialChartSelection
     });
@@ -33,8 +33,6 @@ internal sealed class OfficialPlayRun
     private const string Continue = "game.title.continue";
     private const string Back = "game.level-over.return-official-level-list";
     private const string Open = "game.main-menu.open-official-level-list";
-    private const string Select = "game.level-list.select-official-easy/";
-    private const string Play = "game.level-list.play-official-easy/";
     internal sealed record Request(int Schema, string Activation, string Session, string Nonce, string ChartId, DateTimeOffset Deadline);
     internal sealed record Status(int Schema, string Activation, string Session, string Scene, long SceneGeneration,
         string? Nonce, string Stage, string? ChartId, string? CurrentChartId, string? RunId, string? Error, DateTimeOffset UpdatedAt);
@@ -97,7 +95,7 @@ internal sealed class OfficialPlayRun
                 _retryReason = null;
                 _returned = false;
                 (_continued, _opened, _submitted, _selectionWrites, _menuScene, _selectionScene, _selectionList, _selectionCard) = (false, false, false, 0, 0, 0, 0, 0);
-                if (request.Deadline <= now || request.Deadline > now.AddMinutes(5) || !ValidChart(request.ChartId)
+                if (request.Deadline <= now || request.Deadline > now.AddMinutes(5) || !OfficialChartNavigation.IsEasyId(request.ChartId)
                     || state.Scene is not ("GameStart" or "MainMenu" or "FakeMainMenu" or "LevelList" or "LevelOver")
                     || state.Scene == "LevelOver" && !HasFinishedRun(state)
                     || state.Phase is RunLifecyclePhase.Loading or RunLifecyclePhase.Playing or RunLifecyclePhase.Paused or RunLifecyclePhase.AwaitingResult)
@@ -203,14 +201,14 @@ internal sealed class OfficialPlayRun
         {
             if (_waitingCard?.ChartId == current.ChartId) return;
             if (_selectionWrites >= 2) { Fail(state, "Stock selection did not reach the requested chart in two native steps."); return; }
-            var selected = _navigation.Navigate(Select + request.ChartId);
+            var selected = _navigation.SelectOfficialEasy(request.ChartId);
             if (selected.Success) { ++_selectionWrites; _waitingCard = current; Progress(state, "selecting-chart"); }
             else RetryOrFail(state, "waiting-chart-selection", selected.Error);
             return;
         }
         // A native callback can reenter lifecycle delivery during OnSubmit.
         _submitted = true;
-        var play = _navigation.Navigate(Play + request.ChartId);
+        var play = _navigation.PlaySelectedOfficialEasy(request.ChartId);
         if (play.Success) { Progress(state, "play-returned"); return; }
         _submitted = false;
         if (_observedStart is not null) Fail(state, play.Error?.Message ?? "The stock Play dispatch failed.");
@@ -220,9 +218,6 @@ internal sealed class OfficialPlayRun
     private static bool HasFinishedRun(GameLifecycleSnapshot state)
         => state.Phase == RunLifecyclePhase.Finished && !string.IsNullOrEmpty(state.RunId) && !string.IsNullOrEmpty(state.ChartId);
 
-    private static bool ValidChart(string? chart) => chart is { Length: > 9 and <= 160 }
-        && chart.StartsWith("chart.", StringComparison.Ordinal) && chart.EndsWith(".EZ", StringComparison.Ordinal)
-        && chart.All(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.' or '-');
     private void RetryOrFail(GameLifecycleSnapshot state, string stage, OperationError? error)
     {
         var reason = error?.Message ?? "The stock navigation command was refused.";

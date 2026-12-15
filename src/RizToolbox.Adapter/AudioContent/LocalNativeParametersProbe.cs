@@ -67,7 +67,7 @@ internal sealed class LocalNativeParametersProbe : IDisposable
             // These ordinary objects are constructor inputs only. An empty Chart is never sent to gameplay.
             var chartClass = _api.Class("Assembly-CSharp.dll", "InLevel", "Chart");
             var judgeClass = _api.Class("Assembly-CSharp.dll", "", "JudgeData");
-            RequireConstructor(chartClass, 0x3E5190); RequireConstructor(judgeClass, 0x36C310);
+            RequireConstructor(chartClass, 0x3E52C0); RequireConstructor(judgeClass, 0x36C310);
             _chart = _api.NewExact(chartClass, Array.Empty<string>());
             _judge = _api.NewExact(judgeClass, Array.Empty<string>());
             var references = new NativeResourceReferenceFactory(_api, _main, _profile);

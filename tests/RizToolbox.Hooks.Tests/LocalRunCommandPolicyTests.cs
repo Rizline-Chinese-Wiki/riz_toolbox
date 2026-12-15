@@ -32,8 +32,10 @@ internal static class LocalRunCommandPolicyTests
                 new[] { typeof(VerifiedHookTarget), typeof(Command) }, null)!.Invoke(new object[] { target, command });
     private static void Authority()
     {
-        const string supported = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+        const string supported = NativeFirstInstallImageProfile.Steam27110683;
         Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalRunCommandTarget.Resolve(null!, new(1), supported, (Command)90));
+        Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalRunCommandTarget.Resolve(null!, new(1),
+            NativeFirstInstallImageProfile.Steam25977441, Commands.First()));
         foreach (var command in Commands)
         {
             Throws<UnsupportedSignatureException>(() => ExactHookBroker.LocalRunCommandTarget.Resolve(null!, new(1), "unsupported", command));

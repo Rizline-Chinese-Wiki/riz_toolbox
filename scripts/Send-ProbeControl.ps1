@@ -6,7 +6,7 @@ param(
     [string]$GameDirectory,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet('pause', 'resume', 'retry', 'set-speed')]
+    [ValidateSet('pause', 'resume', 'retry', 'back', 'skip', 'set-speed')]
     [string]$Action,
 
     [ValidateSet('example.panel', 'probe.r14.official-control')]
@@ -257,7 +257,7 @@ try {
         if (-not $previous.Contains('sessionId') -or -not $previous.Contains('nonce') -or
             -not $previous.Contains('action') -or -not (Test-GuidN $previous['sessionId']) -or
             -not (Test-GuidN $previous['nonce']) -or
-            $previous['action'] -cnotin @('pause', 'resume', 'retry', 'set-speed', 'seek')) {
+            $previous['action'] -cnotin @('pause', 'resume', 'retry', 'back', 'skip', 'set-speed', 'seek')) {
             throw 'An existing request is not identifiable; it was not overwritten.'
         }
         $priorResult = Read-MailboxDocument -Path $resultPath -MaximumBytes 32768

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -26,7 +25,6 @@ internal sealed record ControllerAwakeLedgerSnapshot(string Label, long CloneIde
 /// </remarks>
 internal sealed class NativeControllerAwakeLedger : IDisposable
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private readonly IMainThreadDispatcher _main;
     private readonly Func<IntPtr, bool> _matches, _normalController;
     private readonly Func<IntPtr, NativeRuntime.RootHandle> _retain;
@@ -45,12 +43,10 @@ internal sealed class NativeControllerAwakeLedger : IDisposable
         main.VerifyAccess(); ArgumentNullException.ThrowIfNull(api); ArgumentNullException.ThrowIfNull(broker);
         ArgumentNullException.ThrowIfNull(readFrame);
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || gameAssemblyModule == IntPtr.Zero
-            || profile.GameAssemblySha256 != Fingerprint || profile.UnityVersion != "2022.3.62f2")
+            || profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Awake timing requires the pinned Windows x64 Unity 2022.3.62f2 build.");
-        var path = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(path)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-                throw new UnsupportedSignatureException("Awake timing game image differs from the pinned profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Awake timing game image differs from the pinned profile.");
         var declaring = api.Class("Assembly-CSharp.dll", "", "InLevelController");
         var normal = api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         var target = api.ResolveExactHook("framework.local.controller.awake-timing", gameAssemblyModule,

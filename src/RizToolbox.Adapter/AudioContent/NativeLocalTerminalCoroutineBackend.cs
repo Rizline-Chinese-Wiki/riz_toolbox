@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -31,18 +30,16 @@ internal sealed partial class NativeLocalTerminalCoroutineBackend : ITerminalCor
         try
         {
             if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-                || _profile.GameAssemblySha256 != WorkshopChartModule.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+                || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
                 throw new UnsupportedSignatureException("Terminal coroutines require the pinned Windows x64 Unity build.");
-            using (var stream = File.OpenRead(Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll")))
-            using (var sha = SHA256.Create())
-                if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != WorkshopChartModule.Fingerprint)
-                    throw new UnsupportedSignatureException("Terminal coroutine image differs from the pinned profile.");
+            if (!LocalContentBuild.MatchesImage())
+                throw new UnsupportedSignatureException("Terminal coroutine image differs from the pinned profile.");
             var controller = Native(() => _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"));
             _enumClasses[0] = Native(() => _api.NestedClass(controller, "<Cutout>d__112"));
             _enumClasses[1] = Native(() => _api.NestedClass(controller, "<FadeOutScoreDisplay>d__113"));
-            var named = Native(() => _api.ResolveCoroutineStartHook(_module, named: true));
-            var start = Native(() => _api.ResolveCoroutineStartHook(_module));
-            var alias = Native(() => _api.ResolveCoroutineStartHook(_module, true)); _coroutineClass = start.ReturnClass;
+            var named = Native(() => _api.ResolveCoroutineStartHook(_module, named: true, image: NativeFirstInstallImageProfile.Updated));
+            var start = Native(() => _api.ResolveCoroutineStartHook(_module, image: NativeFirstInstallImageProfile.Updated));
+            var alias = Native(() => _api.ResolveCoroutineStartHook(_module, true, image: NativeFirstInstallImageProfile.Updated)); _coroutineClass = start.ReturnClass;
             if (named.ReturnClass != _coroutineClass) throw new UnsupportedSignatureException("Named and enum Coroutine returns differ.");
             // All six transports install before activation; callback closure storage
             // and root slots already belong to the retained owner.

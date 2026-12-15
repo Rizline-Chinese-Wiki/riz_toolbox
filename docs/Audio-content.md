@@ -1,12 +1,10 @@
 # 音频和本地内容底层
 
-插件可以加载自己的音效，也可以登记音频、封面和谱面，组成可选择的本地曲目。在 r13 之后的源码中，目录界面用 `SelectRevision` 选中玩家看到的那一版谱面。玩家可以在主菜单浏览并选谱，进入游戏选曲页后点击 **Request play**。两个页面共用同一次选择。
+**Steam 27110683 普通包支持注册、浏览和选择自制谱。** 作者包的 `riz-song` 模板提供《Tide Signal》，`tools.local-catalog` 可以显示已登记的曲目。普通包的目录显示 **Browse only**。只有同时具备经过验证的引擎启动配置、当前游戏版本的原版入口和本地结算保护，才有条件发起游玩。普通包单独加启动参数也不能开局。
 
-这个界面位于可选的开发示例 `example.panel` 中。启用开发示例后，将该插件的 `local-catalog-proof` 配置中的 `Enabled` 设为 `true` 即可查看。普通模组可以在清单中声明 `riz.content.local.selection` 和 `riz.ui.windows`，通过同一组选曲接口实现自己的目录。
+开发者在主线程使用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否配置了开局入口。该调用不会选谱、创建控制器或启动歌曲。失败时可继续使用 `Read()` 和 `SelectRevision()`。选中的谱面还需要 `HasPlaybackContent`，开局时以请求结果为准。
 
-只供浏览的谱面可以省略 `LocalSongChartRequest.Playback`。要让玩家开局，插件需填写该谱面的播放信息，并提供含谱线和音符的已解析谱面。在 r12 之后的源码中，对缺少这些数据的选曲调用 `RequestPlay` 会返回 `ContentInvalid`，插件可根据错误信息补齐数据后重新登记。此项检查在本地播放组件开始安装前完成。
-
-**r11 于 2026-11-23 通过了开局请求的 Steam 实测。** 独立插件从选曲页请求播放单音符谱，游戏接受了请求并显示谱名。约 6 秒后 SDK 在初始化动画时失去跟踪。完整游玩、结算后返回以及官方成绩的赛前赛后对照仍待验证。[实机回执](../work/b15-live-local-crossscene-20261122-r11/live/20261123T024707842Z-eaeacebf6bc24a0c999e5b1f502cc82e/result.json)
+曲包通过 `riz.content.local.batch` 和 `riz.content.local.catalog` 注册。原版 `JsonUtility.FromJson` 在第一次解析谱面时才绑定。浏览、选曲和注册不需要工坊替换权限。实验性工坊替换另需启动参数 `--riztoolbox-workshop-replacement`、能力声明以及显式的绑定选项。
 
 | 能力 | 当前源码范围 |
 |---|---|
@@ -74,7 +72,7 @@ if (!binding.Success) throw new InvalidOperationException(binding.Error?.Message
 
 从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/README.md#制作-local-自制谱曲包)
 
-在插件 manifest 声明 `AudioContentCapabilityIds.LocalContentBatch`；若需要读取发布列表，同时声明 `LocalContent`。图格式还要求独立 Workshop 图解析模块已就绪。下面先列谱面，再列它依赖的音频/封面，允许组内前向引用：
+在插件 manifest 声明 `AudioContentCapabilityIds.LocalContentBatch`；若需要读取发布列表，同时声明 `LocalContent`。登记本地谱面时会校验版本、谱线及音符，再交给原版解析器。下面先列谱面，再列它依赖的音频/封面，允许组内前向引用：
 
 ```csharp
 var batch = context.GetService<ILocalContentBatchProviderService>(AudioContentCapabilityIds.LocalContentBatch);
@@ -142,7 +140,7 @@ static Result<ILocalSongRegistration> RegisterLocalSong(
 
 ## 从当前选择请求播放
 
-下面的方法在主线程调用。`song` 是注册或列举时取得的原始歌曲快照。每张谱面的 `HasPlaybackContent` 表示已登记作者提供的播放信息，且解析到谱线和音符。目录可据此显示请求按钮。若歌曲已经撤下或重新发布，`SelectRevision` 返回 `TargetExpired`，已有选择得以保留。
+下面的方法在主线程调用。`song` 是注册或列举时取得的原始歌曲快照。每张谱面的 `HasPlaybackContent` 表示已登记作者提供的播放信息，且解析到谱线和音符。目录还应检查宿主的开局支持状态。若歌曲已经撤下或重新发布，`SelectRevision` 返回 `TargetExpired`，已有选择得以保留。
 
 ```csharp
 static Result RequestSelected(IPluginContext context, LocalSongSnapshot song, string chartId)
@@ -151,6 +149,8 @@ static Result RequestSelected(IPluginContext context, LocalSongSnapshot song, st
     if (!lookup.Available || lookup.Service is null)
         return Result.Fail(lookup.Error ?? new OperationError(ErrorCode.CapabilityUnavailable,
             "LOCAL selection unavailable.", AudioContentCapabilityIds.LocalCatalogSelection));
+    var support = lookup.Service.CheckPlaySupport();
+    if (!support.Success) return support;
     var selected = lookup.Service.SelectRevision(song, chartId);
     if (!selected.Success) return Result.Fail(selected.Error!);
     using var selection = selected.Value!;
@@ -207,6 +207,8 @@ private void ReadLocalResult(ILogger log)
 
 ## 为什么 Workshop 替换选择这个解析入口
 
-[可复查的静态证据](validation/audio-content-20261020/static-boundary.json)针对已知 GameAssembly SHA-256：NormalMode.LoadWorkshopLevel 在 RVA `0x3C1138` 直接调用 WorkshopLevel.LoadChart `0x3E0D00`，随后在 `0x3C1251` 调用 InsideLevelParams 构造。`SetInsideLevelParams@0x36B0E0` 只有共享写字段/写屏障指令，因此没有把它当作已证实的解析挂点。
+在 27110683 上，`NormalMode.LoadWorkshopLevel` 仍在 `0x3C1138` 调用 `WorkshopLevel.LoadChart`，目标已移至 `0x3E0E30`。使用 [本地内容校验脚本](../scripts/diagnostics/verify_local_steam_profile.py) 比较两份只读游戏文件和两份导出目录中的类型、方法、调用位置及关键方法体。静态核对不证明游戏中替换或结算隔离成功。
+
+[旧版静态证据](validation/audio-content-20261020/static-boundary.json)记录了早期版本的调用位置。NormalMode.LoadWorkshopLevel 在 RVA `0x3C1138` 直接调用 WorkshopLevel.LoadChart `0x3E0D00`，随后在 `0x3C1251` 调用 InsideLevelParams 构造。`SetInsideLevelParams@0x36B0E0` 只有共享写字段/写屏障指令，因此没有把它当作已证实的解析挂点。
 
 这证明存在编译后的直接调用路径，不证明某个运行会话实际经过挂点。真实挂接、加载本地图、两插件交错、局中撤回、结果差异、音乐和封面同步及帧耗时矩阵仍待验。复查脚本需要本机 Python 的 pefile/capstone，命令和范围见 [证据说明](validation/audio-content-20261020/README.md)。

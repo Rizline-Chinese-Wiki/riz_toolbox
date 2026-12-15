@@ -8,8 +8,7 @@ public sealed class EventHub : IEventBus
 {
     private readonly int _threadId = Environment.CurrentManagedThreadId;
     private readonly ILogger _log;
-    private readonly Dictionary<Type, List<Subscription>> _subscriptions = new();
-    private long _sequence;
+    private readonly Dictionary<Type, Subscription[]> _subscriptions = new();
     public CallbackPerformanceMonitor? Performance { get; set; }
 
     private sealed class Subscription : IDisposable
@@ -18,7 +17,6 @@ public sealed class EventHub : IEventBus
         public Action<object?> Handler = null!;
         public Action<Exception>? Fault;
         public int Priority;
-        public long Sequence;
         public bool Active = true;
         public bool IsBoundary;
         public Action<Subscription> Remove = null!;
@@ -41,12 +39,23 @@ public sealed class EventHub : IEventBus
         var subscription = new Subscription
         {
             Type = typeof(T), Handler = message => handler((T)message!), Priority = priority,
-            Sequence = _sequence++, Fault = fault, Remove = Remove
-            , IsBoundary = boundary
+            Fault = fault, Remove = Remove, IsBoundary = boundary
         };
-        if (!_subscriptions.TryGetValue(typeof(T), out var entries))
-            _subscriptions[typeof(T)] = entries = new();
-        entries.Add(subscription);
+        // Publish reads a stable array. Copy only when membership changes so a
+        // callback can subscribe, remove itself, or publish a nested event.
+        if (!_subscriptions.TryGetValue(typeof(T), out var entries)) entries = Array.Empty<Subscription>();
+        var index = 0;
+        while (index < entries.Length)
+        {
+            var prior = entries[index];
+            if (prior.IsBoundary != boundary ? boundary : priority > prior.Priority) break;
+            index++;
+        }
+        var next = new Subscription[entries.Length + 1];
+        Array.Copy(entries, next, index);
+        next[index] = subscription;
+        Array.Copy(entries, index, next, index + 1, entries.Length - index);
+        _subscriptions[typeof(T)] = next;
         return subscription;
     }
 
@@ -55,7 +64,7 @@ public sealed class EventHub : IEventBus
         VerifyAccess();
         if (!_subscriptions.TryGetValue(typeof(T), out var entries)) return;
         // Snapshot permits subscribe/dispose/disable while an event is being delivered.
-        foreach (var entry in entries.OrderByDescending(x => x.IsBoundary).ThenByDescending(x => x.Priority).ThenBy(x => x.Sequence).ToArray())
+        foreach (var entry in entries)
         {
             if (!entry.Active) continue;
             try { entry.Handler(message); }
@@ -76,8 +85,13 @@ public sealed class EventHub : IEventBus
         subscription.Active = false;
         if (_subscriptions.TryGetValue(subscription.Type, out var entries))
         {
-            entries.Remove(subscription);
-            if (entries.Count == 0) _subscriptions.Remove(subscription.Type);
+            int index = Array.IndexOf(entries, subscription);
+            if (index < 0) return;
+            if (entries.Length == 1) { _subscriptions.Remove(subscription.Type); return; }
+            var next = new Subscription[entries.Length - 1];
+            Array.Copy(entries, next, index);
+            Array.Copy(entries, index + 1, next, index, next.Length - index);
+            _subscriptions[subscription.Type] = next;
         }
     }
 

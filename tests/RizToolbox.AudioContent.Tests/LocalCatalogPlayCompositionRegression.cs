@@ -234,9 +234,11 @@ internal static partial class LocalCatalogRegression
     {
         var play = new PlayTarget(); using var f = new CatalogFixture(play: play); using var context = f.Context();
         var descriptor = f.Resources(context); var registration = Need(f.Catalog.ForPlugin(context).RegisterSong(descriptor));
-        using var selected = Need(f.Catalog.SelectionForPlugin(context).Select(registration.Snapshot.Song, "easy"));
+        var selector = f.Catalog.SelectionForPlugin(context);
+        using var selected = Need(selector.Select(registration.Snapshot.Song, "easy"));
         LocalPlayRequest? retained = null;
         play.Execute = request => { retained = request.Retain(); return Result.Ok(); };
+        Need(selector.CheckPlaySupport()); Equal(0, play.Calls);
         Need(selected.RequestPlay()); Check(play.Borrowed!.IsDisposed && !retained!.IsDisposed);
         registration.Dispose(); f.LastResources!.Dispose();
         Check(!selected.IsCurrent); Check(ReferenceEquals(selected.Snapshot, retained.Selection));
@@ -279,7 +281,7 @@ internal static partial class LocalCatalogRegression
     {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) return;
         using var fixture = new CatalogFixture(); using var context = fixture.Context(); using var native = new FakeNative();
-        var profile = new AdapterBuildProfile("fixture", WorkshopChartModule.Fingerprint, "fixture", "2022.3.62f2",
+        var profile = new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2",
             "fixture", "fixture", new Dictionary<string, TypeBinding>());
         var transport = new NativeLocalRunResultSinkRegression.IdleCompositionTransport();
         var log = new CompositionLogger(); var uiReads = 0;

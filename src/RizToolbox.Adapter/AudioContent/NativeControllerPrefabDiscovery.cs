@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -9,7 +8,6 @@ namespace RizToolbox.Adapter.AudioContent;
 /// <summary>Official-export discovery only. Each backend belongs to a process-owned resolver owner before Initialize.</summary>
 internal sealed class NativeControllerPrefabDiscovery : IControllerPrefabBackend
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private static readonly string[] CardTypes = { "LevelCardControl", "WorkshopLevelCardControl" };
     private static readonly int[] FieldOffsets = { 0xB8, 0xD8 };
     private const string PrefabField = "normalModeInLevelController";
@@ -33,12 +31,10 @@ internal sealed class NativeControllerPrefabDiscovery : IControllerPrefabBackend
         _main.VerifyAccess();
         if (_initialized || _disposeAttempted) throw new InvalidOperationException("Prefab discovery initialization is one-shot.");
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _module != GetModuleHandle("GameAssembly.dll") || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _module != GetModuleHandle("GameAssembly.dll") || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Prefab resolution requires the loaded pinned Windows x64 Unity 2022.3.62f2 image.");
-        var image = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(image)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-                throw new UnsupportedSignatureException("Prefab resolution image differs from its fixed build profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Prefab resolution image differs from its fixed build profile.");
         _controller = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         _unityObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
         _gameObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");

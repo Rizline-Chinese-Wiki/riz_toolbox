@@ -16,10 +16,9 @@ internal sealed partial class ExactHookBroker
     // LOCAL branch. It owns no LOCAL callback or stock source permission.
     internal static bool TryVerifyLocalProgressUpdateBody(IntPtr module, IntPtr address, int length, string sha256)
     {
-        const int updateRva = 0x400fe0, updateLength = 1728;
-        const string updateHash = "850dc15418ec4e14c8981d2b56569c6399915fdf0d74a3f557e16f7bd33866c9";
-        if (module == IntPtr.Zero || address != IntPtr.Add(module, updateRva) || length != updateLength
-            || !updateHash.Equals(sha256, StringComparison.OrdinalIgnoreCase))
+        var update = PlaybackStockBodies.UpdatedProgressUpdate;
+        if (module == IntPtr.Zero || address != IntPtr.Add(module, update.Rva) || length != update.Length
+            || !update.Sha256.Equals(sha256, StringComparison.OrdinalIgnoreCase))
             return false;
         lock (Gate)
         {
@@ -31,7 +30,7 @@ internal sealed partial class ExactHookBroker
                 || !ReferenceCodeInstallations.TryGetValue(address, out var installed)
                 || installed is not ReferenceCodeIdentity code || code.Module != module || !code.Owns(entry))
                 throw new UnsupportedSignatureException("InLevel.ProgressControl.Update has no exact committed LOCAL trampoline and code owner.");
-            code.VerifyOriginalBody(length, updateHash);
+            code.VerifyOriginalBody(length, update.Sha256);
             return true;
         }
     }
@@ -529,10 +528,10 @@ internal sealed partial class ExactHookBroker
         }
         private static (int Rva, byte Parameters, string Name) TimelineDeclaration(ExactHookAbi abi) => abi switch
         {
-            ExactHookAbi.StaticTimelineModeVoid => (0x48a950, 1, "SetTimelineGameMode"),
-            ExactHookAbi.StaticTimelineInstantaneousHandle => (0x48a3e0, 6, "AddInstantaneousTimelineEvent"),
-            ExactHookAbi.StaticTimelineEndRangeVoid => (0x48a730, 2, "EndRangeTimelineEvent"),
-            ExactHookAbi.StaticTimelineTooltipVoid => (0x48a980, 2, "SetTimelineTooltip"),
+            ExactHookAbi.StaticTimelineModeVoid => (0x48aa80, 1, "SetTimelineGameMode"),
+            ExactHookAbi.StaticTimelineInstantaneousHandle => (0x48a510, 6, "AddInstantaneousTimelineEvent"),
+            ExactHookAbi.StaticTimelineEndRangeVoid => (0x48a860, 2, "EndRangeTimelineEvent"),
+            ExactHookAbi.StaticTimelineTooltipVoid => (0x48aab0, 2, "SetTimelineTooltip"),
             _ => (0, 0, "")
         };
         private static bool OwnsLocalTimelineEntry(Entry entry)

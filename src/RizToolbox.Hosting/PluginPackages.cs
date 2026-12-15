@@ -6,7 +6,10 @@ using RizToolbox.Sdk;
 
 namespace RizToolbox.Hosting;
 
-public sealed record PluginPackageMetadata(PluginManifest Manifest, string EntryAssembly, string EntryType);
+public sealed record PluginPackageMetadata(PluginManifest Manifest, string EntryAssembly, string EntryType)
+{
+    public bool Reloadable { get; init; }
+}
 public sealed record PluginPackageDiagnostic(string PackagePath, string Code, string Message);
 public sealed record PluginPackageUpdateStatus(bool RestartRequired, IReadOnlyList<string> ChangedFiles, string Message);
 
@@ -39,6 +42,7 @@ public sealed class LoadedPluginPackage : IDisposable
 {
     private AssemblyLoadContext? _context;
     private readonly IReadOnlyDictionary<string, string> _fingerprints;
+    internal string ManifestHash => _fingerprints["plugin.json"];
     public string DirectoryPath { get; }
     public PluginPackageMetadata Metadata { get; }
     public IRizPlugin Plugin { get; }
@@ -62,6 +66,9 @@ public sealed class LoadedPluginPackage : IDisposable
             return new(true, Array.AsReadOnly(new[] { "<package-unverifiable>" }),
                 "Package disk state cannot be verified. Restart is required after restoring/updating through the ownership-checking installer: " + ex.Message);
         }
+        if (Metadata.Reloadable && changed.SetEquals(new[] { Metadata.EntryAssembly }))
+            return new(false, Array.AsReadOnly(changed.ToArray()),
+                "Managed entry changed. In Developer mode disable the mod, reload and re-enable it. Restart if validation fails.");
         return new(changed.Count != 0, Array.AsReadOnly(changed.ToArray()), changed.Count == 0 ? "Package files match the loaded snapshot." :
             "Package files changed on disk; restart is required. Apply updates through the ownership-checking installer; live DLL replacement is unsupported.");
     }

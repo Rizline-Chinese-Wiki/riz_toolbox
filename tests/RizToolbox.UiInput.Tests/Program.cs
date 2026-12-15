@@ -9,6 +9,31 @@ using RizToolbox.Examples;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Idle queued backend still handles first edge, window updates and scene retirement", () => {
+        using var f = new Fixture(); var input = f.Input("a"); int pressed = 0;
+        var handle = input.Register(Action("idle", "F1"), _ => pressed++).Value!;
+        f.Backend.HasPendingInput = false;
+        var before = f.Backend.Captures;
+        f.Service.Tick(); f.Service.Tick();
+        Equal(before, f.Backend.Captures);
+        f.Backend.HasPendingInput = true;
+        f.Press("F1"); Equal(1, pressed); Equal(before + 1, f.Backend.Captures);
+        handle.Dispose(); f.Backend.HasPendingInput = false;
+        var panel = f.Ui("a").CreateWindow(Window()).Value!;
+        f.Service.Tick(); Equal(before + 2, f.Backend.Captures);
+        f.Backend.SceneIdentity = "2:MainMenu";
+        f.Service.Tick(); Check(!panel.IsAlive); Equal(before + 2, f.Backend.Captures);
+    }),
+    ("Immutable input binding snapshots refresh on register, rebind and dispose", () => {
+        using var f = new Fixture(); var input = f.Input("a");
+        var empty = input.GetBindings();
+        var handle = input.Register(Action("idle", "F1"), _ => { }).Value!;
+        var previous = input.GetBindings();
+        Check(handle.Rebind(new(InputDeviceKind.Keyboard, "F2")).Success);
+        Equal("F2", input.GetBindings().Single().Binding.Control);
+        Equal("F1", previous.Single().Binding.Control); Equal(0, empty.Count);
+        handle.Dispose(); Equal(0, input.GetBindings().Count);
+    }),
     ("Two plugin contexts own identical local window/control IDs independently", () => {
         using var f = new Fixture(); var a = f.Ui("a").CreateWindow(Window()).Value!; var b = f.Ui("b").CreateWindow(Window()).Value!;
         Equal("a/panel", a.Id); Equal("b/panel", b.Id);
@@ -720,6 +745,7 @@ sealed class Backend : IUiInputBackend
     public string SceneIdentity { get; set; } = "1:MainMenu";
     public bool MenuReady = true, KeyboardReady = true, NavigationReady = true, ApplicationFocused = true, FailCreate, Disposed, GamepadReady;
     public int Created, Captures, NavigationCalls;
+    public bool HasPendingInput { get; set; } = true;
     public Func<Result<OfficialChartSelectionSnapshot>>? OfficialSelection;
     public Func<OfficialChartSelectionSnapshot, Result>? OfficialPlaySubmission;
     public int OfficialSelectionReads;

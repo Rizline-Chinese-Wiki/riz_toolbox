@@ -48,6 +48,10 @@ internal sealed partial class NativeFirstInstall
     internal uint VoidSlot => _identity.VoidSlot;
     internal IntPtr UnityTarget => _identity.UnityTarget;
     internal NativeFirstInstallImageProfile ImageProfile => _imageProfile;
+    // Value-only layout for shared observation readers. No installation is
+    // attempted by a read. Detached original-layout fixtures have no producer.
+    internal static NativeFirstInstallImageProfile ObservedImage =>
+        Volatile.Read(ref _owner)?.ImageProfile ?? NativeFirstInstallImageProfile.Original;
     internal IntPtr UnityOriginal => _identity.UnityOriginal;
     internal IntPtr UnityEntry => _identity.UnityEntry;
     internal ulong UnityEpoch => _identity.UnityEpoch;

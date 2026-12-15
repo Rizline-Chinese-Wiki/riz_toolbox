@@ -19,7 +19,7 @@ internal sealed partial class NativeLocalUnityEventLedger
                 || frame.List.ToInt64() != row.Inline.Executing.Object || frame.ParentSequence == 0 || frame.ChildSequence == 0
                 || frame.ParentManagedToken != unchecked((ulong)identity.Token) || row.Inline.NativeToken != unchecked((long)identity.Token)
                 || !identity.IsCurrentFor(context) || identity.Frame.Caller.ToInt64() != context._nativeCaller
-                || identity.Frame.Method.ToInt64() != context._nativeMethod || identity.Entry.Address.ToInt64() != checked(_module + 0x15642e0)
+                || identity.Frame.Method.ToInt64() != context._nativeMethod || identity.Entry.Address.ToInt64() != checked(_module + NativeFirstInstall.ObservedImage.UnityRva)
                 || frame.SourceReturnPc == IntPtr.Zero || frame.SourceReturnPc != identity.ConfiguredListenerReturnPc(frame.Site)
                 || frame.Index > int.MaxValue || row.Dispatches.Count >= MaximumRows
                 || row.Dispatches.Any(dispatch => !dispatch.Completed || dispatch.Frame.ChildSequence == frame.ChildSequence))

@@ -179,7 +179,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
             try
             {
                 if (preconditions is not null) throw new NotSupportedException(preconditions);
-                RequireMethod(action is GameplayControlAction.Pause or GameplayControlAction.Resume ? _pause : _controller, action.ToString(), "System.Void");
+                RequireMethod(action is GameplayControlAction.Pause or GameplayControlAction.Resume or GameplayControlAction.Back ? _pause : _controller, action.ToString(), "System.Void");
                 if (action == GameplayControlAction.Pause)
                 {
                     RequireMethod(_controller, "Pause", "System.Void");
@@ -620,7 +620,7 @@ internal sealed partial class GameplayNativeBackend : IGameplayBackend
         internal override void Dispatch(GameplayControlAction action)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(CaptureValue));
-            if (action is GameplayControlAction.Pause or GameplayControlAction.Resume)
+            if (action is GameplayControlAction.Pause or GameplayControlAction.Resume or GameplayControlAction.Back)
             {
                 if (_pause is null) throw new GameplayStateException(ErrorCode.NotReady, "Pause UI is absent.");
                 if (action == GameplayControlAction.Pause)

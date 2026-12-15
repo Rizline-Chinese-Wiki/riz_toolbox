@@ -2,14 +2,18 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$GameDirectory,
-    [Parameter(Mandatory)][ValidateSet('status','enable','disable','set-language','shutdown')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('status','enable','disable','reload','set-language','shutdown')][string]$Action,
     [string]$PluginId,
     [string]$Language,
     [ValidateRange(0,300)][int]$WaitSeconds = 0,
+    [switch]$AwaitActivation,
     [string[]]$PluginIds
 )
 $ErrorActionPreference='Stop'
 $Action=$Action.ToLowerInvariant()
+if ($AwaitActivation -and ($Action -cne 'enable' -or $WaitSeconds -le 0)) {
+    throw 'AwaitActivation requires enable and a positive WaitSeconds.'
+}
 $batch = $PSBoundParameters.ContainsKey('PluginIds')
 if ($batch) {
     if ($Action -notin @('enable', 'disable')) { throw 'PluginIds is only used by enable/disable.' }
@@ -20,11 +24,12 @@ if ($batch) {
     }
     if (-not $PSBoundParameters.ContainsKey('WaitSeconds')) { $WaitSeconds = 10 }
     if ($WaitSeconds -eq 0) { throw 'Batch commands require WaitSeconds between 1 and 300. No command was sent.' }
-} elseif ($Action -in @('enable', 'disable')) {
-    if ([string]::IsNullOrWhiteSpace($PluginId)) { throw 'enable/disable requires PluginId.' }
+} elseif ($Action -in @('enable', 'disable', 'reload')) {
+    if ([string]::IsNullOrWhiteSpace($PluginId)) { throw 'enable/disable/reload requires PluginId.' }
 } elseif ($PSBoundParameters.ContainsKey('PluginId')) {
-    throw 'PluginId is only used by enable/disable.'
+    throw 'PluginId is only used by enable/disable/reload.'
 }
+if ($Action -eq 'reload' -and !$WaitSeconds) { $WaitSeconds = 20 }
 if($Action -eq 'set-language'){
     if([string]::IsNullOrWhiteSpace($Language)){throw 'set-language requires Language.'}
 }elseif($PSBoundParameters.ContainsKey('Language')){throw 'Language is only used by set-language.'}
@@ -47,30 +52,42 @@ function Read-MailboxJson([string]$Path) {
     }
     try {
         $reader = [IO.StreamReader]::new($stream)
-        try { return ($reader.ReadToEnd() | ConvertFrom-Json -AsHashtable -ErrorAction Stop) }
+        try { $text = $reader.ReadToEnd() }
         finally { $reader.Dispose() }
     } finally { $stream.Dispose() }
+    return ($text | ConvertFrom-Json -AsHashtable -ErrorAction Stop)
 }
 
-function Get-ActiveMailboxSession {
-    $status = Read-MailboxJson $statusPath
-    if ($null -eq $status) {
-        # On Windows an in-progress replacement can briefly hide the pathname.
-        Start-Sleep -Milliseconds 10
+function Get-ActiveMailboxStatus {
+    # Windows file replacement may temporarily hide the path or deny sharing.
+    # Retry only an absent read. Never retry a command or an invalid snapshot.
+    # With a blocked publisher a missing snapshot can last until the next
+    # two-second status tick. Never outwait the caller's per-item budget.
+    $maxReadMs = [Math]::Min(3000, 1000 * $WaitSeconds)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
         $status = Read-MailboxJson $statusPath
-    }
+        if ($null -ne $status -or $timer.ElapsedMilliseconds -ge $maxReadMs) { break }
+        Start-Sleep -Milliseconds 25
+    } while ($true)
     if ($status -isnot [Collections.IDictionary] -or $status['stopped'] -isnot [bool] -or $status['stopped'] -or
         $status['commandReceiptVersion'] -isnot [long] -or $status['commandReceiptVersion'] -ne 1 -or
         $status['diagnostics'] -isnot [Collections.IDictionary] -or $status['diagnostics']['SessionId'] -isnot [string] -or
         [string]::IsNullOrWhiteSpace($status['diagnostics']['SessionId'])) {
-        throw 'Waiting requires an active host status with commandReceiptVersion 1 and a session ID. No command was sent.'
+        $reason = if ($null -eq $status) { "snapshot missing or busy after $maxReadMs ms" }
+                  elseif ($status -is [Collections.IDictionary] -and $status['stopped'] -eq $true) { 'host stopped' }
+                  else { 'invalid snapshot' }
+        throw "Waiting requires an active host status with commandReceiptVersion 1 and a session ID ($reason). No command was sent."
     }
-    return $status['diagnostics']['SessionId']
+    if ($AwaitActivation -and ($status['revision'] -isnot [long] -or $status['revision'] -lt 0)) {
+        throw 'No current host revision. No command was sent.'
+    }
+    return $status
 }
 
 function New-MailboxCommand([string]$RequestedPlugin, [string]$SessionId) {
     $command = [ordered]@{ id = [Guid]::NewGuid().ToString('N'); action = $Action }
-    if ($Action -in @('enable', 'disable')) { $command.pluginId = $RequestedPlugin }
+    if ($Action -in @('enable', 'disable', 'reload')) { $command.pluginId = $RequestedPlugin }
     if ($Action -eq 'set-language') { $command.language = $Language }
     if ($SessionId) { $command.expectedSessionId = $SessionId }
     return $command
@@ -113,6 +130,33 @@ function Wait-MailboxReceipt([Collections.IDictionary]$Command) {
     throw "No matching receipt for command $id within $WaitSeconds seconds. Its outcome is unknown. No retry was sent."
 }
 
+function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [Diagnostics.Stopwatch]$Elapsed) {
+    if (!$AwaitActivation -or $Receipt['outcome'] -cne 'waiting') { return $Receipt['outcome'] }
+    # A periodic snapshot may already be newer than our preflight when the host
+    # receives the command. Use the exclusive boundary from its game thread.
+    $boundary = $Receipt['activationAfterRevision']
+    if ($boundary -isnot [long] -or $boundary -lt $PriorRevision) {
+        throw 'No valid activation revision in the waiting receipt. The outcome is unknown. No retry was sent.'
+    }
+    do {
+        $latest = Read-MailboxJson $statusPath
+        if ($latest -is [Collections.IDictionary]) {
+            if ($latest['stopped'] -ne $false -or $latest['diagnostics']['SessionId'] -cne $Receipt['sessionId']) {
+                throw 'Host session ended while waiting for activation. No retry was sent.'
+            }
+            if ($latest['revision'] -is [long] -and $latest['revision'] -gt $boundary) {
+                $rows = @($latest['plugins'] | Where-Object { $_['Id'] -ceq $Receipt['pluginId'] })
+                if ($rows.Count -eq 1 -and $rows[0]['State'] -is [long] -and $rows[0]['DesiredEnabled'] -is [bool]) {
+                    if ($rows[0]['State'] -eq 2 -and $rows[0]['DesiredEnabled'] -eq $true) { return 'succeeded' }
+                    if ($rows[0]['State'] -eq 4 -or $rows[0]['DesiredEnabled'] -eq $false) { return 'failed' }
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    } while ($Elapsed.Elapsed.TotalSeconds -lt $WaitSeconds)
+    return 'waiting'
+}
+
 # Hold the sender lock across all writes and receipt reads in this invocation.
 $lockPath = Join-Path $dataRoot 'command-sender.lock'
 try {
@@ -124,7 +168,13 @@ try {
 try {
     $session = $null
     if (-not $batch) {
-        if ($WaitSeconds -gt 0) { $session = Get-ActiveMailboxSession }
+        $before = $null
+        if ($WaitSeconds -gt 0) {
+            $status = Get-ActiveMailboxStatus
+            $session = $status['diagnostics']['SessionId']
+            $before = $status['revision']
+        }
+        $elapsed = [Diagnostics.Stopwatch]::StartNew()
         $command = New-MailboxCommand $PluginId $session
         $id = $command['id']
         Write-MailboxCommand $command
@@ -133,9 +183,10 @@ try {
                 Message='Command saved. The running host must process it on the game thread; check status.json and toolbox.log for the result.'}
         }
         $receipt = Wait-MailboxReceipt $command
+        $outcome = Get-CommandOutcome $receipt $before $elapsed
         return [pscustomobject]@{
             Id=$id; Action=$Action; CommandPath=$target; StatusPath=$statusPath; Dispatched=$true
-            Outcome=$receipt.outcome; Succeeded=($receipt.outcome -ceq 'succeeded'); Receipt=$receipt
+            Outcome=$outcome; Succeeded=($outcome -ceq 'succeeded'); Receipt=$receipt
         }
     }
 
@@ -148,19 +199,22 @@ try {
             $message = 'The batch stopped at an earlier plugin. No command was sent.'
         } else {
             try {
-                $currentSession = Get-ActiveMailboxSession
+                $status = Get-ActiveMailboxStatus
+                $currentSession = $status['diagnostics']['SessionId']
                 if ($null -eq $session) {
                     $session = $currentSession
                 } elseif ($currentSession -cne $session) {
                     throw "The host session changed before sending a command for '$requestedPlugin'. No command was sent."
                 }
+                $before = $status['revision']
+                $elapsed = [Diagnostics.Stopwatch]::StartNew()
                 $command = New-MailboxCommand $requestedPlugin $session
                 Write-MailboxCommand $command
                 $id = $command['id']
                 $outcome = 'unknown'
                 $receipt = Wait-MailboxReceipt $command
-                $outcome = $receipt['outcome']
-                $message = $receipt['errorMessage']
+                $outcome = Get-CommandOutcome $receipt $before $elapsed
+                $message = if ($outcome -cne 'succeeded') { $receipt['errorMessage'] }
             } catch {
                 $message = $_.Exception.Message
             }

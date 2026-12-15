@@ -8,7 +8,7 @@ internal sealed partial class ExactHookBroker
     /// LevelOverControl.Start. It is not an SDK hook mutation or an arbitrary address API.</summary>
     internal sealed class LocalResultStartTarget
     {
-        private const string SupportedImage = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
+        private const string SupportedImage = NativeFirstInstallImageProfile.Steam27110683;
         internal VerifiedHookTarget Target { get; }
         private LocalResultStartTarget(VerifiedHookTarget target) => Target = target;
 
@@ -21,7 +21,7 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("LOCAL result isolation requires the verified GameAssembly module.");
             var cls = api.Class("Assembly-CSharp.dll", "", "LevelOverControl");
             return new(api.ResolveExactHook("local.result.start", gameAssembly, cls, "Start",
-                Array.Empty<string>(), 0x3D0B20, ExactHookAbi.InstanceVoid));
+                Array.Empty<string>(), 0x3D0BB0, ExactHookAbi.InstanceVoid));
         }
     }
 

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
@@ -8,7 +7,6 @@ namespace RizToolbox.Adapter.AudioContent;
 /// <summary>Real official-export bridge; exact metadata invocation only, no delegate storage offsets or constructed callbacks.</summary>
 internal sealed class NativeControllerGlobalsBackend : IControllerGlobalsBackend
 {
-    private const string Fingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private static readonly string[] Types = { "InLevelControl.LevelStartDelegate", "InLevelControl.GetJudgeDelegate",
         "InLevelControl.LevelOverDelegate", "InLevelControl.SetUiColorDelegate", "InLevelControl.ControllerOverDelegate", "System.Func<LevelResultType>" };
     private readonly NativeRuntime _api;
@@ -36,12 +34,10 @@ internal sealed class NativeControllerGlobalsBackend : IControllerGlobalsBackend
         _main.VerifyAccess();
         if (_initialized || _manager is not null || _owner is not null) throw new InvalidOperationException("Globals backend initialization is one-shot.");
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
-            || _profile.GameAssemblySha256 != Fingerprint || _profile.UnityVersion != "2022.3.62f2")
+            || _profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || _profile.UnityVersion != "2022.3.62f2")
             throw new UnsupportedSignatureException("Controller globals require the pinned Windows x64 Unity 2022.3.62f2 build.");
-        var file = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "GameAssembly.dll");
-        using (var stream = File.OpenRead(file)) using (var sha = SHA256.Create())
-            if (Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant() != Fingerprint)
-                throw new UnsupportedSignatureException("Controller-global image fingerprint differs from the pinned profile.");
+        if (!LocalContentBuild.MatchesImage())
+            throw new UnsupportedSignatureException("Controller-global image fingerprint differs from the pinned profile.");
         // Record each newly acquired root immediately; the process-owned coordinator already owns this backend.
         _manager = RootNative(gameManager.Target); _owner = RootNative(inLevelControl.Target);
         _managerClass = _api.Class("Assembly-CSharp.dll", "", "GameManager");
@@ -64,7 +60,7 @@ internal sealed class NativeControllerGlobalsBackend : IControllerGlobalsBackend
         var target = _api.InspectDeclaredMethod(_delegateClass, "get_Target", Array.Empty<string>(), "System.Object", _module);
         var multicast = _api.Class("mscorlib.dll", "System", "MulticastDelegate");
         var list = _api.InspectDeclaredMethod(multicast, "GetInvocationList", Array.Empty<string>(), "System.Delegate[]", _module);
-        if (target.Entry is not { Rva: 0x374D80 } || list.Entry is not { Rva: 0xF70660 })
+        if (target.Entry is not { Rva: 0x374D80 } || list.Entry is not { Rva: 0xF70790 })
             throw new UnsupportedSignatureException("Delegate Target/GetInvocationList do not have their verified pinned executable entries.");
         _targetGetter = target.MethodInfo; _invocationList = list.MethodInfo;
         _alive = _api.Method(_unityObject, "op_Implicit", 1, true, new[] { "UnityEngine.Object" });

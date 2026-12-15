@@ -9,9 +9,9 @@ internal static class LocalAdmissionDependencyChecks
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Production LOCAL manifest requires the real native judgement provider", ManifestContract),
-        ("Empty mods activate native judgement before LOCAL composition in production registration order", EmptyMods),
-        ("A background-only consumer preserves the native judgement prerequisite without playback demand", BackgroundOnly),
-        ("An always-on LOCAL owner wakes its native judgement dependency even if the provider is demand managed", DependencyDemand),
+        ("Empty mods keep judgement and LOCAL composition dormant", EmptyMods),
+        ("A background-only consumer avoids judgement and LOCAL composition", BackgroundOnly),
+        ("LOCAL play wakes judgement before composition and keeps ownership during retirement", DependencyDemand),
         ("A waiting native judgement provider retries before any LOCAL probe or retained responsibility", ProviderWaiting),
         ("An absent native judgement provider leaves LOCAL unprobed without spending retries", ProviderAbsent),
         ("An unsupported native judgement provider cannot admit or initialize LOCAL", ProviderUnsupported),
@@ -35,7 +35,25 @@ internal static class LocalAdmissionDependencyChecks
         Check(f.Local.Manifest.RequiredCapabilities.Contains(JudgementCapabilityIds.Observe, StringComparer.Ordinal),
             "LOCAL must declare the existing judgement module whose Probe installs native outer/inner/Hold activity accounting.");
         Check(f.Judge.Manifest.Capabilities.Contains(JudgementCapabilityIds.Observe, StringComparer.Ordinal), "The required provider must be the production judgement manifest.");
-        Check(!f.LocalOnDemand && !f.JudgeOnDemand, "Both production owners must remain eligible without plugin demand.");
+        Check(f.LocalOnDemand && f.JudgeOnDemand, "Both production owners must follow demand.");
+        Check(RizlineAdapter.ExpandDemand(null, false) is null, "Diagnostic demand must remain explicit.");
+        var selection = new[] { AudioContentCapabilityIds.LocalCatalogSelection };
+        const string play = LocalContentBuild.PlayArgument;
+        Check(!LocalContentBuild.Requested(new[] { play }, play)
+            && !LocalContentBuild.Requested(new[] { "game", play + "=0", LocalContentBuild.WorkshopArgument }, play)
+            && LocalContentBuild.Requested(new[] { "game", play }, play)
+            && !LocalContentBuild.CanProbeProtection("unknown") && !LocalContentBuild.HasPlayBackend(LocalContentBuild.Fingerprint), "Experimental LOCAL entry requires independent explicit startup selection and a known build.");
+        var defaults = AudioContentModules.Create(null!, f.Main, f.Core.Log, _ => null, _ => null,
+            new AdapterBuildProfile("fixture", LocalContentBuild.Fingerprint, "fixture", "2022.3.62f2", "fixture", "fixture",
+                new Dictionary<string, TypeBinding>()), "unused-dobby.dll", new GameEventState(), hostUi: () => throw new Exception());
+        Check(!defaults.Modules.OfType<LocalCatalogSelectionModule>().Single().Manifest.RequiredCapabilities.Contains(UiInputCapabilityIds.Windows),
+            "Default LOCAL catalog selection must not mount a native result UI.");
+        Check(!RizlineAdapter.ExpandDemand(selection, false)!.Contains(LocalRunProtectionModule.Capability)
+            && !RizlineAdapter.ExpandDemand(new[] { AudioContentCapabilityIds.LocalCatalog }, true)!.Contains(LocalRunProtectionModule.Capability),
+            "Browsing or unsupported play woke LOCAL protection.");
+        var data = RizlineAdapter.ExpandDemand(new[] { DataCapabilityIds.Read }, false)!;
+        Check(data.Contains(GameSettingsCapabilityIds.Read) && data.Contains(GameLifecycleCapabilityIds.ResultOrigin)
+            && !data.Contains(JudgementCapabilityIds.Observe), "Data enrichment requested the wrong companions.");
     }
 
     private static void EmptyMods()
@@ -44,7 +62,15 @@ internal static class LocalAdmissionDependencyChecks
         using var plugins = new PluginHost(f.Core.Registry, f.Main, new EventHub(f.Core.Log), f.Core.Log);
         Check(plugins.GetRequiredCapabilityDemand().Count == 0, "Empty mods must submit no consumer capability intent.");
         f.Core.Manager.SetCapabilityDemand(plugins.GetRequiredCapabilityDemand());
-        AssertOrderedActivation(f);
+        AssertDormant(f);
+    }
+
+    private static void AssertDormant(AdmissionFixture f)
+    {
+        f.Core.Manager.Tick(0);
+        f.Core.Manager.Tick(1);
+        Check(f.Judge.Probes == 0 && f.Local.Probes == 0 && f.Unrequested.Probes == 0,
+            "A plugin without gameplay needs caused optional native probes.");
     }
 
     private static void BackgroundOnly()
@@ -59,16 +85,23 @@ internal static class LocalAdmissionDependencyChecks
         Check(consumer.Enabled == 1 && service.Requests == 1, "The background scope must activate without adapter capability requests.");
         var demand = plugins.GetRequiredCapabilityDemand();
         Check(demand.SequenceEqual(new[] { BackgroundPlayCapability.Id }), "Only the host background capability may be requested.");
-        f.Core.Manager.SetCapabilityDemand(demand);
-        AssertOrderedActivation(f);
+        f.Core.Manager.SetCapabilityDemand(RizlineAdapter.ExpandDemand(demand, true));
+        AssertDormant(f);
     }
 
     private static void DependencyDemand()
     {
-        using var f = new AdmissionFixture(judgeOnDemand: true);
-        f.Core.Manager.SetCapabilityDemand(Array.Empty<string>());
+        using var f = new AdmissionFixture();
+        f.Core.Manager.SetCapabilityDemand(RizlineAdapter.ExpandDemand(
+            new[] { AudioContentCapabilityIds.LocalCatalogSelection }, true));
         AssertOrderedActivation(f);
-        Check(f.Judge.Probes == 1, "The always-on LOCAL root must include its real provider in the demand closure.");
+        f.Core.Manager.SetRetainedCapability(LocalRunProtectionModule.Capability, true);
+        f.Core.Manager.SetCapabilityDemand(Array.Empty<string>());
+        f.Core.Manager.Tick(1);
+        Check(f.Local.Releases == 0 && f.Judge.Releases == 0, "A still-active local run lost native ownership.");
+        f.Core.Manager.SetRetainedCapability(LocalRunProtectionModule.Capability, false);
+        f.Core.Manager.Tick(2);
+        Check(f.Local.Releases == 1 && f.Judge.Releases == 1, "LOCAL or its provider leaked after retirement.");
     }
 
     private static void AssertOrderedActivation(AdmissionFixture f)
@@ -154,7 +187,7 @@ internal static class LocalAdmissionDependencyChecks
         internal readonly ManifestModule Local, Judge;
         internal readonly Module Unrequested;
         internal readonly bool LocalOnDemand, JudgeOnDemand;
-        internal AdmissionFixture(bool includeJudge = true, bool? judgeOnDemand = null)
+        internal AdmissionFixture(bool includeJudge = true)
         {
             var profile = new AdapterBuildProfile("local-admission-fixture", new string('a', 64), "fixture", "fixture", "fixture", "fixture", new Dictionary<string, TypeBinding>());
             var state = new GameEventState();
@@ -167,7 +200,8 @@ internal static class LocalAdmissionDependencyChecks
             Core.Registry.Register<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle, state);
             // The real adapter registers LOCAL before JudgementModule.
             Core.Manager.Add(Local, LocalOnDemand);
-            if (includeJudge) Core.Manager.Add(Judge, judgeOnDemand ?? JudgeOnDemand);
+            if (includeJudge) Core.Manager.Add(Judge, JudgeOnDemand);
+            Core.Manager.SetCapabilityDemand(new[] { LocalRunProtectionModule.Capability });
             Unrequested = Core.Add("unrequested.playback", onDemand: true);
         }
         public void Dispose() { Core.Dispose(); Main.Dispose(); }

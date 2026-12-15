@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.Loader;
+using RizToolbox.Hosting;
 using System.Reflection;
 using System.Text.Json;
 using RizToolbox.Adapter;
@@ -11,6 +13,7 @@ internal static class CommandMailboxChecks
 {
     internal static readonly (string Name, Action Run)[] All =
     {
+        ("developer reload swaps only an explicitly disabled, validated plugin in this session", ManagedReload),
         ("startup mailbox does not replay a stale enable over saved activation choices", StaleActivation),
         ("a fresh command before the first poll executes once and does not replay on restart", FreshCommand),
         ("lifecycle mailbox correlates intent waiting and actual success for repeated commands", LifecycleReceipts),
@@ -19,6 +22,7 @@ internal static class CommandMailboxChecks
         ("language receipts reflect selection, validation and a failing callback", LanguageReceipts),
         ("status and shutdown receipts follow the actual status write and never sign a failed stop", StatusWriteOrdering),
         ("status and receipt replacement preserve already-open delete-sharing snapshots", ReplaceOpenSnapshots),
+        ("only the completed snapshot retries after a short exclusive reader", TransientSnapshotContention),
         ("receipt polling continues through a Windows sharing violation", ReceiptPollSharingViolation),
         ("a blocked receipt file does not replay an already dispatched command", ReceiptWriteFailure)
     };
@@ -89,6 +93,67 @@ internal static class CommandMailboxChecks
             "Status/shutdown commands or host restart changed saved activation/settings.");
     }
 
+    private static void ManagedReload()
+    {
+        const string id = "fixture.reload";
+        using var files = new MailboxFiles();
+        using var harness = new HostHarness(package: false, failingBinding: false);
+        var log = (StructuredDiagnosticLogger)Reflect.Get(harness.Host, "_log")!;
+        var plugins = (PluginHost)Reflect.Get(harness.Host, "_plugins")!;
+        var root = Path.Combine(log.GetSnapshot().DirectoryPath!, "reload");
+        var package = Directory.CreateDirectory(Path.Combine(root, id)).FullName;
+        var dll = Path.Combine(package, "ReloadFixture.dll");
+        var manifest = Path.Combine(package, "plugin.json");
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "v1", "ReloadFixture.dll"));
+        File.WriteAllBytes(dll, bytes);
+        File.WriteAllText(manifest, JsonSerializer.Serialize(new
+        {
+            id, version = "1.0.0", minSdk = "1.8.0", entryAssembly = "ReloadFixture.dll", entryType = "ReloadFixture.Plugin", reloadable = true
+        }));
+        var loaded = PluginPackageLoader.LoadDirectory(root, log);
+        Check(loaded.Diagnostics.Count == 0, string.Join(", ", loaded.Diagnostics.Select(x => x.Message)));
+        Reflect.Set(harness.Host, "_packages", loaded);
+        Reflect.Set(harness.Host, "_discovery", PluginPackageLoader.DiscoverDirectory(root, log));
+        var old = loaded.Plugins.Single();
+        Check(plugins.Register(old).Success && plugins.Enable(id).Success, "Cannot enable initial plugin.");
+        bool unloading = false;
+        AssemblyLoadContext.GetLoadContext(old.GetType().Assembly)!.Unloading += _ => unloading = true;
+        harness.WriteStatus();
+        var session = ReadFile(files.Status).GetProperty("diagnostics").GetProperty("SessionId").GetString()!;
+        var loop = harness.StartWatchCommands();
+        IRizPlugin Current() => ((PluginLoadResult)Reflect.Get(harness.Host, "_packages")!).Plugins.Single();
+        JsonElement Send(string key, string outcome, string action = "reload", bool directed = true)
+        {
+            files.WriteCommand(key, action, id, expectedSessionId: directed ? session : null);
+            var result = FileResult(files.Result, session, key, () => harness.Tick());
+            CheckResult(result, session, key, action, outcome, id);
+            return result;
+        }
+
+        Send("active", "rejected");
+        Send("stop", "succeeded", "disable");
+        Send("undirected", "rejected", directed: false);
+        Reflect.Set(harness.Host, "_configuration", Reflect.Configuration("{}"));
+        Send("standard", "rejected");
+        Reflect.Set(harness.Host, "_configuration", Reflect.Configuration("{\"mode\":\"Developer\"}"));
+        File.WriteAllBytes(dll, new byte[] { 0 });
+        Send("invalid-image", "rejected");
+        File.WriteAllBytes(dll, bytes);
+        var previous = File.ReadAllText(manifest);
+        File.WriteAllText(manifest, previous.Replace("1.0.0", "1.0.1"));
+        Send("manifest-drift", "rejected");
+        File.WriteAllText(manifest, previous);
+        Check(ReferenceEquals(old, Current()) && !unloading, "Rejection retired the original instance.");
+        var swapped = Send("fresh", "succeeded");
+        CheckPluginResult(swapped, "Disabled", false, false);
+        Check(unloading && !ReferenceEquals(old, Current()) && old.GetType().Assembly != Current().GetType().Assembly,
+            "No fresh load context or no unload request.");
+        Send("resume", "succeeded", "enable");
+        Check(plugins.Statuses.Single().State == PluginState.Enabled, "The replacement did not activate.");
+        harness.Shutdown.Cancel();
+        Check(loop.Wait(TimeSpan.FromSeconds(4)), "Mailbox thread did not exit.");
+    }
+
     private static void LifecycleReceipts()
     {
         const string capability = "mailbox.controlled-provider";
@@ -102,7 +167,11 @@ internal static class CommandMailboxChecks
         Check(host.Probe.Enables == 0 && host.PluginStatus.State == PluginState.Waiting
             && host.PluginStatus.DesiredEnabled && store.Load().Value!.Single().DesiredEnabled,
             "The command must preserve the actual waiting state and recorded intent.");
-        CheckPluginResult(host.Result("wait-enable", "enable", "waiting", "example.panel"), "Waiting", true, true, "CapabilityUnavailable");
+        var pending = host.Result("wait-enable", "enable", "waiting", "example.panel");
+        CheckPluginResult(pending, "Waiting", true, true, "CapabilityUnavailable");
+        Check(pending.GetProperty("activationAfterRevision").GetInt64() >= 0,
+            "A waiting activation requires a game-thread status boundary.");
+        Equal(JsonValueKind.Null, pending.GetProperty("statusRevision").ValueKind);
         var waiting = host.Receipt("wait-enable");
         CheckReceipt(waiting, "enable", "example.panel", "waiting", intentRecorded: true, coreSuccess: false, "Info");
         var waitFields = waiting.GetProperty("fields");
@@ -111,7 +180,7 @@ internal static class CommandMailboxChecks
         Equal("CapabilityUnavailable", waitFields.GetProperty("errorCode").GetString());
         Equal("true", waitFields.GetProperty("errorRetryable").GetString());
         Equal(capability, waiting.GetProperty("context").GetProperty("capabilityId").GetString());
-        Check(waiting.GetProperty("message").GetString()!.StartsWith("Lifecycle command enable example.panel: False OperationError", StringComparison.Ordinal));
+        Check(waiting.GetProperty("message").GetString()!.StartsWith("Lifecycle command enable example.panel: waiting for capability activation.", StringComparison.Ordinal));
 
         host.PublishCapability(capability);
         Check(host.PluginStatus.State == PluginState.Enabled && host.Probe.Enables == 1,
@@ -326,6 +395,36 @@ internal static class CommandMailboxChecks
         Equal("before-open-snapshot", oldReceipt.RootElement.GetProperty("commandId").GetString());
         Check(oldStatus.RootElement.GetProperty("revision").GetInt64() < second.GetProperty("statusRevision").GetInt64(),
             "Replacing status changed what the existing reader could observe.");
+    }
+
+    private static void TransientSnapshotContention()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var files = new MailboxFiles();
+        var publish = Reflect.HostType.Assembly.GetType("RizToolbox.Loader.HostMailboxSnapshot", true)!
+            .GetMethod("PublishAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var temporary = files.Status + ".tmp";
+        Task Send() => (Task)publish.Invoke(null, new object[] { temporary, files.Status })!;
+        File.WriteAllText(files.Status, "previous");
+        File.WriteAllText(temporary, "captured");
+        Task pending;
+        using (var held = File.Open(files.Status, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            pending = Send();
+            Check(!pending.IsCompleted, "A transient sharing collision was not deferred.");
+            Equal("previous", File.ReadAllText(files.Status));
+        }
+        Check(pending.Wait(TimeSpan.FromSeconds(3)), "Publication did not resume.");
+        Equal("captured", File.ReadAllText(files.Status));
+        Check(!File.Exists(temporary));
+
+        File.WriteAllText(temporary, "unpublished");
+        using var blocked = File.Open(files.Status, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var timeout = Send();
+        Check(Task.WhenAny(timeout, Task.Delay(3000)).GetAwaiter().GetResult() == timeout
+            && timeout.Exception?.GetBaseException() is IOException, "A persistent lock must produce a bounded failure.");
+        Equal("captured", File.ReadAllText(files.Status));
+        File.Delete(temporary);
     }
 
     private static void ReceiptPollSharingViolation()

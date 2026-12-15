@@ -189,13 +189,16 @@ internal sealed class LocalCatalogService : IDisposable
             return Result<LocalPlayRequest>.Fail(new(ErrorCode.QuotaExceeded, "Prepared local requests exhaust the host consumer quota."));
         return Result<LocalPlayRequest>.Ok(RetainPrepared(selection.Song, selection.Snapshot, observation));
     }
+    private static Result NoPlayBackend() => Result.Fail(new(ErrorCode.OperationUnsupported,
+        "Browse only. LOCAL playback needs a verified startup profile for this game build and --riztoolbox-local-play.",
+        AudioContentCapabilityIds.LocalCatalogSelection));
+
     private Result RequestPlay(Selection selection, CancellationToken token, LocalRunResultObservation? observation = null)
     {
         var guard = Guard(selector: selection.Selector); if (guard is not null) return Result.Fail(guard);
         if (token.IsCancellationRequested) return Result.Fail(new(ErrorCode.Cancelled, "Play cancelled."));
         if (!selection.IsCurrent) return Result.Fail(new(ErrorCode.TargetExpired, "Song or selection generation expired."));
-        if (_play is null) return Result.Fail(new(ErrorCode.OperationUnsupported,
-            "This catalog has no native play composition.", AudioContentCapabilityIds.LocalCatalogSelection));
+        if (_play is null) return NoPlayBackend();
         var chart = selection.Snapshot.Chart;
         if (!chart.HasPlaybackContent)
         {
@@ -348,6 +351,12 @@ internal sealed class LocalCatalogService : IDisposable
             => _owner.Select(this, song, chartId, cancellationToken);
         public Result<ILocalCatalogSelection> SelectRevision(LocalSongSnapshot song, string chartId, CancellationToken cancellationToken = default)
             => _owner.Select(this, song?.Song, chartId, cancellationToken, song);
+        public Result CheckPlaySupport()
+        {
+            var guard = _owner.Guard(selector: this);
+            if (guard is not null) return Result.Fail(guard);
+            return _owner._play is null ? NoPlayBackend() : Result.Ok();
+        }
         public Result<LocalSongSelectionSnapshot?> ReadCurrent()
         {
             var guard = _owner.Guard(selector: this); if (guard is not null) return Result<LocalSongSelectionSnapshot?>.Fail(guard);

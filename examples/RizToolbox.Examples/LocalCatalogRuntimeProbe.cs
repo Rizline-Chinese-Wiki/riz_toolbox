@@ -219,6 +219,9 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         Render();
     }
 
+    private Result? PlaySupport() => _context.GetService<ILocalCatalogSelectionService>(
+        AudioContentCapabilityIds.LocalCatalogSelection).Service?.CheckPlaySupport();
+
     private void RequestPlay()
     {
         var selection = _selection;
@@ -227,6 +230,12 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         if (!snapshot.Chart.HasPlaybackContent)
         {
             SetNotice(snapshot.Chart.Playback is null ? "This chart has no playback metadata." : "Check the chart's notes and line points for playback.");
+            return;
+        }
+        var support = PlaySupport();
+        if (support?.Success != true)
+        {
+            SetNotice(support?.Error?.Message ?? "LOCAL selection unavailable.");
             return;
         }
         if (_windowMount != UiMountIds.Overlay || _window?.IsAlive != true)
@@ -379,7 +388,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             $"Audio {selected.Song.Audio.Format} v{selected.Song.Audio.FormatVersion}; cover {selected.Song.Cover.Format} v{selected.Song.Cover.FormatVersion}");
         Text(_chart, selected is null ? "Chart: none" : "Chart: " + Limit(selected.Chart.Name, 36));
         Text(_favorite, selected is not null && _favorites.Contains(selected.Song.Song) ? "Remove favorite" : "Add favorite");
-        var playLabel = selected is null ? "Select a chart" : !selected.Chart.HasPlaybackContent ? "Browse only"
+        var playLabel = selected is null ? "Select a chart" : !selected.Chart.HasPlaybackContent || PlaySupport()?.Success != true ? "Browse only"
             : _windowMount == UiMountIds.Overlay ? "Request play" : "Play in song list";
         Text(_play, playLabel);
         Text(_noticeLabel, _notice);

@@ -389,7 +389,13 @@ internal sealed class PluginScope : IPluginScope
         {
             _scope.VerifyActive();
             if (handler is null) throw new ArgumentNullException(nameof(handler));
-            return _scope.Own(_events.SubscribeOwned<T>(message => { if (_scope._active) _scope.InvokeCallback("event:" + typeof(T).FullName, () => handler(message)); }, priority, _scope._fault));
+            var operation = "event:" + typeof(T).FullName;
+            return _scope.Own(_events.SubscribeOwned<T>(message =>
+            {
+                if (!_scope._active) return;
+                if (_events.Performance is { } performance) performance.Invoke(_scope.PluginId, operation, handler, message);
+                else handler(message);
+            }, priority, _scope._fault));
         }
         public void Publish<T>(T message) { _scope.VerifyActive(); _events.Publish(message); }
     }

@@ -1,3 +1,5 @@
+> 0.4.0 / SDK 1.8.0 的当前状态见[开发清单](ROADMAP-0.4.md)。本文只适用于旧 V5 引擎候选包。
+
 # RizToolbox 候选包安装
 
 适用于 Windows 64 位 Steam 版 Rizline，支持的游戏构建为 25977441。解压整个 ZIP 到游戏目录之外的文件夹，在该文件夹打开 PowerShell 7.2 或更高版本。

@@ -36,8 +36,8 @@ internal sealed partial class NativeLocalRunTerminationBoundaryBackend : INative
         // static state and compute/return Single values. They never receive or
         // write InsideLevelParams. Metadata/cctor initialization remains stock.
         // These hashes cover 390A80..390AF0 and 390B90..390BE0, respectively.
-        VerifySettingsCode(0x390A80, 0x70, "fc779841b00bea882de3f3f70815962986d740e16dd0a17e01d5ba4bad45cbc4");
-        VerifySettingsCode(0x390B90, 0x50, "360a26f669bdf4670cc88c4055e403e575e55579c57081eb269246aef2939206");
+        VerifySettingsCode(0x390A80, 0x70, "b3a207c73141f8f31cb0676b109ffed53cd24f79a6f7967f50af1925767d7fae");
+        VerifySettingsCode(0x390B90, 0x50, "d81312bf4432928b67d792fa186c04613f0f6a183e55b76e2c2e762c957bc2e9");
         var constant = IntPtr.Add(_module, 0x17C4C50);
         HookTargetValidation.VerifyReadable(constant, 4);
         var divisorBits = Marshal.ReadInt32(constant);

@@ -20,17 +20,18 @@
 
 `firstHostTickSequence` 是进入宿主的首个 Tick 序号。`optionalWritesAllowedByStartup` 在观察器挂接、首个宿主 Tick 返回且当前模式允许写入时才为 `true`。具体服务和操作由运行时各自验证。宿主启动后，`status.json` 的 `runtime` 字段报告实际模式和检查范围。
 
-宿主从版本配置指定的程序集和类型识别首个 Tick。Steam 25977441 配置使用 `Assembly-CSharp.dll` 中 `GameManager` 声明的 `void Update()` 实例方法。首次正常返回后，后续 Tick 沿用已绑定的方法指针和线程。
+当前预览使用 Steam 27110683 的版本配置，安装时核对游戏指纹。检查 `runtime-startup.json` 中的启动状态，确认本次进程已返回首个宿主 Tick。开发模式可运行 `./scripts/Get-RizCapabilities.ps1 -GameDirectory $game -Overview` 检查场景与能力。
 
 ## 选择发行包
 
 | 类型 | 用途 |
 | --- | --- |
 | Runtime | 普通运行预览，包含宿主、SDK 实现和固定构建适配资源。 |
+| Basic | 使用 Runtime 加载器，附带查分选曲、菜单配色和 F8 快捷面板三个可选模组。 |
 | Author | 附带编译引用包、作者模板和示例源码。 |
 | Validation | 附带验证插件、原生夹具和采证脚本。 |
 
-源码构建命令在完整仓库根目录执行：`scripts/Build.ps1 -PackageKind Runtime`、`Author` 或 `Validation`。另设 `-DistributionOutputDirectory` 可将发行文件输出到独立目录。默认清单 `basicPlugins=[]`；显式 `-BasicPluginIds @('basic.song-scores','basic.theme','basic.quick-panel')` 选择[基础模组](Basic-plugins.md)。预编译交付 ZIP 按其 `DELIVERY.md` 安装；Runtime-basic 已选择三个基础模组，具体内容以清单为准。安装脚本按清单安装运行文件和所选模组，作者和验证材料留在包里。已有 `runtime.json`、`settings.json`、启用意愿及自有插件继续保留，被修改的所选载荷在写前拒绝覆盖。
+源码构建命令在完整仓库根目录执行：`scripts/Build.ps1 -Steam27110683Profile -PackageKind Runtime`、`Author` 或 `Validation`。另设 `-DistributionOutputDirectory` 可将发行文件输出到独立目录。默认清单 `basicPlugins=[]`；显式 `-BasicPluginIds @('basic.song-scores','basic.theme','basic.quick-panel')` 选择[基础模组](Basic-plugins.md)。预编译交付 ZIP 按其 `DELIVERY.md` 安装；Runtime-basic 已选择三个基础模组，具体内容以清单为准。安装脚本按清单安装运行文件和所选模组，作者和验证材料留在包里。已有 `runtime.json`、`settings.json`、启用意愿及自有插件继续保留，被修改的所选载荷在写前拒绝覆盖。
 
 ## 模块需求
 

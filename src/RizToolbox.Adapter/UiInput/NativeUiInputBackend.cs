@@ -494,6 +494,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         if (_developerDiagnostics && pressed.Count != 0 && _capturedEdgeDiagnostics++ < 64)
             try { _log?.Log(LogLevel.Debug, $"Input edge captured after original input update: invocation={invocation}; updateType={updateType}; updateCount={updateCount}; pressed={string.Join(',', pressed.Take(16).Select(x => x.Device + "/" + x.Control))}; queued={_inputEdges.Pending}."); } catch { }
     }
+    public bool HasPendingInput => _inputEdges.Pending != 0;
     public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings)
     {
         _main.VerifyAccess();

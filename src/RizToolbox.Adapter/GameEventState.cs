@@ -7,7 +7,13 @@ internal sealed record ObservedRunCancellationToken(string SessionId, string Run
 internal enum SceneObservationState { Unavailable, AwaitingSample, Observed }
 
 internal readonly record struct SceneStatus(SceneObservationState Observation,
-    string? Name = null, long? SceneGeneration = null);
+    string? Name = null, long? SceneGeneration = null, DeveloperObservation? Developer = null);
+
+// Diagnostic values deliberately exclude object addresses, handles and result payloads.
+internal readonly record struct LifecycleRow(long Revision, long SceneGeneration, DateTimeOffset ObservedAtUtc,
+    GameLifecycleChangeKind Kind, RunLifecyclePhase Phase, LifecycleObservationSource Source, RunEndReason? EndReason);
+internal sealed record DeveloperObservation(long Revision, RunLifecyclePhase? Phase, string? RunId, string? ChartId,
+    bool? ControllerObserved, bool? InformationObserved, bool? Paused, IReadOnlyList<LifecycleRow> Changes);
 
 /// <summary>One main-thread lifecycle state shared by scene and run observers. Initial data is a baseline, not history.</summary>
 internal sealed partial class GameEventState : IGameLifecycleService
@@ -15,8 +21,13 @@ internal sealed partial class GameEventState : IGameLifecycleService
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly List<Subscription> _subscriptions = new();
     private readonly Queue<GameLifecycleChange> _pendingChanges = new();
+    private const int RecentLimit = 16;
+    private Queue<LifecycleRow>? _recent;
     private bool _publishing;
     private bool _hasScene, _hasResults, _openRun, _controllerPresent, _over, _startedForGraph;
+    // An observer can be withdrawn in the middle of playback. Remember only
+    // that a start was already delivered, never native identity or an old token.
+    private (long Scene, string? Chart)? _interruptedPlayback;
     private string _scene = "";
     private long _lastResult, _information, _controller;
     private bool? _paused;
@@ -47,7 +58,11 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (scenes is not null && (_scenesAvailable != scenes.Value || (!scenes.Value && _scenesReason != reason)))
         {
             _scenesAvailable = scenes.Value; _scenesReason = scenes.Value ? null : reason;
-            if (!scenes.Value) _hasCurrentSceneSample = false;
+            if (!scenes.Value)
+            {
+                _hasCurrentSceneSample = false;
+                _interruptedPlayback = null;
+            }
             changed = true;
         }
         if (runs is not null && (_runsAvailable != runs.Value || (!runs.Value && _runsReason != reason)))
@@ -73,6 +88,7 @@ internal sealed partial class GameEventState : IGameLifecycleService
         }
         if (current == _scene) return null;
         string previous = _scene; _scene = current; SceneGeneration++;
+        _interruptedPlayback = null;
         // Scene exit is not evidence of cancellation: result UI can live in another scene.
         var result = new GameSceneChanged(previous, current) { SessionId = SessionId, Revision = Revision + 1, SceneGeneration = SceneGeneration };
         Emit(GameLifecycleChangeKind.SceneChanged, Phase, "Active scene name changed.");
@@ -101,6 +117,9 @@ internal sealed partial class GameEventState : IGameLifecycleService
                 "New live controller/information graph; no start until actual playback is observed.");
         }
         _over = over;
+        if (_interruptedPlayback is { } prior &&
+            (over || prior.Scene != SceneGeneration || (chartId is not null && prior.Chart is not null && chartId != prior.Chart)))
+            _interruptedPlayback = null;
         if (over)
         {
             if (Phase != RunLifecyclePhase.Finished && Phase != RunLifecyclePhase.AwaitingResult)
@@ -116,6 +135,16 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (!playbackStarted) return null;
         _startedForGraph = true; _openRun = true; RunId = Guid.NewGuid().ToString("N"); ChartId = chartId;
         var before = Phase; Phase = RunLifecyclePhase.Playing;
+        if (_interruptedPlayback.HasValue)
+        {
+            // The sampler saw playback again on the same scene. There is no
+            // evidence of another start during the gap. A fresh observation ID
+            // prevents old control receipts from being used against this graph.
+            _interruptedPlayback = null;
+            Emit(GameLifecycleChangeKind.SnapshotChanged, before,
+                "Playback was observed after reactivation in the same scene. No additional start was observed.");
+            return null;
+        }
         var started = new RunStarted(RunId, ChartId) { SessionId = SessionId, Revision = Revision + 1, SceneGeneration = SceneGeneration };
         Emit(GameLifecycleChangeKind.RunStarted, before, "ProgressControl.isPlaying && timeReady observed for this controller/information graph.");
         return started;
@@ -141,6 +170,22 @@ internal sealed partial class GameEventState : IGameLifecycleService
         if (stockTrigger is { } trigger) evidence += " Matching stock ProgressControl.Play(false) returned from " + trigger + ".";
         Emit(previousPause is null ? GameLifecycleChangeKind.SnapshotChanged : paused.Value ? GameLifecycleChangeKind.Paused : GameLifecycleChangeKind.Resumed,
             previousPhase, evidence);
+    }
+
+    // Losing an observer is not an in-game exit. Never retain raw identity
+    // stamps after the observer releases its native roots (addresses can recur).
+    internal void WithdrawRuns()
+    {
+        Verify();
+        if (_openRun && !_over && _startedForGraph && _hasCurrentSceneSample &&
+            _playbackRunObservedScene == SceneGeneration && SceneGeneration > 0)
+            _interruptedPlayback = (SceneGeneration, ChartId);
+        WithdrawPlaybackRunAssociation("Run observation was withdrawn.");
+        _openRun = _controllerPresent = _over = _startedForGraph = _hasResults = false;
+        _information = _controller = _lastResult = _playbackRunObservedScene = 0;
+        RunId = ChartId = null; _paused = null;
+        Phase = RunLifecyclePhase.Unknown;
+        SetAvailability(runs: false, pause: false, reason: "Run observer module was withdrawn.");
     }
 
     internal void ControllerUnavailable()
@@ -264,13 +309,24 @@ internal sealed partial class GameEventState : IGameLifecycleService
         Emit(GameLifecycleChangeKind.RunEnded, previous, evidence, reason, source: LifecycleObservationSource.VerifiedCallback);
     }
 
-    internal SceneStatus CaptureSceneStatus()
+    internal SceneStatus CaptureSceneStatus(bool developer = false)
     {
         Verify();
-        if (!_scenesAvailable) return default;
-        return _hasCurrentSceneSample && !string.IsNullOrEmpty(_scene)
-            ? new(SceneObservationState.Observed, _scene, SceneGeneration)
-            : new(SceneObservationState.AwaitingSample);
+        var observed = _scenesAvailable && _hasCurrentSceneSample && !string.IsNullOrEmpty(_scene);
+        var scene = !_scenesAvailable ? default : observed
+            ? new SceneStatus(SceneObservationState.Observed, _scene, SceneGeneration)
+            : new SceneStatus(SceneObservationState.AwaitingSample);
+        if (!developer) return scene;
+
+        // Start recording only after the first Developer status request. Never
+        // wake an observer, read a native field or carry a graph across scenes.
+        _recent ??= new(RecentLimit);
+        var runs = observed && _runsAvailable;
+        var current = runs && _controllerPresent && _playbackRunObservedScene == SceneGeneration;
+        return scene with { Developer = new(Revision, runs ? Phase : null, current ? RunId : null,
+            current ? ChartId : null, runs ? current && _controller != 0 : null,
+            runs ? current && _information != 0 : null, current && _pauseAvailable ? _paused : null,
+            _recent.ToArray()) };
     }
 
     internal string? CompleteRunId() => RunId;
@@ -319,6 +375,11 @@ internal sealed partial class GameEventState : IGameLifecycleService
         Revision++;
         var change = new GameLifecycleChange(kind, previous, LifecycleSnapshot(), new(DateTimeOffset.UtcNow, source,
             source == LifecycleObservationSource.SampledGameState ? 250 : 0, evidence), reason, result);
+        if (_recent is { } recent)
+        {
+            if (recent.Count == RecentLimit) recent.Dequeue();
+            recent.Enqueue(new(Revision, SceneGeneration, change.Observation.ObservedAtUtc, kind, Phase, source, reason));
+        }
         _pendingChanges.Enqueue(change);
         if (_publishing) return;
         _publishing = true;

@@ -209,7 +209,7 @@ function Assert-PreviewLayout($Fixture) {
     $manifest = Get-Content -LiteralPath $distribution.ManifestPath -Raw | ConvertFrom-Json
     Assert-RuntimeDistribution $distribution.PackageRoot $manifest $Fixture.PackageKind
     Check-Preview ($manifest.schemaVersion -eq 3 -and $manifest.packageKind -ceq $Fixture.PackageKind -and
-        $manifest.acceptance -ceq 'preview/unverified' -and $manifest.version -ceq '0.3.0') 'Generated distribution identity is not schema 3 preview.'
+        $manifest.acceptance -ceq 'preview/unverified' -and $manifest.version -ceq '0.4.0') 'Generated distribution identity is not schema 3 preview.'
     Check-Preview ($manifest.developmentAssetsInstalled -is [bool] -and -not $manifest.developmentAssetsInstalled -and
         $manifest.proofEnabledByPackage -is [bool] -and -not $manifest.proofEnabledByPackage) 'A package enables development assets or proof.'
     Check-Preview ($manifest.PSObject.Properties.Name -contains 'basicPlugins' -and $manifest.basicPlugins -is [array]) 'Schema 3 package lacks its explicit basicPlugins array.'
