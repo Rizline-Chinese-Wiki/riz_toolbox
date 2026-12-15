@@ -3,7 +3,10 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [ValidatePattern('^chart\.[a-zA-Z0-9_.-]+\.EZ$')][string]$Chart='chart.PastelLines.RekuMochizuki.0.EZ',
       [ValidateSet('None','Back','Skip','Resume','Result')][string]$FinishAction='None',
-      [switch]$WithSamples)
+      [switch]$WithSamples, [switch]$RequireClear)
+if ($RequireClear -and (!$WithSamples -or $FinishAction -ne 'Result')) {
+    throw 'RequireClear needs -WithSamples -FinishAction Result.'
+}
 $Repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $ErrorActionPreference = 'Stop'
 $game = (Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
@@ -23,6 +26,12 @@ if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) { throw 'Another ga
 New-Item -ItemType Directory -Path $Out | Out-Null
 $env:SteamAppId = '2272590'
 $env:SteamGameId = '2272590'
+$activation = Join-Path $data 'activation.json'
+for ($p=$activation; $p; $p=Split-Path -Parent $p) {
+    if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked activation path $p" }
+}
+$initialActivation = [IO.File]::ReadAllBytes($activation)
+[IO.File]::WriteAllBytes("$Out/activation.before.json",$initialActivation)
 $toolboxLog = Join-Path $data 'toolbox.log'
 $launchLabel = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffffff')
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
@@ -167,11 +176,31 @@ try {
         $received = @(Read-RunLog -IncludeHistory | Where-Object { $_ -like $expected })
         if ($received.Count -ne 1) { throw "Duplicate or missing $FinishAction event." }
         Write-Output "PASS original $FinishAction matched exactly one run event"
+        if ($WithSamples -and $FinishAction -eq 'Result') {
+            # All sample messages are written before the framework records
+            # the same returned result. Never combine receipts across runs.
+            $lines=@(Read-RunLog -IncludeHistory)
+            $report=& "$PSScriptRoot/Measure-SampleResult.ps1" -Lines $lines -RunId $next -ChartId $chart
+            $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$Out/sample-result.json"
+            if ($RequireClear -and (!$report.completed -or !$report.timed)) {
+                throw 'A stock clear with real timed observations was required.'
+            }
+            Write-Output "PASS sample results matched $next ($($report.endReason), $($report.paired) paired, $($report.timed) timed)"
+        }
     }
 } finally {
-    foreach ($name in @('runtime-startup.json', 'status.json')) {
-        if (Test-Path -LiteralPath "$data/$name") { Copy-Item -LiteralPath "$data/$name" -Destination "$Out/$name" }
+    try {
+        foreach ($name in @('runtime-startup.json', 'status.json')) {
+            if (Test-Path -LiteralPath "$data/$name") { Copy-Item -LiteralPath "$data/$name" -Destination "$Out/$name" }
+        }
+        Read-RunLog -IncludeHistory | Set-Content -LiteralPath "$Out/toolbox.log"
+    } finally {
+        Close-IsolatedGame $child $game $Out
+        if ($child.HasExited) {
+            [IO.File]::WriteAllBytes($activation,$initialActivation)
+            if ((Get-FileHash -LiteralPath $activation).Hash -ne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash) {
+                throw 'Failed to restore the isolated activation preferences.'
+            }
+        }
     }
-    Read-RunLog -IncludeHistory | Set-Content -LiteralPath "$Out/toolbox.log"
-    Close-IsolatedGame $child $game $Out
 }

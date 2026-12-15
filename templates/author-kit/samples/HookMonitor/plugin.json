@@ -8,6 +8,7 @@
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
   "requiredCapabilities": [
-    "riz.hooks.observe"
+    "riz.hooks.observe",
+    "riz.runs.read"
   ]
 }

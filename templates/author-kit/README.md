@@ -28,8 +28,8 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 想实现的功能 | 先看哪个示例 | 注意事项 |
 | --- | --- | --- |
 | 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 通过 `GetSnapshot()` 读取原版显示。只有与当前局匹配的结算才记为最终成绩 |
-| 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 跳过缺失或单位不明的偏差。Miss 不代表偏差为零 |
-| 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按调用标识配对前后事件。采样结果无法证明方法执行过 |
+| 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
+| 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |

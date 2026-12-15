@@ -23,8 +23,10 @@ public sealed class Plugin : IRizPlugin
             if (item.DeltaKind != JudgementDeltaKind.MeasuredTimeDifference || !float.IsFinite(item.RawDelta)) return;
             // Never treat a sentinel, an association failure, or an unknown unit as 0 ms.
             if (item.DeltaUnit != GameplayClockUnit.Seconds) { _unknownUnit++; return; }
-            double ms = Math.Abs((double)item.RawDelta * 1000);
-            _magnitudes[ms < 30 ? 0 : ms < 60 ? 1 : ms < 90 ? 2 : 3]++;
+            // Compare in the original float unit. Widening 0.030f to double
+            // before scaling to ms moves a boundary reading below 30.
+            float seconds = MathF.Abs(item.RawDelta);
+            _magnitudes[seconds < .030f ? 0 : seconds < .060f ? 1 : seconds < .090f ? 2 : 3]++;
             _measured++;
         });
         if (!sub.Success || sub.Value is null) throw new InvalidOperationException(sub.Error?.Message);
@@ -34,7 +36,7 @@ public sealed class Plugin : IRizPlugin
             if (_run is null) return;
             context.Log.Log(LogLevel.Info, $"Judgement analysis {_run}: {_count} associated returns, " +
                 $"early {_totals?.Early}, late {_totals?.Late}, {_measured} timed, {_unknownUnit} uncalibrated. " +
-                $"Absolute ms <30 / <60 / <90 / >=90: {string.Join(" / ", _magnitudes)}");
+                $"Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): {string.Join(" / ", _magnitudes)}");
             Reset();
         }
         context.Events.Subscribe<GameLifecycleChange>(change =>

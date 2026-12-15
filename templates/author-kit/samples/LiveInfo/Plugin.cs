@@ -19,8 +19,10 @@ public sealed class Plugin : IRizPlugin
         var clock = context.GetService<IGameplayClockService>(GameplayCapabilityIds.Clock).Service!;
         context.Events.Subscribe<RunFinished>(end =>
         {
-            if (end.RunId == _lastRun && end.AssociatedWithObservedStart)
-                context.Log.Log(LogLevel.Info, $"Final score {end.Score}, raw completion {end.RawCompletion}.");
+            // An older or unassociated result can arrive while a retry is live.
+            if (!end.AssociatedWithObservedStart || _lastRun is null || end.RunId != _lastRun) return;
+            context.Log.Log(LogLevel.Info, $"Final score {end.Score}, raw completion {end.RawCompletion}, run {end.RunId}.");
+            _lastRun = null;
             Close();
         });
         context.Events.Subscribe<GameSceneChanged>(_ => Close());

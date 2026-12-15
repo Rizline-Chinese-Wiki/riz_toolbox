@@ -38,9 +38,11 @@ jobs:
       - name: Check command-line diagnostics
         run: python -B -m unittest discover -s scripts/diagnostics -p "test_*.py"
 
-      - name: Check capability snapshots and game update reports
+      - name: Check capability reports and SDK example results
         shell: pwsh
-        run: ./scripts/Test-RizCapabilities.ps1
+        run: |
+          ./scripts/Test-RizCapabilities.ps1
+          ./scripts/diagnostics/Test-SampleResult.ps1
 
       - name: Check installer compatibility queries without game files
         shell: pwsh

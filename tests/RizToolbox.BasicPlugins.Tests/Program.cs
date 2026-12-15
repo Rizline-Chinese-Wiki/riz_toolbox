@@ -10,6 +10,8 @@ internal static class Program
     {
         var cases = new (string Name, Action Run)[]
         {
+            ("External live info and hook examples ignore stale or repeated results", AuthorSampleChecks.Results),
+            ("External judgement example preserves float boundaries, unknown units and sentinel observations", AuthorSampleChecks.Timing),
             ("Actual plugins wait, activate, withdraw and recover through the host", WaitingAndProviderRecovery),
             ("Song pages and filters persist while copied scores avoid frame recapture", SongPaginationAndSavedFilter),
             ("Song query combines credits, difficulty, result filters and stable sorting", SongFiltersAndSorting),
