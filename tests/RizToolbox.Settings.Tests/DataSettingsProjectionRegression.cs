@@ -9,8 +9,54 @@ internal static class DataSettingsProjectionRegression
 {
     internal static IEnumerable<(string Name, Action Run)> Cases()
     {
+        yield return ("game settings page metadata is lazy and unsupported UI leaves scalar reads usable", LazyPageMetadata);
+        yield return ("passive data ticks poll each scalar once with zero Unity slider searches", PassiveNativeTicks);
         yield return ("data settings read live scalar values in order without searching for sliders", NativeProjection);
         yield return ("data settings preserve atomic failure, thread access and reentrant withdrawal", AtomicFailure);
+    }
+
+    private static void LazyPageMetadata()
+    {
+        foreach (var missing in new[] { false, true })
+        {
+            using var main = new MainThreadDispatcher();
+            using var native = new SettingsNativeFixture { PageClassMissing = missing };
+            using var service = new GameSettingsService(main, new TestLogger(), native.Backend(main));
+            Check(service.Refresh().Success && Capture(service).Count == 4 && native.PageClassLookups == 0,
+                "Reading game settings resolved the optional settings page.");
+            var first = service.RefreshRanges();
+            Check(first.Success != missing && native.PageClassLookups == 1 &&
+                (!missing || first.Error?.Code == ErrorCode.OperationUnsupported),
+                "The initial live range request failed to verify page metadata.");
+            Check(service.RefreshRanges().Success != missing && native.PageClassLookups == 1 &&
+                native.SliderSearches == (missing ? 0 : 2), "Only immutable metadata may be reused across range requests.");
+            Check(service.Refresh().Success && Capture(service).Count == 4 && native.ActiveRoots == 0 && native.Writes.Count == 0,
+                "Absent UI or a repeated range request affected static values or left a root.");
+        }
+    }
+
+    private static void PassiveNativeTicks()
+    {
+        using var main = new MainThreadDispatcher();
+        using var native = new SettingsNativeFixture();
+        using var service = new GameSettingsService(main, new TestLogger(), native.Backend(main));
+        Check(service.Refresh().Success && native.SliderSearches == 0, "A scalar-only startup searched the UI.");
+        var initial = service.DataStamp;
+        var reads = native.SettingReads;
+        for (int i = 0; i < 20; i++)
+        {
+            native.UiActive = i % 2 == 0;
+            Check(service.Refresh().Success && service.DataStamp == initial, "A UI transition dirtied the scalar data cache.");
+        }
+        Check(initial.Session is not null && initial.Revision == 1 &&
+            native.SettingReads - reads == 20 * NativeGameSettingsBackend.Definitions.Count &&
+            native.SliderSearches == 0 && native.ActiveRoots == 0 && native.Writes.Count == 0,
+            "Passive refresh must read each getter once without touching a slider or setter.");
+        native.Values["MusicVolume"] = MathF.BitDecrement(native.Values["MusicVolume"]);
+        Check(service.Refresh().Success && service.DataStamp == (initial.Session, 2L), "Adjacent volume change was lost.");
+        Check(service.Refresh().Success && service.DataStamp == (initial.Session, 2L), "Unchanged values advanced the revision.");
+        service.Dispose();
+        Check(service.DataStamp == default, "A withdrawn provider kept a usable data revision.");
     }
 
     private static void NativeProjection()
@@ -18,7 +64,7 @@ internal static class DataSettingsProjectionRegression
         using var main = new MainThreadDispatcher();
         using var native = new SettingsNativeFixture();
         using var service = new GameSettingsService(main, new TestLogger(), native.Backend(main));
-        Check(service.Refresh().Success, "The settings service should initialize with verified ranges.");
+        Check(service.Refresh().Success, "The settings service should initialize from verified getters.");
         native.UiActive = false;
         var scans = native.SliderSearches;
         var reads = native.SettingReads;

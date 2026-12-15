@@ -1,8 +1,20 @@
 # 从模板编写独立插件
 
-作者只引用 SDK。`artifacts/sdk/RizToolbox.Sdk.1.7.0.nupkg` 是编译引用包，游戏运行时由宿主提供实现；不要把 SDK、Core、Runtime、Adapter、Hosting 或 Loader DLL 放入插件目录。已有 [14 项分发检查](validation/foundation-structured-errors-20261029/README.md)使用独立模板引擎和全新依赖缓存生成两个插件，执行正式包加载、宿主启停、能力撤回与恢复，以及结构化错误传播、失效作用域、私有合同拒绝和插件故障隔离。它不等于新增游戏能力已实机验收。
+面向 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。插件只引用 SDK，运行时由宿主提供实现。插件目录中请勿附带 SDK、Core、Runtime、Adapter、Hosting 或 Loader DLL。
 
-## 创建和构建
+## 从作者包开始
+
+解压 `RizToolbox-Author-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。
+
+```powershell
+./New-RizMod.ps1 -Project ./WikiHello -Id wiki.hello
+```
+
+修改生成的 `Plugin.cs` 后，运行 `./New-RizMod.ps1 -Project ./WikiHello` 重新打包。输出在 `WikiHello/bin/packages`。关闭游戏后为命令添加 `-GameDirectory $game` 可首次部署，已有同名目录会被保留。打包和部署均无需完整仓库。
+
+六个示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
+
+## 从源码仓库构建
 
 需要 .NET SDK 8、PowerShell 7.2+。先在此仓库根目录构建引用包并安装本地模板：
 
@@ -29,21 +41,22 @@ artifacts/WikiHello/plugin.json
 
 模板只读取当前场景并观察后续场景变化。运行中面板和游玩控制不是它的职责。入口类的 `Manifest` 和 `plugin.json` 必须同时更新 ID、版本、SDK 范围及依赖，入口构造函数不进行游戏操作。
 
-重启游戏后，已有安装的启用选择不会被新包覆盖。向 `BepInEx/RizToolbox/command.json` 写一次带新 ID 的命令：
+重启游戏后，已有安装的启用选择会保留。要从作者包目录启用插件，可以在游戏运行时提交命令并等待激活结果。
 
-```json
-{ "id": "enable-wiki-hello-1", "action": "enable", "pluginId": "wiki.hello" }
+```powershell
+$r = ./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId wiki.hello -WaitSeconds 30 -AwaitActivation
+$r | Format-List Succeeded, Outcome, Receipt
 ```
 
-在 `status.json` 查看插件状态及不可用原因。缺少所需能力会等待；异常会归属插件。作用域中的回调在停用时清除，再次启用须重新取得服务，不能复用旧句柄。
+在 `status.json` 查看插件状态及不可用原因。宿主会在停用时清理回调，再次启用须重新取得服务。
 
 插件启动所需的服务应列进 `requiredCapabilities`。普通运行模式下，部分模块只在插件请求后建立，单独调用 `GetService` 不会唤醒模块。等待能力就绪的插件仍会提出需求。参见[运行模式与发行包](Runtime-modes.md)。
 
 ## 选择接口和版本
 
-程序集身份固定为 `RizToolbox.Sdk, Version=1.0.0.0`，契约版本为 `SdkInfo.Version == 1.7.0`。插件清单包含最小兼容 SDK 与排他的上限；运行时还须按能力 ID 查询服务及细分操作。引用 SDK 里的接口不代表当前游戏构建提供相应服务。
+程序集身份固定为 `RizToolbox.Sdk, Version=1.0.0.0`，契约版本为 `SdkInfo.Version == 1.8.0`。插件清单包含最小兼容 SDK 与排他的上限；运行时还须按能力 ID 查询服务及细分操作。引用 SDK 里的接口不代表当前游戏构建提供相应服务。
 
-`artifacts/sdk/sdk-contracts.json` 由分发检查从当前 SDK 反射生成，列出能力声明和公开接口；它是 API 清单，不能充当能力运行证明。实际支持与验收范围见 [实现状态](IMPLEMENTATION-STATUS.md)。接口用法见 [SDK](SDK.md)，原生时钟、控制、UI、资源与内容均有各自限制。
+`artifacts/sdk/sdk-contracts.json` 由分发检查从当前 SDK 反射生成，列出能力声明和公开接口；它是 API 清单，不能充当能力运行证明。实际支持与验收范围见 [开发清单](ROADMAP-0.4.md)。接口用法见 [SDK](SDK.md)，原生时钟、控制、UI、资源与内容均有各自限制。
 
 `OperationResult` / `OperationResult<T>` 和已有的 `Result` / `Result<T>` 都以 `OperationError` 表示失败。服务视图在作用域失效或错误线程访问时返回 `ScopeExpired` / `WrongThread`，携带所请求能力，并在已知目标时保留目标 ID；拒绝分支不会调用后端。`GetService<T>` 的失败字段是 `Error`，无需解析文本原因。返回普通列表或原始值的方法仍可能抛失效异常。完整工厂与代码目录见 [操作错误](Operation-errors.md)。
 

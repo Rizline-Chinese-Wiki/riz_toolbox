@@ -76,6 +76,15 @@ jobs:
           dotnet build tests/FreshClockOwnedChecks -c Release --nologo
           dotnet build tests/FreshSourceOwnedChecks -c Release --nologo
 
+      - name: Check SDK examples, settings and game data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($suite in 'BasicPlugins','Settings','Module','Game') {
+            dotnet run --project "tests/RizToolbox.$suite.Tests" -c Release --no-build
+          }
+
       - name: Check plugin lifecycle, managed reload and host commands
         shell: pwsh
         run: |

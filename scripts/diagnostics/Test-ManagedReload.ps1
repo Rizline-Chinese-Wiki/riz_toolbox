@@ -1,7 +1,7 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
-      [Parameter(Mandatory)][string]$KitDirectory)
+      [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
@@ -54,15 +54,32 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
     $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
     if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Receipt.errorMessage)" }
 }
+function Wait-SettingsWithdrawal([string]$phase) {
+    Wait-Observation 20 {
+        $status=Read-Status "$data/status.json"
+        $status -and !$status.stopped -and $status.processResources.processId -eq $child.Id -and
+            $status.diagnostics.SessionId -ceq $session -and
+            @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 5 }).Count -eq 1
+    } "$phase settings provider withdrawal"
+}
 try {
     $null=& $make -Project $project -Id $id
+    $marker='current scene'
     $source=Get-Content -LiteralPath "$project/Plugin.cs" -Raw
-    if (!$source.Contains('current scene')) {throw 'Unknown template.'}
-    $source.Replace('current scene',"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
+    if ($WithSettings) {
+        $manifest=Read-Status "$project/plugin.json"
+        if ($manifest.id -cne $id -or $manifest.entryType -cne 'ReloadCheck.Plugin') { throw 'Unknown template.' }
+        $manifest.requiredCapabilities=@('riz.settings.changes')
+        $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
+        $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
+        $marker='__ACTIVATION__'
+    }
+    if (!$source.Contains($marker)) {throw 'Unknown template.'}
+    $source.Replace($marker,"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
     $installed=& $make -Project $project -GameDirectory $game
     $deployed=$true
     if ($installed.PluginId -cne $id) { throw 'Unexpected deployment path.' }
-    $source.Replace('current scene',"$tag second") | Set-Content -LiteralPath "$project/Plugin.cs"
+    $source.Replace($marker,"$tag second") | Set-Content -LiteralPath "$project/Plugin.cs"
     $replacement=& $make -Project $project
     [IO.Compression.ZipFile]::ExtractToDirectory($replacement.Archive,"$Out/replacement")
     $next="$Out/replacement/$id"
@@ -86,17 +103,29 @@ try {
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     Send-Checked reload rejected
     Send-Checked disable
+    if ($WithSettings) { Wait-SettingsWithdrawal 'first' }
     if ((Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -ne $before) {throw 'Unexpected file change.'}
     [IO.File]::Replace("$next/ReloadCheck.dll","$target/ReloadCheck.dll","$Out/first.dll")
     Send-Checked reload
     Send-Checked enable
     Wait-Observation 20 { Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag second" -Quiet } 'new code without restarting'
     Send-Checked disable
+    if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
     $lines=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line)
     $lines|Set-Content -LiteralPath "$Out/observations.log"
     if ($lines.Count -ne 2 -or !$lines[0].Contains("$tag first") -or !$lines[1].Contains("$tag second")) { throw 'Duplicate or missing activation message.' }
-    [ordered]@{session=$session;pid=$child.Id;before=$before;after=$after;activations=$lines.Count} |
-        ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/reload.json"
+    $result=[ordered]@{session=$session;pid=$child.Id;before=$before;after=$after;activations=$lines.Count}
+    if ($WithSettings) {
+        $providers=@(foreach ($line in $lines) {
+            if ($line -cnotmatch ' settings=4 provider=([a-f0-9]{32}) revision=[1-9][0-9]*\s*$') {
+                throw 'Missing complete four-value settings report.'
+            }
+            $Matches[1]
+        })
+        if ($providers[0] -ceq $providers[1]) {throw 'Stale settings provider after withdrawal.'}
+        $result.providers=$providers
+    }
+    $result | ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/reload.json"
 } finally {
     if ($child) { Close-IsolatedGame $child $game $Out }
     if (!$child -or $child.HasExited) {
@@ -108,6 +137,9 @@ try {
         }
         if ($child -or !(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
             [IO.File]::WriteAllBytes($activation,$original)
+            if ((Get-FileHash $activation).Hash -ne (Get-FileHash "$Out/activation.before.json").Hash) {
+                throw 'Failed to restore activation settings.'
+            }
         }
     }
 }

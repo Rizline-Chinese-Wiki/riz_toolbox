@@ -9,6 +9,10 @@ internal static class SettingsChangeRegression
     internal static IEnumerable<(string Name, Action Run)> Cases()
     {
         yield return ("optional settings changes capability preserves the old read interface and declares sampled semantics", OptionalContract);
+        yield return ("the reload probe sees one fresh four-value sample and gives up the page on disable", LiveProbe);
+        yield return ("first and last change readers own one shared descriptor scan without invalidating scalar data", ScopedDescriptors);
+        yield return ("a failed first descriptor capture waits for a complete tick and releases its reader on disable", FirstCaptureFailure);
+        yield return ("an incomplete scalar sample cannot be reused or advance its data revision", FailedScalarStamp);
         yield return ("actual module ticks publish initial snapshot and one complete revision for multiple changes", SampledRevisions);
         yield return ("settings snapshots and change lists remain copied and immutable", ImmutableSnapshots);
         yield return ("subscribe during delivery receives the current revision once without a gap", SubscribeDuringDelivery);
@@ -52,6 +56,104 @@ internal static class SettingsChangeRegression
         Check(metadata.Available && operation.Thread == OperationThread.MainThread && operation.Observation == ObservationMode.Sampled
             && operation.SamplingIntervalSeconds == 1 && operation.Cleanup == CleanupResponsibility.EnableScope && !operation.ModifiesGameplay,
             "Notification metadata hides sampling, thread or ownership semantics.");
+    }
+
+    private sealed class ProbeLog : ILogger
+    {
+        internal readonly List<string> Reports = new();
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (message.Contains("__ACTIVATION__", StringComparison.Ordinal)) Reports.Add(message);
+        }
+    }
+
+    private static void LiveProbe()
+    {
+        using var main = new MainThreadDispatcher();
+        using var native = new SettingsNativeFixture { UiActive = false };
+        var log = new ProbeLog();
+        var registry = new CapabilityRegistry(new("test", "test", "test", "test"));
+        AdapterCapabilityMetadata.Declare(registry);
+        var read = new SettingsModule(() => native.Backend(main), main, log);
+        try
+        {
+            Check(read.Probe().Ready && native.SliderSearches == 0, "A passive probe searched the UI.");
+            read.Register(new(registry, read.Manifest));
+            var events = new EventHub(log);
+            using var host = new PluginHost(registry, main, events, log);
+            var plugin = new ReloadCheck.Plugin();
+            var id = plugin.Manifest.Id;
+            Check(host.Register(plugin).Success && host.Enable(id).Success, "The actual SDK probe did not activate.");
+            events.Publish(new FrameUpdate(0));
+            Check(log.Reports.Count == 0, "The initial snapshot counted as a new tick.");
+            native.UiActive = true;
+            Check(read.Tick().Ready, "The UI transition failed.");
+            events.Publish(new FrameUpdate(1));
+            Check(read.Tick().Ready, "The stable read failed.");
+            events.Publish(new FrameUpdate(2));
+            Check(log.Reports.Count == 1 && log.Reports[0].Contains("settings=4 provider=") &&
+                log.Reports[0].Contains("revision=2"), "The probe did not report exactly one fresh coherent revision.");
+            Check(host.Disable(id).Success, "The observer failed to stop.");
+            var scans = native.SliderSearches;
+            Check(read.Tick().Ready && native.SliderSearches == scans && native.ActiveRoots == 0 && native.Writes.Count == 0,
+                "Stopping the observer left work, native roots or a setting write behind.");
+        }
+        finally { read.Release(); }
+    }
+
+    private static void ScopedDescriptors()
+    {
+        using var f = new ChangeFixture();
+        var stamp = f.Service.DataStamp;
+        var scans = f.Backend.RangeProbes;
+        f.Backend.UiReady = false; f.Tick();
+        Check(f.Backend.RangeProbes == scans, "A data-only tick searched the UI.");
+        var first = f.Start("first");
+        var second = f.Start("second");
+        var initial = first.GetSnapshot().Value!;
+        Check(f.Backend.RangeProbes == scans + 1 && initial.Revision == 1 &&
+            initial.Values.All(row => !row.Descriptor.OverrideAvailable) &&
+            ReferenceEquals(initial, second.GetSnapshot().Value!), "First acquisition reused stale UI or repeated discovery.");
+        Check(f.Host.Disable("first").Success, "First reader did not stop.");
+        f.Backend.UiReady = true; f.Tick();
+        var next = second.GetSnapshot().Value!;
+        Check(f.Backend.RangeProbes == scans + 2 && next.Revision == 2 &&
+            next.Values.All(row => row.Descriptor.OverrideAvailable) && f.Service.DataStamp == stamp,
+            "A snapshot-only reader missed slider changes or invalidated unrelated catalog data.");
+        Check(f.Host.Disable("second").Success, "Second reader did not stop.");
+        f.Backend.UiReady = false; f.Tick(); f.Tick();
+        Check(f.Backend.RangeProbes == scans + 2 && f.Service.DataStamp == stamp, "Discovery continued after scope release.");
+        var third = f.Start("third").GetSnapshot().Value!;
+        Check(f.Backend.RangeProbes == scans + 3 && third.Revision == 3 &&
+            third.Values.All(row => !row.Descriptor.OverrideAvailable), "Returning reader inherited an obsolete descriptor.");
+    }
+
+    private static void FirstCaptureFailure()
+    {
+        using var f = new ChangeFixture();
+        var old = f.Service.DataStamp;
+        f.Backend.Values["music"] = .25f;
+        f.Backend.Values["sfx"] = float.NaN;
+        var view = f.Start("reader");
+        Check(view.GetSnapshot().Error?.Code == ErrorCode.NotReady && f.Service.DataStamp == default,
+            "Failed initial capture exposed an earlier scalar projection as a full snapshot.");
+        f.Backend.Values["sfx"] = .41f; f.Tick();
+        var snapshot = view.GetSnapshot().Value!;
+        Check(snapshot.Revision == 1 && Value(snapshot, "sfx") == .41f && Value(snapshot, "music") == .25f &&
+            f.Service.DataStamp == (old.Session, old.Revision + 1), "Initial failure published a partial revision.");
+        Check(f.Host.Disable("reader").Success, "The recovered reader could not stop.");
+        var scans = f.Backend.RangeProbes; f.Tick();
+        Check(f.Backend.RangeProbes == scans, "Failed acquisition left a descriptor reader behind.");
+    }
+
+    private static void FailedScalarStamp()
+    {
+        using var f = new ChangeFixture();
+        var first = f.Service.DataStamp;
+        f.Backend.Values["music"] = .28f; f.Backend.Values["sfx"] = float.NaN;
+        Check(!f.Read.Tick().Ready && f.Service.DataStamp == default, "A failed sample preserved a usable stamp.");
+        f.Backend.Values["sfx"] = .3f; f.Tick();
+        Check(f.Service.DataStamp == (first.Session, first.Revision + 1), "Failed getter advanced a partial data revision.");
     }
 
     private static void SampledRevisions()

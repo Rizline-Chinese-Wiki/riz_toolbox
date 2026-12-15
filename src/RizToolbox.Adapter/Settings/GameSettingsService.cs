@@ -49,7 +49,7 @@ internal sealed partial class GameSettingsService : IDisposable
         var invalid = Verify(); if (invalid is not null) return Result.Fail(invalid);
         // Callback-triggered refresh cannot publish a second subject while an earlier revision is being delivered.
         if (_refreshingSettings || _settingsDeliveryDepth != 0) return Result.Fail(new(ErrorCode.Conflict, "A settings observation is already in progress."));
-        _settingsObservationUsable = false;
+        _settingsObservationUsable = _dataCurrent = false;
         using var backend = UseBackend();
         if (!Ready) return Result.Fail(new(ErrorCode.NotReady, "Game settings are not initialized."));
         _refreshingSettings = true;
@@ -70,12 +70,13 @@ internal sealed partial class GameSettingsService : IDisposable
                 _bound.Add(source.Id, new(source, target.Value!, channel.Value!));
             }
             // Held values need current slider limits before a channel can reapply them.
-            // The observation below reads the ranges again after any writes have finished.
+            // A change observer also needs the actual descriptor after any writes.
+            // Idle channels refresh their baseline on first Override or explicit Describe.
             if (_bound.Values.Any(binding => binding.Channel.HasHolders)) RefreshRanges();
             foreach (var bound in _bound.Values.ToArray())
             {
                 if (Verify() is { } retired) return Result.Fail(retired);
-                if (!bound.Channel.Valid) continue;
+                if (!bound.Channel.Valid || !bound.Channel.HasHolders) continue;
                 using var mutation = UseMutation();
                 var result = bound.Channel.Refresh();
                 if (!result.Success) return Result.Fail(result.Error!);
@@ -343,8 +344,17 @@ internal sealed partial class GameSettingsService : IDisposable
         public Result<MutationSnapshot<float>> Describe(string id)
         {
             var error = Check(); if (error is not null) return Result<MutationSnapshot<float>>.Fail(error);
-            return _owner._bound.TryGetValue(id, out var binding) ? Result<MutationSnapshot<float>>.Ok(binding.Channel.Describe()) :
-                Result<MutationSnapshot<float>>.Fail(new(ErrorCode.OperationUnsupported, "No setting mutation channel exists.", TargetId: id));
+            if (!_owner._bound.TryGetValue(id, out var binding))
+                return Result<MutationSnapshot<float>>.Fail(new(ErrorCode.OperationUnsupported, "No setting mutation channel exists.", TargetId: id));
+            if (binding.Channel.Valid && !binding.Channel.HasHolders)
+            {
+                using var backend = _owner.UseBackend();
+                using var mutation = _owner.UseMutation();
+                var refreshed = binding.Channel.Refresh();
+                if (Check() is { } stopped) return Result<MutationSnapshot<float>>.Fail(stopped);
+                if (!refreshed.Success) return Result<MutationSnapshot<float>>.Fail(refreshed.Error!);
+            }
+            return Result<MutationSnapshot<float>>.Ok(binding.Channel.Describe());
         }
         public void Dispose() => _disposed = true;
 

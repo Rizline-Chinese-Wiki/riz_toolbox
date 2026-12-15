@@ -64,6 +64,13 @@ internal sealed class NativeGameSettingsBackend : IGameSettingsBackend
             return new GameSettingBinding(definition.Id, $"SettingsControl.get_{definition.Property} / set_{definition.Property}; game-owned scalar", read, write, readError, writeError)
             { Unit = "normalized volume scalar (0..1); continuous Single setter; UI percent = scalar * 100" };
         }).ToArray());
+    }
+
+    // Resolve optional UI metadata only for a descriptor or a real override.
+    // Never cache live pages, slider objects or ranges across requests.
+    private void ResolveRangeMetadata()
+    {
+        var api = _api;
         try
         {
             _ui = api.Class("Assembly-CSharp.dll", "", "LevelListSettingsControl");
@@ -85,6 +92,7 @@ internal sealed class NativeGameSettingsBackend : IGameSettingsBackend
         _main.VerifyAccess();
         if (_disposed) return Failure(ErrorCode.TargetExpired, "Settings backend has been disposed.");
         if (!Ready) return Failure(ErrorCode.NotReady, "Game settings have not initialized.");
+        if (_ui == IntPtr.Zero && _rangeUnsupported is null) ResolveRangeMetadata();
         if (_rangeUnsupported is not null) return Failure(ErrorCode.OperationUnsupported, _rangeUnsupported);
         try
         {
