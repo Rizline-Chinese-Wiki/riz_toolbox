@@ -250,6 +250,8 @@ jobs:
           path: |
             artifacts/sdk/*.nupkg
             artifacts/sdk/sdk-manifest.json
+            artifacts/sdk/sdk-contracts.json
+            artifacts/sdk/API.md
           if-no-files-found: error
           retention-days: 14
 

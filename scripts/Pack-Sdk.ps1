@@ -58,6 +58,7 @@ try {
     } finally { $outputZip.Dispose(); $stream.Dispose() }
     Move-Item -LiteralPath $canonical -Destination $package -Force
 } finally { if (Test-Path -LiteralPath $canonical) { Remove-Item -LiteralPath $canonical } }
-@{ schemaVersion=1; sdkContractVersion=$contractVersion.ToString(); assemblyVersion=[string]$properties.AssemblyVersion; package=$packageName; sha256=(Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() } |
+[ordered]@{ schemaVersion=1; sdkContractVersion=$contractVersion.ToString(); assemblyVersion=[string]$properties.AssemblyVersion; package=$packageName; sha256=(Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() } |
     ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'sdk-manifest.json') -Encoding utf8
+& "$PSScriptRoot/Export-SdkContracts.ps1" -SdkDirectory $output
 Write-Output "SDK reference feed: $output"

@@ -12,6 +12,17 @@
 
 修改生成的 `Plugin.cs` 后，运行 `./New-RizMod.ps1 -Project ./WikiHello` 重新打包。输出在 `WikiHello/bin/packages`。关闭游戏后为命令添加 `-GameDirectory $game` 可首次部署，已有同名目录会被保留。打包和部署均无需完整仓库。
 
+查找服务时，打开作者包里的 `sdk/API.md`。在作者包根目录运行以下命令检查清单中的 SDK 版本及必需能力。这个步骤不需要游戏和宿主。
+
+```powershell
+$r = ./Get-RizCapabilities.ps1 -SdkDirectory ./sdk -PluginManifest ./WikiHello/plugin.json
+$r.plugin.sdkInRange
+$r.plugin.required | Format-Table id, state, usage
+$r.capabilities | Where-Object area -eq '游玩' | Format-List id, example, limit
+```
+
+`Declared` 只说明 SDK 声明了服务。预留 ID 标为 `Reserved`，未知 ID 标为 `Missing`。进入目标场景后再用 `-GameDirectory` 或 `-StatusPath` 查看提供者及操作状态。
+
 六个示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
 
 ## 从源码仓库构建

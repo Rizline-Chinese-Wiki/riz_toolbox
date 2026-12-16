@@ -37,6 +37,7 @@ foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/sampl
 }
 $sdk=Get-Content -LiteralPath "$kit/sdk/sdk-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
 if ($sdk.sdkContractVersion -cne '1.8.0' -or (Get-DistributionHash "$kit/sdk/$($sdk.package)") -cne $sdk.sha256) { throw 'SDK mismatch.' }
+& "$PSScriptRoot/Export-SdkContracts.ps1" -SdkDirectory "$kit/sdk"
 $zip=Join-Path $dest 'RizToolbox-Author-1.8.0-Steam27110683.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($kit, $zip)
 [pscustomobject]@{ArchivePath=$zip; SHA256=Get-DistributionHash $zip; Kit=$kit}

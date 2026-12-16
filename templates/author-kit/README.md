@@ -6,6 +6,19 @@
 
 ---
 
+## 先查 SDK 能力
+
+打开 [sdk/API.md](sdk/API.md) 查看各项能力的用途、使用条件、C# 服务查询示例和接口成员。机器可读索引在 `sdk/sdk-contracts.json`。以下命令需要 PowerShell 7.2 或更高版本，无需启动游戏。
+
+```powershell
+$r = ./Get-RizCapabilities.ps1 -SdkDirectory ./sdk -PluginManifest ./samples/LiveInfo/plugin.json
+$r.plugin.sdkInRange
+$r.plugin.required | Format-Table id, state, usage
+$r.capabilities | Where-Object area -eq '设置' | Format-List id, example, limit, members
+```
+
+`Declared` 表示引用包声明了该服务，`Reserved` 表示仅预留 ID，`Missing` 表示 SDK 未声明。用 `-Json` 可导出结果。实际能否使用取决于游戏版本、当前场景和宿主状态，需在运行时检查返回值。
+
 ## 查看模组运行情况
 
 在 Developer 模式下启动游戏，执行 `./Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。用 `-Overview -Json` 可在输出的 `overview` 中取到当前场景、局次和原版对象观测、最近 16 条事件、模组错误、资源数和耗时。50 ms 以上的次数按会话累计，P95、P99 和峰值来自最近的采样窗口。

@@ -3,10 +3,11 @@
 param(
     [Parameter(Mandatory,ParameterSetName='Game')][string]$GameDirectory,
     [Parameter(Mandatory,ParameterSetName='File')][string]$StatusPath,
-    [string]$CompareTo,
-    [string]$HistoryDirectory,
+    [Parameter(Mandatory,ParameterSetName='Sdk')][string]$SdkDirectory,
+    [Parameter(ParameterSetName='Game')][Parameter(ParameterSetName='File')][string]$CompareTo,
+    [Parameter(ParameterSetName='Game')][Parameter(ParameterSetName='File')][string]$HistoryDirectory,
     [string]$PluginManifest,
-    [switch]$Overview,
+    [Parameter(ParameterSetName='Game')][Parameter(ParameterSetName='File')][switch]$Overview,
     [switch]$Json
 )
 Set-StrictMode -Version Latest
@@ -187,7 +188,7 @@ function Get-PluginRequirements([string]$Path, $Snapshot) {
                     if ($known.ContainsKey($key)) { $known[$key] }
                     else {
                         [pscustomobject]@{id=$key; state='Missing'; provider=$null; verification=$null
-                            operations=@(); reason='No provider in this snapshot.'}
+                            operations=@(); reason=if ($Snapshot.kind -ceq 'RizToolbox.Sdk/2') {'Not declared by this SDK.'} else {'No provider in this snapshot.'}}
                     }
                 }
             }
@@ -199,6 +200,49 @@ function Get-PluginRequirements([string]$Path, $Snapshot) {
             required=$requirements
         }
     } finally { $doc.Dispose() }
+}
+
+# A compiler reference describes contracts only. It has no game, scene, provider
+# or history and cannot be promoted to a live capability snapshot.
+function Read-SdkGuide([string]$Directory) {
+    $dir=(Resolve-Path -LiteralPath $Directory).Path
+    $files=foreach ($file in 'sdk-manifest.json','sdk-contracts.json') {
+        $item=Get-Item -LiteralPath (Join-Path $dir $file)
+        if (!$item.Length -or $item.Length -gt 4MB) {throw "Invalid SDK document size for $file."}
+        Get-Content -LiteralPath $item.FullName -Encoding utf8 -Raw | ConvertFrom-Json -Depth 12
+    }
+    $manifest,$guide=$files
+    if ($manifest.schemaVersion -ne 1 -or $guide.schemaVersion -ne 2 -or
+        $manifest.sdkContractVersion -cnotmatch '^\d+\.\d+\.\d+\z' -or
+        $manifest.package -cne "RizToolbox.Sdk.$($manifest.sdkContractVersion).nupkg" -or
+        $guide.sdkVersion -cne $manifest.sdkContractVersion -or
+        $guide.packageSha256 -cne $manifest.sha256 -or
+        $manifest.sha256 -cne (Get-FileHash -LiteralPath (Join-Path $dir $manifest.package)).Hash.ToLowerInvariant() -or
+        $guide.runtimeAvailabilityMustBeQueried -isnot [bool] -or !$guide.runtimeAvailabilityMustBeQueried) {
+        throw 'SDK manifest, package and reference index do not match.'
+    }
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    if (!$guide.capabilities -or !$guide.publicInterfaces) {throw 'Empty SDK index.'}
+    foreach ($row in $guide.capabilities) {
+        if ($row.id -cnotmatch '^riz\.[a-z0-9._-]+\z' -or !$seen.Add($row.id) -or
+            !$row.usage -or !$row.limit -or $row.PSObject.Properties['state'] -or
+            ($row.service -and $guide.publicInterfaces -cnotcontains $row.service) -or
+            ((!$row.service) -ne ($row.id -ceq 'riz.practice'))) {throw "Invalid SDK row for $($row.id)."}
+        $state=if ($row.service) {'Declared'} else {'Reserved'}
+        $row | Add-Member -NotePropertyName state -NotePropertyValue $state
+    }
+    [pscustomobject][ordered]@{
+        kind='RizToolbox.Sdk/2'; sdk=$guide.sdkVersion; packageSha256=$guide.packageSha256
+        runtimeAvailabilityMustBeQueried=$true; capabilities=$guide.capabilities; publicInterfaces=$guide.publicInterfaces
+    }
+}
+if ($PSCmdlet.ParameterSetName -eq 'Sdk') {
+    $report=Read-SdkGuide $SdkDirectory
+    if ($PluginManifest) {
+        $report | Add-Member -NotePropertyName plugin -NotePropertyValue (Get-PluginRequirements $PluginManifest $report)
+    }
+    if ($Json) { $report | ConvertTo-Json -Depth 12 } else { $report }
+    return
 }
 
 $liveStatus=$null
