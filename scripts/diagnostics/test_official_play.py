@@ -34,6 +34,39 @@ class OfficialPlayCliTests(unittest.TestCase):
                     raise
                 time.sleep(0.02)
 
+    def test_one_publication_across_transient_windows_rename_denials(self):
+        request = dict(Nonce="abc", ChartId="chart.Test.EZ")
+        replace = official_play.os.replace
+        failures = [5, 32]
+        def rename(source, target):
+            if failures:
+                error = PermissionError("reader holds a handle")
+                error.winerror = failures.pop()
+                raise error
+            return replace(source, target)
+        with mock.patch.object(official_play.os, "replace", side_effect=rename) as call:
+            official_play.write_request(self.folder, request)
+        self.assertEqual(3, call.call_count)
+        self.assertEqual(1, len({item.args for item in call.call_args_list}))
+        self.assertEqual(request, json.loads((self.folder / "config-request.json").read_text()))
+        self.assertFalse((self.folder / ".request-abc.tmp").exists())
+
+    def test_cli_preserves_unowned_temp_and_stops_at_timeout(self):
+        temporary = self.folder / ".request-abc.tmp"
+        temporary.write_text("occupied")
+        with self.assertRaises(FileExistsError):
+            official_play.write_request(self.folder, dict(Nonce="abc"))
+        self.assertEqual("occupied", temporary.read_text())
+        error = PermissionError("blocked")
+        error.winerror = 5
+        with mock.patch.object(official_play.os, "replace", side_effect=error) as call, \
+                mock.patch.object(official_play.time, "monotonic", side_effect=[2, 3.1]):
+            with self.assertRaises(PermissionError):
+                official_play.write_request(self.folder, dict(Nonce="xyz"))
+        self.assertEqual(1, call.call_count)
+        self.assertFalse((self.folder / ".request-xyz.tmp").exists())
+        self.assertFalse((self.folder / "config-request.json").exists())
+
     def test_transient_host_status_sharing_violation(self):
         self.publish_controls()
         root = Path(self.root.name)

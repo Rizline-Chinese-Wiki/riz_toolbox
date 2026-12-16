@@ -20,6 +20,10 @@ internal static class NativeUiInputDiagnostics
         try
         {
             if (api is null) return "{\"diagnostic\":\"unsupported[null-runtime]\"}";
+            // EventSystem and the actual player may disagree after a focus change.
+            // Record the two observations independently, even if the UI is absent.
+            Scalar(api, values, "application.isFocused", () => Static(api, "UnityEngine.CoreModule.dll",
+                "UnityEngine", "Application", "get_isFocused", "System.Boolean"), ReadBool);
             CaptureUiModule(api, values, roots);
             CaptureCurrentDevice(api, "Keyboard", values, roots);
             CaptureCurrentDevice(api, "Mouse", values, roots);

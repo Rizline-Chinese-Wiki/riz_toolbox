@@ -277,6 +277,7 @@ try {
     $arguments=@('-logFile',('"' + "$Out/player.log" + '"'))
     if ($Scenario -eq 'Gameplay') {
         $arguments+="--riztoolbox-pause-first-ready=$Chart"
+        $arguments+='--riztoolbox-probe-continuous-clock'
     }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $arguments
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
@@ -310,8 +311,21 @@ try {
                 $s.developer.phase -ceq 'Playing' -and $s.developer.Paused -eq $false -and
                 $s.developer.ControllerObserved -and $s.developer.InformationObserved
         } 'observed original retry on the same chart'
+        . (Join-Path $PSScriptRoot 'RetryPlayback.ps1')
+        $restart=Read-Status $controlFile
+        $next=$restart.state.observedRunId
+        if (!$next -or $next -ceq $started.RunId -or $restart.sessionId -cne $retry.sessionId) {
+            throw 'Retry identity changed before countdown.'
+        }
+        $clock=@{}
+        Wait-Observation 25 {
+            $log=@(Get-Content -LiteralPath "$data/toolbox.log" -Tail 1000 -ErrorAction SilentlyContinue)
+            $clock.samples=@(Get-RetrySamples $log $next $Chart $restart.state.controllerGeneration $child.StartTime)
+            Test-RetryProgress $clock.samples 2
+        } 'positive, advancing time after the retry countdown'
+        $clock.samples | ConvertTo-Json -Depth 6 | Set-Content "$Out/retry-samples.json"
         $playing=Read-Current
-        if (!$playing.developer.RunId -or $playing.developer.RunId -ceq $started.RunId -or
+        if ($playing.developer.RunId -cne $next -or $playing.developer.RunId -ceq $started.RunId -or
             $playing.developer.ChartId -cne $Chart -or $playing.developer.phase -cne 'Playing') {
             throw 'Retry observation changed before withdrawal.'
         }

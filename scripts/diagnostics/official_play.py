@@ -79,8 +79,10 @@ def wait_for_status(data_root, seconds, require_controls):
 def write_request(folder, request):
     destination = folder / "config-request.json"
     temporary = folder / (".request-" + request["Nonce"] + ".tmp")
+    # Only delete a temporary file created by this invocation.
+    output = temporary.open("x", encoding="utf-8", newline="\n")
     try:
-        with temporary.open("x", encoding="utf-8", newline="\n") as stream:
+        with output as stream:
             json.dump(request, stream)
             stream.flush()
             os.fsync(stream.fileno())
@@ -90,7 +92,10 @@ def write_request(folder, request):
                 os.replace(temporary, destination)
                 return
             except OSError as error:
-                if getattr(error, "winerror", None) != 32 or time.monotonic() >= until:
+                # A concurrent reader on Windows can report ACCESS_DENIED or
+                # SHARING_VIOLATION. Retry the same unpublished file only.
+                if (getattr(error, "winerror", None) not in (5, 32)
+                        or time.monotonic() >= until or not temporary.is_file()):
                     raise
                 time.sleep(0.05)
     finally:

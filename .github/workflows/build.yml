@@ -44,6 +44,7 @@ jobs:
           ./scripts/Test-RizCapabilities.ps1
           ./scripts/diagnostics/Test-SampleResult.ps1
           ./scripts/diagnostics/Test-BasicMenuSample.ps1
+          ./scripts/diagnostics/Test-RetryPlayback.ps1
 
       - name: Check installer compatibility queries without game files
         shell: pwsh
