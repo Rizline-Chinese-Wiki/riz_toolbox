@@ -10,6 +10,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory,
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
+. (Join-Path $PSScriptRoot 'BasicMenuSample.ps1')
 $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
@@ -139,6 +140,23 @@ function Set-Basic([bool]$On,[int]$Index) {
     Set-Group $basic $On $expected $Index
 }
 
+function Read-BasicMenu([long]$Menu) {
+    $status=Read-Current
+    Check-State $status ($basic + $probes)
+    Get-BasicMenuSample $status $Menu $basic
+}
+
+function Wait-BasicMenuUpdate($Before) {
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($child.HasExited) { throw 'Game exited while waiting for the Basic menu update.' }
+        Start-Sleep -Milliseconds 400
+        $next=Read-BasicMenu $Before.generation
+        if (Test-BasicMenuProgress $Before $next) {return $next}
+    } while ($timer.Elapsed.TotalSeconds -lt 20)
+    throw "Missing post-activation frames for menu $($Before.generation)."
+}
+
 function Start-ObservedChart([string]$Id, [int]$Index) {
     $target="$Out/play-$Index"
     python "$PSScriptRoot/official_play.py" $data $Id --require-controls --wait-ready 55 --timeout 100 1> "$target.json" 2> "$target.log"
@@ -236,13 +254,16 @@ function Test-SceneCycles {
             @($events | Where-Object kind -ceq 'Paused').Count -ne 1) {throw "Duplicate or missing transition in round $i"}
         Set-Basic $false $i
         Set-Basic $true $i
-        $restored=Read-Current
-        $resources=@($restored.pluginResources | Where-Object PluginId -cin $basic | Sort-Object PluginId)
-        $counts=($resources | ForEach-Object { "$($_.Scopes)/$($_.RetainedOwnedResources)/$($_.CachedServiceViews)" }) -join ','
+        $activationSample=Read-BasicMenu $lastScene
+        $firstUpdate=Wait-BasicMenuUpdate $activationSample
+        $restored=Wait-BasicMenuUpdate $firstUpdate
+        [ordered]@{round=$i;activated=$activationSample;first=$firstUpdate;second=$restored} |
+            ConvertTo-Json -Depth 8 -Compress | Add-Content -LiteralPath "$Out/menu-samples.ndjson"
+        Assert-BasicMenuOwnership $firstUpdate $restored $owned
+        $counts=$restored.owned
         if (!$owned) { $owned=$counts }
-        if ($owned -cne $counts) {throw "Scope, resource or view counts changed on the same scene, $owned -> $counts"}
         [ordered]@{round=$i;chart=$id;run=$started.RunId;level=$started.SceneGeneration;menu=$lastScene;
-            pauseRequested=(Test-Path -LiteralPath "$Out/$i-pause-receipt.json");changes=$events;owned=$counts;process=$restored.processResources} | ConvertTo-Json -Depth 8 -Compress |
+            pauseRequested=(Test-Path -LiteralPath "$Out/$i-pause-receipt.json");changes=$events;owned=$counts;process=$restored.process} | ConvertTo-Json -Depth 8 -Compress |
             Add-Content -LiteralPath "$Out/scenes.ndjson"
         Write-Output "PASS $i of $Cycles  $id  run $($started.RunId)  scene $lastScene  resources $counts"
     }
