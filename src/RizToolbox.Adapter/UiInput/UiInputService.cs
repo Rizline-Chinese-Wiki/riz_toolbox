@@ -44,6 +44,9 @@ internal interface IUiInputBackend : IDisposable
     // Polling backends still need a frame to discover edges. A queued backend can
     // avoid focus and pointer queries while there are no owned windows or edges.
     bool HasPendingInput => true;
+    // A queued backend that resets its own edges when the scene changes can
+    // identify the scene of its newest capture. Polling backends have no epoch.
+    string? CapturedInputScene => null;
     UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings);
     void SetInputBindingSource(Func<IReadOnlyList<InputBindingOwner>> source) { }
     void SetInputFocusSource(Func<IReadOnlyList<InputFocusInfo>> source) { }
@@ -82,14 +85,19 @@ internal sealed class UiInputService : IDisposable
     internal void Tick()
     {
         _main.VerifyAccess(); if (_disposed) return;
-        var scene = _backend.SceneIdentity;
-        if (scene != _scene) { _scene = scene; foreach (var window in _windows.Values.ToArray()) Cleanup(window); _input.ClearFocus(); _backend.ClearInput(); }
+        if (_windows.Count == 0 && !_backend.HasPendingInput) return;
+        SynchronizeScene();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
         foreach (var window in _windows.Values.ToArray()) if (!window.IsAlive) Cleanup(window);
         var frame = _backend.Capture(_input.GetBindings());
         if (frame.Updates is not null)
         {
-            if (frame.Updates.Count == 0) DispatchFrame(frame with { Pressed = Array.Empty<InputBinding>(), LeftDown = false, LeftUp = false });
+            if (frame.Updates.Count == 0)
+            {
+                DispatchFrame(frame.Pressed.Count == 0 && !frame.LeftDown && !frame.LeftUp ? frame :
+                    frame with { Pressed = Array.Empty<InputBinding>(), LeftDown = false, LeftUp = false });
+                return;
+            }
             foreach (var update in frame.Updates)
             {
                 if (_disposed) return;
@@ -101,10 +109,33 @@ internal sealed class UiInputService : IDisposable
         }
         DispatchFrame(frame);
     }
+    private void SynchronizeScene()
+    {
+        var scene = _backend.SceneIdentity;
+        var captured = _backend.CapturedInputScene;
+        if (scene == _scene)
+        {
+            if (captured is not null && captured != scene && _backend.HasPendingInput) _backend.ClearInput();
+            return;
+        }
+        _scene = scene;
+        // With no windows the service can sleep through a scene change. Preserve
+        // the first shortcut only when the capture already retired the old queue.
+        var retireQueue = _windows.Count != 0 || captured != scene;
+        foreach (var window in _windows.Values.ToArray()) Cleanup(window);
+        _input.ClearFocus();
+        if (retireQueue) _backend.ClearInput();
+    }
     private void DispatchFrame(UiInputFrame frame, InputUpdateSample? update = null)
     {
         var scene = _scene;
-        var pointerWindow = frame.Pointer is null ? null : _windows.Values.Where(MayInteract).OrderByDescending(x => x.OverlayLayer).ThenByDescending(x => x.Order).FirstOrDefault(x => x.HitTest(frame.Pointer));
+        var needsPointer = frame.Pointer is not null && (frame.LeftDown || frame.LeftUp ||
+            (update is null ? frame.Pressed.Any(x => x.Device == InputDeviceKind.Mouse)
+                : update.Actions.Any(x => x.Owner.Binding.Device == InputDeviceKind.Mouse)));
+        var pointerWindow = needsPointer
+            ? _windows.Values.Where(MayInteract).OrderByDescending(x => x.OverlayLayer).ThenByDescending(x => x.Order)
+                .FirstOrDefault(x => x.HitTest(frame.Pointer!))
+            : null;
         foreach (var window in _windows.Values.ToArray())
         {
             try { window.Tick(frame, ReferenceEquals(window, pointerWindow)); }
@@ -188,6 +219,7 @@ internal sealed class UiInputService : IDisposable
             IUiNativeWindow? native = null; Window? window = null;
             try
             {
+                if (_owner._windows.Count == 0) _owner.SynchronizeScene();
                 native = _owner._backend.Create(id, definition); window = new(_owner, this, id, definition, native); native = null;
                 _owner._windows.Add(id, window); Own(window);
                 if (definition.Modal) { var focused = window.Focus(); if (!focused.Success) { window.Dispose(); return Result<IUiWindowHandle>.Fail(focused.Error!); } }
@@ -334,8 +366,8 @@ internal sealed class UiInputService : IDisposable
         internal void Tick(UiInputFrame frame, bool pointerEligible)
         {
             if (!IsAlive) return; _native.Layout(_layout);
-            var canInteract = _owner.MayInteract(this);
-            if (canInteract && pointerEligible && frame.Pointer is not null && frame.LeftDown)
+            var canInteract = pointerEligible && (frame.LeftDown || frame.LeftUp) && _owner.MayInteract(this);
+            if (canInteract && frame.Pointer is not null && frame.LeftDown)
             {
                 var control = _controls.Values.Reverse().FirstOrDefault(x => x.Live && x.Kind != UiControlKind.Label && x.Native.HitTest(frame.Pointer));
                 _pressed = control?.Kind == UiControlKind.Button && !control.Native.UsesNativeActivation ? control : null;
@@ -344,7 +376,7 @@ internal sealed class UiInputService : IDisposable
             if (frame.LeftUp)
             {
                 var pressed = _pressed; _pressed = null;
-                if (canInteract && pointerEligible && pressed?.Live == true && frame.Pointer is not null && pressed.Native.HitTest(frame.Pointer)) pressed.Click();
+                if (canInteract && pressed?.Live == true && frame.Pointer is not null && pressed.Native.HitTest(frame.Pointer)) pressed.Click();
             }
             bool editing = _textFocusPending > 0; if (_textFocusPending > 0) --_textFocusPending;
             foreach (var control in _controls.Values.ToArray())
@@ -353,7 +385,9 @@ internal sealed class UiInputService : IDisposable
                 if (!control.Native.Alive) { control.Dispose(); continue; }
                 var activations = control.Kind == UiControlKind.Button && control.Native.UsesNativeActivation ? control.Native.DrainActivations() : 0;
                 for (var i = 0; i < Math.Min(activations, 8) && control.Live && IsAlive && _owner.MayInteract(this); i++) control.Click();
-                if (!IsAlive) return;
+                // A callback can retire this window. Passive labels do not invoke plugin code.
+                if (activations != 0 && !IsAlive) return;
+                if (!control.Live) continue;
                 editing |= control.Kind == UiControlKind.TextField && control.Native.IsFocused;
                 control.Poll(); if (_disposed) return;
             }

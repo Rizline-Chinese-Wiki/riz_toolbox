@@ -495,6 +495,9 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             try { _log?.Log(LogLevel.Debug, $"Input edge captured after original input update: invocation={invocation}; updateType={updateType}; updateCount={updateCount}; pressed={string.Join(',', pressed.Take(16).Select(x => x.Device + "/" + x.Control))}; queued={_inputEdges.Pending}."); } catch { }
     }
     public bool HasPendingInput => _inputEdges.Pending != 0;
+    public string? CapturedInputScene => _inputScene;
+    private static readonly UiInputFrame IdleFrame = new(Array.Empty<InputBinding>(), null, false, false,
+        false, InputActionContext.None) { Updates = Array.Empty<InputUpdateSample>() };
     public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings)
     {
         _main.VerifyAccess();
@@ -502,6 +505,11 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         // Raw device state is sampled exclusively after input updates, including the game's manual updates.
         // Host frames only drain copied values and inspect current UI focus/context for dispatch.
         var updates = _inputEdges.Drain();
+        // Window layout, native button activations and text edits are still processed
+        // by the service. EventSystem selection is only needed to dispatch edges.
+        if (updates.Count == 0 && (!_developerDiagnostics || _log is null || _diagnosticSamples >= 24 ||
+            System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency < _nextDiagnostic))
+            return IdleFrame;
         var pressed = updates.SelectMany(x => x.Actions.Select(a => a.Owner.Binding)).Distinct().ToList();
         var pointer = _latestPointer; var down = updates.Any(x => x.LeftDown); var up = updates.Any(x => x.LeftUp);
         if (_developerDiagnostics && updates.Count != 0 && _drainDiagnostics++ < 64)
@@ -559,7 +567,10 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         if (CurrentEvents() is not { } events) throw new UiBackendException(ErrorCode.NotReady, "Existing game EventSystem is required; this module does not replace it.");
         using (events) if (!Alive(_api.Call(events.Target, "get_currentInputModule"))) throw new UiBackendException(ErrorCode.NotReady, "Game EventSystem has no current input module.");
         using var canvas = definition.MountId == UiMountIds.Overlay ? OverlayCanvas() : definition.MountId == UiMountIds.MainMenu ? MenuCanvas() : throw new NotSupportedException("Unknown mount.");
+        // Flush the initial layout once when mounting. Do not force an extra
+        // global rebuild of the game's UI during every subsequent frame.
         _api.CallStatic(_canvasType, "ForceUpdateCanvases");
+        _canvasProjections.Clear();
         return new NativeWindow(this, qualifiedId, definition, _api.Root(canvas.Target));
     }
     private NativeRuntime.RootHandle OverlayCanvas()
@@ -655,8 +666,8 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         _main.VerifyAccess(); var key = canvas.Target;
         if (_canvasProjections.TryGetValue(key, out var cached)) return cached;
         var api = _api;
-        // Unity may not have performed the first layout pass when a plug-in creates its first window.
-        api.CallStatic(_canvasType, "ForceUpdateCanvases");
+        // Capture clears the projection cache every frame, so size, DPI, camera
+        // and transform changes are still read from the original live Canvas.
         using var transform = api.Root(api.Call(canvas.Target, "get_transform"));
         var rect = api.Unbox<NativeRect>(api.Call(transform.Target, "get_rect"));
         var local = new UiRect(rect.X, rect.Y, rect.Width, rect.Height);
