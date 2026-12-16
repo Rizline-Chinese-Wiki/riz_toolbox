@@ -1,0 +1,10 @@
+{
+  "id": "riz.background-play",
+  "version": "0.4.0",
+  "entryAssembly": "BackgroundPlay.dll",
+  "entryType": "BackgroundPlay.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": ["riz.window.background-play", "riz.lifecycle.observe"]
+}

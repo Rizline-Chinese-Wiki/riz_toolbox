@@ -19,6 +19,9 @@ foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1') {
     Copy-Item -LiteralPath "$repo/templates/author-kit/$file" -Destination $kit
 }
 Copy-Item -LiteralPath "$repo/LICENSE","$PSScriptRoot/Send-HostCommand.ps1","$PSScriptRoot/Get-RizCapabilities.ps1" -Destination $kit
+Copy-Item -LiteralPath "$PSScriptRoot/Get-RizRunReport.ps1" -Destination $kit
+$null=New-Item -ItemType Directory -Path "$kit/diagnostics"
+Copy-Item -LiteralPath "$PSScriptRoot/diagnostics/Measure-SampleResult.ps1" -Destination "$kit/diagnostics"
 # Package the production plugin sources, not a fork of the examples.
 $shared=@('PluginRuntime.cs','Settings.cs','PluginManifests.cs')
 $basicSources=@{

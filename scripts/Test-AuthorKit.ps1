@@ -7,6 +7,7 @@ $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ou
 if (Test-Path -LiteralPath $out) { throw 'Select a fresh kit test directory.' }
 $kit=Join-Path $out 'isolated kit'
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ArchivePath).Path, $kit)
+& "$PSScriptRoot/diagnostics/Test-SampleResult.ps1" -ReportPath "$kit/Get-RizRunReport.ps1"
 $game=Join-Path $out 'test game'
 $null=[IO.Directory]::CreateDirectory("$game/BepInEx/plugins/RizToolbox")
 [IO.File]::WriteAllText("$game/BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll", 'fixture')
@@ -62,7 +63,11 @@ Check-Archive $song SeaGlass
 $history="$out/isolated-capabilities.json"
 @{kind='RizToolbox.Capabilities/1';build=@{Fingerprint=('a'*64)};sdk='1.8.0'
   capabilities=@(@{id='fixture.only';state='Dormant'})} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $history
-foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme') {
+$sampleOut=Join-Path $out 'sample-packages'
+$null=New-Item -ItemType Directory -Path $sampleOut
+$names='LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme','BackgroundPlay'
+if (Compare-Object $names @(Get-ChildItem "$kit/samples" -Directory -Name) -CaseSensitive) {throw 'Unexpected sample projects.'}
+foreach ($name in $names) {
     $path="$kit/samples/$name/plugin.json"
     $manifest=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     $offline=(& $reader -SdkDirectory "$kit/sdk" -PluginManifest $path).plugin
@@ -75,4 +80,6 @@ foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongB
         @($view.required | Where-Object state -cne 'Missing').Count) {throw "Incorrect offline capability report for $name."}
     $plugin=& $make -Project "$kit/samples/$name"
     Check-Archive $plugin $name
+    Copy-Item -LiteralPath $plugin.Archive -Destination $sampleOut
 }
+if (@(Get-ChildItem -LiteralPath $sampleOut -File -Filter '*.zip').Count -ne $names.Count) {throw 'Missing standalone mod archives.'}

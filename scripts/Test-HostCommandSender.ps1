@@ -169,16 +169,19 @@ try {
         $interim.plugins = @(@{ Id='fixture.chart'; State=$(if ($state -eq 2) { 0 } else { 2 }); DesiredEnabled=($state -eq 4) })
         Write-Snapshot $mailbox.Status $interim
         $receipt = New-Receipt $command 'waiting'
+        $receipt.errorMessage = 'starting provider'
         $receipt.activationAfterRevision = 11
         Write-Snapshot $mailbox.Receipt $receipt
         Start-Sleep -Milliseconds 450
         $after = New-Status 1 $session
         $after.revision = 12
-        $after.plugins = @(@{ Id='fixture.chart'; State=$state; DesiredEnabled=$true })
+        $after.plugins = @(@{ Id='fixture.chart'; State=$state; DesiredEnabled=$true; LastError=$(if ($state -eq 4) {'window unavailable'}) })
         Write-Snapshot $mailbox.Status $after
         $run = Receive-Sender $job
         Assert-Check ($null -eq $run.Error -and $run.Result.Outcome -ceq $(if ($state -eq 2) { 'succeeded' } else { 'failed' }) -and
             $run.Result.Succeeded -eq ($state -eq 2) -and
+            $run.Result.Receipt.errorMessage -ceq 'starting provider' -and
+            $run.Result.Message -ceq $(if ($state -eq 4) {'window unavailable'}) -and
             $run.Result.Receipt.outcome -ceq 'waiting' -and $run.Result.Id -ceq $command.id) "Unexpected activation outcome $state. $($run.Error)"
         Pass-Scenario "observed the same session's activation state $state without replacing the waiting receipt"
     }

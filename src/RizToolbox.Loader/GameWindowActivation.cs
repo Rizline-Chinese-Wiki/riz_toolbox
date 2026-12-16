@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using RizToolbox.Sdk;
@@ -20,8 +19,25 @@ internal sealed class GameWindowActivation : IDisposable
     private GameWindowActivation(IntPtr window) { _window = window; _callback = OnMessage; }
     internal static GameWindowActivation Attach()
     {
-        using var process = Process.GetCurrentProcess();
-        return Attach(process.MainWindowHandle);
+        // Process.MainWindowHandle skips hidden player windows. Resolve once
+        // when the plugin opts in, never across processes or on every tick.
+        var thread = GetCurrentThreadId();
+        var candidate = IntPtr.Zero;
+        var count = 0;
+        var name = new StringBuilder(64);
+        EnumThreadWindows(thread, (window, _) =>
+        {
+            if (GetWindowThreadProcessId(window, out uint pid) == thread && pid == (uint)Environment.ProcessId
+                && GetClassNameW(window, name, name.Capacity) > 0 && name.ToString() == "UnityWndClass")
+            {
+                candidate = window;
+                count++;
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (count != 1)
+            throw new InvalidOperationException($"Expected one Unity player window on the host thread, found {count}.");
+        return Attach(candidate);
     }
 
     internal static GameWindowActivation Attach(IntPtr window)
@@ -102,6 +118,9 @@ internal sealed class GameWindowActivation : IDisposable
         Detach();
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate bool WindowVisitor(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint thread, WindowVisitor visit, IntPtr state);
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate IntPtr Callback(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l, UIntPtr id, UIntPtr data);
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, Callback callback, nuint id, UIntPtr data);

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
-      [switch]$TestSettingRestore)
+      [switch]$TestSettingRestore, [switch]$WithBackgroundPlay)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
@@ -47,6 +47,15 @@ $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explic
 $restoreId='fixture.settings-restore'
 $restoreTarget=Join-Path $data "mods/$restoreId"
 $restoreDeployed=$false
+$backgroundId='riz.background-play'
+$backgroundTarget=Join-Path $data "mods/$backgroundId"
+$backgroundDeployed=$false
+if ($WithBackgroundPlay) {
+    if (($settings.data.id -contains $backgroundId) -or (Test-Path -LiteralPath $backgroundTarget)) {
+        throw 'Background play must be unoccupied in the isolated fixture.'
+    }
+    $settings.data+=@([ordered]@{id=$backgroundId;desiredEnabled=$false;explicitlyDisabled=$true})
+}
 if ($TestSettingRestore) {
     if (($settings.data.id -contains $restoreId) -or (Test-Path -LiteralPath $restoreTarget)) {throw 'Use an unoccupied restore fixture ID.'}
     $settings.data+=@([ordered]@{id=$restoreId;desiredEnabled=$false;explicitlyDisabled=$true})
@@ -68,7 +77,7 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$Plug
     }
     $r=& $sender -GameDirectory $game -Action $Action -PluginId $PluginId -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
     $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
-    if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Receipt.errorMessage)" }
+    if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Message)" }
 }
 function Wait-SettingsWithdrawal([string]$phase) {
     Wait-Observation 20 {
@@ -119,6 +128,11 @@ try {
         $restoreDeployed=$true
         if ($restorePackage.PluginId -cne $restoreId) {throw 'Unexpected restore project.'}
     }
+    if ($WithBackgroundPlay) {
+        $background=& $make -Project "$kit/samples/BackgroundPlay" -Id $backgroundId -GameDirectory $game -OutputDirectory "$Out/build-background"
+        $backgroundDeployed=$true
+        if ($background.PluginId -cne $backgroundId) {throw 'Unexpected background play project.'}
+    }
     if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) {throw 'Another session started.'}
     $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $activation -Encoding utf8
     $env:SteamAppId='2272590'
@@ -131,10 +145,14 @@ try {
         $s=Read-Status "$data/status.json"
         if ($s -and !$s.stopped -and $s.processResources.processId -eq $child.Id) {
             $fixture=$s.plugins | Where-Object Id -ceq $id
-            if ($fixture.LastError) { throw "First activation failed: $($fixture.LastError)" }
+            # Waiting (5) includes a reason while on-demand modules start.
+            # Match the host command client, which treats only Faulted as terminal here.
+            if ($fixture.State -eq 4 -or ($fixture -and !$fixture.DesiredEnabled)) {
+                throw "First activation failed: $($fixture.LastError)"
+            }
         }
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
-            ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
+            $fixture.State -eq 2 -and !$fixture.LastError -and
             (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag first" -Quiet)
     } 'first code revision'
     $s=Read-Status "$data/status.json"
@@ -162,6 +180,30 @@ try {
     Wait-Observation 20 { Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag second" -Quiet } 'new code without restarting'
     Send-Checked disable
     if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
+    if ($WithBackgroundPlay) {
+        # Renew the exclusive window owner after it has been withdrawn.
+        # No focus or input messages are sent to the game.
+        foreach ($round in 1,2) {
+            foreach ($command in 'enable','disable') {
+                Send-Checked $command -PluginId $backgroundId
+                $on=$command -ceq 'enable'
+                $observed=@{}
+                Wait-Observation 20 {
+                    $state=Read-Status "$data/status.json"
+                    $row=@($state.pluginResources | Where-Object PluginId -ceq $backgroundId)
+                    $plugin=@($state.plugins | Where-Object Id -ceq $backgroundId)
+                    if (!$state -or $state.stopped -or $state.processResources.processId -ne $child.Id -or
+                        $state.diagnostics.SessionId -cne $session -or $row.Count -ne 1 -or $plugin.Count -ne 1 -or
+                        $plugin[0].LastError -or $plugin[0].DesiredEnabled -ne $on) {return $false}
+                    $observed.row=$row[0]
+                    if ($on) {return $plugin[0].State -eq 2 -and $row[0].Scopes -gt 0 -and $row[0].RetainedOwnedResources -gt 0}
+                    $plugin[0].State -eq 0 -and !$row[0].Scopes -and !$row[0].RetainedOwnedResources -and !$row[0].CachedServiceViews
+                } "background play $round $command"
+                @{round=$round;action=$command;resources=$observed.row} | ConvertTo-Json -Depth 4 -Compress |
+                    Add-Content -LiteralPath "$Out/background.ndjson"
+            }
+        }
+    }
     $lines=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "[fixture.live-reload] $tag " | ForEach-Object Line)
     $lines|Set-Content -LiteralPath "$Out/observations.log"
     if ($lines.Count -ne 2 -or !$lines[0].Contains("$tag first") -or !$lines[1].Contains("$tag second")) { throw 'Duplicate or missing activation message.' }
@@ -192,6 +234,12 @@ try {
 } finally {
     if ($child) { Close-IsolatedGame $child $game $Out }
     if (!$child -or $child.HasExited) {
+        if ($backgroundDeployed) {
+            $actual=Get-Item -LiteralPath $backgroundTarget
+            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/riz.background-play") -or
+                ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected background fixture path.'}
+            [IO.Directory]::Move($actual.FullName,"$Out/installed-background")
+        }
         if ($restoreDeployed) {
             $actual=Get-Item -LiteralPath $restoreTarget
             if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.settings-restore") -or

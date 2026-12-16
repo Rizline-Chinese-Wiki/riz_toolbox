@@ -44,6 +44,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
+| 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |
 
@@ -63,11 +64,28 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的七个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+
+## 从游戏日志读取一局结果
+
+在 Steam 27110683 的 0.4.0 主机上保持 Info 或 Debug 日志，在开局前启用 LiveInfo、HookMonitor 和 JudgementAnalysis。正常游玩至结算。以下命令只读取本地日志，不向游戏发送指令。保存过完整日志时可用 `-LogPath ./toolbox.log` 替代 `-GameDirectory`。
+
+```powershell
+./Get-RizRunReport.ps1 -GameDirectory $game
+./Get-RizRunReport.ps1 -GameDirectory $game -RunId $run -Json
+```
+
+默认检查最近一次启动中最后开局的官方谱。尚未结算或中途退出时会报错，可传入同一会话中已结束的局次 ID。需要保留从启动到结算的日志。工具会同时查看当前文件和三份轮转文件。
+
+- `completed` 取自原版结算，`paired` 是配对的 GetJudge 调用次数，`timed` 是可用的时间差数量。Miss 不会补成 0 ms。
+- `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。
+- `-RequireClear` 同时要求原版通关和有效时间差。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。
+
 ## 开发中替换托管代码
 
 在 Developer 模式下关闭验证插件。普通插件模板在 `plugin.json` 里设置了 `"reloadable": true`。这个选项只用于目录名等于插件 ID、文件只有原始清单和一个不超过 32 MiB 的托管 DLL 的外部插件。程序集从内存加载。资源文件、第三方私有库或依赖清单有变化时，移除这个选项，关闭游戏后按常规方式重新部署。
 
-先备份旧 DLL。每一步都检查返回对象的 `Succeeded`，失败时停下并查看 `Receipt.errorMessage`。运行中重载会被拒绝。**清单和入口保持不变**，只更新已经停用的模组自己的 DLL。
+先备份旧 DLL。每一步都检查返回对象的 `Succeeded`，失败时停下并查看 `Message`。使用 `-AwaitActivation` 时，`Message` 给出最终错误，`Receipt` 保留命令刚送达时的状态。运行中重载会被拒绝。**清单和入口保持不变**，只更新已经停用的模组自己的 DLL。
 
 ```powershell
 ./Send-HostCommand.ps1 -GameDirectory $game -Action disable -PluginId wiki.my-mod -WaitSeconds 20
