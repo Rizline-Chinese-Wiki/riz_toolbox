@@ -22,7 +22,7 @@ internal sealed partial class NativeUiInputBackend
     private OfficialPlayButtonMetadata? _officialPlayMetadata;
     private bool _readingOfficialChart;
 
-    private enum OfficialChartUse { Observe, CheckSubmit, Submit, SubmitProbe }
+    private enum OfficialChartUse { Observe, CheckSubmit, Submit, SubmitProbe, CheckSettings, OpenSettings }
 
     public Result<OfficialChartSelectionSnapshot> ReadOfficialChartSelection()
         => UseOfficialChart(OfficialChartUse.Observe);
@@ -43,7 +43,7 @@ internal sealed partial class NativeUiInputBackend
         Result<OfficialChartSelectionSnapshot> Fail(ErrorCode code, string message)
             => Result<OfficialChartSelectionSnapshot>.Fail(new(code, message,
                 observe ? UiInputCapabilityIds.OfficialChartSelection : UiInputCapabilityIds.Navigation,
-                observe ? null : SubmitSelectedOfficialPlay,
+                observe ? null : use is OfficialChartUse.CheckSettings or OfficialChartUse.OpenSettings ? OpenOfficialSettings : SubmitSelectedOfficialPlay,
                 Retryable: code == ErrorCode.NavigationUnavailable || (code == ErrorCode.TargetExpired && expected is null)));
 
         if (_disposed) return Fail(ErrorCode.ScopeExpired, "The native UI backend has expired.");
@@ -95,6 +95,12 @@ internal sealed partial class NativeUiInputBackend
             return CompleteOfficialChartRead(snapshot, identity, ReadCurrentChart, ReadOfficialButtonFocus,
                 path => ReadOfficialPlayButton(path, scene, card, cardObject));
 
+        if (use is OfficialChartUse.CheckSettings or OfficialChartUse.OpenSettings)
+        {
+            UseOfficialSettings(scene, list, listObject, loop, card, cardObject,
+                () => RequireOfficialSelectionIdentity(identity, ReadCurrentChart()), use == OfficialChartUse.OpenSettings);
+            return snapshot;
+        }
         UseOfficialPlaySubmit(loop, card, path => ReadOfficialPlayButton(path, scene, card, cardObject),
             () => RequireOfficialSelectionIdentity(identity, ReadCurrentChart()), use != OfficialChartUse.CheckSubmit,
             namedChartCommand: use == OfficialChartUse.SubmitProbe);
@@ -258,7 +264,8 @@ internal sealed partial class NativeUiInputBackend
     {
         const int maxStockParents = 16;
         var cursor = buttonTransform.Target;
-        var verifiedPage = false;
+        // Settings has no Play page, but every ancestor must still be visible.
+        var verifiedPage = page == IntPtr.Zero;
         for (var depth = 0; depth < maxStockParents && cursor != IntPtr.Zero; depth++)
         {
             using var transform = HoldOfficialObject(cursor, "stock Play ancestor Transform", unity: true);

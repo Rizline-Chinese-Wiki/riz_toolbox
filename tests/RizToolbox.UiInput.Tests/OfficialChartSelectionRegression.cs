@@ -7,6 +7,8 @@ internal static class OfficialChartSelectionRegression
 {
     internal static readonly (string Name, Action Run)[] Cases =
     {
+        ("Settings navigation requires both original ordered callback targets", SettingsCallbacks),
+        ("Settings navigation rejects a changed route and clicks at most once", SettingsDispatch),
         ("Official chart read is a caller-driven scoped service and does not dispatch navigation", ScopedRead),
         ("Official chart read keeps the chart and exact stock Play state without Play focus", UnfocusedChart),
         ("Official chart read needs no EventSystem for the chart and removes stale button focus", AbsentOrChangedEventSystem),
@@ -29,6 +31,35 @@ internal static class OfficialChartSelectionRegression
     private static readonly NativeUiInputBackend.OfficialButtonFocus Focus = new(new(1), new(2));
     private static readonly NativeUiInputBackend.OfficialPlayButtonObservation Button = new(new(3), -43, true, true, new(30));
     private static readonly OfficialChartSelectionSnapshot Chart = new("chart.PastelLines.RekuMochizuki.0.EZ", 8, -41, -42, PlayButton: null);
+
+    private static void SettingsCallbacks()
+    {
+        var open = new NativeUiInputBackend.OfficialPlayListener(new(7), "TweenInfo, Assembly-CSharp", "Play", 1, 2);
+        var audio = new NativeUiInputBackend.OfficialPlayListener(new(8), "AddressableAudioPlayer, Assembly-CSharp", "Play", 1, 2);
+        void Verify(NativeUiInputBackend.OfficialPlayListener a, NativeUiInputBackend.OfficialPlayListener b)
+            => NativeUiInputBackend.RequireSettingsCallbacks(new(7), new(8), a, b);
+        Verify(open, audio);
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(audio, open));
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(open with { Target = new(9) }, audio));
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(open with { Method = "Over" }, audio));
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(open, audio with { State = 0 }));
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(open, audio with { Mode = 2 }));
+        Reject(ErrorCode.UnsupportedSignature, () => Verify(open, audio with { Type = open.Type }));
+    }
+
+    private static void SettingsDispatch()
+    {
+        var route = new NativeUiInputBackend.SettingsButtonRoute(new(1), 3, new(4), new(5), new(6), new(7), new(8), 9);
+        int clicks = 0;
+        void Dispatch(NativeUiInputBackend.SettingsButtonRoute current)
+            => NativeUiInputBackend.CompleteOfficialPlaySubmit(route, () => current, () => { }, () => clicks++);
+        Reject(ErrorCode.TargetExpired, () => Dispatch(route with { InstanceId = 8 }));
+        Reject(ErrorCode.TargetExpired, () => Dispatch(route with { OpenTween = new(4) }));
+        Reject(ErrorCode.TargetExpired, () => Dispatch(route with { Page = new(9) }));
+        Reject(ErrorCode.TargetExpired, () => Dispatch(route with { Version = 10 }));
+        Dispatch(route);
+        if (clicks != 1) throw new InvalidOperationException("Unexpected Settings dispatch.");
+    }
 
     private static void SubmitEventSystem()
     {

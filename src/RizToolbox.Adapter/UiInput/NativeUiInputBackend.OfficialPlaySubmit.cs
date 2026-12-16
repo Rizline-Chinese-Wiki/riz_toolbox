@@ -106,31 +106,10 @@ internal sealed partial class NativeUiInputBackend
     {
         var metadata = _officialPlayInputMetadata ??= new OfficialPlayInputMetadata(this);
         var captured = ReadRoute();
-        using var button = HoldOfficialObject(captured.Button.Button, "stock Play Button", metadata.Button, unity: true);
-        using var click = HoldOfficialPlayClick(button, metadata);
-        if (click.Target != captured.ClickEvent) throw new TargetExpiredException("The stock Play click event changed before dispatch.");
-        var pointer = C("UnityEngine.UI.dll", "UnityEngine.EventSystems", "PointerEventData");
-        using var events = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem", _eventSystem, unity: true);
-        using var data = _api.NewExact(pointer, new[] { EventSystemType }, A.Ref(events.Target));
-        if (!_api.IsLeftPointerClick(data))
-            throw UnavailableOfficialChart("The stock PointerEventData did not initialize the left button.");
-        // The verified stock OnPointerClick forwards a left click to the
-        // current Press entry, including the framework's owned-button observer.
-        var clickMethod = StockProbeMethod(metadata.Button, "OnPointerClick", "System.Void", new[] { PointerDataType }, 0x15d6d50, 0x28,
-            "3caf68053dcfa4d2a37a1a85954d24399aee74faecb5e040559f0f9640805054");
-        CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
-        {
-            if (_api.CallStatic(_eventSystem, "get_current") != events.Target)
-                throw new TargetExpiredException("The EventSystem changed before the stock Play click.");
-            try { _api.Invoke(clickMethod, button.Target, A.Ref(data.Target)); }
-            catch (Exception error)
-            {
-                throw new UiBackendException(ErrorCode.InternalError, "The original stock Button.Press did not return normally. " + error.Message);
-            }
-            if (!_api.Read<bool>(card.Target, "onPlay"))
-                throw new UiBackendException(ErrorCode.InvalidGameState,
-                    "The original stock Button.Press returned without starting the current card's launch. The command issued Play once.");
-        });
+        DispatchStockButton(captured.Button.Button, captured.ClickEvent, captured, ReadRoute, verifyChart);
+        if (!_api.Read<bool>(card.Target, "onPlay"))
+            throw new UiBackendException(ErrorCode.InvalidGameState,
+                "The original stock Button.Press returned without starting the current card's launch. The command issued Play once.");
 
         OfficialPlayPressRoute ReadRoute()
         {
@@ -143,15 +122,45 @@ internal sealed partial class NativeUiInputBackend
         }
     }
 
+    // Both commands pass through Unity's real button and the existing listener observer.
+    // Acquire a fresh event for each dispatch and revalidate the entire route at the last moment.
+    private void DispatchStockButton<TRoute>(IntPtr buttonPointer, IntPtr clickPointer, TRoute captured,
+        Func<TRoute> ReadRoute, Action verifyChart) where TRoute : struct, IEquatable<TRoute>
+    {
+        var metadata = _officialPlayInputMetadata!;
+        using var button = HoldOfficialObject(buttonPointer, "stock Button", metadata.Button, unity: true);
+        using var click = HoldOfficialPlayClick(button, metadata);
+        if (click.Target != clickPointer) throw new TargetExpiredException("The stock button click event changed before dispatch.");
+        var pointer = C("UnityEngine.UI.dll", "UnityEngine.EventSystems", "PointerEventData");
+        using var events = HoldOfficialObject(_api.CallStatic(_eventSystem, "get_current"), "current EventSystem", _eventSystem, unity: true);
+        using var data = _api.NewExact(pointer, new[] { EventSystemType }, A.Ref(events.Target));
+        if (!_api.IsLeftPointerClick(data))
+            throw UnavailableOfficialChart("The stock PointerEventData did not initialize the left button.");
+        // The verified stock OnPointerClick forwards a left click to the
+        // current Press entry, including the framework's owned-button observer.
+        var clickMethod = StockProbeMethod(metadata.Button, "OnPointerClick", "System.Void", new[] { PointerDataType }, 0x15d6d50, 0x28,
+            "3caf68053dcfa4d2a37a1a85954d24399aee74faecb5e040559f0f9640805054");
+        CompleteOfficialPlaySubmit(captured, ReadRoute, verifyChart, () =>
+        {
+            if (_api.CallStatic(_eventSystem, "get_current") != events.Target)
+                throw new TargetExpiredException("The EventSystem changed before the stock button click.");
+            try { _api.Invoke(clickMethod, button.Target, A.Ref(data.Target)); }
+            catch (Exception error)
+            {
+                throw new UiBackendException(ErrorCode.InternalError, "The original stock Button.Press did not return normally. " + error.Message);
+            }
+        });
+    }
+
     private NativeRuntime.RootHandle HoldOfficialPlayClick(NativeRuntime.RootHandle button, OfficialPlayInputMetadata metadata)
     {
-        var click = HoldOfficialObject(_api.Read<IntPtr>(button.Target, "m_OnClick"), "stock Play event", _officialPlayMetadata!.ClickEvent);
+        var click = HoldOfficialObject(_api.Read<IntPtr>(button.Target, "m_OnClick"), "stock button event", _officialPlayMetadata!.ClickEvent);
         try
         {
-            using var calls = HoldOfficialObject(_api.Read<IntPtr>(click.Target, "m_Calls"), "stock Play invokable calls", metadata.InvokableCalls);
-            using var runtimeCalls = HoldOfficialObject(_api.Read<IntPtr>(calls.Target, "m_RuntimeCalls"), "stock Play runtime listeners", metadata.RuntimeCalls);
+            using var calls = HoldOfficialObject(_api.Read<IntPtr>(click.Target, "m_Calls"), "stock button invokable calls", metadata.InvokableCalls);
+            using var runtimeCalls = HoldOfficialObject(_api.Read<IntPtr>(calls.Target, "m_RuntimeCalls"), "stock button runtime listeners", metadata.RuntimeCalls);
             if (_api.Read<int>(runtimeCalls.Target, "_size") != 0)
-                throw UnavailableOfficialChart("The stock Play event has additional runtime listeners.");
+                throw UnavailableOfficialChart("The stock button event has additional runtime listeners.");
             return click;
         }
         catch { click.Dispose(); throw; }
@@ -247,7 +256,7 @@ internal sealed partial class NativeUiInputBackend
         where TRoute : struct, IEquatable<TRoute>
     {
         if (!readRoute().Equals(captured))
-            throw new UiBackendException(ErrorCode.TargetExpired, "The current stock Play route changed before dispatch.");
+            throw new UiBackendException(ErrorCode.TargetExpired, "The stock button route changed before dispatch.");
         verifyChart();
         submit();
     }

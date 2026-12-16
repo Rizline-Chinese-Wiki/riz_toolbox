@@ -611,10 +611,15 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         _main.VerifyAccess(); string? reason;
         try { reason = NavigationReason(); } catch (Exception ex) { reason = ex.Message; }
         var submit = UseOfficialChart(OfficialChartUse.CheckSubmit);
+        var settings = UseOfficialChart(OfficialChartUse.CheckSettings);
         return Array.AsReadOnly(new[] {
             new GameNavigationTarget(ActivateSelected, reason is null, reason,
                 "GameManager.Instance.mainMenuControl -> MainMenuControl.EnterCurrentButton():System.Void [instance]",
                 Array.AsReadOnly(new[] { "MainMenu or FakeMainMenu scene; live loaded active main menu", "Working=true; allowMove=true; opLock=false", "GameManager.sceneManager._lock=false", "No framework modal/text focus; original game predicates/unlocks remain authoritative" }), false),
+            new GameNavigationTarget(OpenOfficialSettings, settings.Success, settings.Error?.Message,
+                "UnityEngine.UI.Button.OnPointerClick(UnityEngine.EventSystems.PointerEventData)",
+                Array.AsReadOnly(new[] { "Steam 27110683, loaded official LevelList and closed settings page",
+                    "Active stock Settings button with original opening and sound listeners; no input block" }), false),
             new GameNavigationTarget(SubmitSelectedOfficialPlay, submit.Success, submit.Error?.Message,
                 "UnityEngine.UI.Button.OnSubmit(UnityEngine.EventSystems.BaseEventData)",
                 Array.AsReadOnly(new[] { "Loaded official LevelList and stable current chart", "Unique active interactable stock Play button selected by the current EventSystem",
@@ -626,9 +631,9 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         _main.VerifyAccess();
         if (_disposed) return Result.Fail(new(ErrorCode.ScopeExpired, "Navigation backend expired."));
         if (id == ReturnOfficialLevelList) return NavigateOfficialResultBack();
-        if (id == SubmitSelectedOfficialPlay)
+        if (id is SubmitSelectedOfficialPlay or OpenOfficialSettings)
         {
-            var result = UseOfficialChart(OfficialChartUse.Submit);
+            var result = UseOfficialChart(id == OpenOfficialSettings ? OfficialChartUse.OpenSettings : OfficialChartUse.Submit);
             return result.Success ? Result.Ok() : Result.Fail(result.Error!);
         }
         if (id is not null && (id is OpenOfficialLevelList or ContinueStockTitle || id.StartsWith(SelectOfficialEasy, StringComparison.Ordinal)
