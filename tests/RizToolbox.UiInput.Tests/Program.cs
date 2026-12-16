@@ -9,6 +9,48 @@ using RizToolbox.Examples;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("An idle UI without windows skips scene probes and opens its first window in the current scene", () => {
+        using var f = new Fixture(); var ui = f.Ui("a");
+        f.Backend.HasPendingInput = false;
+        int before = f.Backend.SceneReads;
+        for (int i = 0; i < 64; ++i) f.Service.Tick();
+        f.Backend.SceneIdentity = "2:LevelList"; f.Service.Tick();
+        Equal(before, f.Backend.SceneReads);
+        var panel = ui.CreateWindow(Window()).Value!;
+        f.Service.Tick(); Check(panel.IsAlive); Equal(1, f.Backend.Last.Layouts);
+        f.Backend.SceneIdentity = "3:Level"; f.Service.Tick(); Check(!panel.IsAlive);
+    }),
+    ("First input after idle only survives if captured in the current scene", () => {
+        using var f = new Fixture(); f.Backend.Edges = new();
+        int pressed = 0;
+        Check(f.Input("a").Register(Action("first", "F1"), _ => pressed++).Success);
+        f.Backend.HasPendingInput = false;
+        f.Backend.SceneIdentity = "2:LevelList"; f.Service.Tick();
+        f.Backend.HasPendingInput = true;
+        f.Backend.CapturedInputScene = "2:LevelList"; f.Backend.QueueInput(1, "F1");
+        f.Service.Tick(); Equal(1, pressed);
+        f.Backend.QueueInput(2, "F1"); f.Backend.SceneIdentity = "3:MainMenu";
+        f.Service.Tick(); Equal(1, pressed);
+        f.Backend.QueueInput(3, "F1"); f.Service.Tick(); Equal(1, pressed);
+        f.Backend.CapturedInputScene = "3:MainMenu"; f.Backend.QueueInput(4, "F1");
+        f.Service.Tick(); Equal(2, pressed);
+    }),
+    ("Idle and keyboard-only frames keep window layout without pointer hit testing", () => {
+        using var f = new Fixture(); var panel = f.Ui("a").CreateWindow(Window()).Value!;
+        var native = f.Backend.Last;
+        var pointer = new UiPoint(100, 110);
+        f.Backend.Frame = Empty() with { Pointer = pointer }; f.Service.Tick();
+        f.Backend.Frame = Empty() with { Pointer = pointer, Pressed = new[] { new InputBinding(InputDeviceKind.Keyboard, "F8") } };
+        f.Service.Tick(); Equal(0, native.HitTests); Equal(2, native.Layouts);
+        f.Mouse(true, false, pointer); f.Mouse(false, true, pointer);
+        Equal(2, native.HitTests); Check(panel.IsAlive);
+        var right = new InputBinding(InputDeviceKind.Mouse, "Right"); int clicks = 0;
+        Check(f.Input("a").Register(new("right", right), _ => ++clicks).Success);
+        f.Backend.Frame = Empty() with { Pointer = pointer, Pressed = new[] { right } }; f.Service.Tick();
+        Equal(3, native.HitTests); Equal(0, clicks);
+        f.Backend.Frame = Empty() with { Pointer = new UiPoint(600, 600), Pressed = new[] { right } }; f.Service.Tick();
+        Equal(4, native.HitTests); Equal(1, clicks);
+    }),
     ("Idle queued backend still handles first edge, window updates and scene retirement", () => {
         using var f = new Fixture(); var input = f.Input("a"); int pressed = 0;
         var handle = input.Register(Action("idle", "F1"), _ => pressed++).Value!;
@@ -742,7 +784,10 @@ sealed class Fixture : IDisposable
 }
 sealed class Backend : IUiInputBackend
 {
-    public string SceneIdentity { get; set; } = "1:MainMenu";
+    private string _scene = "1:MainMenu";
+    public int SceneReads;
+    public string SceneIdentity { get { SceneReads++; return _scene; } set => _scene = value; }
+    public string? CapturedInputScene { get; set; }
     public bool MenuReady = true, KeyboardReady = true, NavigationReady = true, ApplicationFocused = true, FailCreate, Disposed, GamepadReady;
     public int Created, Captures, NavigationCalls;
     public bool HasPendingInput { get; set; } = true;
@@ -807,8 +852,9 @@ sealed class NativeWindow : IUiNativeWindow
     public string MountId { get; }
     public NativeWindow(UiWindowDefinition definition) => (_layout, MountId) = (definition.Layout, definition.MountId);
     public UiViewport Viewport => UiCoordinates.Fit(1920, 1080, null, new(0, 0, 1920, 1080), _layout);
-    public void Layout(UiLayout layout) => _layout = layout;
-    public bool HitTest(UiPoint point) => point.X is >= 0 and < 500 && point.Y is >= 0 and < 400;
+    public int Layouts, HitTests;
+    public void Layout(UiLayout layout) { Layouts++; _layout = layout; }
+    public bool HitTest(UiPoint point) { HitTests++; return point.X is >= 0 and < 500 && point.Y is >= 0 and < 400; }
     public IUiNativeControl Add(UiControlKind kind, UiControlDefinition definition, int characterLimit)
     { var control = new NativeControl(this, definition, kind == UiControlKind.TextField, FailControlRead); Controls.Add(control); return control; }
     public void Focus() { foreach (var control in Controls) control.Focused = false; }

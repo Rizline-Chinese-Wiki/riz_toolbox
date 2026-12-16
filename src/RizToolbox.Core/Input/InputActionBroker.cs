@@ -72,6 +72,7 @@ public sealed class InputActionBroker : IDisposable
         Func<InputBindingOwner, bool>? capturedRegistrationIsCurrent)
     {
         _main.VerifyAccess(); if (_disposed) return; Prune(); var frame = ++_frame;
+        if (pressed.Count == 0 || _actions.Count == 0) return;
         foreach (var action in _actions.Values.ToArray())
         {
             // Re-evaluate on every callback: a callback may open a modal, disable itself, or remove another action.
