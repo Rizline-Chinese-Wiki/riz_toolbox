@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory,
       [Parameter(Mandatory)][string]$Out,
       [ValidateRange(0,100)][int]$Cycles=20,
       [ValidateRange(10,600)][int]$SteadySeconds=30,
-      [ValidateSet('Title','Gameplay','SceneCycles')][string]$Scenario='Title',
+      [ValidateSet('Title','LevelList','Gameplay','SceneCycles')][string]$Scenario='Title',
       [ValidatePattern('^chart\.[a-zA-Z0-9_.-]+\.EZ$')][string]$Chart='chart.PastelLines.RekuMochizuki.0.EZ',
       [ValidatePattern('^chart\.[a-zA-Z0-9_.-]+\.EZ$')][string]$OtherChart='chart.Gleam.Uske.0.EZ')
 
@@ -77,6 +77,9 @@ function Measure-Phase([string]$Name,[string[]]$Expected) {
     if ($Scenario -eq 'Gameplay' -and ($before.scene -cne 'Level' -or $before.sceneGeneration -ne $playing.sceneGeneration)) {
         throw 'The original gameplay scene did not survive warmup.'
     }
+    if ($Scenario -eq 'LevelList' -and ($before.scene -cne 'LevelList' -or $before.sceneGeneration -ne $menu.sceneGeneration)) {
+        throw 'The two measurements must use the original list returned by Back.'
+    }
     $first=Find-Series $before
     $timer=[Diagnostics.Stopwatch]::StartNew()
     $worst95=$worst99=$worstMax=0.0
@@ -106,6 +109,18 @@ function Measure-Phase([string]$Name,[string[]]$Expected) {
     $r=[ordered]@{phase=$Name;scene=$after.scene;seconds=$duration
         session=$after.performance.SessionId; windows=$windows; samples=$last.TotalSamples-$first.TotalSamples
         worstWindowP95=$worst95;worstWindowP99=$worst99;worstWindowPeak=$worstMax;intervalAtLeast50ms=$stalls}
+    # These totals overlap. Per-phase counters are a breakdown of managed-update.
+    foreach ($operation in 'managed-update','adapter-tick','frame-events') {
+        $owner=if ($operation -eq 'managed-update') { 'host' } else { 'host-phase' }
+        $a=@($before.performance.Callbacks | Where-Object { $_.Owner -ceq $owner -and $_.Operation -ceq $operation })
+        $b=@($after.performance.Callbacks | Where-Object { $_.Owner -ceq $owner -and $_.Operation -ceq $operation })
+        if ($a.Count -ne 1 -or $b.Count -ne 1 -or $null -eq $a[0].TotalAllocatedBytes -or $null -eq $b[0].TotalAllocatedBytes -or
+            $b[0].TotalSamples -le $a[0].TotalSamples -or $b[0].TotalAllocatedBytes -lt $a[0].TotalAllocatedBytes) {
+            throw "Missing or reset allocation counters for $operation."
+        }
+        $r["$($operation)BytesPerCall"]=[Math]::Round(($b[0].TotalAllocatedBytes-$a[0].TotalAllocatedBytes) /
+            ($b[0].TotalSamples-$a[0].TotalSamples),2)
+    }
     $before | ConvertTo-Json -Depth 50 -Compress | Set-Content -LiteralPath "$Out/$Name-before.json"
     $after | ConvertTo-Json -Depth 50 -Compress | Set-Content -LiteralPath "$Out/$Name-after.json"
     $line=$r|ConvertTo-Json -Compress
@@ -201,6 +216,19 @@ function Send-SceneCommand([string]$Action, $Started, [int]$Index) {
     if (!$answer.result.success -or $answer.action -ine $Action) {throw "No successful $Action receipt for $Index"}
 }
 
+function Return-ToLevelList($Started,$First,[int]$Index) {
+    if (!$First -or $First.developer.RunId -cne $Started.RunId) { throw 'Missed the current original run.' }
+    Send-SceneCommand 'pause' $Started $Index
+    Send-SceneCommand 'back' $Started $Index
+    Wait-Observation 45 {
+        $s=Read-Current
+        $s -and $s.scene -ceq 'LevelList' -and $s.sceneGeneration -gt $Started.SceneGeneration -and
+            !$s.developer.ControllerObserved -and !$s.developer.InformationObserved -and !$s.developer.RunId -and
+            @($s.developer.changes | Where-Object { $_.kind -ceq 'RunEnded' -and $_.Revision -gt $First.developer.Revision }).Count -ge 1
+    } 'return to the original list and retire the observed run'
+    Read-Current
+}
+
 function Test-SceneCycles {
     $runs=[Collections.Generic.HashSet[string]]::new()
     $lastScene=0
@@ -228,19 +256,10 @@ function Test-SceneCycles {
         $started=Start-ObservedChart $id $i
         if (!$runs.Add($started.RunId) -or $started.SceneGeneration -le $lastScene) {throw 'Run or scene was reused.'}
         $first=Read-Current
-        if ($first.developer.RunId -cne $started.RunId) {throw 'Missed the current original run.'}
         if ($i -eq 1) { $first | ConvertTo-Json -Depth 50 -Compress | Set-Content "$Out/playing.json" }
         $starts=@($first.developer.changes | Where-Object { $_.kind -ceq 'RunStarted' -and $_.SceneGeneration -eq $started.SceneGeneration })
         if ($starts.Count -ne 1) { throw 'Missing or duplicate start for this level generation.' }
-        Send-SceneCommand 'pause' $started $i
-        Send-SceneCommand 'back' $started $i
-        Wait-Observation 45 {
-            $s=Read-Current
-            $s -and $s.scene -ceq 'LevelList' -and $s.sceneGeneration -gt $started.SceneGeneration -and
-                !$s.developer.ControllerObserved -and !$s.developer.InformationObserved -and !$s.developer.RunId -and
-                @($s.developer.changes | Where-Object { $_.kind -ceq 'RunEnded' -and $_.Revision -gt $first.developer.Revision }).Count -ge 1
-        } 'return to the original list and retire the observed run'
-        $back=Read-Current
+        $back=Return-ToLevelList $started $first $i
         $lastScene=$back.sceneGeneration
         $events=@($back.developer.changes | Where-Object { $_.Revision -ge $starts[0].Revision })
         if (!$events.Count -or $events[0].Revision -ne $starts[0].Revision -or
@@ -289,7 +308,14 @@ try {
     $session=(Read-Status "$data/status.json").diagnostics.SessionId
     $s=Read-Current
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
-    if ($Scenario -ne 'Title') {
+    if ($Scenario -eq 'LevelList') {
+        Set-Group $probes $true $probes 0
+        $started=Start-ObservedChart $Chart 1
+        $menu=Return-ToLevelList $started (Read-Current) 1
+        if (!$menu -or $menu.scene -cne 'LevelList') { throw 'Original level list not observed.' }
+        $menu | ConvertTo-Json -Depth 50 -Compress | Set-Content "$Out/returned.json"
+        Set-Group $probes $false @() 0
+    } elseif ($Scenario -ne 'Title') {
         Set-Group $probes $true $probes 0
         if ($Scenario -eq 'SceneCycles') {
             Test-SceneCycles

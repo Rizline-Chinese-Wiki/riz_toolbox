@@ -4,6 +4,9 @@ using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using A = RizToolbox.Runtime.NativeRuntime.Arg;
 
+if (args.Length == 1 && args[0] == "--measure-runtime-invoke")
+    return InvocationCostChecks.Run();
+
 if (args.Length == 2 && args[0] == "--startup-profile-metadata")
     return StartupProfileMetadataChecks.Run(args[1]);
 
@@ -184,6 +187,8 @@ if (args.Length > 0 && args[0] == NativeOperationLedgerRegression.ModeArgument)
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Invocation scratch buffers survive reentry and large signatures", InvocationCostChecks.Buffers),
+    ("Hot invocation retains metadata and ownership within its allocation budget", () => InvocationCostChecks.Run()),
     ("Boolean read ignores adjacent nonzero bytes", () => {
         using var data = new A(8); Marshal.WriteInt64(data.Pointer, -256);
         Check(!NativeRuntime.ReadValue<bool>(data.Pointer));
