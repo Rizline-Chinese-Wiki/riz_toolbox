@@ -64,6 +64,7 @@ internal sealed partial class NativeRuntime
     private readonly FieldOffset _fieldOffset;
     private readonly HandleTarget _handleTarget;
     private readonly NativeThreadAccess _thread=new();
+    private readonly Action _verifyRootAccess;
     private readonly Dictionary<IntPtr,NativeTypeLayout> _typeLayouts=new();
     internal readonly RuntimeInvoke InvokeRaw;
     internal ILogger? Diagnostics { get; }
@@ -75,6 +76,7 @@ internal sealed partial class NativeRuntime
     internal NativeRuntime(Func<string,IntPtr> exports)
     {
         _exports=exports??throw new ArgumentNullException(nameof(exports));
+        _verifyRootAccess=VerifyAccess;
         _domain=Api<Ptr0>("il2cpp_domain_get"); _assemblies=Api<Ptr2>("il2cpp_domain_get_assemblies");
         _image=Api<Ptr1>("il2cpp_assembly_get_image"); _imageName=Api<Ptr1>("il2cpp_image_get_name");
         _objectClass=Api<Ptr1>("il2cpp_object_get_class"); _classParent=Api<Ptr1>("il2cpp_class_get_parent");
@@ -251,45 +253,117 @@ internal sealed partial class NativeRuntime
         catch(Exception error){call.OperationFailed(error);throw;}
         finally{call.Dispose();}
     }
-    private IntPtr InvokeCore(IntPtr method,IntPtr obj,Action<IntPtr>? publish,NativePublicationCall? publication,bool argumentsRooted,Arg[] args,Action? beforeDispatch=null,Action? afterInvoke=null,Action? preparationGuard=null,bool publishBeforePostGuard=false) {
-        T Observe<T>(Func<T> read) { preparationGuard?.Invoke();var result=read();preparationGuard?.Invoke();return result; }
+    // Read the existing export delegates directly. A guard can withdraw admission
+    // on either side of every metadata read, including a cache hit in Describe.
+    private readonly struct InvocationMetadata
+    {
+        private readonly Action? _guard;
+        internal InvocationMetadata(Action? guard) => _guard = guard;
+        internal uint Read(Flags read, IntPtr method)
+        {
+            _guard?.Invoke();
+            var result = read(method);
+            _guard?.Invoke();
+            return result;
+        }
+        internal uint Read(MethodFlags read, IntPtr method)
+        {
+            _guard?.Invoke();
+            var result = read(method, out _);
+            _guard?.Invoke();
+            return result;
+        }
+        internal IntPtr Read(Ptr1 read, IntPtr value)
+        {
+            _guard?.Invoke();
+            var result = read(value);
+            _guard?.Invoke();
+            return result;
+        }
+        internal IntPtr Read(Ptr1 read, Arg[] args, int index)
+        {
+            _guard?.Invoke();
+            var result = read(args[index].Pointer);
+            _guard?.Invoke();
+            return result;
+        }
+        internal IntPtr Read(ParameterType read, IntPtr method, uint index)
+        {
+            _guard?.Invoke();
+            var result = read(method, index);
+            _guard?.Invoke();
+            return result;
+        }
+        internal bool Read(Predicate read, IntPtr method)
+        {
+            _guard?.Invoke();
+            var result = read(method);
+            _guard?.Invoke();
+            return result;
+        }
+        internal bool Read(Assignable read, IntPtr target, IntPtr source)
+        {
+            _guard?.Invoke();
+            var result = read(target, source);
+            _guard?.Invoke();
+            return result;
+        }
+    }
+
+    // Only publication calls require the allocation delegate for the ownership ledger.
+    private void AddPublicationRoot(NativePublicationCall publication, IntPtr pointer)
+        => publication.Root(() => Root(pointer));
+
+    private unsafe IntPtr InvokeCore(IntPtr method,IntPtr obj,Action<IntPtr>? publish,NativePublicationCall? publication,bool argumentsRooted,Arg[] args,Action? beforeDispatch=null,Action? afterInvoke=null,Action? preparationGuard=null,bool publishBeforePostGuard=false) {
+        var metadata = new InvocationMetadata(preparationGuard);
         try {
             VerifyAccess();
             if(method==IntPtr.Zero)throw new MissingMethodException("IL2CPP method pointer is null.");
-            if(Observe(()=>_parameterCount(method))!=(uint)args.Length)throw new UnsupportedSignatureException("Argument count differs from method metadata.");
-            var isStatic=(Observe(()=>_methodFlags(method,out _))&0x10)!=0;
+            if(metadata.Read(_parameterCount,method)!=(uint)args.Length)throw new UnsupportedSignatureException("Argument count differs from method metadata.");
+            var isStatic=(metadata.Read(_methodFlags,method)&0x10)!=0;
             if(isStatic!=(obj==IntPtr.Zero))throw new UnsupportedSignatureException("Method static/instance target does not match metadata.");
-            if(!isStatic){RequireObject(obj);var declaring=Observe(()=>_methodClass(method));var actual=Observe(()=>_objectClass(obj));if(!Observe(()=>_assignable(declaring,actual)))throw new UnsupportedSignatureException("Method receiver is not assignable to the declaring class.");}
-            if(Observe(()=>_isGenericMethod(method))&&!Observe(()=>_isInflatedMethod(method)))throw new UnsupportedSignatureException("Open generic method cannot be invoked.");
-            var returns=Describe(Observe(()=>_returnType(method)),preparationGuard);NativeAbi.ValidateReturn(returns);
+            if(!isStatic){RequireObject(obj);var declaring=metadata.Read(_methodClass,method);var actual=metadata.Read(_objectClass,obj);if(!metadata.Read(_assignable,declaring,actual))throw new UnsupportedSignatureException("Method receiver is not assignable to the declaring class.");}
+            if(metadata.Read(_isGenericMethod,method)&&!metadata.Read(_isInflatedMethod,method))throw new UnsupportedSignatureException("Open generic method cannot be invoked.");
+            var returns=Describe(metadata.Read(_returnType,method),preparationGuard);NativeAbi.ValidateReturn(returns);
             if(publish is not null&&(returns.Kind!=NativeValueKind.Reference||returns.ByRef))
                 throw new UnsupportedSignatureException("Reference publication requires a non-byref native reference return.");
             for(var i=0;i<args.Length;i++){
-                var argumentType=Observe(()=>_parameterType(method,(uint)i));var layout=Describe(argumentType,preparationGuard);NativeAbi.ValidateArgument(layout,args[i]);
+                var argumentType=metadata.Read(_parameterType,method,(uint)i);var layout=Describe(argumentType,preparationGuard);NativeAbi.ValidateArgument(layout,args[i]);
                 if(args[i].IsReference&&args[i].Pointer!=IntPtr.Zero){
                     RequireObject(args[i].Pointer);
-                    var actual=Observe(()=>_objectClass(args[i].Pointer));if(layout.Class==IntPtr.Zero||!Observe(()=>_assignable(layout.Class,actual)))throw new UnsupportedSignatureException($"Reference argument {i} is not assignable to '{layout.Name}'.");
+                    var actual=metadata.Read(_objectClass,args,i);if(layout.Class==IntPtr.Zero||!metadata.Read(_assignable,layout.Class,actual))throw new UnsupportedSignatureException($"Reference argument {i} is not assignable to '{layout.Name}'.");
                 }
             }
             // No buffers are exposed to native invocation until all arguments and the return layout pass.
-            using var parameters=new Arg(checked(IntPtr.Size*args.Length));
-            using var exception=Arg.Value(IntPtr.Zero);
+            // runtime_invoke consumes the pointer table and exception slot synchronously.
+            // Each invocation, including a reentrant one, owns its scratch space. Keep the
+            // existing size-checked allocation for large calls and a non-null zero-arg slot.
+            const int inlineCapacity = 8;
+            IntPtr* inline = stackalloc IntPtr[inlineCapacity];
+            using var overflow = args.Length > inlineCapacity ? new Arg(checked(IntPtr.Size*args.Length)) : null;
+            var parameters = overflow is null ? inline : (IntPtr*)overflow.Pointer;
+            parameters[0] = IntPtr.Zero;
+            var exception = IntPtr.Zero;
             using var receiver=publication is null&&obj!=IntPtr.Zero?Root(obj):null;
-            var roots=publication is null?new List<RootHandle>():null;
+            RootHandle? firstRoot = null;
+            List<RootHandle>? additionalRoots = null;
             try{
-                if(publication is not null&&obj!=IntPtr.Zero){publication.Root(()=>Root(obj));preparationGuard?.Invoke();}
+                if(publication is not null&&obj!=IntPtr.Zero){AddPublicationRoot(publication,obj);preparationGuard?.Invoke();}
                 for(var i=0;i<args.Length;i++){
                     if(args[i].IsReference&&args[i].Pointer!=IntPtr.Zero){
-                        if(publication is null)roots!.Add(Root(args[i].Pointer));
-                        else if(!argumentsRooted){var pointer=args[i].Pointer;publication.Root(()=>Root(pointer));preparationGuard?.Invoke();}
+                        if(publication is null){
+                            if(firstRoot is null) firstRoot=Root(args[i].Pointer);
+                            else (additionalRoots ??= new List<RootHandle>()).Add(Root(args[i].Pointer));
+                        }
+                        else if(!argumentsRooted){AddPublicationRoot(publication,args[i].Pointer);preparationGuard?.Invoke();}
                     }
-                    Marshal.WriteIntPtr(parameters.Pointer,i*IntPtr.Size,args[i].Pointer);
+                    parameters[i]=args[i].Pointer;
                 }
             // All metadata, temporary roots and argument marshalling precede
             // the caller's final managed lifetime/attempt guard. There is no
             // native getter between this guard and the actual invocation.
             beforeDispatch?.Invoke();
-            var result=InvokeRaw(method,obj,parameters.Pointer,exception.Pointer);
+            var result=InvokeRaw(method,obj,(IntPtr)parameters,(IntPtr)(&exception));
             void PublishReferenceResult() {
                 publication!.BeginPublication(result);
                 try{publish!(result);publication.PublicationAccepted();}
@@ -298,16 +372,20 @@ internal sealed partial class NativeRuntime
             // Selected reference producers must root/publish a successful
             // already-returned token before a callback-withdrawal check can
             // throw. Existing callers retain their original post-invoke order.
-            if(publishBeforePostGuard&&publish is not null&&Marshal.ReadIntPtr(exception.Pointer)==IntPtr.Zero){
+            if(publishBeforePostGuard&&publish is not null&&exception==IntPtr.Zero){
                 PublishReferenceResult();afterInvoke?.Invoke();return result;
             }
             // Admission can be withdrawn inside the native call, including an
             // exceptional return. Check before reading result or method metadata.
             afterInvoke?.Invoke();
-            if(Marshal.ReadIntPtr(exception.Pointer)!=IntPtr.Zero) throw new InvalidOperationException($"IL2CPP invocation raised an exception in '{Utf8(Observe(()=>_methodName(method)))}'.");
+            if(exception!=IntPtr.Zero) throw new InvalidOperationException($"IL2CPP invocation raised an exception in '{Utf8(metadata.Read(_methodName,method))}'.");
             if(publish is not null)PublishReferenceResult();
             return result;
-            }finally{if(roots is not null)for(var i=roots.Count-1;i>=0;i--)roots[i].Dispose();}
+            }finally{
+                if(additionalRoots is not null)
+                    for(var i=additionalRoots.Count-1;i>=0;i--)additionalRoots[i].Dispose();
+                firstRoot?.Dispose();
+            }
         } finally { if(publication is null)foreach(var arg in args)arg.Dispose(); }
     }
     internal T Unbox<T>(IntPtr value) where T:struct {
@@ -406,15 +484,18 @@ internal sealed partial class NativeRuntime
         if(length<0||length>4*1024*1024)throw new UnsupportedSignatureException("String length exceeds the runtime read limit.");
         return Marshal.PtrToStringUni(_stringChars(value),length)??"";
     }
-    internal RootHandle Root(IntPtr obj) {VerifyAccess();RequireObject(obj);return new(_newHandle(obj,false),_freeHandle,_handleTarget,VerifyAccess);}
+    internal RootHandle Root(IntPtr obj) {VerifyAccess();RequireObject(obj);return new(_newHandle(obj,false),_freeHandle,_handleTarget,_verifyRootAccess);}
     internal IntPtr ObjectClass(IntPtr obj) { VerifyAccess(); RequireObject(obj); return _objectClass(obj); }
     private void RequireObject(IntPtr obj){if(obj==IntPtr.Zero)throw new TargetExpiredException("Object reference is null.");}
     private string TypeName(IntPtr type){var name=_typeName(type);try{return Utf8(name);}finally{if(name!=IntPtr.Zero)_free(name);}}
     private NativeTypeLayout Describe(IntPtr type,Action? guard=null){
-        T Observe<T>(Func<T> read){guard?.Invoke();var value=read();guard?.Invoke();return value;}
         guard?.Invoke();
         if(type==IntPtr.Zero)throw new UnsupportedSignatureException("Native type metadata is absent.");
         if(_typeLayouts.TryGetValue(type,out var cached))return cached;
+        return DescribeUncached(type,guard);
+    }
+    private NativeTypeLayout DescribeUncached(IntPtr type,Action? guard){
+        T Observe<T>(Func<T> read){guard?.Invoke();var value=read();guard?.Invoke();return value;}
         var name=guard is null?TypeName(type):LineRingTypeName(type,guard);var byRef=Observe(()=>_byRef(type));var cls=Observe(()=>_typeClass(type));var code=Observe(()=>_typeCode(type));
         NativeTypeLayout result;
         var scalar=NativeAbi.Scalar(name);

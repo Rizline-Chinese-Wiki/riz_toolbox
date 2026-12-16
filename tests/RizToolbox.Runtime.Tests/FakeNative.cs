@@ -177,11 +177,13 @@ sealed partial class FakeNative : IDisposable
         DuringHandleTarget?.Invoke(target);
         return target;
     }
+    internal Action<IntPtr, IntPtr>? InspectInvocationBuffers;
     private IntPtr Invoke(IntPtr method, IntPtr instance, IntPtr arguments, IntPtr exception)
     {
         Invocations++;
         if(IsArrayMethod(method))return InvokeReferenceArray(method,instance,arguments,exception);
         if(method==_constructor)AllConstructorCallsRooted &= _handles.Values.Contains(instance);
+        InspectInvocationBuffers?.Invoke(arguments, exception);
         if (ThrowOnInvoke) throw new InvalidOperationException("Synthetic managed invocation failure.");
         Marshal.WriteIntPtr(exception, ExceptionOnInvoke); return Result;
     }
