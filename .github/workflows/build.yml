@@ -93,6 +93,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           & ./tests/RizToolbox.Loader.Tests/bin/Release/net8.0/RizToolbox.Loader.Tests.exe
+          & ./tests/RizToolbox.Loader.Tests/bin/Release/net8.0/RizToolbox.Loader.Tests.exe --background-play-review-checks
           ./scripts/Test-HostCommandSender.ps1
 
       - name: Verify the SDK package with independent service providers
@@ -326,7 +327,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload playable LOCAL demo and catalog browser
+      - name: Upload individually installable SDK examples
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: RizToolbox-Samples-1.8.0-Steam27110683
+          path: ${{ runner.temp }}/external-sample-builds/sample-packages/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload LOCAL song package and catalog browser
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/TideSignal-LOCAL-Mods.zip

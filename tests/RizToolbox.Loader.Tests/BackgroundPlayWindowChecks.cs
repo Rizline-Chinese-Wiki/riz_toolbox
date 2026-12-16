@@ -13,6 +13,7 @@ internal static class BackgroundPlayWindowChecks
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly Type Activation = typeof(Bootstrap).Assembly.GetType("RizToolbox.Loader.GameWindowActivation", true)!;
     internal static readonly (string Name, Action Run)[] All = {
+        ("discover only a unique Unity player window on the owner thread, even if initially hidden", WindowDiscovery),
         ("deferred activation release preserves the complete native notification tuples", TupleReplay),
         ("Level and Challenge remain armed through manual pause and immediate resume", SceneLifecycle),
         ("keyboard focus transitions and key releases reach the original window procedure", FocusAndKeyUp),
@@ -192,6 +193,34 @@ internal static class BackgroundPlayWindowChecks
         Check(window.Messages.Count == 0, "A destroyed window replayed deferred activation state.");
     }
 
+    private static void WindowDiscovery()
+    {
+        static object Discover() => Invoke(null, Activation, "Attach", Type.EmptyTypes)!;
+        using var window = new HiddenWindow();
+        using var unrelated = new HiddenWindow("RizToolbox.Other." + Guid.NewGuid().ToString("N"));
+        var other = unrelated.TopLevel();
+        var first = IntPtr.Zero;
+        var second = IntPtr.Zero;
+        try
+        {
+            Reject(() => Discover()); // message-only Unity window and a non-player top-level window
+            first = window.TopLevel();
+            var owner = Discover();
+            try { Check(Field<IntPtr>(owner, "_window") == first, "Wrong player window selected."); }
+            finally { ((IDisposable)owner).Dispose(); }
+            Released(owner);
+            Task.Run(() => Reject(() => Discover())).GetAwaiter().GetResult();
+            second = window.TopLevel();
+            Reject(() => Discover());
+        }
+        finally
+        {
+            if (second != IntPtr.Zero) DestroyWindow(second);
+            if (first != IntPtr.Zero) DestroyWindow(first);
+            DestroyWindow(other);
+        }
+    }
+
     private static void AttachGuards()
     {
         Reject(() => Attach(IntPtr.Zero));
@@ -245,6 +274,12 @@ internal static class BackgroundPlayWindowChecks
                 return IntPtr.Zero;
             }
             return DefWindowProcW(window, message, w, l);
+        }
+        internal IntPtr TopLevel()
+        {
+            var handle = CreateWindowExW(0, _class, "", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, _instance, IntPtr.Zero);
+            Check(handle != IntPtr.Zero, "Could not create hidden top-level fixture.");
+            return handle;
         }
         internal void Send(Message message) => SendMessageW(Handle, message.Id, message.W, message.L);
         internal void Destroy()

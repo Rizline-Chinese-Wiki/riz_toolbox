@@ -131,7 +131,8 @@ function Wait-MailboxReceipt([Collections.IDictionary]$Command) {
 }
 
 function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [Diagnostics.Stopwatch]$Elapsed) {
-    if (!$AwaitActivation -or $Receipt['outcome'] -cne 'waiting') { return $Receipt['outcome'] }
+    $result=[ordered]@{Outcome=$Receipt['outcome'];Message=$Receipt['errorMessage']}
+    if (!$AwaitActivation -or $Receipt['outcome'] -cne 'waiting') { return $result }
     # A periodic snapshot may already be newer than our preflight when the host
     # receives the command. Use the exclusive boundary from its game thread.
     $boundary = $Receipt['activationAfterRevision']
@@ -147,14 +148,23 @@ function Get-CommandOutcome([Collections.IDictionary]$Receipt, $PriorRevision, [
             if ($latest['revision'] -is [long] -and $latest['revision'] -gt $boundary) {
                 $rows = @($latest['plugins'] | Where-Object { $_['Id'] -ceq $Receipt['pluginId'] })
                 if ($rows.Count -eq 1 -and $rows[0]['State'] -is [long] -and $rows[0]['DesiredEnabled'] -is [bool]) {
-                    if ($rows[0]['State'] -eq 2 -and $rows[0]['DesiredEnabled'] -eq $true) { return 'succeeded' }
-                    if ($rows[0]['State'] -eq 4 -or $rows[0]['DesiredEnabled'] -eq $false) { return 'failed' }
+                    if ($rows[0]['State'] -eq 2 -and $rows[0]['DesiredEnabled'] -eq $true) {
+                        return @{Outcome='succeeded';Message=$null}
+                    }
+                    if ($rows[0]['State'] -eq 4 -or $rows[0]['DesiredEnabled'] -eq $false) {
+                        # The receipt describes initial dispatch, not a later activation failure.
+                        $failure=$rows[0]['LastError']
+                        if ([string]::IsNullOrWhiteSpace($failure)) {
+                            $failure=if (!$rows[0]['DesiredEnabled']) {'Plugin disabled while awaiting activation.'} else {'Plugin activation failed.'}
+                        }
+                        return @{Outcome='failed';Message=$failure}
+                    }
                 }
             }
         }
         Start-Sleep -Milliseconds 200
     } while ($Elapsed.Elapsed.TotalSeconds -lt $WaitSeconds)
-    return 'waiting'
+    return $result
 }
 
 # Hold the sender lock across all writes and receipt reads in this invocation.
@@ -183,10 +193,10 @@ try {
                 Message='Command saved. The running host must process it on the game thread; check status.json and toolbox.log for the result.'}
         }
         $receipt = Wait-MailboxReceipt $command
-        $outcome = Get-CommandOutcome $receipt $before $elapsed
+        $final = Get-CommandOutcome $receipt $before $elapsed
         return [pscustomobject]@{
             Id=$id; Action=$Action; CommandPath=$target; StatusPath=$statusPath; Dispatched=$true
-            Outcome=$outcome; Succeeded=($outcome -ceq 'succeeded'); Receipt=$receipt
+            Outcome=$final.Outcome; Succeeded=($final.Outcome -ceq 'succeeded'); Receipt=$receipt; Message=$final.Message
         }
     }
 
@@ -213,8 +223,9 @@ try {
                 $id = $command['id']
                 $outcome = 'unknown'
                 $receipt = Wait-MailboxReceipt $command
-                $outcome = Get-CommandOutcome $receipt $before $elapsed
-                $message = if ($outcome -cne 'succeeded') { $receipt['errorMessage'] }
+                $final = Get-CommandOutcome $receipt $before $elapsed
+                $outcome = $final.Outcome
+                $message = if ($outcome -cne 'succeeded') { $final.Message }
             } catch {
                 $message = $_.Exception.Message
             }
