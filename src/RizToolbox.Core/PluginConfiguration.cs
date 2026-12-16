@@ -35,9 +35,19 @@ internal sealed class PluginConfiguration : IPluginConfiguration
                     denied = Guard(name);
                     return denied is null ? OperationResult<T>.Ok(fallback) : OperationResult<T>.Fail(denied);
                 }
-                using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (input.Length > MaximumBytes) return OperationResult<T>.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
-                var value = JsonSerializer.Deserialize<T>(input, JsonOptions);
+                // A converter or a plugin property setter can take longer than the disk read.
+                // Release the handle before deserializing so the CLI can publish the next request.
+                byte[] bytes;
+                using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (input.Length > MaximumBytes) return OperationResult<T>.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
+                    bytes = new byte[(int)input.Length];
+                    input.ReadExactlyCompat(bytes);
+                }
+                // Preserve the stream reader's UTF-8 BOM behavior for existing user files.
+                var payload = bytes.AsSpan();
+                if (payload.StartsWith(System.Text.Encoding.UTF8.Preamble)) payload = payload[3..];
+                var value = JsonSerializer.Deserialize<T>(payload, JsonOptions);
                 denied = Guard(name);
                 if (denied is not null) return OperationResult<T>.Fail(denied);
                 return value is null ? OperationResult<T>.Fail(ErrorCode.ConfigInvalid, "Configuration document contains null.", targetId: name) : OperationResult<T>.Ok(value);

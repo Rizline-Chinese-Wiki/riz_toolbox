@@ -20,6 +20,7 @@ var tests = new (string Name, Action Run)[]
     ("optional service withdrawal invalidates cached view without stopping plugin", OptionalServiceWithdrawal),
     ("scoped factories cache per enable and clean up on stop", ScopedFactoryLifecycle),
     ("configuration defaults, isolation, atomic replacement and validation", ConfigurationLifecycle),
+    ("a configuration reader retains the old snapshot through CLI publication", ConfigurationConcurrentPublish),
     ("configuration serialization cannot overwrite a replacement activation", ConfigurationSaveExpiry),
     ("configuration workers return WrongThread while the owner is serializing", ConfigurationWorkerDuringSave),
     ("configuration defaults expire with their activation", ConfigurationDefaultsExpiry),
@@ -382,12 +383,39 @@ static void ConfigurationLifecycle()
     foreach (var invalid in new[] { "../other", "x/y", "x\\y", "C:main", "", ".", "a.json", "x:y" })
         Check(!first.Save(invalid, new Settings(0)).Success && !first.Load(invalid, () => new Settings(0)).Success, "Invalid config name accepted: " + invalid);
     var path = Path.Combine(f.DataRoot, "config", "plugin-config-a", "config-main.json");
+    File.WriteAllText(path, "{\"Value\":12}", new System.Text.UTF8Encoding(true));
+    Check(first.Load("main", () => new Settings(0)).Value?.Value == 12, "UTF-8 BOM handling changed.");
+    File.WriteAllBytes(path, new byte[1024 * 1024 + 1]);
+    Check(first.Load("main", () => new Settings(0)).Error?.Code == ErrorCode.QuotaExceeded, "Config size guard changed.");
     File.WriteAllText(path, "{broken");
     Check(!first.Load("main", () => new Settings(0)).Success, "Broken JSON silently replaced by defaults.");
     Check(first.Save("main", new Settings(10)).Success, "Could not repair JSON by explicit save.");
     Check(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp").Any(), "Atomic write left temporary files.");
     f.Host.Disable("config-a");
     Check(!first.Save("main", new Settings(11)).Success, "Stale configuration changed files.");
+}
+
+static void ConfigurationConcurrentPublish()
+{
+    using var f = new Fixture();
+    IPluginConfiguration? configuration = null;
+    f.Host.Register(new Plugin(Manifest("config"), c => configuration = c.Configuration));
+    f.Host.EnableAll();
+    Check(configuration!.Save("request", new Settings(1)).Success, "Initial configuration write failed.");
+    var path = Path.Combine(f.DataRoot, "config", "plugin-config", "config-request.json");
+    var temp = path + ".publish";
+    File.WriteAllText(temp, "{\"Value\":2}");
+    // Publish by rename inside the setter so the test never races a timer or thread.
+    PublishedSetting.OnRead = () => File.Move(temp, path, overwrite: true);
+    try
+    {
+        var first = configuration.Load("request", () => new PublishedSetting());
+        Check(first.Success && first.Value?.Value == 1 && !File.Exists(temp),
+            "Concurrent CLI publication did not preserve the reader snapshot. " + first.Error?.Message);
+    }
+    finally { PublishedSetting.OnRead = null; }
+    Check(configuration.Load("request", () => new Settings(0)).Value?.Value == 2,
+        "The next configuration read did not see the replacement.");
 }
 
 static void ConfigurationWorkerDuringSave()
@@ -581,6 +609,12 @@ static void FactoryReentrancyAndDisposal()
 }
 
 sealed record Settings(int Value);
+sealed class PublishedSetting
+{
+    public static Action? OnRead;
+    private int _value;
+    public int Value { get => _value; set { _value = value; OnRead?.Invoke(); } }
+}
 
 public interface ICounterService : IDisposable { string Name(); }
 sealed class CounterService : ICounterService, IDisposable

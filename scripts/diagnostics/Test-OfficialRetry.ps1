@@ -113,17 +113,13 @@ try {
     Wait-Observation 15 {
         [bool](Read-RunLog -IncludeHistory | Select-String -SimpleMatch "RunStarted { RunId = $next, ChartId = $chart,")
     } 'RunStarted associated with exactly the restarted chart'
-    function Read-NextTimes {
-        foreach ($line in (Read-RunLog | Select-String -SimpleMatch 'N2StockPlayback SAMPLE ')) {
-            $s = ($line.Line -split 'N2StockPlayback SAMPLE ', 2)[1] | ConvertFrom-Json
-            if ($s.runId -ceq $next -and $s.clockRunId -ceq $next -and $s.chartId -ceq $chart -and $s.playing -and !$s.paused -and $s.sameRunAndGeneration -and $null -ne $s.progressSeconds) { $s }
-        }
+    . (Join-Path $PSScriptRoot 'RetryPlayback.ps1')
+    function Read-NextTimes([DateTimeOffset]$AfterTime = [DateTimeOffset]::MinValue) {
+        Get-RetrySamples @(Read-RunLog) $next $chart $after.state.controllerGeneration $child.StartTime $AfterTime
     }
-    Wait-Observation 45 {
-        $pair = @(Read-NextTimes)
-        $pair.Count -ge 2 -and $pair[-1].progressSeconds -gt $pair[0].progressSeconds -and $pair[-1].progressSeconds -ge 18
-    } 'advancing game time on the restarted chart'
+    Wait-Observation 45 { Test-RetryProgress @(Read-NextTimes) 18 } 'advancing game time on the restarted chart'
     $pair = @(Read-NextTimes)
+    if (!(Test-RetryProgress $pair 18)) {throw 'Lost the observed retry clock.'}
     $pair | ConvertTo-Json -Depth 8 | Set-Content "$Out/retry-samples.json"
     $events = @(Read-RunLog -IncludeHistory)
     $end = @($events | Where-Object { $_ -like "*Observed lifecycle RunEnded:*run=$run;*Original NormalModeInLevelController.Retry*" })
@@ -163,6 +159,10 @@ try {
             $s = Read-Status $statusFile
             $s.state.observedRunId -ceq $next -and $s.state.playing -and !$s.state.paused
         } 'resumed playback on the same run'
+        $resumed=(Read-Status "$Out/resume-receipt.json").completedUtc
+        if (!$resumed) {throw 'Missing resume receipt timestamp.'}
+        $postCountdown=([DateTimeOffset]$resumed).AddSeconds(3)
+        Wait-Observation 25 { Test-RetryProgress @(Read-NextTimes $postCountdown) 1 } 'game time after the original resume countdown'
         Write-Output 'PASS original pause and resume on same run'
     }
     if ($FinishAction -in 'Back', 'Skip', 'Result') {
