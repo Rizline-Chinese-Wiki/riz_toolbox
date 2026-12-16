@@ -1,13 +1,22 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
-      [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings)
+      [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
+      [switch]$TestSettingRestore)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
+}
+if ($TestSettingRestore) { $OpenSettings=$true }
+if ($OpenSettings) { $AtLevelList=$true }
+if ($AtLevelList) {
+    $WithSettings=$true
+    if ((Get-FileHash -LiteralPath "$game/GameAssembly.dll").Hash -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+        throw 'The stock level-list check requires Steam 27110683.'
+    }
 }
 $data=Join-Path $game 'BepInEx/RizToolbox'
 $activation=Join-Path $data 'activation.json'
@@ -35,10 +44,17 @@ $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
 if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'Unexpected activation history for this test ID.'}
 foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
 $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
+$restoreId='fixture.settings-restore'
+$restoreTarget=Join-Path $data "mods/$restoreId"
+$restoreDeployed=$false
+if ($TestSettingRestore) {
+    if (($settings.data.id -contains $restoreId) -or (Test-Path -LiteralPath $restoreTarget)) {throw 'Use an unoccupied restore fixture ID.'}
+    $settings.data+=@([ordered]@{id=$restoreId;desiredEnabled=$false;explicitlyDisabled=$true})
+}
 $child=$null
 $deployed=$false
 $tag=[guid]::NewGuid().ToString('N')
-function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
+function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$PluginId=$id) {
     # Status is replaced atomically. Retry only a missing read, never a command.
     $snapshot=$null
     for ($attempt=0; $attempt -lt 20 -and !$snapshot; $attempt++) {
@@ -50,7 +66,7 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
         $snapshot.diagnostics.SessionId -cne $session) {
         throw "Session changed before $Action. Expected $($child.Id) / $session, observed $($snapshot.processResources.processId) / $($snapshot.diagnostics.SessionId). Exited $($child.HasExited)."
     }
-    $r=& $sender -GameDirectory $game -Action $Action -PluginId $id -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
+    $r=& $sender -GameDirectory $game -Action $Action -PluginId $PluginId -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
     $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
     if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Receipt.errorMessage)" }
 }
@@ -70,12 +86,17 @@ try {
         $manifest=Read-Status "$project/plugin.json"
         if ($manifest.id -cne $id -or $manifest.entryType -cne 'ReloadCheck.Plugin') { throw 'Unknown template.' }
         $manifest.requiredCapabilities=@('riz.settings.changes')
+        if ($AtLevelList) { $manifest.requiredCapabilities+=@('riz.lifecycle.observe','riz.navigation.menu') }
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
         $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
+        if ($AtLevelList) {
+            $source="#define AT_LEVEL_LIST" + [char]10 + $source.Replace('__TEST_SESSION__',$tag)
+        }
         $marker='__ACTIVATION__'
     }
     if (!$source.Contains($marker)) {throw 'Unknown template.'}
-    $source.Replace($marker,"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
+    $firstSource=if ($OpenSettings) { "#define OPEN_SETTINGS" + [char]10 + $source } else { $source }
+    $firstSource.Replace($marker,"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
     $installed=& $make -Project $project -GameDirectory $game
     $deployed=$true
     if ($installed.PluginId -cne $id) { throw 'Unexpected deployment path.' }
@@ -86,14 +107,32 @@ try {
     $before=(Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash
     $after=(Get-FileHash -LiteralPath "$next/ReloadCheck.dll").Hash
     if ($before -eq $after -or (Get-FileHash -LiteralPath "$next/plugin.json").Hash -ne (Get-FileHash -LiteralPath "$target/plugin.json").Hash) { throw 'Expected different code under the same manifest.' }
+    if ($TestSettingRestore) {
+        $restoreProject="$Out/SettingsRestore"
+        $null=& $make -Project $restoreProject -Id $restoreId
+        $restoreManifest=Read-Status "$restoreProject/plugin.json"
+        $restoreManifest.requiredCapabilities=@('riz.settings.read','riz.settings.override','riz.lifecycle.observe')
+        $restoreManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$restoreProject/plugin.json"
+        (Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Restore.cs" -Raw).Replace('__TEST_SESSION__',$tag) |
+            Set-Content -LiteralPath "$restoreProject/Plugin.cs"
+        $restorePackage=& $make -Project $restoreProject -GameDirectory $game
+        $restoreDeployed=$true
+        if ($restorePackage.PluginId -cne $restoreId) {throw 'Unexpected restore project.'}
+    }
     if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) {throw 'Another session started.'}
     $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $activation -Encoding utf8
     $env:SteamAppId='2272590'
     $env:SteamGameId='2272590'
-    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList @('-logFile',('"' + "$Out/player.log" + '"'))
+    $launch=@('-logFile',('"' + "$Out/player.log" + '"'))
+    if ($AtLevelList) { $launch+="--riztoolbox-settings-fixture=$tag" }
+    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     Wait-Observation 120 {
         $s=Read-Status "$data/status.json"
+        if ($s -and !$s.stopped -and $s.processResources.processId -eq $child.Id) {
+            $fixture=$s.plugins | Where-Object Id -ceq $id
+            if ($fixture.LastError) { throw "First activation failed: $($fixture.LastError)" }
+        }
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
             (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag first" -Quiet)
@@ -101,6 +140,18 @@ try {
     $s=Read-Status "$data/status.json"
     $session=$s.diagnostics.SessionId
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
+    if ($TestSettingRestore) {
+        if ($s.scene -cne 'LevelList' -or !(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag first opened-once LevelList generation=$($s.sceneGeneration) writable=4 " -Quiet)) {
+            throw 'The real settings page must be ready before the override probe.'
+        }
+        Send-Checked enable -PluginId $restoreId
+        $restoreMarker="restored-$tag generation=$($s.sceneGeneration) checked=4 writes=2 holders=0"
+        Wait-Observation 10 {Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $restoreMarker -Quiet} 'four-setting readback'
+        Send-Checked disable -PluginId $restoreId
+        $restoreLogs=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $restoreMarker)
+        if ($restoreLogs.Count -ne 1) { throw 'Expected a single restore observation.' }
+        $restoreLogs[0].Line | Set-Content -LiteralPath "$Out/restoration.log"
+    }
     Send-Checked reload rejected
     Send-Checked disable
     if ($WithSettings) { Wait-SettingsWithdrawal 'first' }
@@ -111,7 +162,7 @@ try {
     Wait-Observation 20 { Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag second" -Quiet } 'new code without restarting'
     Send-Checked disable
     if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
-    $lines=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line)
+    $lines=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "[fixture.live-reload] $tag " | ForEach-Object Line)
     $lines|Set-Content -LiteralPath "$Out/observations.log"
     if ($lines.Count -ne 2 -or !$lines[0].Contains("$tag first") -or !$lines[1].Contains("$tag second")) { throw 'Duplicate or missing activation message.' }
     $result=[ordered]@{session=$session;pid=$child.Id;before=$before;after=$after;activations=$lines.Count}
@@ -124,11 +175,29 @@ try {
         })
         if ($providers[0] -ceq $providers[1]) {throw 'Stale settings provider after withdrawal.'}
         $result.providers=$providers
+        if ($AtLevelList) {
+            $samples=@(foreach ($line in $lines) {
+                if ($line -cnotmatch ' LevelList generation=([0-9]+) writable=([0-4]) settings=4 ') { throw 'No level-list descriptor observation.' }
+                [ordered]@{generation=[long]$Matches[1];writable=[int]$Matches[2]}
+            })
+            if ($samples[0].generation -ne $samples[1].generation) { throw 'Changed level-list scene during reload.' }
+            if ($OpenSettings -and (($samples.writable -join ',') -cne '4,4' -or
+                $lines[0] -cnotmatch ' first opened-once LevelList ')) {throw 'The stock opening was not observed across reload.'}
+            $result.levelList=$samples
+            $result.openedOnce=[bool]$OpenSettings
+            $result.overrideRestored=[bool]$TestSettingRestore
+        }
     }
     $result | ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/reload.json"
 } finally {
     if ($child) { Close-IsolatedGame $child $game $Out }
     if (!$child -or $child.HasExited) {
+        if ($restoreDeployed) {
+            $actual=Get-Item -LiteralPath $restoreTarget
+            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.settings-restore") -or
+                ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected restore fixture path.'}
+            [IO.Directory]::Move($actual.FullName,"$Out/installed-restore")
+        }
         if ($deployed) {
             $actual=Get-Item -LiteralPath $target
             if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.live-reload") -or

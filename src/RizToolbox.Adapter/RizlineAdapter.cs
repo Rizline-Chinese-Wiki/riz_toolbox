@@ -174,10 +174,13 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             capabilities.DeclareMetadata(operation.Item1, new(0, 1), CapabilityStability.Experimental, new[] {
                 new CapabilityOperationInfo(operation.Item2, OperationThread.MainThread, ObservationMode.Sampled,
                     CleanupResponsibility.EnableScope, false, new[] { "*" }, operation.Item3) });
-        capabilities.DeclareMetadata(UiInputCapabilityIds.Navigation, new(0, 3), CapabilityStability.Experimental, new[] {
+        capabilities.DeclareMetadata(UiInputCapabilityIds.Navigation, new(0, 4), CapabilityStability.Experimental, new[] {
             new CapabilityOperationInfo("activate-selected", OperationThread.MainThread, ObservationMode.Sampled,
                 CleanupResponsibility.EnableScope, false, new[] { "MainMenu", "FakeMainMenu" },
                 "Guarded native MainMenuControl.EnterCurrentButton. Observe the destination independently."),
+            new CapabilityOperationInfo("open-settings", OperationThread.MainThread, ObservationMode.NotApplicable,
+                CleanupResponsibility.None, false, new[] { "LevelList" },
+                "game.level-list.open-settings presses the original Settings button. Wait for actual slider descriptors."),
             new CapabilityOperationInfo("submit-selected-play", OperationThread.MainThread, ObservationMode.NotApplicable,
                 CleanupResponsibility.None, true, new[] { "LevelList" },
                 "Guarded native Button.OnSubmit on the selected official Play button. Observe the new run independently."),

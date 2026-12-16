@@ -3,5 +3,6 @@
   <ItemGroup><ProjectReference Include="../../src/RizToolbox.Adapter/RizToolbox.Adapter.csproj" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../scripts/diagnostics/settings-probe/Plugin.cs" Link="SettingsProbe.cs" />
+    <Compile Include="../../scripts/diagnostics/settings-probe/Restore.cs" Link="SettingsRestoreProbe.cs" />
   </ItemGroup>
 </Project>

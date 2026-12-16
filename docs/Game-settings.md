@@ -10,6 +10,23 @@ Steam 27110683 预览包面向 `SettingsControl` 的四个音量属性。当前�
 
 只需要游戏数据快照里的数值时，直接使用已有的数据服务。仅读取数据的定时采样不会搜索设置页，单独打开或关闭设置页也不会让曲库重新读取。最后一个设置观察者停用后，只有显式读取描述、写入能力或现有覆盖仍需要查找滑块。
 
+## 用原版按钮打开设置
+
+Steam 27110683 的官方选曲页支持 `game.level-list.open-settings`。需要 `riz.navigation.menu`。如果还要等待滑块，另行声明 `riz.settings.changes`。不要把尚未就绪的 `riz.settings.override` 设为打开面板的模组的启动依赖，否则该模组会等待面板先打开。
+
+```csharp
+// 在已加载的 LevelList 中，响应用户操作时执行一次。
+var nav = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation);
+const string target = "game.level-list.open-settings";
+if (nav.Service is { } menu && menu.GetTargets().Any(t => t.Id == target && t.Available))
+{
+    var result = menu.Navigate(target);
+    if (!result.Success) context.Log.Log(LogLevel.Warning, result.Error?.Message ?? "Settings unavailable.");
+}
+```
+
+命令成功只表示原版按钮处理完了这次点击。收到设置变化通知后再检查目标的 `OverrideAvailable`、`Minimum` 和 `Maximum`。已打开、列表拖动中、场景转场中、输入被占用或按钮绑定不符时停止操作。使用者可以在游戏内正常返回。
+
 ## 插件读取设置
 
 插件使用 [SDK 契约](../src/RizToolbox.Sdk/GameSettingsContracts.cs)，在 `IRizPlugin.Enable(IPluginContext context)` 内取得服务：
@@ -38,7 +55,7 @@ foreach (var value in values.Value!)
 | `rizline.audio.uise-volume` | `SettingsControl.UISEVolume` | `LevelListSettingsControl.uiSEVolumeSlider` |
 | `rizline.audio.music-volume` | `SettingsControl.MusicVolume` | `LevelListSettingsControl.musicVolumeSlider` |
 
-值保留对应 getter/setter 的原始单位。国服 Steam build `25977441` 的这四种音量均为连续 `Single` 标量：`1` 表示 UI 的 `100%`；四个 slider 的回调分别除以 `100` 后调用对应 setter，显示时分别乘以 `100`。描述符将各自 slider 范围换算到 setter 单位，例如 slider 的 `0..100` 对应 `Minimum=0`、`Maximum=1`、`WholeNumbers=false`。此换算逐字段验证，不作为其他设置的通用规则。
+这四种音量使用原版 getter 和 setter 的连续 `Single` 标量。适配器将滑块的百分比范围除以 100 后填入描述符。例如，滑块范围为 0 到 100 时，`Minimum=0`、`Maximum=1`、`WholeNumbers=false`。其他游戏属性需分别核对单位。
 
 整数 slider 的显示步距 `1%` 对应标量 `0.01`，但原生 setter 本身不取整；请求 `0.995` 合法，`99` 超出标量范围。插件可根据 `Unit` 显示百分比，传给 `Override`、`SetValue` 的仍是标量值。基线和恢复直接保留原始浮点值，不经 UI 的百分比取整。每次读取快照、描述符或请求写入均刷新可写范围；界面消失后不会继续报告旧的写入可用性。四个属性的一次 `GetSettings()` 共用一次范围探测。
 
@@ -145,15 +162,12 @@ var settingsOverride = new SettingsOverrideModule(settingsRead);
 
 ## 证据与复查
 
-候选名字来自本机已有逆向输出 `绿豆诡计v2/output/il2cpp_output/dump.cs`：`SettingsControl` 约 92505 行、四个 getter/setter 约 92528–92537 行，`LevelListSettingsControl` 约 95152 行，四个 slider 字段约 95174–95180 行。dump 中的名字只用于候选定位，不能代替实际静态性、签名、存活和 UI 范围检查。
+Steam 27110683 的 `LevelList` 场景文件为 `level4`，SHA-256 前 12 位是 `24c3708c2c72`。选曲卡片内的 `Content/Configs/Settings` 按钮（4255）依次调用 `SceneControl/OpenSettings` 上的 `TweenInfo.Play`（3214）和按钮下 `SEPlayer` 的 `AddressableAudioPlayer.Play`（3443）。运行时通过当前卡片、对象归属、可交互状态及原版监听顺序核对，派发前再读一次。上述序号仅用于复查资源。
 
-离线检查位于 [Settings.Tests](../tests/RizToolbox.Settings.Tests/Program.cs)，运行：
+在隔离副本和同批作者包中运行以下检查。它要求 Developer 模式，且只操作脚本启动的副本。完整检查会临时降低一个原本启用的非主音量通道，在同帧释放并读取四个属性。省略 `-TestSettingRestore` 改用 `-OpenSettings` 时只打开面板并观察。用 `-AtLevelList` 时只到选曲页，不请求打开面板。
 
 ```powershell
-dotnet run --project tests/RizToolbox.Settings.Tests/RizToolbox.Settings.Tests.csproj -c Release
-dotnet run --project tests/RizToolbox.Sdk.Tests/RizToolbox.Sdk.Tests.csproj -c Release
+./scripts/diagnostics/Test-ManagedReload.ps1 -IsolatedGameDirectory $game -KitDirectory $kit -Out $freshDirectory -TestSettingRestore
 ```
 
-2026-10-19 本轮结果：Settings **25/25**，SDK **13/13**，编译零警告/错误。覆盖签名策略、UI 缺失仍可读、非归一化范围、模块能力拆分、优先级和同优先级、用户新基线、临释放外部写、非法输入、坏范围和不支持邻居、未知读回、可确认归属回滚、启停作用域、模块释放顺序、未初始化、UI 消失、数据复制、主线程，以及成功/歧义/上限/异常/缺失的根与枚举器清理。原生调用尚未以本轮新包实机执行。
-
-待主任务完成组合与安装后，还需记录真实菜单读取、真实 slider 范围、两独立插件层、用户改音量后的基线恢复、关闭设置页和模块撤销。只有这些实际证据完成后，才可判断可逆游戏设置的实机验收；本文不把未执行项记作通过。
+结果在 `reload.json`、`observations.log`、`restoration.log` 和 `closure.json`。日志只记录范围可用项数、修订、归属和核对结果。若无法取得有效范围或所有非主音量都太低，检测不会调高任何音量。实测结论见[当前开发清单](ROADMAP-0.4.md)。离线回归位于 [Settings.Tests](../tests/RizToolbox.Settings.Tests) 和 [UiInput.Tests](../tests/RizToolbox.UiInput.Tests)。

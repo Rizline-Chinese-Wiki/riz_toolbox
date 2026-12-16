@@ -7,7 +7,13 @@ namespace ReloadCheck;
 public sealed class Plugin : IRizPlugin
 {
     public PluginManifest Manifest => new("fixture.live-reload", new(0, 1, 0), new(1, 8, 0),
-        MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[] { GameSettingsCapabilityIds.Changes });
+        MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[]
+        {
+            GameSettingsCapabilityIds.Changes,
+#if AT_LEVEL_LIST
+            GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation,
+#endif
+        });
 
     public void Enable(IPluginContext context)
     {
@@ -31,18 +37,76 @@ public sealed class Plugin : IRizPlugin
         });
         if (!changes.Success || initialCount != 1) throw new InvalidOperationException("Missing initial notification.");
 
+#if AT_LEVEL_LIST
+        if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-settings-fixture=__TEST_SESSION__"))
+            throw new InvalidOperationException("Requires the matching isolated session.");
+        var lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
+        var navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
+        bool continued = false, opened = false;
+        long? observedScene = null;
+        double ready = 0;
+#if OPEN_SETTINGS
+        double? requestedAt = null;
+        long beforeRevision = 0;
+#endif
+#endif
         double next = 0;
         IDisposable? poll = null;
         poll = context.Events.Subscribe<FrameUpdate>(frame =>
         {
             if (frame.ElapsedSeconds < next) return;
             next = frame.ElapsedSeconds + .25;
+            var location = "";
+#if AT_LEVEL_LIST
+            if (lifecycle.GetSnapshot().Value is not { ScenesAvailable: true, RunId: null } state) return;
+            if (state.Scene == "GameStart" && !continued)
+            {
+                continued = navigation.Navigate("game.title.continue").Success;
+                return;
+            }
+            if (state.Scene is "MainMenu" or "FakeMainMenu" && !opened)
+            {
+                opened = navigation.Navigate("game.main-menu.open-official-level-list").Success;
+                return;
+            }
+            if (state.Scene != "LevelList") return;
+            if (observedScene != state.SceneGeneration)
+            {
+                observedScene = state.SceneGeneration;
+                ready = frame.ElapsedSeconds + 4;
+                return;
+            }
+            if (frame.ElapsedSeconds < ready) return;
+#endif
             var current = settings.GetSnapshot().Value;
             if (current is null || current.ObservedAtUtc <= initial.ObservedAtUtc) return;
             Check(current);
             if (current.SessionId != initial.SessionId || current.Revision != revision)
                 throw new InvalidOperationException("Notification and current settings disagree.");
-            context.Log.Log(LogLevel.Info, $"__ACTIVATION__ settings={current.Values.Count} provider={current.SessionId} revision={revision}");
+#if AT_LEVEL_LIST
+            int writable = current.Values.Count(x => x.Descriptor.OverrideAvailable);
+#if OPEN_SETTINGS
+            if (requestedAt is null)
+            {
+                if (writable != 0) throw new InvalidOperationException("The original panel must start closed.");
+                beforeRevision = current.Revision;
+                requestedAt = frame.ElapsedSeconds;
+                var openedPanel = navigation.Navigate("game.level-list.open-settings");
+                if (!openedPanel.Success) throw new InvalidOperationException("Settings navigation: " + openedPanel.Error?.Message);
+                return;
+            }
+            if (writable != 4 || current.Revision <= beforeRevision)
+            {
+                if (frame.ElapsedSeconds - requestedAt > 12)
+                    throw new InvalidOperationException("Stock button returned without four sliders: " +
+                        current.Values.FirstOrDefault(x => !x.Descriptor.OverrideAvailable)?.Descriptor.OverrideUnavailableReason);
+                return;
+            }
+            location = " opened-once";
+#endif
+            location += $" LevelList generation={observedScene} writable={writable}";
+#endif
+            context.Log.Log(LogLevel.Info, $"__ACTIVATION__{location} settings={current.Values.Count} provider={current.SessionId} revision={revision}");
             poll?.Dispose();
         });
     }
