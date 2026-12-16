@@ -14,7 +14,7 @@ var checks = new (string Name, Action Run)[]
     ("getter/setter policy rejects wrong staticness, scalar types, returns and ref-like shape", Signatures),
     ("read operation remains ready when the actual settings UI is unavailable", ReadWithoutUi),
     ("raw game slider ranges are used without assuming normalized volume", ActualRanges),
-    ("periodic refresh checks slider ranges once when idle and before reapplying a held setting", PeriodicRangeReads),
+    ("periodic refresh skips idle slider discovery and still checks ranges before held values", PeriodicRangeReads),
     ("read and override modules declare and publish separate operation capabilities", SeparateModules),
     ("same property double-package priority override restores next layer and original", PriorityLayers),
     ("same-priority setting layers use stable last-registration order", EqualPriority),
@@ -125,13 +125,20 @@ static void PeriodicRangeReads()
     var owner = f.Start("mod");
     var before = f.Backend.RangeProbes;
     Check(f.Service.Refresh().Success, "Idle settings refresh failed.");
-    Equal(1, f.Backend.RangeProbes - before);
+    Equal(0, f.Backend.RangeProbes - before);
+    f.Backend.Values["music"] = .57f;
+    Check(f.Service.Refresh().Success, "Idle scalar refresh failed.");
+    var idle = owner.Write.Describe("music").Value!;
+    Equal(.57f, idle.Baseline); Equal(.57f, idle.Effective);
+    Equal(0, f.Backend.RangeProbes - before);
 
     using var lease = Lease(owner, "music", .8f);
     f.Backend.Values["music"] = .4f;
     f.Backend.Ranges["music"] = new(0, .5f);
     var writes = f.Backend.Writes;
+    before = f.Backend.RangeProbes;
     Check(f.Service.Refresh().Success, "Refresh failed to reconcile the narrowed slider range.");
+    Equal(1, f.Backend.RangeProbes - before);
     Equal(.4f, f.Backend.Values["music"]);
     Equal(writes, f.Backend.Writes);
     Check(!lease.IsActive, "The invalid override remained active after its slider range narrowed.");

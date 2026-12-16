@@ -110,6 +110,8 @@ internal sealed class SettingsNativeFixture : IDisposable
     internal bool UiActive = true;
     internal int ActiveRoots => _handles.Count;
     internal int SliderSearches { get; private set; }
+    internal int PageClassLookups { get; private set; }
+    internal bool PageClassMissing { get; init; }
     internal int SettingReads { get; private set; }
     internal Dictionary<string, float> Values { get; } = new(StringComparer.Ordinal)
     { ["MasterVolume"] = .8765432f, ["HitFXVolume"] = .7654321f, ["UISEVolume"] = .6543219f, ["MusicVolume"] = .9876543f };
@@ -192,7 +194,14 @@ internal sealed class SettingsNativeFixture : IDisposable
     private IntPtr Identity(IntPtr value) => value;
     private IntPtr ImageName(IntPtr image) => Ansi(_images[image]);
     private IntPtr FindClass(IntPtr image, string ns, string name)
-        => _types.SingleOrDefault(pair => pair.Value.Name == (ns.Length == 0 ? name : ns + "." + name)).Key;
+    {
+        if (name == "LevelListSettingsControl")
+        {
+            PageClassLookups++;
+            if (PageClassMissing) return IntPtr.Zero;
+        }
+        return _types.SingleOrDefault(pair => pair.Value.Name == (ns.Length == 0 ? name : ns + "." + name)).Key;
+    }
     private IntPtr ClassName(IntPtr type) => Ansi(_types[type].Name.Split('.').Last());
     private IntPtr ClassNamespace(IntPtr type) => Ansi(_types[type].Name.Contains('.') ? _types[type].Name[.._types[type].Name.LastIndexOf('.')] : "");
     private IntPtr ObjectClass(IntPtr value) => _objectTypes[value];

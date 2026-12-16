@@ -9,21 +9,55 @@ internal sealed partial class GameSettingsService
     private readonly List<SettingsSubscription> _settingsSubscriptions = new();
     private GameSettingsSnapshot? _settingsObservation;
     private bool _settingsObservationUsable, _refreshingSettings;
-    private int _settingsDeliveryDepth;
+    private int _settingsDeliveryDepth, _changeReaders;
+
+    // The catalog contains scalar settings only. Slider visibility must not cause a catalog reload.
+    private readonly record struct Scalar(string Id, string Source, string Unit, int Bits);
+    private Scalar[]? _dataValues;
+    private long _dataRevision;
+    private bool _dataCurrent;
     internal (string? Session, long Revision) DataStamp
-        => _settingsObservationUsable && _settingsObservation is { } current
-            ? (_settingsSession, current.Revision) : default;
+        => _dataCurrent ? (_settingsSession, _dataRevision) : default;
 
     internal IGameSettingsChangeService ChangesForPlugin(IPluginContext context)
-        => context.Own(new ChangesView(this, context));
+    {
+        var view = new ChangesView(this, context);
+        ++_changeReaders;
+        try
+        {
+            // A reader arriving between ticks needs live limits for its first immutable snapshot.
+            // Do not reapply overrides or replace the revision during a callback.
+            if (_changeReaders == 1 && _dataCurrent && !_refreshingSettings && _settingsDeliveryDepth == 0)
+            {
+                _refreshingSettings = true;
+                _settingsObservationUsable = _dataCurrent = false;
+                // A failed initial sample stays NotReady until the next complete module tick.
+                try { _ = ObserveSettingsChanges(); }
+                finally { _refreshingSettings = false; }
+            }
+            return context.Own(view);
+        }
+        catch { view.Dispose(); throw; }
+    }
 
     private Result ObserveSettingsChanges()
     {
-        // Finish every getter before replacing the revision. A later getter failure must not publish earlier partial reads.
-        var captured = GetAll();
+        // The same complete getter pass backs both projections. Only change readers need a UI scan.
+        bool describe = _changeReaders != 0;
+        var captured = CaptureAll(includeWriteDescriptor: describe, static read => read);
         if (!captured.Success) return Result.Fail(captured.Error!);
+        var reads = captured.Value!;
+        var scalars = reads.Select(row => new Scalar(row.Binding.Id, row.Binding.Source,
+            row.Binding.Unit, BitConverter.SingleToInt32Bits(row.Value))).ToArray();
+        if (_dataValues is null || !scalars.AsSpan().SequenceEqual(_dataValues))
+        {
+            _dataRevision = checked(_dataRevision + 1);
+            _dataValues = scalars;
+        }
+        _dataCurrent = true;
+        if (!describe) return Result.Ok();
         var now = DateTimeOffset.UtcNow;
-        var values = captured.Value!.Select(value => value with { ObservedAtUtc = now }).ToArray();
+        var values = reads.Select(row => new GameFloatSettingValue(row.Descriptor!, row.Value, now)).ToArray();
         var previous = _settingsObservation;
         var old = previous?.Values.ToDictionary(value => value.Descriptor.Id, StringComparer.Ordinal)
             ?? new Dictionary<string, GameFloatSettingValue>(StringComparer.Ordinal);
@@ -48,7 +82,7 @@ internal sealed partial class GameSettingsService
 
     private void CloseSettingsChanges()
     {
-        _settingsObservationUsable = false;
+        _settingsObservationUsable = _dataCurrent = false;
         foreach (var subscription in _settingsSubscriptions.ToArray())
         {
             try { subscription.Dispose(); }
@@ -138,6 +172,7 @@ internal sealed partial class GameSettingsService
         public void Dispose()
         {
             Owner._main.VerifyAccess(); if (_disposed) return; _disposed = true;
+            --Owner._changeReaders;
             foreach (var subscription in Owner._settingsSubscriptions.Where(item => ReferenceEquals(item.View, this)).ToArray()) subscription.Dispose();
         }
     }
