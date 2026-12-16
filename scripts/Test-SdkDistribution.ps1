@@ -106,8 +106,8 @@ foreach ($entry in @(@{Name='AuthorOne';Id='author.one'},@{Name='AuthorTwo';Id='
 }
 & dotnet run --project (Join-Path $repoRoot 'tests/RizToolbox.Distribution.Tests/RizToolbox.Distribution.Tests.csproj') -c Release -- $package $projects $mods
 if ($LASTEXITCODE -ne 0) { throw "SDK distribution conformance failed. Evidence: $proofRoot" }
-$inventory=Get-Content -LiteralPath (Join-Path $feed 'sdk-contracts.json') -Raw | ConvertFrom-Json
-if ($inventory.checksPassed -lt 15) { throw 'Missing independent provider recovery coverage.' }
+$inventory=Get-Content -LiteralPath (Join-Path $projects 'checks.json') -Raw | ConvertFrom-Json
+if ($inventory.checksPassed -lt 16) { throw 'Missing independent provider recovery coverage.' }
 @{schemaVersion=1;createdAtUtc=[DateTimeOffset]::UtcNow.ToString('o');packageSha256=(Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant();generatedProjects=$projects;mods=$mods;checksPassed=$inventory.checksPassed;runtimeGameVerification=$false} |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $proofRoot 'result.json') -Encoding utf8
 Write-Output "SDK distribution evidence: $proofRoot"

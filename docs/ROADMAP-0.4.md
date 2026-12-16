@@ -9,9 +9,17 @@
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 真实设置页的联动恢复 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复 | 长时间运行的整体内存趋势仍需观察，不能用插件计数代替进程内存 |
 | 5 本地内容 | 原版 JsonUtility 独立解析，目录注册、选曲和启停已实测。SDK 可提前查询开局支持。新版五个保护入口在隔离游戏中启用 | 普通包仅能浏览。验证 27110683 的引擎启动条件、本地开局、独立结算和官方成绩隔离 |
-| 6 作者交付 | 从作者压缩包独立创建两种项目，编译六个 SDK 示例。[主分支构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49470526647) 已生成七项产物 | 新批次的独立构建与正式发布条件 |
+| 6 作者交付 | 作者包内置 61 项能力索引，可离线核对依赖。两种模板、六个示例及 60 条服务查询表达式均已独立编译。上批[主分支构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49705026795) 已通过 | 正式发布前需完成上述实机验收 |
 
 ## 怎样判断某项能力能否使用
+
+没有游戏时，在解压后的作者包中打开 `sdk/API.md`，或运行下面的命令。可用 `-Json` 导出，结果只反映 SDK 的声明，不能写入游戏历史。`Declared` 代表已声明服务，`Reserved` 代表预留 ID，`Missing` 代表 SDK 不认识该 ID。
+
+```powershell
+$ref = ./Get-RizCapabilities.ps1 -SdkDirectory ./sdk -PluginManifest ./samples/LiveInfo/plugin.json
+$ref.plugin.required | Format-Table id, state, usage
+$ref.capabilities | Where-Object area -eq '设置' | Format-List id, example, limit, members
+```
 
 开发者模式下，在需要核对的游戏场景运行以下命令。保存历史时会按 GameAssembly 指纹区分游戏版本，并自动选择最近的另一版对比。同版本切换模组组合、场景或进度也会改变运行状态，请尽量在相同条件下比较。
 
@@ -49,6 +57,14 @@ $r.changes | Format-Table
 - 在仓库执行 `./scripts/diagnostics/Test-ManagedReload.ps1 -IsolatedGameDirectory $game -KitDirectory $kit -Out $freshDirectory -WithSettings`。需要 Developer 模式和同批解压的作者包。命令只申请 `riz.settings.changes`，不设置音量，也不记录音量数值。
 - 在同一次游戏运行中，两版独立模组各收到一次初始通知，并在下一次完整采样中读到四个属性。已启用时重载被拒绝。停用后服务休眠，替换 DLL 再启用后服务标识改变。第二次停用后服务再次休眠。进程正常退出，启用记录哈希恢复。
 - 设置 66、模块 62、游戏 97、Basic 和示例 21 项通过。受控原生接口测试中，20 个只读周期各读取四次，页面查找和写入均为零。打开或关闭设置页能更新观察者收到的描述，不触发曲库重读。真实滑块的覆盖和恢复仍待实测。
+
+### 作者包和 SDK 索引
+
+2026-12-16 使用引用包生成能力目录，SDK 分发检查 16 项通过。索引包含 61 项声明和 77 个公开接口，覆盖独立常量 `BackgroundPlayCapability.Id`。与同版 Basic 游玩时保存的快照逐项比较，公开 ID 全部存在，快照另含内部本地局保护。未将预留的 `riz.practice` 计为可调用服务。作者包和独立 SDK 的引用包、索引和 API 文档分别逐字节相同。
+
+- 逐项核对 Runtime 的 39 个文件和 Basic 的 45 个文件。两个 ZIP 相对上一批均只变更了能力查询脚本。在隔离目录完成安装 Runtime、升级 Basic、保留用户文件卸载和重新安装 Basic。
+- 在新目录独立编译插件和曲包模板、六个示例、文档开头示例及 60 条服务查询表达式。检查了六份清单的声明顺序、SDK 范围、未知和预留项、包内容变化及运行状态隔离。仅编译示例不证明全部操作能在游戏中使用。
+- 同版适配器和 SDK 实测四个作者示例。原版重试后《Pastel Lines》EASY 无输入失败，结算分数 0，100 个 Miss 与 100 对回调、100 个关联判定一致，无有效时间偏差，未认定正常通关。
 
 ### 新版游玩与换曲记录
 

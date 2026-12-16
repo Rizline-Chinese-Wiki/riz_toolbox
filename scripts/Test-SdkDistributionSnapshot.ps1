@@ -19,7 +19,8 @@ $manifest=[ordered]@{schemaVersion=1;kind='sdk-distribution-snapshot-checks';pas
     foundationProof=[ordered]@{path=$proofPath;sha256=Hash $proofPath};additionalSources=@();result=$null;failure=$null;gameExecuted=$false;installed=$false}
 $locks=[Collections.Generic.List[IDisposable]]::new()
 try{
-    $relative=@('scripts/Pack-Sdk.ps1','scripts/Test-SdkDistribution.ps1','packaging/sdk/README.md')
+    $relative=@('scripts/Pack-Sdk.ps1','scripts/Export-SdkContracts.ps1','scripts/SdkCapabilityGuide.csv',
+        'scripts/Test-SdkDistribution.ps1','packaging/sdk/README.md')
     foreach($name in $relative){$path=Join-Path $repo $name;$locks.Add([IO.File]::Open($path,'Open','Read','Read'))
         $row=[ordered]@{path=$path;sha256=Hash $path};$manifest.additionalSources+=,$row
         $destination=Join-Path $source $name;$null=New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force
@@ -34,7 +35,7 @@ try{
     if($manifest.runnerExitCode -ne 0 -or $results.Count -ne 1){throw 'Actual SDK package/template distribution failed or returned ambiguous evidence.'}
     $manifest.result=[ordered]@{path=$results[0];sha256=Hash $results[0]}
     $result=Get-Content -LiteralPath $results[0] -Raw|ConvertFrom-Json
-    if($result.checksPassed -lt 15 -or $result.runtimeGameVerification -ne $false){throw 'The actual SDK distribution evidence has the wrong scope.'}
+    if($result.checksPassed -lt 16 -or $result.runtimeGameVerification -ne $false){throw 'The actual SDK distribution evidence has the wrong scope.'}
     foreach($row in @($proof.compiledSources)+@($manifest.additionalSources)){if((Hash $row.path) -ne $row.sha256){throw 'A declared SDK distribution input changed.'}}
     $manifest.checks=$result.checksPassed;$manifest.passed=$true
 }catch{$manifest.failure=$_.Exception.Message;throw}

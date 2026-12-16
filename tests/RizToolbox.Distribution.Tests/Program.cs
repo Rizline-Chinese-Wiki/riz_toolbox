@@ -14,6 +14,7 @@ if (args.Length != 3) { Console.Error.WriteLine("Usage: Distribution.Tests <sdk.
 string package=Path.GetFullPath(args[0]), projects=Path.GetFullPath(args[1]), mods=Path.GetFullPath(args[2]);
 var tests = new (string Name, Action Run)[] {
     ("SDK package contains one reference DLL and no runtime assets", PackageLayout),
+    ("shipped SDK guide matches public runtime IDs and interfaces, including background play", ContractIndex),
     ("NuGet identity contract version and license match the host SDK", PackageMetadata),
     ("reference DLL is metadata-only and keeps SDK 1.x assembly identity", ReferenceIdentity),
     ("both generated plugins restore only compile assets from the SDK", RestoreAssets),
@@ -33,16 +34,7 @@ int failures=0;
 foreach(var test in tests)try{test.Run();Console.WriteLine("PASS "+test.Name);}catch(Exception e){failures++;Console.Error.WriteLine("FAIL "+test.Name+": "+e);}
 Console.WriteLine($"SDK distribution checks: {tests.Length-failures}/{tests.Length} passed.");
 if(failures==0)
-{
-    var sdk=typeof(IRizPlugin).Assembly;
-    var inventory=new {schemaVersion=1,checksPassed=tests.Length,sdkVersion=SdkInfo.Version.ToString(),assemblyIdentity=sdk.GetName().FullName,
-        runtimeAvailabilityMustBeQueried=true,implementationAcceptanceEvidence="Check docs/ROADMAP-0.4.md and the live host for provider availability.",
-        capabilities=sdk.GetExportedTypes().Where(t=>t.IsAbstract&&t.IsSealed&&(t.Name.EndsWith("CapabilityIds")||t==typeof(CapabilityIds))).OrderBy(t=>t.FullName,StringComparer.Ordinal)
-            .SelectMany(t=>t.GetFields(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.Static).Where(f=>f.IsLiteral&&f.FieldType==typeof(string))
-                .OrderBy(f=>f.Name,StringComparer.Ordinal).Select(f=>new{declaration=t.FullName+"."+f.Name,id=(string)f.GetRawConstantValue()!})).ToArray(),
-        publicInterfaces=sdk.GetExportedTypes().Where(t=>t.IsInterface).Select(t=>t.FullName).OrderBy(x=>x,StringComparer.Ordinal).ToArray()};
-    File.WriteAllText(Path.Combine(Path.GetDirectoryName(package)!,"sdk-contracts.json"),JsonSerializer.Serialize(inventory,new JsonSerializerOptions{WriteIndented=true}));
-}
+    File.WriteAllText(Path.Combine(projects,"checks.json"),JsonSerializer.Serialize(new { checksPassed=tests.Length }));
 return failures==0?0:1;
 void Check(bool value,string message){if(!value)throw new InvalidDataException(message);}
 ZipArchive Open()=>ZipFile.OpenRead(package);
@@ -61,6 +53,45 @@ void PackageMetadata()
     Check(readme.ReadToEnd().Contains($"Version=\"{SdkInfo.Version}\"", StringComparison.Ordinal),
         "The packed SDK instructions name a different contract version.");
 }
+void ContractIndex()
+{
+    var sdk = typeof(IRizPlugin).Assembly;
+    using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(package)!, "sdk-contracts.json")));
+    var root = doc.RootElement;
+    Check(root.GetProperty("schemaVersion").GetInt32() == 2 &&
+        root.GetProperty("sdkVersion").GetString() == SdkInfo.Version.ToString() &&
+        root.GetProperty("assemblyIdentity").GetString() == sdk.GetName().FullName &&
+        root.GetProperty("runtimeAvailabilityMustBeQueried").GetBoolean(), "Incorrect guide identity or runtime claim.");
+    using var input = File.OpenRead(package);
+    Check(root.GetProperty("packageSha256").GetString() == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)).ToLowerInvariant(),
+        "Guide was generated from another SDK package.");
+    var exported = sdk.GetExportedTypes();
+    var declared = exported.SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        .Where(f => f.IsLiteral && f.FieldType == typeof(string) && f.GetRawConstantValue() is string s && s.StartsWith("riz.", StringComparison.Ordinal))
+        .ToDictionary(f => (string)f.GetRawConstantValue()!, f => f.DeclaringType!.FullName + "." + f.Name, StringComparer.Ordinal);
+    var interfaces = exported.Where(t => t.IsInterface).ToDictionary(t => t.FullName!, StringComparer.Ordinal);
+    var listed = root.GetProperty("publicInterfaces").EnumerateArray().Select(t => t.GetString()!).ToArray();
+    Check(listed.Length == interfaces.Count && new HashSet<string>(listed).SetEquals(interfaces.Keys), "The guide omitted a public interface.");
+    var rows = root.GetProperty("capabilities").EnumerateArray().ToDictionary(row => row.GetProperty("id").GetString()!, StringComparer.Ordinal);
+    Check(rows.Count == declared.Count && rows[BackgroundPlayCapability.Id].GetProperty("service").GetString() == typeof(IBackgroundPlayService).FullName,
+        "Incomplete capability list or missing background-play service.");
+    foreach (var (id, symbol) in declared)
+    {
+        var row = rows[id];
+        Check(row.GetProperty("declaration").GetString() == symbol &&
+            new[] { "area", "usage", "limit" }.All(k => !string.IsNullOrWhiteSpace(row.GetProperty(k).GetString())), "Invalid guide row for " + id);
+        var service = row.GetProperty("service").GetString();
+        var members = row.GetProperty("members").EnumerateArray().Select(m => m.GetString()!).OrderBy(m => m, StringComparer.Ordinal);
+        if (id == CapabilityIds.Practice) { Check(service is null && !members.Any(), "Practice has no provider."); continue; }
+        var type = interfaces[service!];
+        var expected = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(m => !m.IsSpecialName || m.Name.StartsWith("get_", StringComparison.Ordinal))
+            .Select(m => m.IsSpecialName ? m.Name[4..] : m.Name + "(" + string.Join(", ", m.GetParameters().Select(p => p.Name)) + ")")
+            .OrderBy(m => m, StringComparer.Ordinal);
+        Check(expected.SequenceEqual(members), "Guide member list differs for " + id);
+    }
+}
+
 void ReferenceIdentity()
 {
     using var zip=Open();using var input=zip.GetEntry("ref/net6.0/RizToolbox.Sdk.dll")!.Open();using var memory=new MemoryStream();input.CopyTo(memory);memory.Position=0;

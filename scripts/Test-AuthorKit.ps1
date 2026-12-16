@@ -20,9 +20,40 @@ function Check-Archive($Mod, [string]$Name) {
     Write-Output "PASS $($Mod.PluginId) independent SDK archive"
 }
 $make=Join-Path $kit 'New-RizMod.ps1'
+$reader=Join-Path $kit 'Get-RizCapabilities.ps1'
+$guide=& $reader -SdkDirectory "$kit/sdk"
+$examples=@($guide.capabilities | Where-Object state -ceq 'Declared')
+$api=Get-Content -LiteralPath "$kit/sdk/API.md" -Raw -Encoding utf8
+if ($guide.sdk -cne '1.8.0' -or !$guide.runtimeAvailabilityMustBeQueried -or
+    $examples.id -cnotcontains 'riz.window.background-play' -or $examples.Count -ne ($guide.capabilities.Count-1) -or
+    @($examples | Where-Object { !$_.example -or !$api.Contains($_.example) }).Count) { throw 'Incomplete SDK reference.' }
+$probe="$out/reference-probe.json"
+@{id='demo.reference';minSdk='2.0.0';requiredCapabilities=@('riz.practice','riz.unknown','riz.window.background-play')} |
+    ConvertTo-Json | Set-Content -LiteralPath $probe
+$view=(& $reader -SdkDirectory "$kit/sdk" -PluginManifest $probe -Json | ConvertFrom-Json).plugin
+if ($view.sdkInRange -or ($view.required.state -join ',') -cne 'Reserved,Missing,Declared') {throw 'SDK reported a false runtime state.'}
+try { & $reader -SdkDirectory "$kit/sdk" -Overview; throw 'Mixed SDK and runtime states.' }
+catch [Management.Automation.ParameterBindingException] {}
+$bad="$out/wrong sdk"
+Copy-Item -LiteralPath "$kit/sdk" -Destination $bad -Recurse
+Add-Content -LiteralPath "$bad/RizToolbox.Sdk.1.8.0.nupkg" -Value 'changed'
+try { & $reader -SdkDirectory $bad; throw 'Accepted a different SDK.' }
+catch { if ($_.Exception.Message -notlike 'SDK manifest, package*') { throw } }
+Write-Output "PASS SDK reference ($($guide.capabilities.Count) capabilities, $($guide.publicInterfaces.Count) interfaces), manifest and package checks"
 $plugin=& $make -Project "$out/StarChart" -Id demo.star-chart -GameDirectory $game
 Check-Archive $plugin StarChart
 if (!(Test-Path -LiteralPath "$game/BepInEx/RizToolbox/mods/demo.star-chart/StarChart.dll")) { throw 'Mod deployment failed.' }
+# Compile every published lookup, including the introductory code block, in
+# the second build of the external template. No lookup is executed.
+$snippet=[regex]::Match($api,'(?s)~~~csharp\r?\n(.*?)\r?\n~~~')
+if (!$snippet.Success) {throw 'Missing SDK introductory example.'}
+@(
+    'using RizToolbox.Sdk;'
+    'static class GuideExamples { public static void Check(IPluginContext context) {'
+    $snippet.Groups[1].Value
+    foreach ($entry in $examples) { '_ = '+$entry.example+';' }
+    '} }'
+) | Set-Content -LiteralPath "$out/StarChart/GuideExamples.cs" -Encoding utf8
 try { & $make -Project "$out/StarChart" -GameDirectory $game; throw 'Overwrote an installed mod.' }
 catch { if ($_.Exception.Message -notlike 'Mod already exists*') { throw } }
 $song=& $make -Project "$out/SeaGlass" -Id demo.sea-glass -Template riz-song
@@ -34,7 +65,11 @@ $history="$out/isolated-capabilities.json"
 foreach ($name in 'LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme') {
     $path="$kit/samples/$name/plugin.json"
     $manifest=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-    $view=(& "$kit/Get-RizCapabilities.ps1" -StatusPath $history -PluginManifest $path).plugin
+    $offline=(& $reader -SdkDirectory "$kit/sdk" -PluginManifest $path).plugin
+    if (!$offline.sdkInRange -or $offline.id -cne $manifest.id -or
+        ($offline.required.id -join ',') -cne ($manifest.requiredCapabilities -join ',') -or
+        @($offline.required | Where-Object state -cne 'Declared').Count) {throw "Undeclared SDK requirement in $name."}
+    $view=(& $reader -StatusPath $history -PluginManifest $path).plugin
     if (!$view.sdkInRange -or $view.id -cne $manifest.id -or !$view.required.Count -or
         ($view.required.id -join ',') -cne ($manifest.requiredCapabilities -join ',') -or
         @($view.required | Where-Object state -cne 'Missing').Count) {throw "Incorrect offline capability report for $name."}
