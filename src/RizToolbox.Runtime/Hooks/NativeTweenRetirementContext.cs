@@ -161,12 +161,17 @@ internal sealed class NativeTweenRetirementContext
         }
         internal void VerifyCurrent() => VerifyLoan(_context._verifyProducer);
 
-        private void VerifyLoan(Action verifyPublication)
+        private void RequireLoanIdentity()
         {
             _context.VerifyThread();
             if (_ended || !ReferenceEquals(_issuer, _context._issuer) || !ReferenceEquals(_context._current, this)
                 || !_context._busy || _context._unknown)
                 throw new InvalidOperationException("The private Tween retirement cut is no longer synchronously borrowed.");
+        }
+
+        private void VerifyLoan(Action verifyPublication)
+        {
+            RequireLoanIdentity();
             _context._owner.VerifyTweenRetirementCut(_context);
             verifyPublication();
             var before = _receipt;
@@ -272,12 +277,23 @@ internal sealed class NativeTweenRetirementContext
                 throw new InvalidOperationException("The committed admission batch is not releasing roots.");
             RequireBatch(batch);
         }
-        private void RequireBatch(NativeTweenAdmission.RetirementBatch batch)
+        private void RequireBatchIdentity(NativeTweenAdmission.RetirementBatch batch)
         {
             if (!ReferenceEquals(_batch, batch) || !ReferenceEquals(batch.Owner, Owner) || batch.Production != Production
                 || batch.ConfigurationEpoch != _receipt.ConfigurationEpoch || batch.Unknown
                 || !batch.Claims.SequenceEqual(_claims))
                 throw new InvalidOperationException("The cut does not contain this exact complete private admission batch.");
+        }
+        internal void RequireCommitIdentity(NativeTweenAdmission.RetirementBatch batch)
+        {
+            RequireLoanIdentity();
+            RequireBatchIdentity(batch);
+            if (_batchCommitted || _committing)
+                throw new InvalidOperationException("This native admission batch already consumed its one cut commit.");
+        }
+        private void RequireBatch(NativeTweenAdmission.RetirementBatch batch)
+        {
+            RequireBatchIdentity(batch);
             if (_batchCommitted)
             {
                 // CommitNative records its frozen result after UnregisterBatch
@@ -288,11 +304,15 @@ internal sealed class NativeTweenRetirementContext
         }
         internal IReadOnlyList<NativeTweenAdmissionReceipt> UnregisterBatch(NativeTweenAdmission.RetirementBatch batch)
         {
-            VerifyAdmissionBatch(batch);
-            if (_batchCommitted || _committing) throw new InvalidOperationException("This native admission batch already consumed its one cut commit.");
+            RequireCommitIdentity(batch);
+            if (!batch.Committing)
+                throw new InvalidOperationException("Only this batch's active commit may unregister its leases.");
             _committing = true;
             try
             {
+                // A callback during the final live read cannot start a second
+                // commit. Never substitute receipts from before the callback.
+                VerifyAdmissionBatch(batch);
                 var receipts = _claims.Select(_ => new NativeTweenAdmissionReceipt { Version = 1, Size = 96 }).ToArray();
                 var before = _receipt;
                 var status = _context._native.UnregisterBatch(ref _receipt, _claims, receipts);

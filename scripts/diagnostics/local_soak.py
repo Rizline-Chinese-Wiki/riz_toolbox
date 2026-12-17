@@ -82,13 +82,14 @@ def summarize(samples, pid, session, run, *, packed=False, dense=False):
                 and all(finite_number(row.get(k)) for k in ("p95", "p99", "peak"))
                 and 0 <= row["p95"] <= row["p99"] <= row["peak"], "Malformed LOCAL counters.")
         if start is None:
-            start = captured
+            start = (captured, row)
         if previous is not None:
             require(captured > previous[0] and row["frames"] >= previous[1]["frames"]
-                    and row["stalls"] >= previous[1]["stalls"] and row["sceneId"] == previous[1]["sceneId"]
+                    and 0 <= row["stalls"] - previous[1]["stalls"] <= row["frames"] - previous[1]["frames"]
+                    and row["sceneId"] == previous[1]["sceneId"]
                     and row["collector"] == previous[1]["collector"], "LOCAL counters or source changed during play.")
         previous = (captured, row)
-        if (captured - start).total_seconds() < 8:
+        if (captured - start[0]).total_seconds() < 8:
             continue
         if first is None:
             first = (captured, row)
@@ -100,7 +101,12 @@ def summarize(samples, pid, session, run, *, packed=False, dense=False):
         last = (captured, row)
     require(first and last and (last[0] - first[0]).total_seconds() >= 45, "No full 2048-frame LOCAL window over 45 seconds.")
     stalls = last[1]["stalls"] - first[1]["stalls"]
-    return dict(seconds=(last[0] - first[0]).total_seconds(), windows=windows, frames=last[1]["frames"] - first[1]["frames"],
+    # The collector survives scene changes. Its first cumulative count and
+    # rolling peak can include earlier menu work. Only report counter deltas
+    # between Playing samples, with the actual (possibly irregular) interval.
+    opening = dict(seconds=(first[0] - start[0]).total_seconds(), frames=first[1]["frames"] - start[1]["frames"],
+                   stallsAtLeast50Ms=first[1]["stalls"] - start[1]["stalls"])
+    return dict(opening=opening, seconds=(last[0] - first[0]).total_seconds(), windows=windows, frames=last[1]["frames"] - first[1]["frames"],
                 peakWindowP95Ms=peak95, peakWindowP99Ms=peak99, peakWindowMaxMs=peak,
                 stallsAtLeast50Ms=stalls, withinBudget=peak95 <= 1 and peak99 <= 2 and stalls == 0 and peak < 50)
 

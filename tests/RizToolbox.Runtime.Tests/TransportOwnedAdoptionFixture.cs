@@ -196,6 +196,23 @@ public static class TransportOwnedAdoptionFixture
             "The observed native V5 calls did not contribute to their thread's elapsed time.");
         check(separateVerifies >= 4 && sharedVerifies == 2,
             $"The actual V5 image reads must share only their native file brackets: {separateVerifies} -> {sharedVerifies}.");
+        // Each of the two children validates its parent on entry and exit.
+        // Sharing the file audit must never collapse those four image reads.
+        verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        var images = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+        seal.VerifyPreflightImageRead(() => { seal.Verify(); seal.Verify(); seal.Verify(); seal.Verify(); });
+        check(NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart == 2
+            && NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - images == 4,
+            "A paired playback preflight must keep every image comparison and both full transport audits.");
+        verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        Reject(() => seal.VerifyPreflightImageRead(() => seal.VerifyPreflightImageRead(seal.Verify)),
+            "A nested preflight may not borrow an outer image read.");
+        check(NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart == 2 && !owner.Unknown,
+            "The entry and exit audits must bracket a rejected nested preflight.");
+        verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+        seal.Verify();
+        check(NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart >= 2,
+            "A later independent image read cannot inherit a completed preflight.");
         ulong covered = 0;
         for (var index = 0; index < 13; ++index)
         {
@@ -221,7 +238,7 @@ public static class TransportOwnedAdoptionFixture
         Reject(() => owner.ComposeVerifiedPlaybackWindows(module, hash, drain.Begin, altered),
             "A later changed window preimage must be rejected before composing an earlier window.");
         verifyStart = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
-        Reject(() => owner.VerifyPlaybackImageRead(module, hash,
+        Reject(() => seal.VerifyPreflightImageRead(
                 () => owner.ComposeVerifiedPlaybackWindows(module, hash, drain.Begin, altered)),
             "A shared full boundary must reject the same changed window preimage.");
         check(NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - verifyStart == 2 && !owner.Unknown,

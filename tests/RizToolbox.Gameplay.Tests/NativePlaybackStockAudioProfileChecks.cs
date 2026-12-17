@@ -45,8 +45,11 @@ internal static partial class NativePlaybackStockMetadataChecks
     {
         var game = stock.Module;
         var lower = NativePlaybackLowerPitchTarget.ResolveStock(stock);
-        var engine = lower.PrepareEnginePitch();
-        var time = lower.PrepareLowerTime();
+        var imagesBefore = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+        var (engine, preparedTime) = lower.PrepareGroupMembers();
+        var time = preparedTime ?? throw new InvalidOperationException("No stock SetTime target was proved.");
+        Check(NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - imagesBefore == 4,
+            "Each stock preflight must verify the complete lower image at both boundaries.");
         var scheduled = engine.ScheduledPitch ?? throw new InvalidOperationException("No stock PlayScheduled path was proved.");
         var modern = build == 27110683;
         Check(ReferenceEquals(stock, lower.StockIssuer) && ReferenceEquals(lower, engine.Parent)

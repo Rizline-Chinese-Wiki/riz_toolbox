@@ -50,6 +50,7 @@ internal sealed partial class NativeTweenAdmission
         internal NativeTweenAdmissionRetirementPhase Phase { get; private set; }
         internal string? Failure { get; private set; }
         internal bool Unknown => Phase == NativeTweenAdmissionRetirementPhase.Unknown || Authority.Unknown;
+        internal bool Committing => _committing && Phase == NativeTweenAdmissionRetirementPhase.Prepared && !Unknown;
         internal bool Releasing => _releasing && Phase == NativeTweenAdmissionRetirementPhase.NativeCommitted && !Unknown;
         internal IReadOnlyList<NativeTweenAdmissionReceipt> NativeReceipts
             => Array.AsReadOnly(_nativeReceipts?.ToArray() ?? Array.Empty<NativeTweenAdmissionReceipt>());
@@ -74,11 +75,16 @@ internal sealed partial class NativeTweenAdmission
                 throw new InvalidOperationException("This admission retirement interval is foreign, ended or permanently unknown.");
         }
 
-        internal void VerifyPrepared()
+        private void VerifyPreparedIdentity()
         {
             VerifyIdentity(requireRegistered: true);
             if (Phase != NativeTweenAdmissionRetirementPhase.Prepared || _releasing)
                 throw new InvalidOperationException("The admission retirement batch is no longer prepared.");
+        }
+
+        internal void VerifyPrepared()
+        {
+            VerifyPreparedIdentity();
             Owner.VerifyTweenAdmissionOwner(); Authority.RequireKnown(); Authority.VerifyInformation();
             var current = Authority._leases.Where(lease => ReferenceEquals(lease.Owner, Owner)).ToArray();
             if (current.Length != _leases.Length || current.Where((lease, index) => !ReferenceEquals(lease, _leases[index])).Any())
@@ -103,7 +109,11 @@ internal sealed partial class NativeTweenAdmission
         {
             ArgumentNullException.ThrowIfNull(cut);
             if (_committing) throw new InvalidOperationException("Admission native retirement cannot reenter its own commit.");
-            VerifyPrepared(); cut.VerifyAdmissionBatch(this);
+            // Reject a foreign/expired cut without faulting this owner. The
+            // cut reads every live lease once inside its non-reentrant commit,
+            // immediately before the native all-or-nothing validation.
+            VerifyPreparedIdentity();
+            cut.RequireCommitIdentity(this);
             _committing = true;
             try
             {

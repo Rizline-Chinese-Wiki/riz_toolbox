@@ -18,6 +18,8 @@ internal static partial class NativeTweenAdmissionTests
         ("Tween prepared retirement freezes the full owner set and rejects late claims before touching their root", RetirementEnrollment),
         ("Tween retirement preparation refuses living unsealed or active claims without any free or native unregister", RetirementIncomplete),
         ("Tween real managed Cut commits exact native Retired receipts and frees independent admission handles once", RetirementCommit),
+        ("Tween commit reads each sealed lease once after cut acquisition and rejects reentry during that read", RetirementCommitRead),
+        ("Tween commit rejects a lease that became active inside the cut without unregistering or freeing it", RetirementCommitChanged),
         ("Tween managed Cut drops only a shared admission borrow and rejects foreign or stale batch consumption", RetirementShared),
         ("Tween malformed native retirement tuples retain every handle and reject repeated native commit", RetirementBadReceipt),
         ("Tween retirement records a throwing free before the call and never repeats the attempt", RetirementFreeFailure)

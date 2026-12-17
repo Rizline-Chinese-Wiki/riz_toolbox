@@ -14,7 +14,11 @@ param(
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 if (-not $VcVars) { $VcVars = Get-RizVcVarsPath }
 if (-not $Python) { $Python = Get-RizPythonPath }
-if (-not $HostHeaders) { $HostHeaders = Get-RizHostHeadersDirectory }
+if ($ManagedHost -and -not $HostHeaders) {
+    $HostHeaders = Get-RizHostHeadersDirectory
+    if (-not $HostHeaders) { $HostHeaders = Get-RizHostHeadersDirectory -DotnetPath (Get-RizDotnetPath) }
+    if (-not $HostHeaders) { throw 'ManagedHost requires the .NET x64 hosting headers. Set -HostHeaders or RIZ_HOST_HEADERS.' }
+}
 
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 $repo=Split-Path -Parent $PSScriptRoot
