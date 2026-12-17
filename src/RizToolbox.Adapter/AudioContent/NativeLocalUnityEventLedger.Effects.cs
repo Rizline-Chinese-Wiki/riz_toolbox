@@ -71,11 +71,16 @@ internal sealed partial class NativeLocalUnityEventLedger : INativeLocalActiveCo
                     && _invocations[index] == owner._events[index].Generation
                     && _mutations[index] == owner._events[index].MutationGeneration).All(value => value);
         }
+        internal void RequireCurrentSource(NativeLocalUnityEventLedger owner)
+        {
+            if (!IsCurrent(owner)) throw new InvalidOperationException("The actual event generation changed during withdrawal.");
+            _backend.RequireWriterSourceIdentity(owner, _launch, _events);
+            if (!IsCurrent(owner)) throw new InvalidOperationException("Listener sources changed during withdrawal readback.");
+        }
         internal NativeUnityEventWriterSourceSnapshot Read(NativeLocalUnityEventLedger owner)
         {
-            if (!IsCurrent(owner)) throw new InvalidOperationException("Writer source closure crossed its actual backend, launch, event set or mutation generation.");
             owner._authority.VerifyObservation();
-            _backend.RequireWriterSourceIdentity(owner, _launch, _events);
+            RequireCurrentSource(owner);
             var activity = _backend.ReadActivity();
             if (!activity.Known || activity.InFlight < 0 || !IsCurrent(owner))
                 throw new InvalidOperationException("Writer source native activity or its exact generations became Unknown.");
@@ -359,6 +364,14 @@ internal sealed partial class NativeLocalUnityEventLedger : INativeLocalActiveCo
         {
             _authority.VerifyObservation();
             var effects = ReadListenerEffects();
+            if (_returnedObservation is not null)
+            {
+                VerifyReturnedObservation(exactLaunch);
+                if (!effects.AllInvokedEffectsAccounted || !TryConfirmNativeIdle())
+                    return new(obligation, NativeLocalActiveConsumerProofState.Pending, "Retained listener dispatch is not drained.");
+                return new(obligation, NativeLocalActiveConsumerProofState.Proven,
+                    "Same dead sources, completed effects and withdrawn LOCAL listeners. Foreign UnityEvent writers are outside this observation.");
+            }
             return ReadListenerConsumersClosure(effects, obligation);
         }
         catch (Exception error)

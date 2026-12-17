@@ -1,8 +1,13 @@
 """Reject partial or unrelated evidence even if the last probe message says matched."""
 import json
+import shutil
+import tempfile
 import unittest
+import wave
+from pathlib import Path
 
 from check_local_catalog import check, MissingEvidence, OWNER, SONG
+from local_soak import extend, summarize
 
 
 def example():
@@ -86,6 +91,18 @@ class LocalCatalogTests(unittest.TestCase):
             with self.subTest(old=old), self.assertRaises(MissingEvidence):
                 check(bad, "sample", action="RetryAndReturn")
 
+    def test_command_timings_use_their_own_generations(self):
+        rows = with_return(True)
+        for row in rows:
+            row["timestamp"] = f"2026-12-16T11:23:{row['sequence']:02}.137Z"
+        timing = check(rows, "sample", action="RetryAndReturn")["observedLatencyMs"]
+        self.assertEqual(timing["retryToRunning"], 1000)
+        self.assertEqual(timing["returnToVerifiedList"], 2000)
+        rows[-2]["timestamp"] = "missing"
+        report = check(rows, "sample", action="RetryAndReturn")
+        self.assertTrue(report["retired"])
+        self.assertNotIn("returnToVerifiedList", report["observedLatencyMs"])
+
     def test_folder_receipt_must_come_from_the_distinct_provider(self):
         rows = example()
         with self.assertRaises(MissingEvidence):
@@ -160,6 +177,15 @@ class LocalCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(MissingEvidence, "First host failure: .*fault 5$"):
             check(rows, "sample")
 
+    def test_host_fault_before_finish_preserves_first_native_error(self):
+        rows = example()[:-1]
+        rows.append(dict(sequence=9, eventCode="log", context={}, level="Error",
+                         message="Coroutine capture failed", exception="Named Cutout outside window\n  at Native"))
+        rows.append(dict(sequence=10, eventCode="log", context={},
+                         message="LOCAL host transaction work is unconfirmed"))
+        with self.assertRaisesRegex(MissingEvidence, "unconfirmed.*Named Cutout outside window"):
+            check(rows, "sample", action="Return")
+
     def test_host_fault_published_after_plugin_callback(self):
         for finished in ("finished unobserved", "finished matched after=78/" + "A" * 64):
             rows = example()
@@ -176,3 +202,47 @@ class LocalCatalogTests(unittest.TestCase):
             check(rows, "sample")
         with self.assertRaises(MissingEvidence):
             check(example(), "prior")
+
+
+class LocalGameplayEvidence(unittest.TestCase):
+    def test_generated_song_only(self):
+        root = Path(__file__).resolve().parents[2] / "templates/riz-song"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "CatalogCheck"
+            shutil.copytree(root / "assets", project / "assets")
+            shutil.copyfile(root / "Plugin.cs", project / "Plugin.cs")
+            extend(project)
+            data = json.loads((project / "assets/chart.json").read_text("utf-8"))
+            self.assertIn("MaxHit: 14,", (project / "Plugin.cs").read_text("utf-8"))
+            self.assertEqual([n["time"] for n in data["lines"][0]["notes"]], list(range(210, 238, 2)))
+            self.assertEqual(data["lines"][0]["linePoints"][-1]["floorPosition"], 120)
+            with wave.open(str(project / "assets/song.wav"), "rb") as audio:
+                self.assertEqual(audio.getnframes(), 120 * 24000 + 6000)
+            with self.assertRaises(MissingEvidence):
+                extend(project)
+
+    @staticmethod
+    def samples():
+        return [dict(at=f"2026-01-01T00:00:{i:02d}+00:00", pid=20, session="local", run="one", scene="Level",
+                     collector="unique", sceneId=4, dropped=0, capacity=2048, phase="Playing", paused=False,
+                     chart="riztoolbox.local/fixture.local-catalog/tide-signal/chart/easy", frames=i * 64 + 1,
+                     stalls=4, window=2048, p95=.4, p99=1.5, peak=5) for i in range(0, 60, 2)]
+
+    def test_warmup_and_complete_windows(self):
+        rows = self.samples()
+        rows[0]["peak"] = 1000
+        result = summarize(rows, 20, "local", "one")
+        self.assertTrue(result["withinBudget"])
+        self.assertEqual((result["seconds"], result["frames"], result["windows"]), (50, 3200, 10))
+        rows[-1]["stalls"] = 5
+        self.assertFalse(summarize(rows, 20, "local", "one")["withinBudget"])
+
+    def test_no_cross_run_or_partial_performance(self):
+        for field, value in (("run", "two"), ("collector", "other"), ("sceneId", 5), ("pid", 21), ("paused", True),
+                             ("window", 2047), ("dropped", 1), ("frames", 1), ("p99", float("nan"))):
+            rows = self.samples()
+            rows[-1][field] = value
+            with self.subTest(field=field), self.assertRaises(MissingEvidence):
+                summarize(rows, 20, "local", "one")
+        with self.assertRaises(MissingEvidence):
+            summarize(self.samples()[:20], 20, "local", "one")

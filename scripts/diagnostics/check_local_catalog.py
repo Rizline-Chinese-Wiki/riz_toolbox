@@ -27,19 +27,26 @@ def check(rows, tag, provider=OWNER, action="Observe"):
                 if r["eventCode"] == "log" and not obj(r.get("context")).get("pluginId")
                 and r["message"].startswith(name + " ")]
 
-    finished, after = once("finished")
+    require(events, "No events from this LOCAL activation.")
     # The host may publish the launch failure immediately after notifying the
     # plugin. Include that final tick, but only from this isolated run's host.
-    host_fault = next((row["message"] for row in rows
+    host_fault = next((row for row in rows
                        if row["sequence"] >= events[0][0] and row["eventCode"] == "log"
                        and not obj(row.get("context")).get("pluginId")
                        and row["message"].startswith(("LOCAL composition responsibility retained",
                                                       "LOCAL host transaction work is unconfirmed"))), None)
-    if not after.startswith("finished matched after=") or host_fault:
-        reason = f"LOCAL fixture reported: {after[:350]}"
-        if host_fault:
-            reason += f" First host failure: {host_fault[:900]}"
-        raise MissingEvidence(reason)
+    if host_fault:
+        # A failed return may leave the plugin waiting forever for a new run.
+        # Keep the originating observation error even without a finish marker.
+        cause = next((str(row["exception"]).splitlines()[0] for row in rows
+                      if events[0][0] <= row["sequence"] < host_fault["sequence"]
+                      and row.get("level") == "Error" and row.get("exception")
+                      and not obj(row.get("context")).get("pluginId")), "")
+        details = f" Earlier host error: {cause[:500]}" if cause else ""
+        raise MissingEvidence(f"First host failure: {host_fault['message'][:900]}{details}")
+    finished, after = once("finished")
+    if not after.startswith("finished matched after="):
+        raise MissingEvidence(f"LOCAL fixture reported: {after[:350]}")
     selected, selection = once("selected")
     requested, before = once("dispatch")
     accepted, receipt = once("accepted")
@@ -125,6 +132,7 @@ def check(rows, tag, provider=OWNER, action="Observe"):
                   localLevelOverClaims=terminal, originalResultCalls=0,
                   officialScores=dict(count=int(digest[1]), sha256=digest[2], unchanged=True))
     if action != "Observe":
+        report["runIds"] = [msg.split(" ", 1)[1] for _, msg in starts]
         retired = [(seq, state) for seq, state in gates if returning < seq < finished]
         require(retired and retired[-1][1].get("UnretiredSessions") == 0
                 and retired[-1][1].get("HandlerWorkPending") is False,
@@ -139,6 +147,17 @@ def check(rows, tag, provider=OWNER, action="Observe"):
             report["observedLatencyMs"] = dict(
                 requestToAccepted=round((ack - start).total_seconds() * 1000, 2),
                 acceptedToWindow=round((shown - ack).total_seconds() * 1000, 2))
+            if action != "Observe":
+                # Verification includes the probe's three-second stay in LevelList.
+                sent, verified = (timestamp(str(times[i]).replace("Z", "+00:00"))
+                                  for i in (returning, returned))
+                if shown <= sent <= verified:
+                    report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
+                if count == 2:
+                    again, running = (timestamp(str(times[i]).replace("Z", "+00:00"))
+                                      for i in (retry, starts[1][0]))
+                    if shown <= again <= running <= sent:
+                        report["observedLatencyMs"]["retryToRunning"] = round((running - again).total_seconds() * 1000, 2)
     except MissingEvidence:
         pass  # A missing timestamp does not substitute for any evidence above.
     return report
@@ -153,6 +172,7 @@ def main():
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--provider", choices=(OWNER, "sample.local-library"), default=OWNER)
     parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
+    parser.add_argument("--long-chart", action="store_true")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -164,6 +184,14 @@ def main():
                 "The host session has no matching diagnostics directory.")
         report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action)
         report.update(session=args.session, pid=args.pid)
+        if args.long_chart:
+            from local_soak import summarize
+            require(args.provider == OWNER and args.result_action == "Return", "Unexpected long LOCAL fixture.")
+            path = args.out / "gameplay.ndjson"
+            require(path.is_file(), "No gameplay samples from the LOCAL probe.")
+            samples = path.read_text("utf-8-sig").splitlines()
+            report["gameplay"] = summarize((record(row, "gameplay sample") for row in samples),
+                                           args.pid, args.session, report["runIds"][0])
         data = json.dumps(report, ensure_ascii=False, indent=2)
         (args.out / "catalog.json").write_text(data + "\n", encoding="utf-8")
         print(data)

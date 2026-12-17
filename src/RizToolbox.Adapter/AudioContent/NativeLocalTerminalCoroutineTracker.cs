@@ -248,7 +248,11 @@ internal sealed partial class NativeLocalTerminalCoroutineTracker
             if (name is not ("Cutout" or "FadeOutScoreDisplay")) { Fault("An untracked named coroutine targets the owned controller."); return null; }
             var role = name == "Cutout" ? TerminalCoroutineRole.Cutout : TerminalCoroutineRole.Fade;
             if (role == TerminalCoroutineRole.Cutout && (!_result.Active || _cutoutNamedAttempted || frame.Caller.ToInt64() != _cutoutCaller))
-                throw new InvalidOperationException("Named Cutout is outside the exact ControllerOver source and once-only capture window.");
+            {
+                var relative = frame.Caller.ToInt64() - (_cutoutCaller - 0x3BEAAA);
+                var site = relative is > 0 and < 0x10000000 ? $"0x{relative:X}" : "outside profile";
+                throw new InvalidOperationException($"Named Cutout is outside the exact ControllerOver source and once-only capture window. Caller={site}, active={_result.Active}, resultReturned={_resultReturned}, attempted={_cutoutNamedAttempted}, returned={_cutoutNamedReturned}, ended={_cutoutNaturallyEnded}.");
+            }
             if (role == TerminalCoroutineRole.Cutout) _cutoutNamedAttempted = true;
             var context = _named.FirstOrDefault(item => !item.Active) ?? throw new InvalidOperationException("Named coroutine depth exhausted.");
             context.Begin(role); context.Parent = _currentNamed; _currentNamed = context; return context;

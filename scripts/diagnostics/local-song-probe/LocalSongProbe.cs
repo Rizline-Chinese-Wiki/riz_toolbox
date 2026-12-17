@@ -22,8 +22,10 @@ internal sealed class LocalSongProbe
     private long _runScene;
     private bool _returning;
     private double _returned;
+    private int _returnSamples;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
+    private int _resumeAttempts;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
     internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag)
@@ -95,10 +97,15 @@ internal sealed class LocalSongProbe
             {
                 if (_returning)
                 {
+                    // The lifecycle snapshot may retain the last completed run
+                    // after LevelList loads. Never accept another or a live run.
                     if (state.Scene != "LevelList" || state.SceneGeneration <= _runScene || !state.RunsAvailable
-                        || state.RunId is not null) { _returned = 0; return; }
-                    if (_returned == 0) { _returned = frame.ElapsedSeconds; return; }
-                    if (frame.ElapsedSeconds - _returned < 3) return;
+                        || state.RunId is not null && (state.RunId != _runId || state.Phase != RunLifecyclePhase.Finished))
+                    { _returned = 0; _returnSamples = 0; return; }
+                    // Unity destruction and owner retirement continue on later
+                    // frames. A single slow frame is not a stable stay on the list.
+                    if (_returnSamples++ == 0) { _returned = frame.ElapsedSeconds; return; }
+                    if (frame.ElapsedSeconds - _returned < 3 || _returnSamples < 13) return;
                     var scores = ScoreDigest();
                     if (scores is null) return;
                     Report("returned LevelList " + state.SceneGeneration);
@@ -170,9 +177,13 @@ internal sealed class LocalSongProbe
     private void ResumeIfPaused(GameLifecycleSnapshot state)
     {
         // A hidden window can be unfocused even before the first Level frame.
-        // Resume only our own chart, at most once, through the stock action.
-        if (_resumeRequested || state.Scene != "Level" || state.RunId is not { } id || state.Paused != true
-            || state.ChartId != _chartId) return;
+        // Never issue two commands for one pause. The stock countdown can
+        // enter a second, distinct pause if Unity hasn't observed activation.
+        if (state.Scene != "Level" || state.RunId is not { } id || id != _runId
+            || state.SceneGeneration != _runScene || state.ChartId != _chartId) return;
+        if (state.Paused == false) _resumeRequested = false;
+        if (_resumeRequested || state.Paused != true) return;
+        if (_resumeAttempts >= 2) { Finish("paused again after two stock resumes"); return; }
         var service = _context.GetService<IGameplayControlService>(GameplayCapabilityIds.Controls);
         if (service.Service is not { } controls) { Finish("controls unavailable " + service.Error?.Message); return; }
         var sample = controls.GetState();
@@ -192,7 +203,7 @@ internal sealed class LocalSongProbe
             { Finish("resume controller changed"); return; }
             var response = lease.Execute(new GameplayControlRequest(GameplayControlAction.Resume, run.ControllerGeneration, id));
             if (!response.Success) { Finish("resume refused " + response.Error?.Message); return; }
-            Report("resume requested");
+            Report($"resume requested {id} {++_resumeAttempts}");
         }
     }
 
@@ -238,6 +249,7 @@ internal sealed class LocalSongProbe
             _result.Dispose();
             _result = _context.Own(request.Value);
             _running = _resumeRequested = false;
+            _resumeAttempts = 0;
             _received = 0;
             Report($"retry {actual.LocalSessionId}/{actual.RunGeneration}");
             return;

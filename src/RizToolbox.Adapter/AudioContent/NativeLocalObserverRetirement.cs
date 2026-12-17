@@ -134,7 +134,13 @@ internal sealed class NativeLocalObserverRetirementTransaction
                 if (bindings is null || bindings.Length is 0 or > 64 || bindings.Any(binding => binding is null)
                     || bindings.Distinct(ReferenceEqualityComparer.Instance).Count() != bindings.Length)
                     throw new InvalidOperationException("The exact owner has incomplete or duplicate logical binding responsibility.");
-                foreach (var binding in bindings) { Verify(requireDrained: false); binding.Dispose(); ++_withdrawn; Verify(requireDrained: false); }
+                if (backend is NativeLocalUnityEventBackend events)
+                {
+                    // The listener gate already withdrew these exact subscriptions before Close.
+                    events.RequireReturnedBindings(bindings);
+                    _withdrawn = bindings.Length;
+                }
+                else foreach (var binding in bindings) { Verify(requireDrained: false); binding.Dispose(); ++_withdrawn; Verify(requireDrained: false); }
                 Phase = NativeLocalObserverRetirementPhase.Withdrawn;
             }
             var drain = backend.ReadRetirementActivity();

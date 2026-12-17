@@ -59,6 +59,11 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             _activeReturnBegun = true; // Unknown native outcomes cannot be retried.
             if (_activeReturnManager is null) throw new InvalidOperationException("The active return has no independently retained original manager.");
             _menu.BeginReturnOnce();
+            // LevelList can invoke InLevelControl.ControllerOver as soon as
+            // the scene loads. A LOCAL result has already run it once and its
+            // Cutout can have destroyed that controller before the next Tick.
+            if (current.Result is not null)
+                _globals.RestoreBeforeSceneReturn(_reservation.State);
             var existing = _sceneTransition.OwnedReturnFor(_reservation.State);
             try { _activeReturnOperation = existing ?? NativeLocalRunReturnTransition.Begin(_api, _main, _profile, _module,
                 _activeReturnManager, _host.Sessions, _session, _sceneTransition); }
@@ -68,7 +73,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (!_activeReturnMenuRestored)
         {
             _menu.RestoreAfterReturn(_activeReturnOperation);
-            _ = _globals.RestoreIfOwned();
+            if (current.Result is null) _ = _globals.RestoreIfOwned();
             _activeReturnMenuRestored = true;
         }
         _handler.TryWithdrawOwnedPresentation(_reservation.State);

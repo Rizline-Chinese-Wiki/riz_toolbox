@@ -46,7 +46,7 @@ internal sealed class NativeTweenRetirementContext
 {
     private readonly INativeTweenRetirementContextTransport _native;
     private readonly INativeTweenRetirementCutOwner _owner;
-    private readonly Action _verifyAccess, _verifyProducer;
+    private readonly Action _verifyAccess, _verifyProducer, _verifyRuntime;
     private readonly object _issuer = new();
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly uint _nativeThread = NativeTweenSourceReferences.CurrentThreadId();
@@ -56,21 +56,22 @@ internal sealed class NativeTweenRetirementContext
     internal bool Unknown => _unknown;
 
     private NativeTweenRetirementContext(INativeTweenRetirementContextTransport native, INativeTweenRetirementCutOwner owner,
-        Action verifyAccess, Action verifyProducer, bool production)
-        => (_native, _owner, _verifyAccess, _verifyProducer, Production) = (native, owner, verifyAccess, verifyProducer, production);
+        Action verifyAccess, Action verifyProducer, Action verifyRuntime, bool production)
+        => (_native, _owner, _verifyAccess, _verifyProducer, _verifyRuntime, Production) =
+            (native, owner, verifyAccess, verifyProducer, verifyRuntime, production);
 
     internal static NativeTweenRetirementContext BindProduction(INativeTweenRetirementCutOwner owner, Action verifyAccess)
     {
         ArgumentNullException.ThrowIfNull(owner); ArgumentNullException.ThrowIfNull(verifyAccess); verifyAccess();
         var ready = NativeFirstInstall.RequireReady(); ready.RequireTweenSourceReady().VerifyReady();
-        return new(new LoadedTransport(ready), owner, verifyAccess, ready.VerifyReady, true);
+        return new(new LoadedTransport(ready), owner, verifyAccess, ready.VerifyReady, ready.VerifyPlaybackRuntimeChannelOwnership, true);
     }
     internal static NativeTweenRetirementContext CreateControlledForTests(INativeTweenRetirementContextTransport native,
         INativeTweenRetirementCutOwner owner, Action verifyAccess)
     {
         ArgumentNullException.ThrowIfNull(native); ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(verifyAccess); verifyAccess();
-        return new(native, owner, verifyAccess, () => { }, false);
+        return new(native, owner, verifyAccess, () => { }, () => { }, false);
     }
     private void VerifyThread()
     {
@@ -141,6 +142,7 @@ internal sealed class NativeTweenRetirementContext
         private readonly object _issuer;
         private NativeTweenRetirementCutReceipt _receipt;
         private bool _ended, _batchCommitted, _committing;
+        private bool _backendAttempted, _releasingBackend;
         internal bool Production => _context.Production;
         internal bool Committed => _batchCommitted;
         internal ulong SourceEpoch => _receipt.SourceEpoch;
@@ -157,21 +159,76 @@ internal sealed class NativeTweenRetirementContext
                 throw new InvalidOperationException("Only the actual synchronous native cut may issue this loan.");
             (_context, _withdrawal, _batch, _claims, _receipt, _issuer) = (context, withdrawal, batch, claims, receipt, issuer);
         }
-        internal void VerifyCurrent()
+        internal void VerifyCurrent() => VerifyLoan(_context._verifyProducer);
+
+        private void VerifyLoan(Action verifyPublication)
         {
             _context.VerifyThread();
             if (_ended || !ReferenceEquals(_issuer, _context._issuer) || !ReferenceEquals(_context._current, this)
                 || !_context._busy || _context._unknown)
                 throw new InvalidOperationException("The private Tween retirement cut is no longer synchronously borrowed.");
             _context._owner.VerifyTweenRetirementCut(_context);
-            _context._verifyProducer();
+            verifyPublication();
             var before = _receipt;
             if (_context._native.Verify(ref _receipt) != 0 || !_receipt.Equals(before))
                 throw new UnsupportedSignatureException("The actual Tween native cut lost its exact drained generation.");
         }
+
+        // The graph sinks, source and admission have all been withdrawn here.
+        // Audit the full publication on both sides of the final GC-handle loop.
+        // Each Free still needs a fresh runtime epoch, live owner and native
+        // cut receipt before and after it, even for an otherwise empty graph.
+        internal void ReleaseBackendRoots(INativeTweenRetirementCutOwner owner, Action<Action> release)
+        {
+            ArgumentNullException.ThrowIfNull(release);
+            VerifyCurrent();
+            RequireReleasedOwners();
+            if (_backendAttempted) throw new InvalidOperationException("Backend root release was already attempted.");
+            _backendAttempted = _releasingBackend = true;
+            try
+            {
+                try { release(VerifyStep); }
+                finally { _releasingBackend = false; }
+            }
+            catch (Exception error)
+            {
+                try { VerifyCurrent(); }
+                catch (Exception audit) { throw new AggregateException("Backend release and its publication check failed.", error, audit); }
+                throw;
+            }
+            VerifyCurrent();
+
+            void RequireReleasedOwners()
+            {
+                if (!ReferenceEquals(owner, Owner) || !_batchCommitted || !_withdrawal.Committed || _withdrawal.Unknown
+                    || _batch.Phase != NativeTweenAdmissionRetirementPhase.RootsReleased || _batch.Unknown)
+                    throw new InvalidOperationException("Backend release requires the committed source and released admission roots of this exact cut.");
+            }
+            void VerifyStep()
+            {
+                if (!_releasingBackend) throw new InvalidOperationException("The synchronous backend root release ended.");
+                RequireReleasedOwners();
+                VerifyLoan(_context._verifyRuntime);
+            }
+        }
         internal void VerifySourceWithdrawal(NativeTweenSource.Withdrawal withdrawal)
         {
             VerifyCurrent();
+            RequireSource(withdrawal);
+        }
+        // Only the synchronous, committed release loops can use these checks.
+        // The surrounding operations keep their full entry/exit audits. A step
+        // never shares a cut, borrower check or runtime read with another Free.
+        internal void VerifySourceEntry(NativeTweenSource.Withdrawal withdrawal, NativeTweenSourceReferences? references)
+        {
+            VerifyLoan(_context._verifyRuntime);
+            if (!_batchCommitted || !_withdrawal.Releasing)
+                throw new InvalidOperationException("The source withdrawal is not releasing its roots.");
+            RequireSource(withdrawal);
+            if (references is not null) RequireReferences(references);
+        }
+        private void RequireSource(NativeTweenSource.Withdrawal withdrawal)
+        {
             if (!ReferenceEquals(_withdrawal, withdrawal) || withdrawal.Production != Production || withdrawal.Unknown
                 || withdrawal.SourceEpoch != SourceEpoch || withdrawal.JournalCutoff != JournalCutoff
                 || withdrawal.ReferenceObserverEpoch != ReferenceObserverEpoch || withdrawal.ReferenceDeliveryCutoff != ReferenceDeliveryCutoff
@@ -181,7 +238,19 @@ internal sealed class NativeTweenRetirementContext
         }
         internal void VerifyReferenceRoots(NativeTweenSourceReferences references)
         {
-            VerifyCurrent(); ArgumentNullException.ThrowIfNull(references);
+            VerifyCurrent();
+            RequireReferences(references);
+        }
+        internal void VerifyReferenceEntry(NativeTweenSourceReferences references)
+        {
+            VerifyLoan(_context._verifyRuntime);
+            if (!_batchCommitted || !_withdrawal.Releasing)
+                throw new InvalidOperationException("Reference release is outside the committed source withdrawal.");
+            RequireReferences(references);
+        }
+        private void RequireReferences(NativeTweenSourceReferences references)
+        {
+            ArgumentNullException.ThrowIfNull(references);
             if (!_withdrawal.Reader.IsReferenceObserver(references) || references.Production != Production
                 || references.Unknown || references.ObserverEpoch != ReferenceObserverEpoch
                 || references.LastDeliverySequence < ReferenceDeliveryCutoff)
@@ -189,11 +258,22 @@ internal sealed class NativeTweenRetirementContext
             var before = _receipt;
             if (_context._native.VerifyReferenceRoots(ref _receipt) != 0 || !_receipt.Equals(before))
                 throw new UnsupportedSignatureException("The source-reference native scopes have not actually ended.");
-            references.VerifyRetirementCut(this);
+            references.RequireDrainedBorrowers(this);
         }
         internal void VerifyAdmissionBatch(NativeTweenAdmission.RetirementBatch batch)
         {
             VerifyCurrent();
+            RequireBatch(batch);
+        }
+        internal void VerifyAdmissionEntry(NativeTweenAdmission.RetirementBatch batch)
+        {
+            VerifyLoan(_context._verifyRuntime);
+            if (!_batchCommitted || !_batch.Releasing)
+                throw new InvalidOperationException("The committed admission batch is not releasing roots.");
+            RequireBatch(batch);
+        }
+        private void RequireBatch(NativeTweenAdmission.RetirementBatch batch)
+        {
             if (!ReferenceEquals(_batch, batch) || !ReferenceEquals(batch.Owner, Owner) || batch.Production != Production
                 || batch.ConfigurationEpoch != _receipt.ConfigurationEpoch || batch.Unknown
                 || !batch.Claims.SequenceEqual(_claims))

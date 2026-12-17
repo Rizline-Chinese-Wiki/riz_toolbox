@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace RizToolbox.Runtime;
@@ -43,12 +44,21 @@ internal static class NativeAbi
     {
         if (managed.IsEnum) return SizeOf(Enum.GetUnderlyingType(managed));
         if (Scalars.TryGetValue(managed, out var scalar)) return scalar.Size;
-        var binding = StructBinding(managed);
-        if (binding is null) throw new UnsupportedSignatureException($"Managed value '{managed}' has no registered ABI layout.");
-        ValidateManagedStruct(managed, binding.Value.Count);
-        return binding.Value.Count * sizeof(float);
+        return StructBinding(managed).Count * sizeof(float);
     }
-    private static (string NativeName, int Count)? StructBinding(Type managed)
+    // CLR field offsets are immutable for this exact loaded type. Keep the
+    // managed proof only, without pinning an unloadable plugin or caching a
+    // native layout, address, field descriptor, or receiver.
+    private sealed record ManagedBinding(string NativeName, int Count);
+    private static readonly ConditionalWeakTable<Type, ManagedBinding> Bindings = new();
+    private static ManagedBinding StructBinding(Type managed) => Bindings.GetValue(managed, static type =>
+    {
+        var binding = ResolveStruct(type)
+            ?? throw new UnsupportedSignatureException($"Managed value '{type}' has no registered ABI layout.");
+        ValidateManagedStruct(type, binding.Count);
+        return new ManagedBinding(binding.NativeName, binding.Count);
+    });
+    private static (string NativeName, int Count)? ResolveStruct(Type managed)
     {
         if (managed.Assembly.GetName().Name != "RizToolbox.Adapter") return null;
         return managed.FullName switch
@@ -120,8 +130,8 @@ internal static class NativeAbi
         }
         if (managed.IsEnum) throw new UnsupportedSignatureException($"Enum '{managed}' cannot substitute for '{native.Name}'.");
         if (Scalars.TryGetValue(managed, out var scalar) && native.Kind == scalar.Kind && native.Name == scalar.Name && native.Size == size) return;
-        var binding = StructBinding(managed);
-        if (binding is not null && binding.Value.NativeName == native.Name && size == native.Size)
+        if (native.Kind == NativeValueKind.Struct && !Scalars.ContainsKey(managed)
+            && StructBinding(managed).NativeName == native.Name && size == native.Size)
         { ValidateNativeStruct(native); return; }
         throw new UnsupportedSignatureException($"Managed '{managed}' does not match native '{native.Name}' ({native.Size} bytes).");
     }

@@ -56,7 +56,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (!_globals!.IsClosed)
         {
             var verifier = new ActiveGlobalsRetirementVerifier(this, _globals, launch);
-            var token = _globals.VerifyConsumersEnded(verifier);
+            var token = _globals.VerifyActiveConsumersEnded(launch, verifier);
             if (token is null) return;
             _globals.ReleaseAfterActiveConsumersEnded(token, launch, this);
         }
@@ -150,10 +150,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             evidence = string.Empty; _owner.VerifyActiveGlobalsRetirement(_globals, _launch);
             if (request.Controller != _launch.Read().Controller || !request.InstalledCaptureAttempted
                 || request.Restoration is not { AllDelegatesDetached: true, SameManagerOwner: true }) return false;
-            var proof = _globals.ReadActiveConsumerClosure(_launch, NativeLocalActiveConsumerObligation.GlobalReferences);
-            if (proof.State != NativeLocalActiveConsumerProofState.Proven) return false;
-            _owner.VerifyActiveGlobalsRetirement(_globals, _launch);
-            evidence = "Exact active return closed all consumers; current retained manager and six globals independently exclude the old controller.";
+            evidence = "The exact return closed all consumers and recorded restoration of the original manager and six delegates.";
             return true;
         }
     }

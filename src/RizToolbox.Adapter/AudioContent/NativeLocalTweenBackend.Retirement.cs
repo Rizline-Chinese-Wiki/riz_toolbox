@@ -48,15 +48,18 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenRetirem
         _retirementRootReleaseStarted = true;
         try
         {
-            for (var slot = 0; slot < _roots.Length; ++slot)
+            cut.ReleaseBackendRoots(owner, verify =>
             {
-                if (_roots[slot] is not { } root) continue;
-                cut.VerifyCurrent(); VerifyTweenCompletionBindingsWithdrawn(owner);
-                if (!_retirementRootFreeAttempts.Add(slot)) throw new InvalidOperationException("A Tween root Free was already attempted.");
-                root.Dispose(); // The recorded attempt survives an external Free exception or reentry.
-                _roots[slot] = null;
-                cut.VerifyCurrent();
-            }
+                for (var slot = 0; slot < _roots.Length; ++slot)
+                {
+                    if (_roots[slot] is not { } root) continue;
+                    verify(); VerifyTweenCompletionBindingsWithdrawn(owner);
+                    if (!_retirementRootFreeAttempts.Add(slot)) throw new InvalidOperationException("A Tween root Free was already attempted.");
+                    root.Dispose(); // Keep the attempt even when native Free fails or reenters.
+                    _roots[slot] = null;
+                    verify();
+                }
+            });
             _slots.Clear(); _sourceClaims.Clear();
             _retirementRootsReleased = true;
         }
