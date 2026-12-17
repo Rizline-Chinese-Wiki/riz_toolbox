@@ -39,21 +39,56 @@ public sealed class Plugin : IRizPlugin
         private readonly IPluginStorageService _storage;
         private readonly Dictionary<string, Published> _songs = new(StringComparer.Ordinal);
         private long _scannedScene = -1;
+        private IPluginScope? _scan;
 
         internal Library(IScopedPluginContext context, IPluginStorageService storage)
             => (_context, _storage) = (context, storage);
 
         internal void Enter(GameLifecycleSnapshot state)
         {
-            if (!state.ScenesAvailable || state.SceneGeneration == _scannedScene
-                || state.Scene is not ("MainMenu" or "FakeMainMenu" or "LevelList")
-                || state.RunId is not null && state.Phase != RunLifecyclePhase.Finished) return;
+            var browsing = state.ScenesAvailable && state.Scene is "MainMenu" or "FakeMainMenu" or "LevelList"
+                && (state.RunId is null || state.Phase == RunLifecyclePhase.Finished);
+            if (browsing && state.SceneGeneration == _scannedScene) return;
+            _scan?.Dispose();
+            _scan = null;
+            _scannedScene = -1;
+            if (!browsing) return;
+
             _scannedScene = state.SceneGeneration;
-            var listed = _storage.List(PluginStorageArea.Data);
+            var scan = _scan = _context.CreateScope("folder-scan");
+            var steps = scan.Own(Scan(scan.Lifetime).GetEnumerator());
+            Task? pending = null;
+
+            // A single temporary subscription advances only completed tasks.
+            // No waits on Unity's thread. Closing the scope cancels the active
+            // read and runs the iterator's finally block for any staged song.
+            void Advance()
+            {
+                if (!scan.IsActive || pending is { IsCompleted: false }) return;
+                try
+                {
+                    if (steps.MoveNext()) { pending = steps.Current; return; }
+                }
+                catch (Exception error)
+                {
+                    _context.Log.Log(LogLevel.Warning, "LOCAL scan stopped. " + error.Message);
+                }
+                scan.Dispose();
+                if (ReferenceEquals(_scan, scan)) _scan = null;
+            }
+            scan.Events.Subscribe<FrameUpdate>(_ => Advance());
+            Advance();
+        }
+
+        private IEnumerable<Task> Scan(CancellationToken token)
+        {
+            var listing = _storage.ListAsync(PluginStorageArea.Data, token);
+            yield return listing;
+            var listed = listing.GetAwaiter().GetResult();
             if (!listed.Success || listed.Value is null)
             {
                 _context.Log.Log(LogLevel.Warning, "LOCAL scan failed. Keeping previous songs. " + listed.Error?.Message);
-                return;
+                yield break;
             }
 
             // A failed directory listing must never look like an empty library.
@@ -73,23 +108,55 @@ public sealed class Plugin : IRizPlugin
             {
                 _songs.TryGetValue(id, out var old);
                 if (old is not null && old.Song.IsPublished && old.Files.SequenceEqual(files)) continue;
-                try { Publish(id, files, old); }
-                catch (Exception error)
+                var manifest = $"Charts/{id}/song.json";
+                if (files.Single(item => item.Name == manifest).Bytes is < 1 or > SongManifest.MaxBytes)
                 {
-                    _context.Log.Log(LogLevel.Warning, $"LOCAL rejected Charts/{id}. {error.Message}");
+                    Reject(id, "song.json must be 1..65536 bytes.");
+                    continue;
                 }
+                var manifestRead = _storage.ReadAsync(PluginStorageArea.Data, manifest, token);
+                yield return manifestRead;
+                var read = manifestRead.GetAwaiter().GetResult();
+                if (!read.Success || read.Value is null)
+                {
+                    Reject(id, read.Error?.Message);
+                    continue;
+                }
+
+                IPluginScope? staged = null;
+                try
+                {
+                    LocalSongRequest request;
+                    Task<Result<ILocalContentBatchRegistration>> loading;
+                    try
+                    {
+                        staged = _context.CreateScope(id);
+                        (request, loading) = Stage(id, staged, read.Value, token);
+                    }
+                    catch (Exception error) { Reject(id, error.Message); continue; }
+                    yield return loading;
+                    try
+                    {
+                        var assets = loading.GetAwaiter().GetResult();
+                        if (!assets.Success || assets.Value is not { IsPublished: true })
+                            throw new InvalidDataException(assets.Error?.Message ?? "Song assets were withdrawn.");
+                        Publish(id, files, old, staged, request);
+                        staged = null; // The catalog now owns this revision.
+                    }
+                    catch (Exception error) { Reject(id, error.Message); }
+                }
+                finally { staged?.Dispose(); }
             }
         }
 
-        private void Publish(string id, PluginStorageEntry[] files, Published? old)
+        private void Reject(string id, string? reason) =>
+            _context.Log.Log(LogLevel.Warning, $"LOCAL rejected Charts/{id}. {reason}");
+
+        private (LocalSongRequest, Task<Result<ILocalContentBatchRegistration>>) Stage(
+            string id, IPluginScope staged, byte[] manifest, CancellationToken token)
         {
             var root = $"Charts/{id}/";
-            var manifest = root + "song.json";
-            if (files.Single(item => item.Name == manifest).Bytes is < 1 or > SongManifest.MaxBytes)
-                throw new InvalidDataException("song.json must be 1..65536 bytes.");
-            var read = _storage.Read(PluginStorageArea.Data, manifest);
-            if (!read.Success || read.Value is null) throw new InvalidDataException(read.Error?.Message);
-            var pack = SongManifest.Read(read.Value, out var rgb);
+            var pack = SongManifest.Read(manifest, out var rgb);
             var color = new ResourceColor((rgb >> 16) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
 
             // Stage fresh asset IDs so a malformed replacement cannot withdraw
@@ -117,21 +184,20 @@ public sealed class Plugin : IRizPlugin
                 });
             }
             var request = new LocalSongRequest(id, pack.Title, pack.Artist, audio, cover, charts);
-            // Separate scopes let repeated hot reloads shed old registrations,
-            // including a failed replacement attempt, before plugin disable.
-            var staged = _context.CreateScope(id);
+            var batches = staged.GetService<ILocalContentBatchProviderService>(AudioContentCapabilityIds.LocalContentBatch);
+            if (batches.Service is null) throw new InvalidOperationException(batches.Error?.Message);
+            return (request, batches.Service.RegisterBatchAsync(batch, token));
+        }
+
+        private void Publish(string id, PluginStorageEntry[] files, Published? old, IPluginScope staged, LocalSongRequest request)
+        {
             try
             {
-                var batches = staged.GetService<ILocalContentBatchProviderService>(AudioContentCapabilityIds.LocalContentBatch);
-                if (batches.Service is null) throw new InvalidOperationException(batches.Error?.Message);
-                var assets = batches.Service.RegisterBatch(batch);
-                if (!assets.Success || assets.Value is null) throw new InvalidDataException(assets.Error?.Message);
                 old?.Listing.Dispose();
                 _songs[id] = Register(staged, files, request);
             }
             catch
             {
-                staged.Dispose();
                 if (old is not null && !old.Listing.IsActive)
                 {
                     try { _songs[id] = Register(old.Assets, old.Files, old.Request); }
@@ -145,7 +211,7 @@ public sealed class Plugin : IRizPlugin
                 throw;
             }
             old?.Assets.Dispose();
-            _context.Log.Log(LogLevel.Info, $"LOCAL published {id} with {charts.Count} chart(s).");
+            _context.Log.Log(LogLevel.Info, $"LOCAL published {id} with {request.Charts.Count} chart(s).");
         }
 
         private static Published Register(IPluginScope assets, PluginStorageEntry[] files, LocalSongRequest request)

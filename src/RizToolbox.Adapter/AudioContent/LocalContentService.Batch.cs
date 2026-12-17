@@ -17,7 +17,8 @@ internal sealed partial class LocalContentService
         return result.Success?Result<ILocalContentBatchRegistration>.Ok(result.Value!):Result<ILocalContentBatchRegistration>.Fail(result.Error!);
     }
     private Result<BatchRegistration> RegisterTransaction(IPluginContext context,Gate gate,
-        IReadOnlyList<LocalContentRequest> requests,CancellationToken token,string capabilityId,bool single)
+        IReadOnlyList<LocalContentRequest> requests,CancellationToken token,string capabilityId,bool single,
+        BatchPlan? plan = null, PreparedBatch? prepared = null)
     {
         Result<BatchRegistration> FailBatch(ErrorCode code,string message)
             =>Result<BatchRegistration>.Fail(new(code,message,capabilityId));
@@ -31,77 +32,24 @@ internal sealed partial class LocalContentService
         Result<BatchRegistration> Attempt()
         {
             token.ThrowIfCancellationRequested();
-            var count=requests?.Count??0;
-            if(count is <1 or >MaximumOwnerItems)
-                return FailBatch(ErrorCode.ContentInvalid,"A content batch must contain 1..32 entries.");
-            // Index bounded inputs instead of trusting a caller's enumerator or mutable arrays.
-            var copied=new LocalContentRequest[count];
-            for(var i=0;i<count;i++)
+            if (plan is null)
             {
-                var request=requests![i];
-                if(request is null||!Id(request.Id)||request.File is null||!Enum.IsDefined(typeof(LocalContentKind),request.Kind))
-                    return FailBatch(ErrorCode.ContentInvalid,"Each entry requires a valid ID, kind and file.");
-                var dependencyCount=request.Dependencies?.Count??0;
-                if(dependencyCount is <0 or >16)return FailBatch(ErrorCode.ContentInvalid,"At most 16 dependencies are allowed per entry.");
-                var dependencies=new LocalContentDependency[dependencyCount];
-                for(var j=0;j<dependencyCount;j++)
-                {
-                    var dependency=request.Dependencies![j];
-                    if(dependency is null||dependency.Content is null||!Id(dependency.Content.Namespace)||!Id(dependency.Content.Id)||dependency.MinimumFormatVersion<0)
-                        return FailBatch(ErrorCode.ContentInvalid,"Invalid dependency declaration.");
-                    dependencies[j]=dependency with{Content=dependency.Content with{}};
-                }
-                copied[i]=request with{File=request.File with{},Dependencies=Array.AsReadOnly(dependencies)};
+                var planned = PlanBatch(context.PluginId, requests, capabilityId);
+                if (!planned.Success) return Result<BatchRegistration>.Fail(planned.Error!);
+                plan = planned.Value!;
             }
-            var parser=_chartParser;var parserEpoch=_parserEpoch;
-            var staged=new Dictionary<LocalContentId,Entry>();
-            foreach(var request in copied)
+            var copied = plan.Requests;
+            var count = copied.Length;
+            var entries = stagedEntries = plan.Entries;
+            if (prepared is not null)
             {
-                var id=new LocalContentId(context.PluginId,request.Id);
-                if(_published.ContainsKey(id)||staged.ContainsKey(id))
-                    return FailBatch(ErrorCode.Conflict,"Duplicate published or in-batch content ID: "+request.Id);
-                if(request.Kind==LocalContentKind.Chart&&parser is null)
-                    return FailBatch(ErrorCode.OperationUnsupported,"The build-specific chart parser is unavailable.");
-                if (!(request.Kind switch
-                {
-                    LocalContentKind.Chart => request.Format == "rizline.chart.json" && request.FormatVersion == 0,
-                    LocalContentKind.Audio => request.Format == "wav.pcm16" && request.FormatVersion is 1 or 2,
-                    LocalContentKind.Cover => request.Format == "png.rgba8" && request.FormatVersion == 1,
-                    _ => false
-                }))
-                    return FailBatch(ErrorCode.ContentInvalid,"Unsupported content format/version.");
-                staged.Add(id,new Entry{Published=false,Snapshot=new(id,request.Kind,request.Format,request.FormatVersion,0,
-                    request.Kind==LocalContentKind.Chart,Array.AsReadOnly(request.Dependencies!.Select(x=>x.Content).ToArray()))});
+                if (plan.Owner != context.PluginId || prepared.Roots != _files.Capture(plan.Owner, copied))
+                    return FailBatch(ErrorCode.ContentInvalid, "The approved content directory changed during preparation.");
+                if (entries.Any(x => _published.ContainsKey(x.Snapshot.Content)))
+                    return FailBatch(ErrorCode.Conflict, "A prepared content ID is already published.");
+                if (Stale(plan) is { } stale) return FailBatch(ErrorCode.ContentInvalid, stale);
             }
-            var entries=copied.Select(x=>staged[new(context.PluginId,x.Id)]).ToArray();
-            stagedEntries=entries;
-            var external=new HashSet<Entry>();
-            for(var i=0;i<copied.Length;i++)
-            {
-                var deps=new List<Entry>();
-                foreach(var dependency in copied[i].Dependencies!)
-                {
-                    Entry? found;
-                    var local=staged.TryGetValue(dependency.Content,out found);
-                    if(!local&&!_published.TryGetValue(dependency.Content,out found))
-                        return FailBatch(ErrorCode.ContentInvalid,"A content dependency is missing.");
-                    var version=local?copied[Array.IndexOf(entries,found!)].FormatVersion:found!.Snapshot.FormatVersion;
-                    if(version<dependency.MinimumFormatVersion||deps.Contains(found!))
-                        return FailBatch(ErrorCode.ContentInvalid,"A dependency version is incompatible or duplicated.");
-                    deps.Add(found!);if(!local)external.Add(found!);
-                }
-                entries[i].Dependencies=deps.ToArray();
-            }
-            var marks=new Dictionary<Entry,int>();
-            bool Visit(Entry entry)
-            {
-                if(marks.TryGetValue(entry,out var mark))return mark==2;
-                marks[entry]=1;
-                foreach(var dependency in entry.Dependencies)
-                    if(Array.IndexOf(entries,dependency)>=0&&!Visit(dependency))return false;
-                marks[entry]=2;return true;
-            }
-            if(entries.Any(x=>!Visit(x)))return FailBatch(ErrorCode.ContentInvalid,"Content dependency cycles are invalid.");
+            var parser = _chartParser;
             var retained=_retained.ToArray();var owned=retained.Where(x=>x.Snapshot.Content.Namespace==context.PluginId).ToArray();
             if(owned.Length+count>MaximumOwnerItems||retained.Length+count>MaximumItems)
                 return FailBatch(ErrorCode.QuotaExceeded,"Retained content count exceeds the provider or process budget.");
@@ -110,34 +58,10 @@ internal sealed partial class LocalContentService
             {
                 token.ThrowIfCancellationRequested();
                 if(_disposed||!gate.Active)return FailBatch(ErrorCode.ScopeExpired,"Provider ended during validation.");
-                var request=copied[i];var extension=request.Kind switch{LocalContentKind.Audio=>".wav",LocalContentKind.Cover=>".png",_=>".json"};
-                if(!string.Equals(Path.GetExtension(request.File.RelativePath),extension,StringComparison.OrdinalIgnoreCase))
-                    return FailBatch(ErrorCode.ContentInvalid,"File extension differs from its content kind.");
-                object payload; long decoded;
-                if (request.Kind == LocalContentKind.Audio && request.FormatVersion == 2)
-                {
-                    payload = new IndexedWave(_files, context.PluginId, request.File, token);
-                    decoded = LocalContentFormat.WaveIndexBytes;
-                }
-                else
-                {
-                    var bytes = _files.Read(context.PluginId, request.File, token);
-                    if (request.Kind == LocalContentKind.Audio)
-                    {
-                        var audio = WavDecoder.Decode(bytes, token);
-                        payload = audio; decoded = audio.EstimatedBytes;
-                    }
-                    else if (request.Kind == LocalContentKind.Cover)
-                    {
-                        var image = LocalContentFormat.DecodeCover(bytes);
-                        payload = image; decoded = LocalContentFormat.CoverBytes(image);
-                    }
-                    else
-                    {
-                        payload = parser!.Parse(bytes, token);
-                        decoded = LocalContentFormat.ChartBytes(bytes.Length);
-                    }
-                }
+                var asset = prepared?.Assets[i] ?? ReadAsset(_files, plan.Owner, copied[i], token);
+                object payload = asset.Payload is ValidatedChartJson chart
+                    ? parser!.Parse(chart, token) : asset.Payload;
+                var decoded = asset.Bytes;
                 entries[i].Payload=payload;entries[i].Bytes=decoded;bytesAdded=checked(bytesAdded+decoded);
                 if(payload is IDisposable)pending.Add(entries[i]);
                 if(ownedBytes+bytesAdded>MaximumOwnerBytes||totalBytes+bytesAdded>MaximumBytes)
@@ -159,10 +83,7 @@ internal sealed partial class LocalContentService
             token.ThrowIfCancellationRequested();
             if(_disposed||!gate.Active||registration.Disposed)
                 return FailBatch(ErrorCode.ScopeExpired,"Provider ended before publication.");
-            if(copied.Any(x=>x.Kind==LocalContentKind.Chart)&&!ReferenceEquals(parserEpoch,_parserEpoch))
-                return FailBatch(ErrorCode.ContentInvalid,"Chart parser changed during validation.");
-            if(external.Any(x=>!x.Published||!_published.TryGetValue(x.Snapshot.Content,out var current)||!ReferenceEquals(x,current)))
-                return FailBatch(ErrorCode.ContentInvalid,"A dependency was withdrawn during validation.");
+            if (Stale(plan) is { } changed) return FailBatch(ErrorCode.ContentInvalid, changed);
             // Prepare every allocating operation before the no-callback publication block.
             var published=new Dictionary<LocalContentId,Entry>(_published);
             var allRetained=new HashSet<Entry>(_retained);
@@ -220,6 +141,8 @@ internal sealed partial class LocalContentService
         internal BatchView(LocalContentService owner,IPluginContext context,Gate gate)=>(_owner,_context,_gate)=(owner,context,gate);
         public Result<ILocalContentBatchRegistration> RegisterBatch(IReadOnlyList<LocalContentRequest> requests,CancellationToken cancellationToken=default)
             =>_owner.RegisterBatch(_context,_gate,requests,cancellationToken);
+        public Task<Result<ILocalContentBatchRegistration>> RegisterBatchAsync(IReadOnlyList<LocalContentRequest> requests,
+            CancellationToken cancellationToken = default) => _owner.PrepareAsync(_context, _gate, requests, cancellationToken);
     }
     private sealed class BatchRegistration:ILocalContentBatchRegistration
     {

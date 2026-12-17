@@ -172,25 +172,40 @@ public class ScopedServiceProxy : DispatchProxy
             && targetMethod.GetParameters().Length == 0 && typeof(IDisposable).IsAssignableFrom(Inner.GetType()))
         { DisposeOwned(); return null; }
         try { Verify(); }
-        catch (Exception ex) when ((ex is ObjectDisposedException or InvalidOperationException) && IsStructuredResult(targetMethod?.ReturnType))
+        catch (Exception ex) when ((ex is ObjectDisposedException or InvalidOperationException) && IsStructuredResult(UnwrapTask(targetMethod?.ReturnType)))
         {
             var error = new OperationError(ex is ObjectDisposedException ? ErrorCode.ScopeExpired : ErrorCode.WrongThread, ex.Message, CapabilityId, TargetId(args));
-            if (targetMethod!.ReturnType == typeof(Result)) return Result.Fail(error);
-            if (targetMethod.ReturnType == typeof(OperationResult)) return OperationResult.Fail(error);
-            if (targetMethod.ReturnType.IsGenericType && targetMethod.ReturnType.GetGenericTypeDefinition() == typeof(ServiceResolution<>))
-                return Activator.CreateInstance(targetMethod.ReturnType, new object?[] { false, null, null, error });
-            return targetMethod.ReturnType.GetMethod(nameof(Result.Fail), BindingFlags.Public | BindingFlags.Static,
-                null, new[] { typeof(OperationError) }, null)!.Invoke(null, new object[] { error });
+            var type = UnwrapTask(targetMethod!.ReturnType)!;
+            var failure = Failure(type, error);
+            return type == targetMethod.ReturnType ? failure :
+                typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(type).Invoke(null, new[] { failure });
         }
         try
         {
             var result = targetMethod!.Invoke(Inner, args);
-            if (result is IDisposable owned) Own(owned);
+            // A Task implements IDisposable but is not a plugin lease. Retaining
+            // it would keep every completed read (including its bytes) until
+            // disable, and disposing a pending task throws during teardown.
+            if (result is IDisposable owned && result is not Task) Own(owned);
             return result;
         }
         catch (TargetInvocationException ex) when (ex.InnerException is not null)
         { ExceptionDispatchInfo.Capture(ex.InnerException).Throw(); throw; }
     }
+    private static Type? UnwrapTask(Type? type) =>
+        type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Task<>)
+            ? type.GetGenericArguments()[0] : type;
+
+    private static object? Failure(Type type, OperationError error)
+    {
+        if (type == typeof(Result)) return Result.Fail(error);
+        if (type == typeof(OperationResult)) return OperationResult.Fail(error);
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ServiceResolution<>))
+            return Activator.CreateInstance(type, new object?[] { false, null, null, error });
+        return type.GetMethod(nameof(Result.Fail), BindingFlags.Public | BindingFlags.Static,
+            null, new[] { typeof(OperationError) }, null)!.Invoke(null, new object[] { error });
+    }
+
     private static bool IsStructuredResult(Type? type) => type == typeof(Result) || type == typeof(OperationResult)
         || type is { IsGenericType: true } && (type.GetGenericTypeDefinition() == typeof(Result<>) || type.GetGenericTypeDefinition() == typeof(OperationResult<>)
             || type.GetGenericTypeDefinition() == typeof(ServiceResolution<>));

@@ -749,6 +749,10 @@ internal sealed class MemoryStorage : IPluginStorageService
         return Result.Ok();
     }
     public Result Delete(PluginStorageArea area, string name) { _files.Remove(name); return Result.Ok(); }
+    public Task<Result<byte[]>> ReadAsync(PluginStorageArea area, string name, CancellationToken cancellationToken = default)
+        => Task.FromResult(Read(area, name));
+    public Task<Result<IReadOnlyList<PluginStorageEntry>>> ListAsync(PluginStorageArea area, CancellationToken cancellationToken = default)
+        => Task.FromResult(List(area));
     public Result<IReadOnlyList<PluginStorageEntry>> List(PluginStorageArea area)
     {
         Lists++;

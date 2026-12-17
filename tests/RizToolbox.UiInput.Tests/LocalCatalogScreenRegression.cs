@@ -208,7 +208,7 @@ internal static partial class LocalCatalogScreenRegression
     }
     private sealed class Parser : ILocalChartParser
     {
-        public IParsedLocalChart Parse(byte[] bytes, CancellationToken token) => new Parsed(ChartJsonValidator.Validate(bytes, token));
+        public IParsedLocalChart Parse(ValidatedChartJson source, CancellationToken token) => new Parsed(source);
     }
     private sealed record Parsed(ValidatedChartJson Source) : IParsedLocalChart { public void Dispose() { } }
     private sealed class Dispatch : ILocalRunPlayDispatcher

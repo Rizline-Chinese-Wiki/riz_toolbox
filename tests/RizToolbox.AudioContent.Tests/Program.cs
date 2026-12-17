@@ -355,7 +355,7 @@ sealed class ChartFixture:IDisposable
     public void Dispose(){Service.Dispose();Events.Emit(GameLifecycleChangeKind.SceneChanged,null,RunLifecyclePhase.Unknown,"Menu");Content.Dispose();Main.Dispose();File.Delete(Path.Combine(Directory,"chart.json"));System.IO.Directory.Delete(Directory);}
 }
 sealed class FakeChartParser:ILocalChartParser
-{public List<FakeParsedChart> Created=new();public IParsedLocalChart Parse(byte[] bytes,CancellationToken token){var chart=new FakeParsedChart(ChartJsonValidator.Validate(bytes,token));Created.Add(chart);return chart;}}
+{public List<FakeParsedChart> Created=new();public IParsedLocalChart Parse(ValidatedChartJson source,CancellationToken token){var chart=new FakeParsedChart(source);Created.Add(chart);return chart;}}
 sealed class FakeParsedChart:IParsedLocalChart
 {private static long Next=100;public long Pointer=Interlocked.Increment(ref Next);public ValidatedChartJson Source{get;}public bool Disposed;public FakeParsedChart(ValidatedChartJson source)=>Source=source;public void Dispose()=>Disposed=true;}
 sealed class FakeLifecycle:IGameLifecycleService
