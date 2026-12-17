@@ -293,7 +293,7 @@ internal sealed partial class ExactHookBroker
         // Tests can inject allocation/entry failure before a new TLS frame exists;
         // this does not alter native classification or grant any scope authority.
         internal void SetFrameCreationProbe(Action? probe) { _policy.Main.VerifyAccess(); Volatile.Write(ref _policy.FrameCreationProbe, probe); }
-        internal LocalInitializationBoundaryState Read(LocalInitializationIdentity? identity = null)
+        private (long InFlight, bool Known) ReadEntryActivity()
         {
             // Full owner-wide counts deliberately include ordinary and retained old-policy
             // entries. No identity query may omit a still-unclassified native Start.
@@ -310,6 +310,19 @@ internal sealed partial class ExactHookBroker
                 }
                 count = checked(count + managed);
             }
+            return (count, known);
+        }
+        // Keep checking native Start/getter faults and the active Play observer
+        // on every frame. A passive tick cannot attest the original or issue a
+        // drain receipt. Read and Describe still perform the full audit.
+        internal bool RetainsObservation()
+        {
+            if (!IsActive || !ReadEntryActivity().Known || _policy.SharedPlay is { IsRetained: false }) return false;
+            lock (_policy.Sync) return IsActive && _policy.UnknownObserved == 0 && _policy.UnknownInFlight == 0;
+        }
+        internal LocalInitializationBoundaryState Read(LocalInitializationIdentity? identity = null)
+        {
+            var (count, known) = ReadEntryActivity();
             if (_policy.SharedPlay is { } shared)
             {
                 var activity = shared.ReadActivity();

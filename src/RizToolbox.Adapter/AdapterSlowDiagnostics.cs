@@ -14,11 +14,16 @@ internal sealed class AdapterSlowDiagnostics
     private readonly ILogger _log;
     private readonly Func<long> _timestamp;
     private ReportWindow _phases, _activations;
+    internal static readonly bool LocalTimingsEnabled = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-timings");
+    private readonly Dictionary<(bool Module, string Name), Timing>? _timings;
+    private long _timingWindow;
+    internal bool CollectsTimings => _timings is not null;
 
-    internal AdapterSlowDiagnostics(ILogger log, Func<long>? timestamp = null)
+    internal AdapterSlowDiagnostics(ILogger log, Func<long>? timestamp = null, bool? collectTimings = null)
     {
         _log = log;
         _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        if (collectTimings ?? LocalTimingsEnabled) _timings = new();
     }
 
     internal readonly record struct Measurement(long Timestamp, long Allocated);
@@ -27,11 +32,45 @@ internal sealed class AdapterSlowDiagnostics
 
     internal void ObservePhase(Measurement start, long hostTickSequence, string phase, bool completed)
     {
+        if (_timings is not null) ObserveTickCost(start, hostTickSequence, phase, module: false);
         if (!TryMeasure(start, phase, ref _phases, out var elapsedMs, out var allocated)) return;
 
         var outcome = completed ? "completed" : "faulted";
         _log.TryLog(LogLevel.Warning, string.Create(CultureInfo.InvariantCulture,
             $"Slow adapter phase '{phase}' hostTick={hostTickSequence} elapsedMs={elapsedMs:F1} allocatedBytes={allocated} outcome={outcome}."));
+    }
+
+    // Opt-in attribution for long charts. Report only work >= 1 ms in a
+    // bounded set of host-owned phases/modules. Samples never prove readiness.
+    private sealed class Timing
+    {
+        internal int Count;
+        internal long Total, Peak;
+    }
+
+    internal void ObserveTickCost(Measurement start, long hostTickSequence, string name, bool module = true)
+    {
+        if (_timings is null) return;
+        var elapsed = _timestamp() - start.Timestamp;
+        var window = hostTickSequence / 1024;
+        if (window != _timingWindow)
+        {
+            foreach (var (key, value) in _timings)
+            {
+                var kind = key.Module ? "module" : "phase";
+                _log.TryLog(LogLevel.Info, string.Create(CultureInfo.InvariantCulture,
+                    $"LOCAL tick >=1ms window={_timingWindow} {kind}={key.Name} count={value.Count} totalMs={value.Total * 1000d / Stopwatch.Frequency:F2} maxMs={value.Peak * 1000d / Stopwatch.Frequency:F2}"));
+            }
+            _timings.Clear();
+            _timingWindow = window;
+        }
+        if (elapsed < Stopwatch.Frequency / 1000) return;
+        if (!_timings.TryGetValue((module, name), out var item))
+        {
+            if (_timings.Count >= 64) return;
+            _timings.Add((module, name), item = new Timing());
+        }
+        ++item.Count; item.Total += elapsed; item.Peak = Math.Max(item.Peak, elapsed);
     }
 
     internal void ObserveActivation(Measurement start, long hostTickSequence, string moduleId, int attempt, AdapterModuleState state)

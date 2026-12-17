@@ -78,6 +78,8 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 将 `$game` 设为游戏目录。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
 
+在选曲页点击 **Request play**。浏览器显示 **Preparing...** 和本次选中的曲名、难度，再请求原版开局。准备期间连续点击只提交一次。请求发出前切换曲目或难度、离开选曲页、撤回曲目或停用浏览器都会取消本次请求。首次加载和重试仍可能停留十几秒，提示代表正在准备，收到回执后还要等待游戏完成切场。
+
 新增曲目时，复制下方的 `tide-signal` 文件夹，改成一个新的英文或数字 ID，再替换其中的文件。标题、曲师、谱师支持中文。也可从作者包的 `samples/LocalLibrary/Charts/` 复制原始示例。
 
 ```text

@@ -18,6 +18,8 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private IUiControlHandle? _status, _pageLabel, _details, _chart, _favorite, _filter, _play, _noticeLabel;
     private IUiControlHandle? _resultLabel;
     private ILocalCatalogSelection? _selection;
+    private ILocalCatalogSelection? _queuedPlay;
+    private bool _waitForFrame;
     private PendingResult? _pendingResult;
     private string _resultText = "No LOCAL result yet.";
     private LocalSongSnapshot[] _songs = Array.Empty<LocalSongSnapshot>();
@@ -58,7 +60,23 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
 
     private void Tick(FrameUpdate frame)
     {
-        if (_disposed || frame.ElapsedSeconds < _nextPoll) return;
+        if (_disposed) return;
+        if (_queuedPlay is { } queued)
+        {
+            // The button and FrameUpdate may be dispatched in the same Unity
+            // frame. Let a complete frame pass before the synchronous SDK call.
+            if (_waitForFrame) { _waitForFrame = false; return; }
+            _queuedPlay = null;
+            Run(() =>
+            {
+                if (!ReferenceEquals(queued, _selection) || !queued.IsCurrent || _window?.IsAlive != true)
+                    SetNotice("Play cancelled. Select a current chart in the song list.");
+                else RequestPlay(prepare: false);
+                if (_window?.IsAlive == true) Render();
+            });
+            return;
+        }
+        if (frame.ElapsedSeconds < _nextPoll) return;
         _nextPoll = frame.ElapsedSeconds + 1;
         try
         {
@@ -128,7 +146,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         Button("previous-chart", "< Chart", new(420, 615 - rowSpace, 115, 42), () => SelectChart(-1));
         Button("next-chart", "Chart >", new(550, 615 - rowSpace, 115, 42), () => SelectChart(1));
         _favorite = Button("favorite", "Favorite", new(15, 675 - rowSpace, 210, 44), ToggleFavorite);
-        _play = Button("play", "Select a chart", new(235, 675 - rowSpace, 210, 44), RequestPlay);
+        _play = Button("play", "Select a chart", new(235, 675 - rowSpace, 210, 44), () => RequestPlay(prepare: _observeResults));
         Button("clear-selection", "Clear selection", new(455, 675 - rowSpace, 210, 44), ClearSelection);
         _noticeLabel = Need(_window.AddLabel(new("notice", "", new(15, 730 - rowSpace, 650, 60))));
         if (_observeResults)
@@ -210,6 +228,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         if (!lookup.Available || lookup.Service is null) { SetNotice("Selection unavailable: " + Limit(lookup.Error?.Message, 180)); return; }
         var result = lookup.Service.SelectRevision(song, chart.Id);
         if (!result.Success || result.Value is null) { SetNotice(Describe(result.Error)); Log("SELECT REFUSED", result.Error); return; }
+        _queuedPlay = null;
         var previous = _selection; _selection = result.Value;
         try { previous?.Dispose(); } catch (Exception error) { Log("PREVIOUS SELECTION RELEASE FAILED", error.Message); }
         var selected = _selection.Snapshot;
@@ -222,8 +241,9 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private Result? PlaySupport() => _context.GetService<ILocalCatalogSelectionService>(
         AudioContentCapabilityIds.LocalCatalogSelection).Service?.CheckPlaySupport();
 
-    private void RequestPlay()
+    private void RequestPlay(bool prepare)
     {
+        if (_queuedPlay is not null) return;
         var selection = _selection;
         if (selection is null || !selection.IsCurrent) { SetNotice("Select a current song first."); return; }
         var snapshot = selection.Snapshot;
@@ -243,6 +263,14 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service;
         if (ui?.GetMounts().Any(x => x.Id == UiMountIds.Overlay && x.Available && x.Scene == "LevelList") != true)
         { SetNotice("Open the song list to request play."); return; }
+        if (prepare)
+        {
+            _queuedPlay = selection;
+            _waitForFrame = true;
+            SetNotice($"Preparing {Limit(snapshot.Song.Title, 30)} / {Limit(snapshot.Chart.Name, 18)}. First launch may take a while.");
+            Text(_play, "Preparing...");
+            return;
+        }
         if (_observeResults)
         {
             RequestObservedPlay(selection, snapshot);
@@ -388,7 +416,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             $"Audio {selected.Song.Audio.Format} v{selected.Song.Audio.FormatVersion}; cover {selected.Song.Cover.Format} v{selected.Song.Cover.FormatVersion}");
         Text(_chart, selected is null ? "Chart: none" : "Chart: " + Limit(selected.Chart.Name, 36));
         Text(_favorite, selected is not null && _favorites.Contains(selected.Song.Song) ? "Remove favorite" : "Add favorite");
-        var playLabel = selected is null ? "Select a chart" : !selected.Chart.HasPlaybackContent || PlaySupport()?.Success != true ? "Browse only"
+        var playLabel = _queuedPlay is not null ? "Preparing..." : selected is null ? "Select a chart" : !selected.Chart.HasPlaybackContent || PlaySupport()?.Success != true ? "Browse only"
             : _windowMount == UiMountIds.Overlay ? "Request play" : "Play in song list";
         Text(_play, playLabel);
         Text(_noticeLabel, _notice);
@@ -399,6 +427,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private static void Text(IUiControlHandle? control, string value) { if (control is not null) control.SetText(value); }
     private void ReleaseSelection(string reason)
     {
+        CancelQueuedPlay();
         var selection = _selection; _selection = null;
         if (selection is null) return;
         try { var generation = selection.Snapshot.Generation; selection.Dispose(); Log("SELECTION RELEASED", new { reason, generation }); }
@@ -423,10 +452,17 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     }
     private void CloseWindow()
     {
+        CancelQueuedPlay();
         var previous = _window;
         _window = null; _windowMount = null; _rows.Clear();
         _status = _pageLabel = _details = _chart = _favorite = _filter = _play = _noticeLabel = _resultLabel = null;
         try { previous?.Dispose(); } catch (Exception error) { Log("WINDOW RELEASE FAILED", error.Message); }
+    }
+    private void CancelQueuedPlay()
+    {
+        if (_queuedPlay is null) return;
+        _queuedPlay = null;
+        _notice = "Play cancelled. Select a current chart in the song list.";
     }
     public void Dispose()
     {

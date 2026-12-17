@@ -68,7 +68,7 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
     private sealed record RetirementGuard(long Controller, long ResultScene);
     private RetirementGuard? _retirementGuard;
     private NativeLocalAudioContentRuntime? _composition;
-    private readonly TickTimings? _timings = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-timings")
+    private readonly TickTimings? _timings = AdapterSlowDiagnostics.LocalTimingsEnabled
         ? new TickTimings() : null;
     internal LocalRunSessionRegistry Sessions { get; }
     internal static int RetainedProcessHostCount { get { lock (Gate) return ProcessOwners.Count; } }

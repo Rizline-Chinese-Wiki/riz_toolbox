@@ -160,11 +160,26 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
             finally { owner._pumping = false; }
         }
     }
+    private bool IsPassiveTick()
+    {
+        // A retained, idle bridge has nothing to release. Once a transition
+        // starts, the full publication and activity checks are mandatory.
+        if (_host.StopRequested || _stopAttempted) return false;
+        foreach (var entry in _records)
+        {
+            if (entry is null) continue;
+            if (entry.Unknown || entry.Launch is not { IsCommittedReady: true } ||
+                _host.Sessions.Read(entry.Session) is not { Phase: LocalRunSessionPhase.Committed,
+                    ProviderWithdrawn: false, ReturnRequested: false, ResultCallClaimed: false, CleanupAttempted: false,
+                    ProtectionRetired: false }) return false;
+        }
+        return true;
+    }
     private void TickOwned()
     {
         _main.VerifyAccess();
         if (_busy || _stopped || _unknown || _backend.CleanupUnknown) return;
-        if (_binding is null || !_binding.IsActive || _binding.Describe().UnknownObserved != 0 || !InitializationHealthy())
+        if (_binding is null || !_binding.IsActive || _binding.Describe().UnknownObserved != 0 || !InitializationHealthy(IsPassiveTick()))
         { Fail(new InvalidOperationException("Native Progress isolation is no longer confirmed active.")); return; }
         foreach (var entry in _records)
         {

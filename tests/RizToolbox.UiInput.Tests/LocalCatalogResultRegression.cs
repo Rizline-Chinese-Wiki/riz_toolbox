@@ -14,7 +14,7 @@ internal static partial class LocalCatalogScreenRegression
         browser.Click("song-0");
         Verify(browser.Play.Attempts == 0, "selecting an author song does not request a result");
 
-        browser.Click("play");
+        browser.PlayAfterFrame();
         var observation = browser.Play.Observation;
         Verify(observation.Read().Error is { Code: ErrorCode.NotReady, Retryable: true }, "accepted run has a pending result handle");
         var waiting = browser.ResultText;
@@ -24,7 +24,7 @@ internal static partial class LocalCatalogScreenRegression
         browser.Poll();
         Verify(browser.ResultText == waiting, "an official result cannot complete a pending LOCAL request");
         browser.Play.Refuse = true;
-        browser.Click("play");
+        browser.PlayAfterFrame();
         Verify(browser.ResultText == waiting && browser.Control("notice").Text.Contains("waiting for song card", StringComparison.Ordinal)
             && observation.Read().Error?.Code == ErrorCode.NotReady, "a refused request preserves the previous pending handle");
         browser.Play.Refuse = false;
@@ -63,12 +63,12 @@ internal static partial class LocalCatalogScreenRegression
 
         browser.Visit("LevelList");
         browser.Play.Refuse = true;
-        browser.Click("play");
+        browser.PlayAfterFrame();
         browser.Poll();
         Verify(browser.ResultText == result && browser.Control("notice").Text.Contains("waiting for song card", StringComparison.Ordinal),
             "a refused launch leaves the previous result visible next to the new selection");
         browser.Play.Refuse = false;
-        browser.Click("play");
+        browser.PlayAfterFrame();
         Verify(browser.Play.Observation.Read().Error?.Code == ErrorCode.NotReady && browser.ResultText != result,
             "a new accepted launch replaces the previous result with its own pending observation");
         var next = new RunFinished(null, null, 712, 0.5, 31, 37, 41, 43, true, false)
@@ -82,12 +82,36 @@ internal static partial class LocalCatalogScreenRegression
         VerifyResultFields(browser.ResultText, next);
     });
 
+    internal static void QueuedBrowserPlay() => WithResultBrowser(browser =>
+    {
+        using var original = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
+        using var other = browser.Publish("ridge", "Ridge Echo", "hard", "Ridge Hard");
+        browser.Visit("LevelList");
+        browser.Click("song-0");
+        browser.Click("play"); browser.Click("play");
+        browser.Poll();
+        Verify(browser.Play.Attempts == 0 && browser.Control("play").Text == "Preparing..." &&
+            browser.Control("notice").Text.Contains("Harbor Signal / Original Easy"), "show the requested chart before dispatch");
+        browser.Click("song-1"); browser.Poll();
+        Verify(browser.Play.Attempts == 0 && browser.Control("play").Text == "Request play",
+            "selecting another song cannot redirect a pending click");
+        browser.Click("play"); browser.Poll(); browser.Visit("MainMenu"); browser.Visit("LevelList");
+        Verify(browser.Play.Attempts == 0, "leaving the song list cancels the pending click");
+        browser.Click("song-0"); browser.Click("play"); browser.Poll();
+        original.Dispose();
+        using var revised = browser.Publish("harbor", "Replaced", "easy", "Replaced Easy");
+        browser.Poll();
+        Verify(browser.Play.Attempts == 0 && browser.PreparedRequests == 0, "withdrawal cannot launch a replacement revision");
+        browser.Poll(); browser.Click("song-1"); browser.Click("play"); browser.Disable(); browser.Poll(); browser.Poll();
+        Verify(browser.Play.Attempts == 0 && browser.PreparedRequests == 0, "disabling the browser cancels pending play");
+    });
+
     internal static void RunStandardBrowserResultCleanup() => WithResultBrowser(browser =>
     {
         using var song = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
         browser.Visit("LevelList");
         browser.Click("song-0");
-        browser.Click("play");
+        browser.PlayAfterFrame();
         var closed = browser.Play.Observation;
         browser.Play.Retire();
         browser.Poll();
@@ -98,7 +122,7 @@ internal static partial class LocalCatalogScreenRegression
         LocalRunResultObservation? previous = null;
         for (var index = 0; index < launches; index++)
         {
-            browser.Click("play");
+            browser.PlayAfterFrame();
             Verify(browser.Play.Accepted == index + 2 && browser.Play.OpenSessions == 1,
                 "accept each explicit replay without exhausting the result-handle quota");
             if (previous is not null)
@@ -205,6 +229,16 @@ internal static partial class LocalCatalogScreenRegression
         }
 
         internal void Poll() => _fixture.Events.Publish(new FrameUpdate(_seconds += 2));
+
+        internal void PlayAfterFrame()
+        {
+            var before = Play.Attempts;
+            Click("play");
+            Poll();
+            Verify(Play.Attempts == before, "wait a frame for the preparation notice");
+            Poll();
+            Verify(Play.Attempts == before + 1, "dispatch the pending play once");
+        }
 
         internal void Visit(string scene)
         {
