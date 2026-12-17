@@ -112,15 +112,17 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
         // detached by the pump before the five native session gates may stop.
         lock (ProcessGate) return ProcessOwners.Any(owner => ReferenceEquals(owner._host, host));
     }
-    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host)
-        => HasUnknownWorkForHost(host, out _);
-    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host, out string? failure)
+    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host) => ReadWorkForHost(host).Unknown;
+    // A reusable binding can outlive its last song. Retaining it is mandatory
+    // until host shutdown, but it need not keep a completed run busy forever.
+    // Stop still waits for actual detach via HasPendingWorkForHost above.
+    internal static (bool Pending, bool Unknown, string? Failure) ReadWorkForHost(LocalRunProtectionHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        failure = null;
+        string? failure = null;
         NativeLocalRunTerminationBoundaryState[] owners;
         lock (ProcessGate) owners = ProcessOwners.Where(owner => ReferenceEquals(owner._host, host)).ToArray();
-        var unknown = false;
+        var unknown = false; var pending = false;
         foreach (var owner in owners)
         {
             if (!owner._main.IsMainThread) { unknown = true; failure ??= owner._failure; continue; }
@@ -131,11 +133,18 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
                 {
                     owner.Fail(new InvalidOperationException("Native termination isolation is inactive or has observed unknown work."));
                     unknown = true; failure ??= owner._failure;
+                    continue;
                 }
+                // Do not call IsReadyForHost here. That admission check reads
+                // the host snapshot which is currently being constructed.
+                pending |= host.StopRequested || owner._stopAttempted || owner._busy || owner._pumping
+                    || owner._records.Any(item => item is not null) || owner.Describe().PublishedMappings != 0
+                    || owner._binding.Describe() is not { InFlight: 0, UnknownInFlight: 0, UnknownObserved: 0 }
+                    || !owner.InitializationDrained() || !owner.JudgeDrained();
             }
             catch (Exception error) { owner.Fail(error); unknown = true; failure ??= owner._failure; }
         }
-        return unknown;
+        return (pending || unknown, unknown, failure);
     }
     internal static void TickForHost(LocalRunProtectionHost host)
     {
@@ -168,7 +177,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
         }
         // Keep an empty, healthy bridge available for a stable handler's next committed
         // run. Host stop requests explicitly drain the idle binding before gate detach.
-        if (!_records.Any(item => item is not null) && _host.Read().StopRequested) TryStop();
+        if (_host.StopRequested && !_records.Any(item => item is not null)) TryStop();
     }
     public bool IsReadyForHost(LocalRunSessionRegistry registry)
     {

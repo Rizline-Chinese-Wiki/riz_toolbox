@@ -298,12 +298,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (_engineCoroutines is null || _coroutineCancellation is null
             || _engineCoroutines.Unknown || _coroutineCancellation.Unknown
             || _coroutineCancellation.MustRetainCoroutineResources()) return false;
-        var engine = _engineCoroutines.Read();
-        return !engine.Unknown && engine.NativeKnown && engine.NativeInFlight == 0
-            && engine.Receivers is { Unknown: false, AwaitingIndependentDeath: false } receivers
-            && receivers.Receivers.Count == 2
-            && receivers.Receivers.All(row => row.Phase == NativeEngineCoroutineReceiverPhase.ConfirmedDead)
-            && _engineCoroutines.MayRetireTrackedObserverRoots();
+        if (_activeSourceClosure is null || _reservation is null || _controller is null) return false;
+        _activeSourceClosure.ValidateFor(_reservation.State, _controller);
+        return _engineCoroutines.MayReleaseClosedFactory(_activeSourceClosure);
     }
 
     // Invoked before and after EACH independent factory root free. Identity,

@@ -174,6 +174,7 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
         try { _handler.Handle(boundary, session, receiver); }
         finally { _currentBoundary = null; _currentSession = null; _handling--; }
     }
+    internal bool StopRequested { get { _main.VerifyAccess(); return _stopRequested; } }
     internal bool RequestStop()
     {
         _main.VerifyAccess(); _accepting = false; _stopRequested = true;
@@ -325,15 +326,16 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
     {
         _main.VerifyAccess();
         var retirement = NativeNeverActivatedRetirement.ReadWorkForHost(this);
-        var boundaryUnknown = NativeLocalRunTerminationBoundaryState.HasUnknownWorkForHost(this, out var boundaryFailure);
+        var boundary = NativeLocalRunTerminationBoundaryState.ReadWorkForHost(this);
+        var boundaryUnknown = boundary.Unknown;
         boundaryUnknown |= NativeLocalRunLaunchCoordinator.HasUnknownWorkForHost(this);
         boundaryUnknown |= _composition?.Unknown == true;
         boundaryUnknown |= Interlocked.Read(ref _claimObservationFaults) != 0;
         return new(_allInstalled, _accepting && !_stopRequested && !_unknown && !_handlerFaulted && retirement.CleanupUnknown == 0 && !boundaryUnknown, _stopRequested, _stopped, _unknown || _handlerWorkUnknown || retirement.CleanupUnknown != 0 || boundaryUnknown,
-            _handlerWorkPending || retirement.Pending != 0 || NativeLocalRunTerminationBoundaryState.HasPendingWorkForHost(this)
+            _handlerWorkPending || retirement.Pending != 0 || boundary.Pending
                 || NativeLocalRunLaunchCoordinator.HasPendingWorkForHost(this), _handlerWorkUnknown || retirement.CleanupUnknown != 0 || boundaryUnknown,
             Sessions.UnretiredSessionCount, _bindings.Count(binding => binding is not null),
-            _failure ?? boundaryFailure ?? (_composition?.Unknown == true ? _composition.Failure : null),
+            _failure ?? boundary.Failure ?? (_composition?.Unknown == true ? _composition.Failure : null),
             Array.AsReadOnly(_bindings.Where(binding => binding is not null).Select(binding => binding!.Read()).ToArray()));
     }
 }

@@ -21,7 +21,7 @@ internal sealed class LocalSongProbe
     private string? _runId;
     private long _runScene;
     private bool _returning;
-    private double _returned;
+    private long _returned, _lastListSample;
     private int _returnSamples;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
@@ -104,8 +104,13 @@ internal sealed class LocalSongProbe
                     { _returned = 0; _returnSamples = 0; return; }
                     // Unity destruction and owner retirement continue on later
                     // frames. A single slow frame is not a stable stay on the list.
-                    if (_returnSamples++ == 0) { _returned = frame.ElapsedSeconds; return; }
-                    if (frame.ElapsedSeconds - _returned < 3 || _returnSamples < 13) return;
+                    // Restart the observation if teardown blocked the frame pump.
+                    // This also lets the once-per-second host snapshot catch up.
+                    var now = Environment.TickCount64;
+                    if (_returnSamples == 0 || now - _lastListSample > 1000)
+                    { _returned = now; _returnSamples = 0; }
+                    _lastListSample = now;
+                    if (++_returnSamples < 13 || now - _returned < 3000) return;
                     var scores = ScoreDigest();
                     if (scores is null) return;
                     Report("returned LevelList " + state.SceneGeneration);

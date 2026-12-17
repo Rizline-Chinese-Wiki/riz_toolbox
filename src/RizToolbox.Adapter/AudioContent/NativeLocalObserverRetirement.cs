@@ -50,10 +50,8 @@ internal sealed class NativeLocalActiveObserverRetirementContext
         if (_authority is not null)
         {
             _sources!.ValidateFor(Launch, _factory);
-            foreach (var obligation in new[] { NativeLocalActiveConsumerObligation.FutureNodeSource,
-                NativeLocalActiveConsumerObligation.FutureSchedulerSource, NativeLocalActiveConsumerObligation.FutureWaitSource })
-                if (_sources.ReadActiveConsumerClosure(Launch, obligation).State != NativeLocalActiveConsumerProofState.Proven)
-                    throw new InvalidOperationException("Observer retirement lost an independently proven owned future-source closure.");
+            // The coordinator now verifies receivers, every scheduler and wait
+            // generation, providers and the live drain in a single owner pass.
             _authority.VerifyActiveControllerFactoryRetirement(_factory, _death);
         }
         else _controlledVerify!();
