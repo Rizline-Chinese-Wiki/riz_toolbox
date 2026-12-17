@@ -9,7 +9,7 @@
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
 | 5 本地内容 | LOCAL 试玩包已用《Tide Signal》在隔离副本中走通原版开局、判定、独立结算。窗口回读与 SDK 一致，471 条官方最佳成绩的摘要不变。LocalLibrary 支持按文件夹导入和刷新多个难度 | 普通包仅能浏览。还要核对长谱开销、返回选曲、重试和连续游玩 |
-| 6 作者交付 | 作者包包含 61 项能力索引、两种模板、八个示例项目和 60 条服务查询表达式。新增可解压的曲包示例，沿用 LOCAL 浏览器。上批[主分支构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49777827407) 已通过 | 新版自动构建与上述实机验收 |
+| 6 作者交付 | 作者包包含 61 项能力索引、两种模板、八个示例项目和 60 条服务查询表达式。文件夹示例已在隔离游戏副本中走通独立结算，安装和恢复 29 项通过。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49957369516) 通过 | 长谱和上述实机验收 |
 
 ## 怎样判断某项能力能否使用
 
@@ -52,6 +52,8 @@ $r.changes | Format-Table
 | `-Scenario LevelList -Cycles 0 -SteadySeconds 18` | 经原版 Play、暂停与返回进入选曲页。停用两个探针，在同一次选曲页中依次测量空框架和 Basic |
 
 ### 给玩家和谱师的曲包示例
+
+2026-12-17，用[本次交付的压缩包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
 安装 0.4.0 后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录，启用 `sample.local-library` 和 `tools.local-catalog`。自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
 
