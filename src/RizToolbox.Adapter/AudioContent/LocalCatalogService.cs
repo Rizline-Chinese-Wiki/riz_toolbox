@@ -7,6 +7,9 @@ internal interface ILocalRunPlayDispatcher
     // Borrowed exact catalog request. Asynchronous native work must retain its
     // own fork before returning; no ID-based re-resolution is permitted.
     Result RequestPlay(LocalPlayRequest request, CancellationToken cancellationToken);
+    Result RequestResultAction(LocalRunResultObservation current, LocalRunHostResultAction action,
+        LocalRunResultObservation? retry) => Result.Fail(new(ErrorCode.OperationUnsupported,
+            "This dispatcher does not support LOCAL result actions.", AudioContentCapabilityIds.LocalCatalogSelection));
 }
 
 /// <summary>Exact-generation CPU song catalog. Native playback is an independent resolution boundary.</summary>
@@ -232,7 +235,7 @@ internal sealed class LocalCatalogService : IDisposable
             return Result<ILocalRunResultHandle>.Fail(new(ErrorCode.QuotaExceeded,
                 "Release an unused LOCAL result handle before requesting another run.", AudioContentCapabilityIds.LocalCatalogSelection,
                 selection.Snapshot.Chart.Id));
-        var handle = new RunResultHandle(_main, gate, observation);
+        var handle = new RunResultHandle(_main, selection.Selector, observation);
         var returned = false;
         try
         {
@@ -301,9 +304,13 @@ internal sealed class LocalCatalogService : IDisposable
     {
         private readonly IMainThreadDispatcher _main;
         private readonly LocalRunResultObservation _observation;
+        // The catalog owns active selectors. An archived score must not keep an
+        // expired selector, plugin context or native dispatcher alive.
+        private readonly WeakReference<Selector> _commands;
         private Gate? _gate;
-        internal RunResultHandle(IMainThreadDispatcher main, Gate gate, LocalRunResultObservation observation)
-            => (_main, _gate, _observation) = (main, gate, observation);
+        private bool _accepted;
+        internal RunResultHandle(IMainThreadDispatcher main, Selector selector, LocalRunResultObservation observation)
+            => (_main, _gate, _observation, _commands) = (main, selector.Gate, observation, new WeakReference<Selector>(selector));
         public Result<LocalRunResultSnapshot> Read()
         {
             if (!_main.IsMainThread) return Result<LocalRunResultSnapshot>.Fail(new(ErrorCode.WrongThread,
@@ -311,6 +318,41 @@ internal sealed class LocalCatalogService : IDisposable
             if (_gate is not { Active: true }) return Result<LocalRunResultSnapshot>.Fail(new(ErrorCode.ScopeExpired,
                 "The LOCAL result handle or its requesting scope has expired.", AudioContentCapabilityIds.LocalCatalogSelection));
             return _observation.Read();
+        }
+        public Result RequestReturn() => Dispatch(LocalRunHostResultAction.Return, out _);
+        public Result<ILocalRunResultHandle> RequestRetry()
+        {
+            var response = Dispatch(LocalRunHostResultAction.Retry, out var retry);
+            return response.Success ? Result<ILocalRunResultHandle>.Ok(retry!)
+                : Result<ILocalRunResultHandle>.Fail(response.Error!);
+        }
+        private Result Dispatch(LocalRunHostResultAction action, out RunResultHandle? retry)
+        {
+            retry = null;
+            var captured = Read();
+            if (!captured.Success) return Result.Fail(captured.Error!);
+            if (!_commands.TryGetTarget(out var selector) || !selector.IsActive)
+                return Result.Fail(new(ErrorCode.ScopeExpired, "The requesting LOCAL selector is no longer active."));
+            if (_accepted) return Result.Fail(new(ErrorCode.Conflict, "This LOCAL result already accepted an action."));
+            RunResultHandle? pending = null;
+            if (action == LocalRunHostResultAction.Retry)
+            {
+                var observation = _observation.CreateRetry();
+                if (!selector.Gate.TryOwnResult(observation))
+                    return Result.Fail(new(ErrorCode.QuotaExceeded, "Release an unused LOCAL result handle before retrying."));
+                pending = new RunResultHandle(_main, selector, observation);
+            }
+            try
+            {
+                var result = selector.RequestResultAction(_observation, action, pending?._observation);
+                if (!result.Success) return result;
+                _accepted = true;
+                if (_gate is not { Active: true })
+                    return Result.Fail(new(ErrorCode.ScopeExpired, "The LOCAL action was accepted but its requesting scope ended."));
+                retry = pending;
+                return result;
+            }
+            finally { if (retry is null) pending?.Dispose(); }
         }
         public void Dispose()
         {
@@ -356,6 +398,24 @@ internal sealed class LocalCatalogService : IDisposable
             var guard = _owner.Guard(selector: this);
             if (guard is not null) return Result.Fail(guard);
             return _owner._play is null ? NoPlayBackend() : Result.Ok();
+        }
+        internal Result RequestResultAction(LocalRunResultObservation current, LocalRunHostResultAction action,
+            LocalRunResultObservation? retry)
+        {
+            var guard = _owner.Guard(selector: this);
+            if (guard is not null) return Result.Fail(guard);
+            if (_owner._play is null) return NoPlayBackend();
+            _owner._busy = true;
+            try
+            {
+                return _owner._play.RequestResultAction(current, action, retry)
+                    ?? throw new InvalidOperationException("No LOCAL result command receipt.");
+            }
+            catch (Exception error)
+            {
+                return Result.Fail(new(ErrorCode.InternalError, "LOCAL result command is unconfirmed: " + error.GetType().Name));
+            }
+            finally { _owner._busy = false; }
         }
         public Result<LocalSongSelectionSnapshot?> ReadCurrent()
         {

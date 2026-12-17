@@ -21,6 +21,7 @@ internal static partial class NativeLocalRunResultSinkRegression
         ("Unexpected external result window retirement cannot certify checked UI consumer end", ExternalRetirement),
         ("A returning session cannot execute an old result callback or fabricate another result", StaleResult),
         ("Result action exceptions stay visible in the owned page without escaping the UI callback", ActionFailure),
+        ("LOCAL window and SDK share a single result action gate with exact capture ownership", SharedAction),
         ("Host result sink rejects worker UI operations before creating windows or invoking commands", WrongThread)
     };
     private static void PublishAndIdentity()
@@ -197,6 +198,36 @@ internal static partial class NativeLocalRunResultSinkRegression
             Throws<InvalidOperationException>(() => f.Sink.Dispose());
         }).GetAwaiter().GetResult();
         Equal(0, f.Ui.Creates); f.Present();
+    }
+    private static void SharedAction()
+    {
+        using var f = new Fixture();
+        var identity = f.Result.Session;
+        var chart = new LocalSongChartSnapshot(identity.ChartId, "Chart", null!);
+        var song = new LocalSongSnapshot(identity.Song, "Song", "Artist", identity.SongRevision, null!, null!, new[] { chart }, true);
+        var selected = new LocalSongSelectionSnapshot(song, chart, 1);
+        var valid = new LocalRunResultObservation(selected);
+        Check(valid.TryBind(identity)); valid.Complete(f.Result.Copy);
+        var copied = new LocalRunResultObservation(selected);
+        Check(copied.TryBind(identity with { })); copied.Complete(f.Result.Copy with { });
+        Result Invoke(LocalRunResultObservation observation) =>
+            f.Sink.RequestAction(f.Session, observation, LocalRunHostResultAction.Return);
+        Equal(ErrorCode.NotReady, Invoke(valid).Error!.Code);
+        f.Present();
+        Equal(ErrorCode.TargetExpired, Invoke(copied).Error!.Code);
+        var commands = 0;
+        f.Execute = (_, action) => {
+            commands++;
+            Equal(LocalRunHostResultAction.Return, action);
+            f.Ui.Click("retry");
+            Equal(ErrorCode.Conflict, Invoke(valid).Error!.Code);
+            return Result.Ok();
+        };
+        Check(Invoke(valid).Success);
+        f.Ui.Click("return");
+        Equal(ErrorCode.Conflict, Invoke(valid).Error!.Code);
+        Equal(1, commands);
+        Check(!f.Sink.HasUnknownCleanup);
     }
     private sealed class Fixture : IDisposable
     {

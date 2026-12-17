@@ -1,4 +1,4 @@
-"""Validate a single SDK-only Tide Signal launch in the isolated host."""
+"""Validate the SDK-only Tide Signal lifecycle in one isolated host session."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,8 @@ OWNER = "fixture.local-catalog"
 SONG = {"Namespace": OWNER, "Id": "tide-signal"}
 
 
-def check(rows, tag, provider=OWNER):
+def check(rows, tag, provider=OWNER, action="Observe"):
+    require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
               if row["eventCode"] == "log" and obj(row.get("context")).get("pluginId") == OWNER
@@ -42,26 +43,51 @@ def check(rows, tag, provider=OWNER):
     selected, selection = once("selected")
     requested, before = once("dispatch")
     accepted, receipt = once("accepted")
-    captured, result = once("captured")
-    require(selected < requested < accepted < captured < finished and receipt == "accepted" and selection == "selected",
+    require(selected < requested < accepted < finished and receipt == "accepted" and selection == "selected",
             "The LOCAL launch events are out of order.")
     digest = re.fullmatch(r"dispatch before=(\d+)/([0-9A-F]{64})", before)
     require(digest and after == "finished matched after=" + before.split("=", 1)[1],
             "The before and after official score samples are missing or differ.")
-    sdk = record(result.removeprefix("captured "), "SDK result")
+    count = 2 if action == "RetryAndReturn" else 1
+    captures = [(seq, msg) for seq, msg in events if msg.startswith("captured ")]
     displayed = native("LocalResultDisplayed")
-    require(len(displayed) == 1 and accepted < displayed[0][0] < finished,
-            "Expected one live, read-back LOCAL result window during the accepted run.")
-    window = displayed[0][1].copy()
-    window_id = window.pop("windowId", None)
-    generation = sdk.get("RunGeneration")
-    require(integer(generation) and sdk.get("Song") == dict(SONG, Namespace=provider) and sdk.get("ChartId") == "easy"
-            and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
-            and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
-            and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
-            and finite_number(sdk.get("RawCompletion")) and type(sdk.get("Skipped")) is bool
-            and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"]
-            and window == sdk, "The window and SDK result do not identify the same complete Tide Signal run.")
+    require(len(displayed) == len(captures) == count, "Each attempt needs one SDK result and one live LOCAL window.")
+    attempts = []
+    for (captured, result), (shown, view) in zip(captures, displayed):
+        sdk = record(result.removeprefix("captured "), "SDK result")
+        window = view.copy()
+        window_id = window.pop("windowId", None)
+        generation = sdk.get("RunGeneration")
+        require(accepted < captured < finished and accepted < shown < finished
+                and integer(generation) and sdk.get("Song") == dict(SONG, Namespace=provider) and sdk.get("ChartId") == "easy"
+                and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
+                and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
+                and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
+                and finite_number(sdk.get("RawCompletion")) and type(sdk.get("Skipped")) is bool
+                and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"]
+                and window == sdk, "The window and SDK result do not identify the same complete Tide Signal run.")
+        attempts.append(dict(result=sdk, windowId=window_id))
+    commands = [(seq, msg) for seq, msg in events if msg.split(" ", 1)[0] in ("retry", "return", "returned")]
+    if action == "Observe":
+        require(not commands, "Unexpected command in a read-only observation.")
+    else:
+        starts = [(seq, msg) for seq, msg in events if msg.startswith("running ")]
+        require(len(starts) == count and len({msg for _, msg in starts}) == count
+                and all(re.fullmatch(r"running \S+", msg) and accepted < seq < min(captures[i][0], displayed[i][0])
+                        for i, (seq, msg) in enumerate(starts)), "The LOCAL starts were missing, repeated or late.")
+        if count == 2:
+            first, second = (attempt["result"] for attempt in attempts)
+            retry, message = once("retry")
+            require(message == f"retry {first['localSessionId']}/{first['RunGeneration']}"
+                    and max(captures[0][0], displayed[0][0]) < retry < starts[1][0]
+                    and first["localSessionId"] == second["localSessionId"] and first["RunGeneration"] < second["RunGeneration"]
+                    and first["SongRevision"] == second["SongRevision"], "Retry must use the same session and revision with a fresh generation.")
+        returning, message = once("return")
+        returned, at_list = once("returned")
+        require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
+                and re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list)
+                and max(captures[-1][0], displayed[-1][0]) < returning < returned < finished,
+                "The final result was not returned to the song list.")
     runtime = native("LocalRunComposition")
     require(any(requested < seq < finished and state.get("installed") is True for seq, state in runtime)
             and all(state.get("unknown") is False for _, state in runtime),
@@ -92,12 +118,18 @@ def check(rows, tag, provider=OWNER):
         return counters(after_launch[-1], kind)[key] - counters(before_launch[-1], kind)[key]
 
     terminal = delta(4, "NativeCalls")
-    require(terminal > 0 and terminal == delta(4, "Claimed") == delta(4, "Skipped")
+    require(terminal >= count and terminal == delta(4, "Claimed") == delta(4, "Skipped")
             and delta(4, "OriginalCalls") == delta(1, "OriginalCalls") == 0,
             "No matching LOCAL LevelOver claim or an original result write path ran.")
     report = dict(launched=True, result=sdk, windowId=window_id, protection=True,
                   localLevelOverClaims=terminal, originalResultCalls=0,
                   officialScores=dict(count=int(digest[1]), sha256=digest[2], unchanged=True))
+    if action != "Observe":
+        retired = [(seq, state) for seq, state in gates if returning < seq < finished]
+        require(retired and retired[-1][1].get("UnretiredSessions") == 0
+                and retired[-1][1].get("HandlerWorkPending") is False,
+                "Return did not retire the LOCAL session and its outstanding work.")
+        report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
     # These optional timings include the original game and the song itself.
     times = {r["sequence"]: r.get("timestamp") for r in rows}
     try:
@@ -120,6 +152,7 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--provider", choices=(OWNER, "sample.local-library"), default=OWNER)
+    parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -129,7 +162,7 @@ def main():
                 and obj(last.get("diagnostics")).get("SessionId") == args.session, "Unconfirmed process closure or session.")
         require(load(args.events / "session.json", "diagnostic session").get("sessionId") == args.session,
                 "The host session has no matching diagnostics directory.")
-        report = check(host_rows(args.events, args.session), args.tag, args.provider)
+        report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action)
         report.update(session=args.session, pid=args.pid)
         data = json.dumps(report, ensure_ascii=False, indent=2)
         (args.out / "catalog.json").write_text(data + "\n", encoding="utf-8")

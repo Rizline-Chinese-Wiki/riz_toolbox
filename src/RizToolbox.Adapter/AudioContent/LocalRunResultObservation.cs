@@ -18,6 +18,15 @@ internal sealed class LocalRunResultObservation
     internal LocalRunResultObservation(LocalSongSelectionSnapshot selection)
         => (_song, _revision, _chartId) = (selection.Song.Song, selection.Song.Revision, selection.Chart.Id);
 
+    private LocalRunResultObservation(LocalRunResultObservation source)
+        => (_song, _revision, _chartId) = (source._song, source._revision, source._chartId);
+
+    // A retry keeps the retained song revision but has its own unbound result slot.
+    // The old handle never gains control of the new attempt.
+    internal LocalRunResultObservation CreateRetry() => new(this);
+    internal bool Owns(LocalRunCapturedResult result) => !_released
+        && ReferenceEquals(_session, result.Session) && ReferenceEquals(_result, result.Copy);
+
     internal bool TryBind(LocalRunSessionIdentity session)
     {
         // Retained inputs can be used in a native Retry. The first session's

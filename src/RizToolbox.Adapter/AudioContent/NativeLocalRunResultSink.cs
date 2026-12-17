@@ -67,6 +67,22 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         }
         finally { _busy = false; }
     }
+    // The SDK and both native UI callbacks share one action gate and one command owner.
+    internal Result RequestAction(LocalRunSessionRegistry.SessionHandle session, LocalRunResultObservation observation,
+        LocalRunHostResultAction action)
+    {
+        _main.VerifyAccess();
+        if (!Enum.IsDefined(typeof(LocalRunHostResultAction), action))
+            return Result.Fail(new(ErrorCode.InvalidArgument, "Unknown LOCAL result action."));
+        if (!_presentations.TryGetValue(session, out var owner))
+            return Result.Fail(new(ErrorCode.NotReady, "Waiting for the LOCAL result window.", Retryable: true));
+        var current = _registry.Read(session);
+        if (current.Result is not { } result || !observation.Owns(result) || current.ReturnRequested
+            || current.Phase != LocalRunSessionPhase.ResultReady || current.CleanupAttempted
+            || current.ProtectionRetired || current.Failure is not null)
+            return Result.Fail(new(ErrorCode.TargetExpired, "This observation has no matching active LOCAL result."));
+        return owner.Invoke(action);
+    }
     internal Result Close(LocalRunSessionRegistry.SessionHandle session)
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(session);
@@ -169,10 +185,15 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 + $"Crashed: {copy.Crashed}    Skipped: {copy.Skipped}\nEnd reason: {copy.EndReason}";
             return Bounded(body, 3800);
         }
-        private void Invoke(LocalRunHostResultAction action)
+        internal Result Invoke(LocalRunHostResultAction action)
         {
             _owner._main.VerifyAccess();
-            if (!_ready || Unknown || _disposeAttempted || _accepted || _actions != 0 || _owner._disposed || _owner._busy) return;
+            if (Unknown || _disposeAttempted || _owner._disposed)
+                return Result.Fail(new(ErrorCode.TargetExpired, "The LOCAL result window is closing or unavailable."));
+            if (_accepted || _actions != 0)
+                return Result.Fail(new(ErrorCode.Conflict, "The LOCAL result window already has a pending command."));
+            if (!_ready || _owner._busy)
+                return Result.Fail(new(ErrorCode.NotReady, "The LOCAL result window is being created.", Retryable: true));
             ++_actions;
             try
             {
@@ -189,11 +210,14 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                     Failure = result.Error!;
                     if (!_disposeAttempted) SetStatus(action + " failed [" + result.Error!.Code + "]: " + result.Error.Message);
                 }
+                return result;
             }
             catch (Exception error)
             {
-                MarkUnknown(new(ErrorCode.InternalError, "The result action outcome is unknown: " + error.Message));
+                var failure = new OperationError(ErrorCode.InternalError, "The result action outcome is unknown: " + error.Message);
+                MarkUnknown(failure);
                 if (!_disposeAttempted) SetStatus("Action outcome unknown: " + error.Message);
+                return Result.Fail(failure);
             }
             finally { --_actions; }
         }

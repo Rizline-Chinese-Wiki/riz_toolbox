@@ -16,6 +16,12 @@ internal sealed class LocalSongProbe
     private readonly IScoreService _scores;
     private readonly string _tag;
     private ILocalRunResultHandle? _result;
+    private readonly string _action;
+    private LocalRunResultSnapshot? _first;
+    private string? _runId;
+    private long _runScene;
+    private bool _returning;
+    private double _returned;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
@@ -25,6 +31,10 @@ internal sealed class LocalSongProbe
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-local-fixture=" + tag))
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
         _tag = tag;
+        const string option = "--riztoolbox-local-result=";
+        _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
+        if (_action is not ("Observe" or "Return" or "RetryAndReturn"))
+            throw new InvalidOperationException("Unexpected LOCAL test action.");
         _context = context;
         _selection = selection;
         var provider = selection is null ? "sample.local-library" : context.PluginId;
@@ -83,14 +93,28 @@ internal sealed class LocalSongProbe
             if (_session != state.SessionId) { Finish("session changed"); return; }
             if (_sent)
             {
+                if (_returning)
+                {
+                    if (state.Scene != "LevelList" || state.SceneGeneration <= _runScene || !state.RunsAvailable
+                        || state.RunId is not null) { _returned = 0; return; }
+                    if (_returned == 0) { _returned = frame.ElapsedSeconds; return; }
+                    if (frame.ElapsedSeconds - _returned < 3) return;
+                    var scores = ScoreDigest();
+                    if (scores is null) return;
+                    Report("returned LevelList " + state.SceneGeneration);
+                    Finish((scores == _before ? "matched" : "changed") + " after=" + scores);
+                    return;
+                }
                 if (!_running && _result is not null && state.Scene == "Level" && state.RunId is { } id
-                    && state.ChartId == _chartId)
+                    && state.ChartId == _chartId && _runId != id && state.SceneGeneration > _runScene)
                 {
                     _running = true;
+                    _runId = id;
+                    _runScene = state.SceneGeneration;
                     Report("running " + id);
                 }
                 CheckResult(frame.ElapsedSeconds);
-                if (!_done && _result is not null && _received == 0) ResumeIfPaused(state);
+                if (!_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
                 return;
             }
             if (_selection is { IsCurrent: false }) { Finish("selection expired"); return; }
@@ -188,6 +212,9 @@ internal sealed class LocalSongProbe
         { Finish("unexpected result identity"); return; }
         if (_received == 0)
         {
+            if (!_running || _first is not null && (actual.RunGeneration <= _first.RunGeneration
+                || actual.LocalSessionId != _first.LocalSessionId))
+            { Finish("result without a fresh LOCAL start"); return; }
             _received = seconds;
             var r = actual.Result;
             Report("captured " + JsonSerializer.Serialize(new {
@@ -200,6 +227,25 @@ internal sealed class LocalSongProbe
         if (seconds - _received < 2) return;
         var after = ScoreDigest();
         if (after is null) return;
-        Finish((after == _before ? "matched" : "changed") + " after=" + after);
+        if (after != _before) { Finish("changed after=" + after); return; }
+        if (_action == "Observe") { Finish("matched after=" + after); return; }
+        if (_action == "RetryAndReturn" && _first is null)
+        {
+            var request = _result.RequestRetry();
+            if (!request.Success || request.Value is null)
+            { Finish("retry refused " + request.Error?.Code + " " + request.Error?.Message); return; }
+            _first = actual;
+            _result.Dispose();
+            _result = _context.Own(request.Value);
+            _running = _resumeRequested = false;
+            _received = 0;
+            Report($"retry {actual.LocalSessionId}/{actual.RunGeneration}");
+            return;
+        }
+        var response = _result.RequestReturn();
+        if (!response.Success)
+        { Finish("return refused " + response.Error?.Code + " " + response.Error?.Message); return; }
+        _returning = true;
+        Report($"return {actual.LocalSessionId}/{actual.RunGeneration}");
     }
 }

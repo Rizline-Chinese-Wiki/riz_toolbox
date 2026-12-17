@@ -166,7 +166,7 @@ static Result RequestSelected(IPluginContext context, LocalSongSnapshot song, st
 
 ## 读取自己发起的 LOCAL 单局结算
 
-SDK 1.5.0 提供 `ILocalCatalogSelection.RequestPlayWithResult`。收到成功回执后，把 `ILocalRunResultHandle` 保存到发起插件的字段。在需要显示结算时，于主线程调用 `Read()`。
+调用 `ILocalCatalogSelection.RequestPlayWithResult`。收到成功回执后，把 `ILocalRunResultHandle` 保存到发起插件的字段。在需要显示结算时，于主线程调用 `Read()`。下例读取后立即释放，适合只显示结果的模组。
 
 ```csharp
 private ILocalRunResultHandle? _localResult;
@@ -204,6 +204,37 @@ private void ReadLocalResult(ILogger log)
 | `TargetExpired` | 本局在捕获前已进入返回。 |
 | `ObservationUnavailable` | 观察发生终态故障。 |
 | `ScopeExpired` | 句柄已释放，或发起插件的启用作用域已结束。 |
+
+## 从 LOCAL 结算返回或重试
+
+需要控制结算的模组应把句柄留到玩家作出选择时。SDK 1.8.0 的 `RequestReturn()` 和 `RequestRetry()` 与独立结算窗口的按钮共用同一条调用路径。一局只接受一个动作。请在主线程处理一次点击，收到成功回执后停止发送。只有发起这一局的句柄可以操作它，原版曲目的结算不受影响。
+
+```csharp
+private Result ChooseResultAction(bool retry)
+{
+    if (_localResult is not { } current)
+        return Result.Fail(new(ErrorCode.NotReady, "尚未取得本局结果句柄"));
+
+    if (retry)
+    {
+        var next = current.RequestRetry();
+        if (!next.Success) return Result.Fail(next.Error!);
+        _localResult = next.Value!;
+    }
+    else
+    {
+        var back = current.RequestReturn();
+        if (!back.Success) return back;
+        _localResult = null;
+    }
+    current.Dispose();
+    return Result.Ok();
+}
+```
+
+回执只说明宿主受理了请求。返回后，请等生命周期服务报告选曲页就绪且没有活动局次。重试会继续使用原曲目的同一修订版。读取新句柄时，`LocalSessionId` 保持不变，`RunGeneration` 递增。旧句柄只能读取上一局的结果。若保留旧句柄用于对比，用完后分别释放。
+
+结算窗口尚未就绪时可收到 `NotReady`。已受理的动作不能重复提交，旧局结束或选曲服务撤回后也不能再发操作。此时捕获的结果仍可按上面的规则读取。仅浏览的宿主不会接受开局请求。
 
 ## 为什么 Workshop 替换选择这个解析入口
 

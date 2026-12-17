@@ -58,6 +58,15 @@ public interface ILocalRunResultHandle : IDisposable
     /// <summary>NotReady while capture can still occur, TargetExpired when the launch ends without
     /// a result, ObservationUnavailable when result observation fails, and ScopeExpired after release.</summary>
     Result<LocalRunResultSnapshot> Read();
+    /// <summary>Queue the same Return as the live LOCAL result window. Success acknowledges
+    /// the request only. This handle stays readable after returning to the song list.</summary>
+    Result RequestReturn() => Result.Fail(new(ErrorCode.OperationUnsupported,
+        "This host cannot dispatch LOCAL result actions.", AudioContentCapabilityIds.LocalCatalogSelection));
+    /// <summary>Queue Retry on this exact result and observe the next attempt separately.
+    /// Only one action may be accepted per window. Dispose the new handle when done.
+    /// Neither action can control a later run, an official result, or another request.</summary>
+    Result<ILocalRunResultHandle> RequestRetry() => Result<ILocalRunResultHandle>.Fail(new(ErrorCode.OperationUnsupported,
+        "This host cannot dispatch LOCAL result actions.", AudioContentCapabilityIds.LocalCatalogSelection));
 }
 
 /// <summary>Play requests expire when the selection capability is withdrawn.

@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
-      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo)
+      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo,
+      [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
+if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
 if ($RunSong) { $ProbeProtection=$true }
@@ -133,7 +135,7 @@ try {
     $env:SteamGameId='2272590'
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
-    if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag" }
+    if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     Wait-Observation 120 {
@@ -147,7 +149,8 @@ try {
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
         $notice=@{sent=$false}
-        Wait-Observation 130 {
+        $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
+        Wait-Observation $runBudget {
             if ($NotifyHiddenWindow -and !$notice.sent -and
                 (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag running " -Quiet)) {
                 $current=Read-Status "$data/status.json"
@@ -219,7 +222,7 @@ try {
         $events=Join-Path "$data/diagnostics" $session
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `
-            --pid $child.Id --tag $tag --out $Out
+            --pid $child.Id --tag $tag --out $Out --result-action $ResultAction
         if ($LASTEXITCODE) {throw 'LOCAL playback, result display or score isolation was not verified.'}
     }
 }

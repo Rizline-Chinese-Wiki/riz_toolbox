@@ -94,6 +94,10 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 - 重新进入主菜单或选曲页会检查文件名、长度和修改时间，不在打歌中扫描。若复制时保留了原时间且大小不变，可停用再启用导入模组。删除该曲的 `song.json` 即可让它在下次刷新时下架。
 - 更新期间会同时保留新旧资源。若某首歌无法导入，在 `toolbox.log` 中搜索 `LOCAL rejected` 和文件夹名。检查格式或缩小资源后重新进入选曲页。
 
+### 读取或操作自制谱结算
+
+用 `RequestPlayWithResult()` 保存本局的结果句柄。在主线程调用 `Read()` 读取结果。需要响应玩家操作时，`RequestReturn()` 请求回到选曲页，`RequestRetry()` 返回新一局的句柄。它们与结算窗口的按钮共用同一条路径。一局只接受一次操作，受理后请等场景切换。完整示例见[LOCAL 结算操作](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/Audio-content.md#从-local-结算返回或重试)。
+
 ## 从游戏日志读取一局结果
 
 在 Steam 27110683 的 0.4.0 主机上保持 Info 或 Debug 日志，在开局前启用 LiveInfo、HookMonitor 和 JudgementAnalysis。正常游玩至结算。以下命令只读取本地日志，不向游戏发送指令。保存过完整日志时可用 `-LogPath ./toolbox.log` 替代 `-GameDirectory`。

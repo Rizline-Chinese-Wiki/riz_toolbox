@@ -31,7 +31,61 @@ def example():
                  context={"pluginId": OWNER} if msg.startswith(prefix) else {}) for i, msg in enumerate(messages)]
 
 
+def with_return(retry=False):
+    rows = example()
+    finish = rows.pop()
+    prefix = f"[{OWNER}] sample "
+
+    def event(message):
+        return dict(message=prefix + message, context={"pluginId": OWNER}, eventCode="log")
+
+    rows.insert(5, event("running first"))
+    if retry:
+        rows.extend([event("retry test/2"), event("running second")])
+        for i in (6, 7):
+            msg = rows[i]["message"].replace("local-result-2", "local-result-3")
+            rows.append(dict(rows[i], message=msg.replace('"RunGeneration": 2', '"RunGeneration": 3')))
+    rows.append(event("return test/3" if retry else "return test/2"))
+    retired = json.loads(rows[8]["message"].split(" ", 1)[1])
+    if retry:
+        retired["Boundaries"][4].update(NativeCalls=2, Claimed=2, Skipped=2)
+    retired.update(UnretiredSessions=0, HandlerWorkPending=False)
+    rows.extend([dict(rows[8], message="LocalRunProtection " + json.dumps(retired)), event("returned LevelList 7"), finish])
+    return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
+
+
 class LocalCatalogTests(unittest.TestCase):
+    def test_return_requires_retired_owner_and_song_list(self):
+        rows = with_return()
+        self.assertTrue(check(rows, "sample", action="Return")["retired"])
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample")
+        for index, old, new in [(-4, "return test", "return other"), (-3, '"UnretiredSessions": 0', '"UnretiredSessions": 1'),
+                                (-3, '"HandlerWorkPending": false', '"HandlerWorkPending": true'),
+                                (-2, "LevelList", "MainMenu")]:
+            bad = with_return()
+            bad[index]["message"] = bad[index]["message"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                check(bad, "sample", action="Return")
+
+    def test_retry_separates_the_two_results(self):
+        rows = with_return(True)
+        report = check(rows, "sample", action="RetryAndReturn")
+        self.assertEqual([r["result"]["RunGeneration"] for r in report["attempts"]], [2, 3])
+        self.assertEqual(report["localLevelOverClaims"], 2)
+        self.assertEqual(report["returnedTo"], "LevelList")
+        for i in (5, 6, 7, 9, 10, 11, 12, 13, 14, 15):
+            with self.subTest(index=i), self.assertRaises(MissingEvidence):
+                check(rows[:i] + rows[i + 1:], "sample", action="RetryAndReturn")
+        for old, new in [("running second", "running first"), ('"test"', '"other-host"'), ("return test/3", "return test/2"),
+                         ('"SongRevision": 1', '"SongRevision": 2'), ("retry test", "retry other"),
+                         ('"NativeCalls": 2', '"NativeCalls": 1')]:
+            bad = with_return(True)
+            for row in bad[9:]:
+                row["message"] = row["message"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                check(bad, "sample", action="RetryAndReturn")
+
     def test_folder_receipt_must_come_from_the_distinct_provider(self):
         rows = example()
         with self.assertRaises(MissingEvidence):

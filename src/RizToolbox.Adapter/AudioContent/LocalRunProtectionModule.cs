@@ -107,6 +107,13 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
         }
         return _runtime.RequestPlay(request, cancellationToken);
     }
+    public Result RequestResultAction(LocalRunResultObservation current, LocalRunHostResultAction action,
+        LocalRunResultObservation? retry)
+    {
+        _main.VerifyAccess();
+        return _runtime?.RequestResultAction(current, action, retry)
+            ?? PlayUnavailable("No active LOCAL result owner.");
+    }
     private static Result PlayUnavailable(string reason)
         => Result.Fail(new(ErrorCode.CapabilityUnavailable, reason, AudioContentCapabilityIds.LocalCatalogSelection));
     private void WriteSnapshot()

@@ -173,7 +173,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     /// including failed attempts. Retry requires a new complete run transaction.</summary>
     internal LocalRunSessionRegistry.SessionHandle Begin(LocalPlayRequest request,
         LocalNativeMetadataDescriptor descriptor, NativeRuntime.RootHandle judgeSource,
-        NativeRuntime.RootHandle gameManager, NativeRuntime.RootHandle inLevelControl)
+        NativeRuntime.RootHandle gameManager, NativeRuntime.RootHandle inLevelControl,
+        LocalRunResultObservation? resultObservation)
     {
         _main.VerifyAccess();
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(descriptor);
@@ -194,7 +195,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             catch (NativeLocalPlayBundleCreationException error) { _bundle = error.Responsibility; throw; }
             var bundle = _bundle.Read();
             _session = _host.RegisterPrepared(new(descriptor.LocalId, descriptor.Revision, descriptor.ChartId),
-                _bundle.MetadataIdentity, _bundle, request.ResultObservation);
+                _bundle.MetadataIdentity, _bundle, resultObservation);
             _claim = _host.Sessions.BeginCommit(_session);
             try { _reservation = NativeLocalRunLaunchReservation.Reserve(_api, _main, _profile, _module,
                 _host, _handler, _bridge, _bundle, _claim); }
