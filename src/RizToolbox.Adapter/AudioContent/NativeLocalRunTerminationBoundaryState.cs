@@ -116,7 +116,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
     // A reusable binding can outlive its last song. Retaining it is mandatory
     // until host shutdown, but it need not keep a completed run busy forever.
     // Stop still waits for actual detach via HasPendingWorkForHost above.
-    internal static (bool Pending, bool Unknown, string? Failure) ReadWorkForHost(LocalRunProtectionHost host)
+    internal static (bool Pending, bool Unknown, string? Failure) ReadWorkForHost(LocalRunProtectionHost host, bool periodicLog = false)
     {
         ArgumentNullException.ThrowIfNull(host);
         string? failure = null;
@@ -129,7 +129,9 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
             try
             {
                 if (owner._unknown || owner._backend.CleanupUnknown || owner._binding is null || !owner._binding.IsActive
-                    || owner._binding.Describe().UnknownObserved != 0 || !owner.InitializationHealthy())
+                    || owner._binding.Describe().UnknownObserved != 0
+                    || !owner.InitializationHealthy(periodicLog && !owner._busy && !owner._pumping
+                        && owner._records.Any(record => record is not null) && owner.IsPassiveTick()))
                 {
                     owner.Fail(new InvalidOperationException("Native termination isolation is inactive or has observed unknown work."));
                     unknown = true; failure ??= owner._failure;
@@ -168,7 +170,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
         foreach (var entry in _records)
         {
             if (entry is null) continue;
-            if (entry.Unknown || entry.Launch is not { IsCommittedReady: true } ||
+            if (entry.Unknown || entry.Launch is not { CanObserveLiveSong: true } ||
                 _host.Sessions.Read(entry.Session) is not { Phase: LocalRunSessionPhase.Committed,
                     ProviderWithdrawn: false, ReturnRequested: false, ResultCallClaimed: false, CleanupAttempted: false,
                     ProtectionRetired: false }) return false;

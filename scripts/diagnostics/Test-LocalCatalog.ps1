@@ -2,11 +2,12 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
-      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$LongChart,
+      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$LongChart, [switch]$DenseTail,
       [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
+if ($DenseTail -and !$LongChart) { throw '-DenseTail requires the standalone -LongChart fixture.' }
 if ($LongChart -and (!$RunSong -or $UseInstalledFolderDemo -or $ResultAction -cne 'Return')) {
     throw 'The long-chart performance probe needs -RunSong -ResultAction Return and the standalone template.'
 }
@@ -85,7 +86,9 @@ try {
     # project only. The normal provider needs neither selection nor replacement.
     $null=& $make -Project $project -Id $id -Template riz-song
     if ($LongChart) {
-        & python -B "$PSScriptRoot/local_soak.py" $project
+        $variant=@()
+        if ($DenseTail) { $variant+='--dense-tail' }
+        & python -B "$PSScriptRoot/local_soak.py" $project @variant
         if ($LASTEXITCODE) { throw 'Could not extend the isolated LOCAL template.' }
     }
     $manifest=Read-Status "$project/plugin.json"
@@ -265,6 +268,7 @@ try {
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
         if ($LongChart) { $timing+='--long-chart' }
+        if ($DenseTail) { $timing+='--dense-tail' }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `
             --pid $child.Id --tag $tag --out $Out --result-action $ResultAction @timing
         if ($LASTEXITCODE) {throw 'LOCAL playback, result display or score isolation was not verified.'}

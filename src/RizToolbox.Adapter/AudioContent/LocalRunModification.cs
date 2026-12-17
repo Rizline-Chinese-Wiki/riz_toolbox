@@ -13,6 +13,7 @@ internal sealed class LocalRunModification
     private readonly LocalRunLaunchCommitState _launch;
     private readonly string? _priorRunId;
     private IDisposable? _effect;
+    private GameplayObservationBoundary _observed;
 
     internal LocalRunModification(GameEventState lifecycle, RunEffectRecorder recorder, LocalRunLaunchCommitState launch)
         => (_lifecycle, _recorder, _launch, _priorRunId) = (lifecycle, recorder, launch, lifecycle.RunId);
@@ -38,6 +39,22 @@ internal sealed class LocalRunModification
             RunModificationCategory.LocalContent, RunModificationOutcome.Applied,
             FormattableString.Invariant($"Catalog song {identity.Song.Id} revision {identity.SongRevision}, chart {identity.ChartId}. LOCAL playback uses this content and the host-owned result path."),
             observed.RunId, observed.SessionId, observed.Revision));
+        _observed = observed;
+        _lifecycle.ObservedLocalRun = this;
+    }
+
+    internal bool MatchesActiveController(long controller, long information)
+    {
+        if (_effect is null || !ReferenceEquals(_lifecycle.ObservedLocalRun, this) || !_launch.CanObserveLiveSong
+            || controller != _observed.Controller || information != _observed.Information) return false;
+        var current = _lifecycle.GameplayObservationBoundary();
+        if (!current.CurrentRun || current.Controller != controller || current.Information != information
+            || current.SceneGeneration != _observed.SceneGeneration || current.RunId != _observed.RunId) return false;
+        var session = _launch.Registry.Read(_launch.Session);
+        return session is { Phase: LocalRunSessionPhase.Committed, ResultCallClaimed: false, ProviderWithdrawn: false,
+                ReturnRequested: false, ProtectionRetired: false, CleanupAttempted: false }
+            && session.ControllerIdentity == controller && session.MetadataIdentity == _launch.MetadataIdentity
+            && session.Identity == _launch.Identity && _launch.CanObserveLiveSong;
     }
 
     // The coordinator calls this after all of its native return owners retire.
@@ -49,6 +66,7 @@ internal sealed class LocalRunModification
             || !session.ProtectionRetired || !session.CleanupAttempted || session.OutstandingOwnershipRecords != 0
             || string.IsNullOrWhiteSpace(session.ConsumerEndEvidence)) return;
         _effect = null;
+        if (ReferenceEquals(_lifecycle.ObservedLocalRun, this)) _lifecycle.ObservedLocalRun = null;
         effect.Dispose();
     }
 }

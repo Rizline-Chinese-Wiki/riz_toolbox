@@ -87,7 +87,7 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
                 WriteFailureSnapshot(); return Unconfirmed(Host.Read());
             }
         }
-        WriteSnapshot(); return ModuleProbe.Available;
+        WriteSnapshot(periodicLog: true); return ModuleProbe.Available;
     }
     public Result RequestPlay(LocalPlayRequest request, CancellationToken cancellationToken)
     {
@@ -116,9 +116,9 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
     }
     private static Result PlayUnavailable(string reason)
         => Result.Fail(new(ErrorCode.CapabilityUnavailable, reason, AudioContentCapabilityIds.LocalCatalogSelection));
-    private void WriteSnapshot()
+    private void WriteSnapshot(bool periodicLog = false)
     {
-        var value = JsonSerializer.Serialize(Host.Read());
+        var value = JsonSerializer.Serialize(periodicLog ? Host.ReadForPeriodicLog() : Host.Read());
         if (value.Length > 1800) throw new InvalidDataException("LOCAL protection status exceeded its bounded row.");
         if (value != _last) { _last = value; _log.Log(LogLevel.Info, "LocalRunProtection " + value); }
         var composition = JsonSerializer.Serialize(new { installed = _runtime?.Installed ?? false,

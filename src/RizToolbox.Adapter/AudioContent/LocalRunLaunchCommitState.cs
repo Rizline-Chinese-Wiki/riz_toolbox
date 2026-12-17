@@ -26,6 +26,7 @@ internal sealed class LocalRunLaunchCommitState
     internal NativeInactiveControllerParameterBinding? ParameterBinding { get { _main.VerifyAccess(); return _parameterBinding; } }
     private bool _preparing;
     private long _observedTerminalReceiver;
+    private int _playbackEnded;
     private LaunchFailure? _firstFailure;
     private bool HasNativeObservationFault => Volatile.Read(ref _firstFailure)?.NativeObservationFault == true;
     private int _coroutineCancellationPending;
@@ -43,6 +44,9 @@ internal sealed class LocalRunLaunchCommitState
     internal bool IsCommittedReady => Volatile.Read(ref _snapshot).Phase == LocalRunLaunchCommitPhase.CommittedReady
         && Interlocked.Read(ref _observedTerminalReceiver) == 0 && !HasNativeObservationFault
         && !CancellationPreventsActivation;
+    // A valid LevelOver still needs the committed graph to capture its result.
+    // It stops passive observation immediately, before next-frame capture.
+    internal bool CanObserveLiveSong => IsCommittedReady && Volatile.Read(ref _playbackEnded) == 0;
     internal bool HasNativeAttempt
     {
         get { _main.VerifyAccess(); return _snapshot.NativeAttempted || Interlocked.Read(ref _observedTerminalReceiver) != 0
@@ -90,6 +94,7 @@ internal sealed class LocalRunLaunchCommitState
     internal void ObserveTerminalClaimFromAnyThread(long receiver)
     {
         if (receiver == 0) return;
+        Volatile.Write(ref _playbackEnded, 1);
         var current = Volatile.Read(ref _snapshot);
         if (current.Phase == LocalRunLaunchCommitPhase.CommittedReady && _main.IsMainThread) return;
         Interlocked.CompareExchange(ref _observedTerminalReceiver, receiver, 0);

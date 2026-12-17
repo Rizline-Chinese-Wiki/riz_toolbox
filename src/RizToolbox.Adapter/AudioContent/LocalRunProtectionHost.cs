@@ -352,10 +352,14 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
         }
     }
     public LocalRunProtectionSnapshot Read()
+        => ReadSnapshot(periodicLog: false);
+    internal LocalRunProtectionSnapshot ReadForPeriodicLog()
+        => ReadSnapshot(periodicLog: true);
+    private LocalRunProtectionSnapshot ReadSnapshot(bool periodicLog)
     {
         _main.VerifyAccess();
         var retirement = NativeNeverActivatedRetirement.ReadWorkForHost(this);
-        var boundary = NativeLocalRunTerminationBoundaryState.ReadWorkForHost(this);
+        var boundary = NativeLocalRunTerminationBoundaryState.ReadWorkForHost(this, periodicLog);
         var boundaryUnknown = boundary.Unknown;
         boundaryUnknown |= NativeLocalRunLaunchCoordinator.HasUnknownWorkForHost(this);
         boundaryUnknown |= _composition?.Unknown == true;

@@ -7,7 +7,7 @@ import wave
 from pathlib import Path
 
 from check_local_catalog import check, MissingEvidence, OWNER, SONG
-from local_soak import extend, summarize
+from local_soak import extend, summarize, validate_tail
 
 
 def example():
@@ -205,6 +205,29 @@ class LocalCatalogTests(unittest.TestCase):
 
 
 class LocalGameplayEvidence(unittest.TestCase):
+    def test_dense_tail_uses_eight_taps_per_second(self):
+        root = Path(__file__).resolve().parents[2] / "templates/riz-song"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "CatalogCheck"
+            shutil.copytree(root / "assets", project / "assets")
+            shutil.copyfile(root / "Plugin.cs", project / "Plugin.cs")
+            extend(project, dense_tail=True)
+            notes = json.loads((project / "assets/chart.json").read_text("utf-8"))["lines"][0]["notes"]
+            self.assertIn("MaxHit: 112,", (project / "Plugin.cs").read_text("utf-8"))
+            self.assertEqual([(n["time"], n["floorPosition"]) for n in notes],
+                             [(210 + i / 4, 105 + i / 8) for i in range(112)])
+
+    def test_tail_never_counts_unplayed_notes(self):
+        result = dict(Score=0, Perfect=0, MaxPerfect=0, Miss=14, Bad=0, Crashed=False, Skipped=False, endReason="Completed")
+        self.assertEqual(validate_tail(result, False)["observedMisses"], 14)
+        self.assertEqual(validate_tail(dict(result, Miss=112), True)["observedMisses"], 112)
+        partial = dict(result, Crashed=True, endReason="Failed", Miss=19)
+        self.assertEqual(validate_tail(partial, True)["observedMisses"], 19)
+        for bad in (result, dict(partial, Miss=0), dict(partial, Miss=113), dict(partial, Miss=True),
+                    dict(partial, Perfect=1), dict(partial, Skipped=True), dict(partial, Crashed=False)):
+            with self.subTest(bad=bad), self.assertRaises(MissingEvidence):
+                validate_tail(bad, True)
+
     def test_generated_song_only(self):
         root = Path(__file__).resolve().parents[2] / "templates/riz-song"
         with tempfile.TemporaryDirectory() as directory:

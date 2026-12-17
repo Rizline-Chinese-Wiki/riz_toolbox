@@ -1,13 +1,13 @@
 """Extend a generated SDK song and measure one uninterrupted LOCAL run."""
+import argparse
 import json
-import sys
 import wave
 from pathlib import Path
 
 from official_resume import finite_number, integer, require, timestamp
 
 
-def extend(project):
+def extend(project, dense_tail=False):
     project = Path(project)
     chart, audio, plugin = project / "assets/chart.json", project / "assets/song.wav", project / "Plugin.cs"
     require(project.name == "CatalogCheck" and all(p.resolve().is_relative_to(project.resolve()) for p in (chart, audio, plugin)),
@@ -28,12 +28,30 @@ def extend(project):
     # Leave time for a full rolling window before misses can end the song.
     # All notes and game-over behavior are handled by the original controller.
     line["linePoints"][-1].update(time=240, floorPosition=120)
-    line["notes"] = [dict(note, time=beat, floorPosition=beat // 2) for beat in range(210, 238, 2)]
+    # Quarter beats at 120 BPM give exactly eight taps per second. Keep the
+    # same first note and audio in both variants. No synthetic hits are sent.
+    beats = (quarter / 4 for quarter in range(840, 952)) if dense_tail else range(210, 238, 2)
+    line["notes"] = [dict(note, time=beat, floorPosition=beat / 2) for beat in beats]
     with wave.open(str(audio), "wb") as extended:
         extended.setparams(params)
         extended.writeframes(loop * 20 + tail)
     chart.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     plugin.write_text(source.replace("MaxHit: 1,", f"MaxHit: {len(line['notes'])},"), encoding="utf-8")
+
+
+def validate_tail(result, dense_tail):
+    total = 112 if dense_tail else 14
+    misses = result.get("Miss")
+    require(integer(misses, 1) and misses <= total and result.get("Skipped") is False
+            and all(result.get(key) == 0 for key in ("Score", "Perfect", "MaxPerfect", "Bad")),
+            "Expected an untouched LOCAL test chart with real timeout judgements.")
+    # The controller may end a high-density run early. Report the observed
+    # counts rather than treating the unplayed suffix as additional misses.
+    failed = result.get("endReason") == "Failed" and result.get("Crashed") is True
+    complete = result.get("endReason") == "Completed" and result.get("Crashed") is False and misses == total
+    require(complete or failed, "Declared LOCAL note count and observed end state disagree.")
+    return dict(scheduledTaps=total, tapsPerSecond=8 if dense_tail else 1, observedMisses=misses,
+                endReason=result["endReason"])
 
 
 def summarize(samples, pid, session, run):
@@ -75,4 +93,8 @@ def summarize(samples, pid, session, run):
 
 
 if __name__ == "__main__":
-    extend(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--dense-tail", action="store_true")
+    args = parser.parse_args()
+    extend(args.project, args.dense_tail)

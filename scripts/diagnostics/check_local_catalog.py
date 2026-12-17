@@ -173,6 +173,7 @@ def main():
     parser.add_argument("--provider", choices=(OWNER, "sample.local-library"), default=OWNER)
     parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
     parser.add_argument("--long-chart", action="store_true")
+    parser.add_argument("--dense-tail", action="store_true")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -184,8 +185,10 @@ def main():
                 "The host session has no matching diagnostics directory.")
         report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action)
         report.update(session=args.session, pid=args.pid)
+        require(not args.dense_tail or args.long_chart, "A dense tail requires the long chart.")
         if args.long_chart:
-            from local_soak import summarize
+            from local_soak import summarize, validate_tail
+            report["testChart"] = validate_tail(report["result"], args.dense_tail)
             require(args.provider == OWNER and args.result_action == "Return", "Unexpected long LOCAL fixture.")
             path = args.out / "gameplay.ndjson"
             require(path.is_file(), "No gameplay samples from the LOCAL probe.")

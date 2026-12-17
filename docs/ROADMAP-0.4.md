@@ -97,6 +97,7 @@ LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一
 | `-ResultAction Return` | 等待独立结算窗口，调用结果句柄的 `RequestReturn()`，核对选曲场景、待清理局数和后台任务。 |
 | `-ResultAction RetryAndReturn` | 从首次结算调用 `RequestRetry()`。新句柄须得到新一局的结果，再请求返回。两局要使用同一份谱面，分别核对窗口和 SDK 读数。 |
 | `-LongChart -ResultAction Return` | 仅用于独立模板。在临时工程中把示例音频扩展到约 120 秒，14 个 Tap 从第 105 秒开始。无需模拟输入，适合测量谱面播放时的基础开销。 |
+| `-LongChart -DenseTail -ResultAction Return` | 保持相同音频和首个 Tap 的时间，末段改为 112 个 Tap，每秒 8 个。对照原版失败、LOCAL 独立结算和返回选曲。原版可能提前结束，脚本分别保存编排数量与实际结算计数。 |
 
 `-LongChart` 同时开启 CLI 耗时诊断。按 1024 个宿主更新汇总耗时达到 1 毫秒的模块和阶段，阶段可能包含模块，不能把两者相加。正常启动默认关闭。
 
