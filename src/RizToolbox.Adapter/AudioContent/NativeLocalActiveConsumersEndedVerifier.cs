@@ -12,7 +12,11 @@ internal enum NativeLocalActiveConsumerProofState { Missing, Pending, Proven, Un
 internal sealed record NativeLocalActiveConsumerCheck(NativeLocalActiveConsumerObligation Obligation,
     NativeLocalActiveConsumerProofState State, string Detail);
 internal sealed record NativeLocalActiveConsumerAssessment(bool MayClose,
-    IReadOnlyList<NativeLocalActiveConsumerCheck> Checks, string Evidence);
+    IReadOnlyList<NativeLocalActiveConsumerCheck> Checks, string Evidence)
+{
+    // A scheduling hint, never an authority to close a run or release a root.
+    internal bool OnlyListenerPending { get; init; }
+}
 
 /// <summary>Read-only facts from the coordinator's actual retained owner. An
 /// implementation must establish the exact launch and its own native source;
@@ -99,7 +103,11 @@ internal sealed class NativeLocalActiveConsumersEndedVerifier : ILocalRunConsume
             : string.Join("; ", checks.Where(row => row.State != NativeLocalActiveConsumerProofState.Proven)
                 .Select(row => $"{row.Obligation}={row.State}: {row.Detail}"));
         if (!valid) reason = "Malformed consumer evidence. " + reason;
-        return new(ready, Array.AsReadOnly(checks.ToArray()), Bounded(reason));
+        return new(ready, Array.AsReadOnly(checks.ToArray()), Bounded(reason))
+        {
+            OnlyListenerPending = valid && checks.All(row => row.State == (row.Obligation == NativeLocalActiveConsumerObligation.UnityEventConsumers
+                ? NativeLocalActiveConsumerProofState.Pending : NativeLocalActiveConsumerProofState.Proven))
+        };
     }
     private static string Bounded(string? value)
         => string.IsNullOrWhiteSpace(value) ? "Missing owner evidence." : value.Length > 768 ? value[..768] : value;

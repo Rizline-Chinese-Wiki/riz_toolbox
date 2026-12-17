@@ -9,6 +9,9 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
 {
     internal static readonly (string Name, Action Test)[] RunModificationCases = {
         ("LOCAL modification needs committed content and exact observed controller and information", ModificationNeedsObservedGraph),
+        ("LOCAL discovery reuse needs the observed run and ends at provider withdrawal", ModificationReuse),
+        ("A classified LevelOver ends LOCAL discovery reuse before result capture", ModificationTerminalClaim),
+        ("An old LOCAL observation cannot match the same addresses in the next Level scene", ModificationReuseScene),
         ("LOCAL modification refuses an earlier run or playback already ended before audit", ModificationRefusesStaleRun),
         ("LOCAL modification survives cached result and releases to its original run after exact return", ModificationOwnedReturn),
         ("LOCAL retry records a new run with the same retained catalog content", ModificationRetriesWithNewRun)
@@ -20,6 +23,72 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         fixture.Launch.NoteActivationAttempt();
         fixture.Bridge.AttachInitializingGraph(fixture.Launch, fixture.Information);
         fixture.Backend.PendingControllerInitialized = true;
+    }
+
+    private static void ModificationReuse()
+    {
+        using var fixture = new PendingFixture();
+        using var audit = new ModificationFixture(fixture.Main);
+        var local = audit.Track(fixture);
+        InitializeForModification(fixture);
+        Check(Pump(fixture, () => { }));
+        var controller = fixture.Controller;
+        var information = fixture.Information.Target.ToInt64();
+        audit.State.Scene("Level");
+        _ = audit.State.Controller(information, true, false, "chart", controller);
+        Check(!local.MatchesActiveController(controller, information));
+        local.Observe();
+        Check(local.MatchesActiveController(controller, information));
+        Check(!local.MatchesActiveController(controller + 1, information));
+        Check(!local.MatchesActiveController(controller, information + 1));
+        audit.State.ControllerUnavailable();
+        Check(!local.MatchesActiveController(controller, information));
+        _ = audit.State.Controller(information, true, false, "chart", controller);
+        Check(local.MatchesActiveController(controller, information));
+        fixture.Host.Sessions.MarkProviderWithdrawn(fixture.Session);
+        Check(!local.MatchesActiveController(controller, information));
+    }
+
+    private static void ModificationTerminalClaim()
+    {
+        using var fixture = new PendingFixture();
+        using var audit = new ModificationFixture(fixture.Main);
+        var local = audit.Track(fixture);
+        InitializeForModification(fixture);
+        Check(Pump(fixture, () => { }));
+        var controller = fixture.Controller;
+        var information = fixture.Information.Target.ToInt64();
+        audit.State.Scene("Level");
+        _ = audit.State.Controller(information, true, false, "chart", controller);
+        local.Observe();
+        Check(local.MatchesActiveController(controller, information));
+        fixture.Handler.ObserveControllerTerminalClaim(fixture.Session, controller);
+        Check(!local.MatchesActiveController(controller, information));
+        Check(fixture.Launch.IsCommittedReady && !fixture.Launch.CanObserveLiveSong);
+        Equal(LocalRunSessionPhase.Committed, fixture.Host.Sessions.Read(fixture.Session).Phase);
+        fixture.Handler.Handle(LocalBoundaryKind.ControllerLevelOver, fixture.Session, controller);
+        fixture.Backend.FrameValue++;
+        fixture.Handler.Tick();
+        Equal(LocalRunSessionPhase.ResultReady, fixture.Host.Sessions.Read(fixture.Session).Phase);
+    }
+
+    private static void ModificationReuseScene()
+    {
+        using var fixture = new PendingFixture();
+        using var audit = new ModificationFixture(fixture.Main);
+        var local = audit.Track(fixture);
+        InitializeForModification(fixture);
+        Check(Pump(fixture, () => { }));
+        var controller = fixture.Controller;
+        var information = fixture.Information.Target.ToInt64();
+        audit.State.Scene("Level");
+        _ = audit.State.Controller(information, true, false, "chart", controller);
+        local.Observe();
+        Check(local.MatchesActiveController(controller, information));
+        audit.State.Scene("LevelList");
+        audit.State.Scene("Level");
+        _ = audit.State.Controller(information, true, false, "chart", controller);
+        Check(!local.MatchesActiveController(controller, information));
     }
 
     private static void ModificationNeedsObservedGraph()
@@ -109,8 +178,12 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         var started = audit.State.Controller(fixture.Information.Target.ToInt64(), true, false, "chart", fixture.Controller)!;
         local.Observe();
         var activation = audit.Read(started.RunId).Records.Single();
+        Check(local.MatchesActiveController(fixture.Controller, fixture.Information.Target.ToInt64()));
+        Check(fixture.Host.ReadForPeriodicLog().HandlerWorkPending);
 
         fixture.Handler.Handle(LocalBoundaryKind.ControllerLevelOver, fixture.Session, fixture.Controller);
+        Check(fixture.Launch.IsCommittedReady && !fixture.Launch.CanObserveLiveSong);
+        Check(!local.MatchesActiveController(fixture.Controller, fixture.Information.Target.ToInt64()));
         fixture.Backend.FrameValue++;
         fixture.Handler.Tick();
         Equal(LocalRunSessionPhase.ResultReady, fixture.Host.Sessions.Read(fixture.Session).Phase);
@@ -152,6 +225,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         initial.Observe();
         first.Retire();
         initial.ReleaseAfterReturn();
+        Check(audit.State.ObservedLocalRun is null);
 
         using var retry = new PendingFixture();
         var next = audit.Track(retry);

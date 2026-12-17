@@ -28,6 +28,10 @@ internal sealed partial class ExactHookBroker
         private readonly IMainThreadDispatcher _main; private bool _disposed;
         internal BoundaryProbeBinding(Entry entry, BoundaryProbe probe, IMainThreadDispatcher main)
             => (_entry, _probe, _main) = (entry, probe, main);
+        internal bool IsDisposed
+        {
+            get { _main.VerifyAccess(); return _disposed && !Volatile.Read(ref _entry.Probes).Contains(_probe, ReferenceEqualityComparer.Instance); }
+        }
         internal ManagedBoundaryActivity ReadActivity()
         {
             var count = Interlocked.Read(ref _entry.VoidInFlight);

@@ -75,4 +75,25 @@ try {
     Deny-Report $newer 'duplicate RunEnded'
     if ((Read-Report $newer @{RunId=$run}).runId -cne $run) {throw 'Explicit run selection failed.'}
     'PASS independent kit run selection, key bindings, lifecycle identity, timing and clear requirements'
+    $localRow="$stamp [Info] LocalResultDisplayed "+(@{
+        localSessionId=$session;windowId='framework.local-result/local-result-1';RunGeneration=1
+        Song=@{Namespace='sample.local-library';Id='tide-signal'};SongRevision=3;ChartId='easy'
+        Score=0;RawCompletion=0;Perfect=0;MaxPerfect=0;Bad=0;Miss=1;Crashed=$false;Skipped=$false;endReason='Completed'
+    }|ConvertTo-Json -Depth 3 -Compress)
+    $retry=$localRow.Replace('local-result-1','local-result-2').Replace('"RunGeneration":1','"RunGeneration":2').Replace('"RawCompletion":0','"RawCompletion":0.75')
+    $mixed=$record+@($localRow,$retry)
+    $both=@(Read-Report $mixed @{Local=$true})
+    if ($both.Count -ne 2 -or $both[0].Miss -ne 1 -or $both[1].Song.Id -cne 'tide-signal' -or
+        $both[1].RunGeneration -ne 2 -or $both[1].RawCompletion -ne 0.75) {throw 'LOCAL retries were not preserved.'}
+    $single=Read-Report ($mixed+@($header,$retry)) @{Local=$true;Json=$true}|ConvertFrom-Json -NoEnumerate
+    if ($single -isnot [array] -or $single.Length -ne 1 -or $single[0].RunGeneration -ne 2 -or
+        (Read-Report $mixed).runId -cne $run) {throw 'Official and LOCAL sessions were mixed.'}
+    Deny-Report ($mixed+@($header,$localRow.Replace('[Info]','[Info] [sample.local-library]'))) 'No confirmed LOCAL' @{Local=$true}
+    Deny-Report ($mixed+@($retry)) 'Duplicate LOCAL' @{Local=$true}
+    Deny-Report @($header,$retry.Replace('local-result-2','local-result-3')) 'window identity' @{Local=$true}
+    Deny-Report @($header,$localRow.Replace('tide-signal','../demo')) 'chart identity' @{Local=$true}
+    Deny-Report @($header,$localRow.Replace('"Miss":1','"Miss":-1')) 'judgement count' @{Local=$true}
+    Deny-Report @($header,$localRow.Replace('"Crashed":false','"Crashed":"false"')) 'result fields' @{Local=$true}
+    Deny-Report $mixed 'only to official' @{Local=$true;RequireClear=$true}
+    'PASS LOCAL window reports, retries, session separation, JSON and invalid records'
 } finally {Remove-Item -LiteralPath $file -Force}

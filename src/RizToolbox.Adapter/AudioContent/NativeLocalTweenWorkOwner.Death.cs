@@ -87,7 +87,9 @@ internal sealed partial class NativeLocalTweenWorkOwner
         internal ulong ReadSealedEpoch(bool requireNativeDead = false)
         {
             RequireRetained();
-            var observed = _lease.Read(); RequireRetained();
+            var observed = _backend is NativeLocalTweenBackend actual
+                ? actual.ReadReturnedAdmission(_owner, Tween, _lease) : _lease.Read();
+            RequireRetained();
             if (!observed.Known || observed.Object != Tween)
                 throw new InvalidOperationException("The actual retained admission lease has no matching death-source identity.");
             if (!_lease.Claimed && observed.Phase == NativeTweenAdmissionPhase.Empty && observed.Epoch == 0) return 0;

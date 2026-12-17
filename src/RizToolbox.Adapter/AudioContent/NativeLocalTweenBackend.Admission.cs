@@ -51,6 +51,30 @@ internal sealed partial class NativeLocalTweenBackend
             observed.CachedNative, observed.IssuersInFlight, observed.ActiveEntries, observed.AdmittedIssuers,
             observed.DeniedIssuers, observed.DeniedDead);
     }
+    // A claimed source read is a one-object projection, with no mutation or
+    // Unity call between the two channel checks. Never reuse a receipt or
+    // lend its read scope to a Seal, Claim, frame change or another source.
+    internal RizToolbox.Runtime.Hooks.NativeTweenAdmissionSnapshot ReadReturnedAdmission(NativeLocalTweenWorkOwner owner, long source,
+        NativeTweenAdmissionLease lease)
+    {
+        VerifyTweenRetirementOwner(owner);
+        if (!_sourceClaims.TryGetValue(source, out var retained) || !ReferenceEquals(retained, lease)
+            || !ReferenceEquals(lease.Authority, _admissionAuthority) || !lease.Authority.Production)
+            throw new InvalidOperationException("The returned Tween is missing its exact retained source lease.");
+        if (!lease.Claimed) return lease.Read();
+        var withdrawn = _retirementBindingsWithdrawn;
+        RequireGraphObservationSinks(withdrawn);
+        var value = _singleEventBridge!.ReadVerifiedGraph(graph =>
+        {
+            RequireChannels(graph);
+            var actual = lease.ReadInGraph(graph);
+            RequireChannels(graph);
+            return actual;
+        });
+        RequireGraphObservationSinks(withdrawn);
+        return value;
+    }
+
     internal bool TrySealAdmissions(NativeLocalTweenWorkOwner owner)
     {
         Check();
@@ -61,13 +85,19 @@ internal sealed partial class NativeLocalTweenBackend
             owner.VerifyTweenAdmissionOwner();
             owner.RequireAdmissionSourceSet(_sourceClaims.Keys);
             foreach (var (source, lease) in _sourceClaims)
-            { CacheAdmission(source, lease.Seal()); RequireKnown(); }
+            {
+                // Sealed is irreversible for a slot/epoch. The fresh read below
+                // still rejects recycling, regressions, stale roots and activity.
+                if (lease.Phase == NativeTweenAdmissionPhase.Sealed) continue;
+                CacheAdmission(source, lease.Seal());
+                RequireKnown();
+            }
             // Re-read every actual private lease after issuing all seals. No
             // diagnostic DTO or a previously cached Sealed scalar is an issuer.
             var sealedSources = true;
             foreach (var (source, lease) in _sourceClaims)
             {
-                var observed = lease.Read(); CacheAdmission(source, observed); RequireKnown();
+                var observed = ReadReturnedAdmission(owner, source, lease); CacheAdmission(source, observed); RequireKnown();
                 if (!observed.IsSealed || observed.InFlight != 0) sealedSources = false;
             }
             var activity = ReadActivity(); RequireKnown();

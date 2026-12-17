@@ -112,30 +112,41 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
         // detached by the pump before the five native session gates may stop.
         lock (ProcessGate) return ProcessOwners.Any(owner => ReferenceEquals(owner._host, host));
     }
-    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host)
-        => HasUnknownWorkForHost(host, out _);
-    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host, out string? failure)
+    internal static bool HasUnknownWorkForHost(LocalRunProtectionHost host) => ReadWorkForHost(host).Unknown;
+    // A reusable binding can outlive its last song. Retaining it is mandatory
+    // until host shutdown, but it need not keep a completed run busy forever.
+    // Stop still waits for actual detach via HasPendingWorkForHost above.
+    internal static (bool Pending, bool Unknown, string? Failure) ReadWorkForHost(LocalRunProtectionHost host, bool periodicLog = false)
     {
         ArgumentNullException.ThrowIfNull(host);
-        failure = null;
+        string? failure = null;
         NativeLocalRunTerminationBoundaryState[] owners;
         lock (ProcessGate) owners = ProcessOwners.Where(owner => ReferenceEquals(owner._host, host)).ToArray();
-        var unknown = false;
+        var unknown = false; var pending = false;
         foreach (var owner in owners)
         {
             if (!owner._main.IsMainThread) { unknown = true; failure ??= owner._failure; continue; }
             try
             {
                 if (owner._unknown || owner._backend.CleanupUnknown || owner._binding is null || !owner._binding.IsActive
-                    || owner._binding.Describe().UnknownObserved != 0 || !owner.InitializationHealthy())
+                    || owner._binding.Describe().UnknownObserved != 0
+                    || !owner.InitializationHealthy(periodicLog && !owner._busy && !owner._pumping
+                        && owner._records.Any(record => record is not null) && owner.IsPassiveTick()))
                 {
                     owner.Fail(new InvalidOperationException("Native termination isolation is inactive or has observed unknown work."));
                     unknown = true; failure ??= owner._failure;
+                    continue;
                 }
+                // Do not call IsReadyForHost here. That admission check reads
+                // the host snapshot which is currently being constructed.
+                pending |= host.StopRequested || owner._stopAttempted || owner._busy || owner._pumping
+                    || owner._records.Any(item => item is not null) || owner.Describe().PublishedMappings != 0
+                    || owner._binding.Describe() is not { InFlight: 0, UnknownInFlight: 0, UnknownObserved: 0 }
+                    || !owner.InitializationDrained() || !owner.JudgeDrained();
             }
             catch (Exception error) { owner.Fail(error); unknown = true; failure ??= owner._failure; }
         }
-        return unknown;
+        return (pending || unknown, unknown, failure);
     }
     internal static void TickForHost(LocalRunProtectionHost host)
     {
@@ -151,11 +162,26 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
             finally { owner._pumping = false; }
         }
     }
+    private bool IsPassiveTick()
+    {
+        // A retained, idle bridge has nothing to release. Once a transition
+        // starts, the full publication and activity checks are mandatory.
+        if (_host.StopRequested || _stopAttempted) return false;
+        foreach (var entry in _records)
+        {
+            if (entry is null) continue;
+            if (entry.Unknown || entry.Launch is not { CanObserveLiveSong: true } ||
+                _host.Sessions.Read(entry.Session) is not { Phase: LocalRunSessionPhase.Committed,
+                    ProviderWithdrawn: false, ReturnRequested: false, ResultCallClaimed: false, CleanupAttempted: false,
+                    ProtectionRetired: false }) return false;
+        }
+        return true;
+    }
     private void TickOwned()
     {
         _main.VerifyAccess();
         if (_busy || _stopped || _unknown || _backend.CleanupUnknown) return;
-        if (_binding is null || !_binding.IsActive || _binding.Describe().UnknownObserved != 0 || !InitializationHealthy())
+        if (_binding is null || !_binding.IsActive || _binding.Describe().UnknownObserved != 0 || !InitializationHealthy(IsPassiveTick()))
         { Fail(new InvalidOperationException("Native Progress isolation is no longer confirmed active.")); return; }
         foreach (var entry in _records)
         {
@@ -168,7 +194,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
         }
         // Keep an empty, healthy bridge available for a stable handler's next committed
         // run. Host stop requests explicitly drain the idle binding before gate detach.
-        if (!_records.Any(item => item is not null) && _host.Read().StopRequested) TryStop();
+        if (_host.StopRequested && !_records.Any(item => item is not null)) TryStop();
     }
     public bool IsReadyForHost(LocalRunSessionRegistry registry)
     {

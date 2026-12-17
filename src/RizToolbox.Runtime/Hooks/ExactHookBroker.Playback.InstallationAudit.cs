@@ -51,8 +51,9 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("Source preparation requires the group's exact retained owner.");
             if (_publishingDormantPlay)
             {
+                if (!ReferenceEquals(owner, SourceOwner(NativePlaybackSourceRole.ProgressPlay)))
+                    throw new UnsupportedSignatureException("Dormant preparation requires the sole original Play owner.");
                 VerifyDormantPlayInstallation();
-                owner.VerifyMemberEvidence();
                 return;
             }
             // Completion draining precedes the image and exact member reads.

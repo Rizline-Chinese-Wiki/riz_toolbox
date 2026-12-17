@@ -9,6 +9,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     private LocalRunRetirementRequest? _activeReturnRequest;
     private NativeLocalActiveConsumerAssessment? _activeConsumerAssessment;
     private bool _factoryRootsReleased;
+    private string? _lastReturnWait;
 
     // Captures only an already observed death fact. It neither closes the
     // registry nor supplies the missing all-consumers-ended verifier.
@@ -86,7 +87,22 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             }
             else if (_activeReturnRequest != request)
                 throw new InvalidOperationException("Active return changed its exact session, controller or result generation.");
-            if (!_host.TryRetireActive(_session!, _activeConsumersVerifier!, out var closed) || !closed) return;
+            var previous = _activeConsumerAssessment;
+            if (!_host.TryRetireActive(_session!, _activeConsumersVerifier!, out var closed) || !closed)
+            {
+                // Use only this pass's assessment. Keep the mapping and all roots
+                // through withdrawal. Next Tick must verify the entire graph again.
+                if (!ReferenceEquals(previous, _activeConsumerAssessment) && _activeConsumerAssessment?.OnlyListenerPending == true
+                    && _activeSourceClosure is { Production: true } sources && _activeReturnMenuRestored
+                    && _activeReturnOperation is not null && TweenWorkCanRetire())
+                {
+                    RequireActiveConsumerIssuer(_host, _session!, _activeReturnIssuer!, request);
+                    sources.ValidateFor(_reservation!.State, _controller!);
+                    if (_unityEvents!.TryEndReturnedObservation(_reservation.State, sources)) return;
+                }
+                ReportReturnWait();
+                return;
+            }
         }
         // The native bridge owns independent roots and must withdraw its exact
         // progress/initialization classification before this factory free pass.
@@ -129,6 +145,21 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         _main.VerifyAccess();
         if (!ReferenceEquals(_activeConsumersVerifier, verifier)) return false;
         RequireActiveConsumerIssuer(host, session, issuer, request); return true;
+    }
+
+    private void ReportReturnWait()
+    {
+        var pending = _activeConsumerAssessment?.Checks.Where(c => c.State != NativeLocalActiveConsumerProofState.Proven);
+        var reason = pending is null ? "host" : string.Join(", ", pending.Select(c => $"{c.Obligation}={c.State}"));
+        if (reason == _lastReturnWait) return;
+        _lastReturnWait = reason;
+        var events = _unityEvents!.Read();
+        var effects = _unityEvents.ReadListenerEffects();
+        _log.Log(RizToolbox.Sdk.LogLevel.Info, $"LOCAL return waiting for {reason}. Menu restored={_activeReturnMenuRestored}, "
+            + $"events={events.Events}, invokes={events.ReturnedInvocations}/{events.Invocations}, "
+            + $"dispatches={events.ReturnedDispatches}/{events.InvokableDispatches}, abnormal={events.AbnormalDispatches}, "
+            + $"mutations={events.ReturnedMutations}/{events.ObservedMutations}, unaccounted={effects.UnaccountedInvocations}, "
+            + $"effects accounted={effects.AllInvokedEffectsAccounted}. {_activeConsumerAssessment?.Evidence}");
     }
 
     internal NativeLocalActiveConsumerAssessment AssessActiveConsumers(NativeLocalActiveConsumersEndedVerifier verifier,
@@ -185,7 +216,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             events.NativeInFlight == 0 && events.Invocations == events.ReturnedInvocations
                 && events.InvokableDispatches == events.ReturnedDispatches && events.ObservedMutations == events.ReturnedMutations
                 && _unityEvents.TryConfirmNativeIdle() && ListenerEffectsAccounted(events),
-            "Actual UnityEvent calls/mutations must complete; arbitrary listener dispatch effects require their own exact completion owner and are not proved by scene unloading.");
+            "UnityEvent dispatches, mutation scopes and listener effects must finish and this run's subscriptions must be withdrawn.");
         var cutout = _cutoutEvents!.Read();
         Check(NativeLocalActiveConsumerObligation.CutoutDispatch, !cutout.Unknown && cutout.Session == current.Identity,
             cutout.Source is { Alive: false } && cutout.InFlight == 0 && cutout.Entered == cutout.Exited
@@ -222,8 +253,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
 
     private bool ListenerEffectsAccounted(NativeLocalUnityEventLedgerSnapshot events)
     {
-        // Complete-empty past invocations do not seal future direct,
-        // serialized, generic or externally retained listener writers.
+        // Actual listener effects and this run's exact subscriptions both
+        // have to end. Neither a scene change nor empty invocations suffice.
         if (events.Unknown || !TweenWorkCanRetire()) return false;
         var proof = ReadActiveClosure(_unityEvents, _reservation!.State, NativeLocalActiveConsumerObligation.UnityEventConsumers);
         return proof.Obligation == NativeLocalActiveConsumerObligation.UnityEventConsumers
@@ -262,17 +293,31 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         return true;
     }
 
+    // The five gates, cancellation, engine, event and tween subscriptions all
+    // stay installed. Any queued command, missing receiver or pending observer
+    // work re-enters the full pump before it may move ownership.
+    internal static bool CanDeferRetirement(LocalRunSessionSnapshot session, LocalRunLaunchCommitSnapshot launch,
+        InitializationCoroutineSnapshot initial, TerminalCoroutineSnapshot terminal,
+        NativeLocalCutoutCoroutineSnapshot cutout, NativeLocalCutoutEventSourceSnapshot events)
+        => session is { Phase: LocalRunSessionPhase.Committed, ControllerIdentity: not 0, ReturnRequested: false,
+                ResultCallClaimed: false, ProtectionRetired: false, CleanupAttempted: false, ProviderWithdrawn: false }
+            && launch is { Phase: LocalRunLaunchCommitPhase.CommittedReady, CoroutineCancellationPending: false, EarlyTerminal: false }
+            && launch.Controller == session.ControllerIdentity && launch.Identity == session.Identity
+            && initial is { Closed: true, Unknown: false, Roots: 0 }
+            && terminal is { Unknown: false, LiveRecords: 0, ResultAttempted: false, CutoutNamedReturned: false,
+                CutoutNaturallyEnded: false, Closed: false }
+            && cutout is { Unknown: false, LiveRecords: 0 } && cutout.Created == cutout.RetiredRecords
+            && events is { Unknown: false, InFlight: 0, Source.Alive: true } && events.Entered == events.Exited
+            && events.Session == session.Identity && events.Source.Controller == launch.Controller;
+
     private bool ActiveFactoryRetirementDrained()
     {
         if (_engineCoroutines is null || _coroutineCancellation is null
             || _engineCoroutines.Unknown || _coroutineCancellation.Unknown
             || _coroutineCancellation.MustRetainCoroutineResources()) return false;
-        var engine = _engineCoroutines.Read();
-        return !engine.Unknown && engine.NativeKnown && engine.NativeInFlight == 0
-            && engine.Receivers is { Unknown: false, AwaitingIndependentDeath: false } receivers
-            && receivers.Receivers.Count == 2
-            && receivers.Receivers.All(row => row.Phase == NativeEngineCoroutineReceiverPhase.ConfirmedDead)
-            && _engineCoroutines.MayRetireTrackedObserverRoots();
+        if (_activeSourceClosure is null || _reservation is null || _controller is null) return false;
+        _activeSourceClosure.ValidateFor(_reservation.State, _controller);
+        return _engineCoroutines.MayReleaseClosedFactory(_activeSourceClosure);
     }
 
     // Invoked before and after EACH independent factory root free. Identity,

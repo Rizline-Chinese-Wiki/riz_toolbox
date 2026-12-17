@@ -49,7 +49,12 @@ internal static class NativeVoidAbiRegression
             (self, value, method) => { physicalEnter++; Check(value == 0, "Void0 probe manufactured a Boolean value."); stack.Push((self, method)); },
             (self, value, method, returned) => { physicalExit++; Check(value == 0 && returned && stack.Pop() == (self, method), "Void0 physical probe exits failed to pair exact nested identities."); });
         ExactHookBroker.BoundaryProbeBinding? retiring = null; var retiredEnter = 0; var retiredExit = 0;
-        retiring = f.Broker.BindBoundaryProbe(f.Target, (_, _, _) => { retiredEnter++; retiring!.Dispose(); }, (_, _, _, _) => retiredExit++);
+        retiring = f.Broker.BindBoundaryProbe(f.Target, (_, _, _) => {
+            retiredEnter++; retiring!.Dispose();
+            Check(retiring.IsDisposed && retiring.ReadActivity() is { Known: true, InFlight: > 0 },
+                "Withdrawing a listener probe must not conceal an already-open native invocation.");
+        }, (_, _, _, _) => retiredExit++);
+        Check(!retiring.IsDisposed && !probe.IsDisposed, "Active probes reported withdrawal before their first invocation.");
         foreach (var method in new[] { f.Target.MethodInfo, IntPtr.Zero })
         {
             var before = f.Read(); var result = f.Call(f.Self, method);
@@ -70,6 +75,8 @@ internal static class NativeVoidAbiRegression
         Check(captured == 4 && after == 4 && released == 4 && physicalEnter == 6 && physicalExit == 6 && stack.Count == 0,
             "Void0 capture/after/release or every-invocation physical probe counts differ.");
         Check(f.Binding.ReadActivity() is { Known: true, InFlight: 0 } && probe.ReadActivity() is { Known: true, InFlight: 0 }, "Void0 normal entries failed to drain.");
+        Check(retiring.IsDisposed && !probe.IsDisposed && retiring.ReadActivity() is { Known: true, InFlight: 0 },
+            "A retired observer must drain independently without withdrawing another owner's probe.");
         f.Control(0, false); f.Binding.Dispose(); retiring.Dispose();
         VerifyRealAdmissionLease(f);
     }

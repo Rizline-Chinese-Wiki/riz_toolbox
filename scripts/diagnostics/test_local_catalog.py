@@ -1,8 +1,13 @@
 """Reject partial or unrelated evidence even if the last probe message says matched."""
 import json
+import shutil
+import tempfile
 import unittest
+import wave
+from pathlib import Path
 
 from check_local_catalog import check, MissingEvidence, OWNER, SONG
+from local_soak import extend, summarize, validate_tail
 
 
 def example():
@@ -31,7 +36,73 @@ def example():
                  context={"pluginId": OWNER} if msg.startswith(prefix) else {}) for i, msg in enumerate(messages)]
 
 
+def with_return(retry=False):
+    rows = example()
+    finish = rows.pop()
+    prefix = f"[{OWNER}] sample "
+
+    def event(message):
+        return dict(message=prefix + message, context={"pluginId": OWNER}, eventCode="log")
+
+    rows.insert(5, event("running first"))
+    if retry:
+        rows.extend([event("retry test/2"), event("running second")])
+        for i in (6, 7):
+            msg = rows[i]["message"].replace("local-result-2", "local-result-3")
+            rows.append(dict(rows[i], message=msg.replace('"RunGeneration": 2', '"RunGeneration": 3')))
+    rows.append(event("return test/3" if retry else "return test/2"))
+    retired = json.loads(rows[8]["message"].split(" ", 1)[1])
+    if retry:
+        retired["Boundaries"][4].update(NativeCalls=2, Claimed=2, Skipped=2)
+    retired.update(UnretiredSessions=0, HandlerWorkPending=False)
+    rows.extend([dict(rows[8], message="LocalRunProtection " + json.dumps(retired)), event("returned LevelList 7"), finish])
+    return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
+
+
 class LocalCatalogTests(unittest.TestCase):
+    def test_return_requires_retired_owner_and_song_list(self):
+        rows = with_return()
+        self.assertTrue(check(rows, "sample", action="Return")["retired"])
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample")
+        for index, old, new in [(-4, "return test", "return other"), (-3, '"UnretiredSessions": 0', '"UnretiredSessions": 1'),
+                                (-3, '"HandlerWorkPending": false', '"HandlerWorkPending": true'),
+                                (-2, "LevelList", "MainMenu")]:
+            bad = with_return()
+            bad[index]["message"] = bad[index]["message"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                check(bad, "sample", action="Return")
+
+    def test_retry_separates_the_two_results(self):
+        rows = with_return(True)
+        report = check(rows, "sample", action="RetryAndReturn")
+        self.assertEqual([r["result"]["RunGeneration"] for r in report["attempts"]], [2, 3])
+        self.assertEqual(report["localLevelOverClaims"], 2)
+        self.assertEqual(report["returnedTo"], "LevelList")
+        for i in (5, 6, 7, 9, 10, 11, 12, 13, 14, 15):
+            with self.subTest(index=i), self.assertRaises(MissingEvidence):
+                check(rows[:i] + rows[i + 1:], "sample", action="RetryAndReturn")
+        for old, new in [("running second", "running first"), ('"test"', '"other-host"'), ("return test/3", "return test/2"),
+                         ('"SongRevision": 1', '"SongRevision": 2'), ("retry test", "retry other"),
+                         ('"NativeCalls": 2', '"NativeCalls": 1')]:
+            bad = with_return(True)
+            for row in bad[9:]:
+                row["message"] = row["message"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                check(bad, "sample", action="RetryAndReturn")
+
+    def test_command_timings_use_their_own_generations(self):
+        rows = with_return(True)
+        for row in rows:
+            row["timestamp"] = f"2026-12-16T11:23:{row['sequence']:02}.137Z"
+        timing = check(rows, "sample", action="RetryAndReturn")["observedLatencyMs"]
+        self.assertEqual(timing["retryToRunning"], 1000)
+        self.assertEqual(timing["returnToVerifiedList"], 2000)
+        rows[-2]["timestamp"] = "missing"
+        report = check(rows, "sample", action="RetryAndReturn")
+        self.assertTrue(report["retired"])
+        self.assertNotIn("returnToVerifiedList", report["observedLatencyMs"])
+
     def test_folder_receipt_must_come_from_the_distinct_provider(self):
         rows = example()
         with self.assertRaises(MissingEvidence):
@@ -106,6 +177,15 @@ class LocalCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(MissingEvidence, "First host failure: .*fault 5$"):
             check(rows, "sample")
 
+    def test_host_fault_before_finish_preserves_first_native_error(self):
+        rows = example()[:-1]
+        rows.append(dict(sequence=9, eventCode="log", context={}, level="Error",
+                         message="Coroutine capture failed", exception="Named Cutout outside window\n  at Native"))
+        rows.append(dict(sequence=10, eventCode="log", context={},
+                         message="LOCAL host transaction work is unconfirmed"))
+        with self.assertRaisesRegex(MissingEvidence, "unconfirmed.*Named Cutout outside window"):
+            check(rows, "sample", action="Return")
+
     def test_host_fault_published_after_plugin_callback(self):
         for finished in ("finished unobserved", "finished matched after=78/" + "A" * 64):
             rows = example()
@@ -122,3 +202,70 @@ class LocalCatalogTests(unittest.TestCase):
             check(rows, "sample")
         with self.assertRaises(MissingEvidence):
             check(example(), "prior")
+
+
+class LocalGameplayEvidence(unittest.TestCase):
+    def test_dense_tail_uses_eight_taps_per_second(self):
+        root = Path(__file__).resolve().parents[2] / "templates/riz-song"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "CatalogCheck"
+            shutil.copytree(root / "assets", project / "assets")
+            shutil.copyfile(root / "Plugin.cs", project / "Plugin.cs")
+            extend(project, dense_tail=True)
+            notes = json.loads((project / "assets/chart.json").read_text("utf-8"))["lines"][0]["notes"]
+            self.assertIn("MaxHit: 112,", (project / "Plugin.cs").read_text("utf-8"))
+            self.assertEqual([(n["time"], n["floorPosition"]) for n in notes],
+                             [(210 + i / 4, 105 + i / 8) for i in range(112)])
+
+    def test_tail_never_counts_unplayed_notes(self):
+        result = dict(Score=0, Perfect=0, MaxPerfect=0, Miss=14, Bad=0, Crashed=False, Skipped=False, endReason="Completed")
+        self.assertEqual(validate_tail(result, False)["observedMisses"], 14)
+        self.assertEqual(validate_tail(dict(result, Miss=112), True)["observedMisses"], 112)
+        partial = dict(result, Crashed=True, endReason="Failed", Miss=19)
+        self.assertEqual(validate_tail(partial, True)["observedMisses"], 19)
+        for bad in (result, dict(partial, Miss=0), dict(partial, Miss=113), dict(partial, Miss=True),
+                    dict(partial, Perfect=1), dict(partial, Skipped=True), dict(partial, Crashed=False)):
+            with self.subTest(bad=bad), self.assertRaises(MissingEvidence):
+                validate_tail(bad, True)
+
+    def test_generated_song_only(self):
+        root = Path(__file__).resolve().parents[2] / "templates/riz-song"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "CatalogCheck"
+            shutil.copytree(root / "assets", project / "assets")
+            shutil.copyfile(root / "Plugin.cs", project / "Plugin.cs")
+            extend(project)
+            data = json.loads((project / "assets/chart.json").read_text("utf-8"))
+            self.assertIn("MaxHit: 14,", (project / "Plugin.cs").read_text("utf-8"))
+            self.assertEqual([n["time"] for n in data["lines"][0]["notes"]], list(range(210, 238, 2)))
+            self.assertEqual(data["lines"][0]["linePoints"][-1]["floorPosition"], 120)
+            with wave.open(str(project / "assets/song.wav"), "rb") as audio:
+                self.assertEqual(audio.getnframes(), 120 * 24000 + 6000)
+            with self.assertRaises(MissingEvidence):
+                extend(project)
+
+    @staticmethod
+    def samples():
+        return [dict(at=f"2026-01-01T00:00:{i:02d}+00:00", pid=20, session="local", run="one", scene="Level",
+                     collector="unique", sceneId=4, dropped=0, capacity=2048, phase="Playing", paused=False,
+                     chart="riztoolbox.local/fixture.local-catalog/tide-signal/chart/easy", frames=i * 64 + 1,
+                     stalls=4, window=2048, p95=.4, p99=1.5, peak=5) for i in range(0, 60, 2)]
+
+    def test_warmup_and_complete_windows(self):
+        rows = self.samples()
+        rows[0]["peak"] = 1000
+        result = summarize(rows, 20, "local", "one")
+        self.assertTrue(result["withinBudget"])
+        self.assertEqual((result["seconds"], result["frames"], result["windows"]), (50, 3200, 10))
+        rows[-1]["stalls"] = 5
+        self.assertFalse(summarize(rows, 20, "local", "one")["withinBudget"])
+
+    def test_no_cross_run_or_partial_performance(self):
+        for field, value in (("run", "two"), ("collector", "other"), ("sceneId", 5), ("pid", 21), ("paused", True),
+                             ("window", 2047), ("dropped", 1), ("frames", 1), ("p99", float("nan"))):
+            rows = self.samples()
+            rows[-1][field] = value
+            with self.subTest(field=field), self.assertRaises(MissingEvidence):
+                summarize(rows, 20, "local", "one")
+        with self.assertRaises(MissingEvidence):
+            summarize(self.samples()[:20], 20, "local", "one")

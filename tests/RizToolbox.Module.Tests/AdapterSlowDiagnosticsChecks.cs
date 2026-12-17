@@ -8,8 +8,29 @@ internal static class AdapterSlowDiagnosticsChecks
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Adapter timings ignore fast work and preserve the phase fault boundary", PhaseTiming),
+        ("Optional LOCAL timings separate phases and module costs even if logging fails", TickTiming),
         ("Slow activations identify modules and throttle retries independently of other phases", ActivationTiming)
     };
+
+    private static void TickTiming()
+    {
+        var log = new RecordingLogger { FailWrites = true };
+        var clock = new Clock();
+        var diagnostics = new AdapterSlowDiagnostics(log, clock.Read, collectTimings: true);
+        var start = diagnostics.Start();
+        diagnostics.ObserveTickCost(start, 1, "fast");
+        clock.Advance(1);
+        diagnostics.ObserveTickCost(start, 2, "audio");
+        clock.Advance(2);
+        diagnostics.ObserveTickCost(start, 3, "audio");
+        diagnostics.ObservePhase(start, 3, "audio", true);
+        Check(log.Entries.Count == 0, "Do not log each measured frame.");
+        diagnostics.ObserveTickCost(diagnostics.Start(), 1024, "fast");
+        Check(log.Entries.Count == 2 && log.Entries.Any(r => r.Message.Contains("module=audio count=2 totalMs=4.00 maxMs=3.00")) &&
+            log.Entries.Any(r => r.Message.Contains("phase=audio count=1 totalMs=3.00 maxMs=3.00")), "Attribute slow work separately.");
+        diagnostics.ObserveTickCost(diagnostics.Start(), 2048, "fast");
+        Check(log.Entries.Count == 2, "Do not carry samples into the next window.");
+    }
 
     private static void PhaseTiming()
     {

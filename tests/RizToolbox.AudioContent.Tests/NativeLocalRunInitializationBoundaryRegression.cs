@@ -8,6 +8,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
 {
     internal static readonly (string Name, Action Test)[] InitializationCases = {
         ("Actual Start/getter adopts five roots and cannot initialize until the complete native Start returns", ExactInitialization),
+        ("Passive LOCAL observation cannot prove shared Play drain and rejects a revoked or faulted observer", PassivePlayObservation),
         ("Independent exact Play scopes contribute to shared precommit result and retirement drain", InitializationPlayDrain),
         ("Wrong Start information aborts before original and retains the claimed Steam tail", InitializationWrongStart),
         ("Wrong getter return retains its independent root and cannot publish shared readiness", InitializationWrongReturn),
@@ -16,6 +17,30 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         ("Initialization worker faults cannot leave a prepared or already published shared ready token usable", InitializationFaultRace)
         ,("Production initialization Start validates its actual information field through bounded native publication", NativeInitializationStartPublication)
     };
+    private sealed class PlayObservation : ILocalProgressPlayObservation
+    {
+        public bool IsRetained { get; private set; } = true;
+        internal int Audits;
+        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() { ++Audits; return new(2, IsRetained); }
+        public void Dispose() => IsRetained = false;
+    }
+    private static void PassivePlayObservation()
+    {
+        var play = new PlayObservation();
+        var policy = new ExactHookBroker.LocalInitializationPolicy {
+            Active = true, Progress = new(null!, _ => null, null!, null!), SharedPlay = play
+        };
+        var binding = ExactHookBroker.LocalInitializationIsolationBinding.Create(policy);
+        for (var i = 0; i < 2048; ++i) Check(binding.RetainsObservation());
+        Equal(0, play.Audits);
+        Check(binding.Read() is { Known: true, InFlight: 2 });
+        Equal(2L, binding.Describe().InFlight); Equal(2, play.Audits);
+        policy.UnknownInFlight = 1; Check(!binding.RetainsObservation()); policy.UnknownInFlight = 0;
+        policy.UnknownObserved = 1; Check(!binding.RetainsObservation()); policy.UnknownObserved = 0;
+        policy.Progress.Active = false; Check(!binding.RetainsObservation()); policy.Progress.Active = true;
+        play.Dispose(); Check(!binding.RetainsObservation());
+        Check(!binding.Read().Known); Equal(3, play.Audits);
+    }
     private static void Initialize(PendingFixture f)
     { f.AttachController(); f.Launch.NoteActivationAttempt(); f.Backend.Start(f.Controller + 9); }
     private static void ExactInitialization()

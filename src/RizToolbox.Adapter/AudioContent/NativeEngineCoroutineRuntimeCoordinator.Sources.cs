@@ -76,9 +76,32 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         if (obligation == NativeLocalActiveConsumerObligation.FutureNodeSource) return true;
         if (obligation is not NativeLocalActiveConsumerObligation.FutureSchedulerSource
             and not NativeLocalActiveConsumerObligation.FutureWaitSource) return false;
-        var activity = _runtime.ReadActivity(); var identities = _identities!.Read(); var inline = _inline!.Read();
+        return AllSourcesDrained(seal);
+    }
+
+    // Both the wait and scheduler checks traverse the same exact node set.
+    // Validate them together. No activity result escapes this synchronous read.
+    internal bool AllSourcesDrained(NativeLocalActiveSourceClosureSeal seal)
+    {
+        _main.VerifyAccess();
+        return ReferenceEquals(seal, _activeSourceClosure) && ReceiverSourcesClosed()
+            && _runtime.ReadActivity() is { Known: true, InFlight: 0 } && GenerationsEnded();
+    }
+
+    internal bool MayReleaseClosedFactory(NativeLocalActiveSourceClosureSeal seal)
+    {
+        _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(seal);
+        if (!ReferenceEquals(seal, _activeSourceClosure) || !ReceiverSourcesClosed() || !GenerationsEnded()) return false;
+        // MayRetireTrackedObserverRoots reads the actual V5 activity *after*
+        // all provider reads and checks it with the current tracker identities.
+        return MayRetireTrackedObserverRoots() && ReceiverSourcesClosed() && GenerationsEnded();
+    }
+
+    private bool GenerationsEnded()
+    {
+        var identities = _identities!.Read(); var inline = _inline!.Read();
         var scheduler = _scheduler!.Read(); var wait = _wait!.Read();
-        if (!activity.Known || activity.InFlight != 0 || identities.Unknown || identities.Outstanding != 0 || identities.Untracked != 0
+        if (identities.Unknown || identities.Outstanding != 0 || identities.Untracked != 0
             || identities.Nodes.Unknown || identities.Nodes.Outstanding != 0 || identities.Nodes.Untracked != 0
             || inline.Unknown || inline.Outstanding != 0 || scheduler.Unknown || scheduler.Pending || scheduler.Outstanding != 0
             || wait.Unknown || wait.Pending || wait.Outstanding != 0 || identities.Nodes.Nodes.Count != identities.Identities.Count)
@@ -114,8 +137,6 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         {
             sources.ValidateFor(launch, factory);
             factory.VerifyActiveRootsClosedForObservationRetirement(launch, death);
-            if (!sources.CoversEngineCancellationSources(this))
-                throw new InvalidOperationException("Engine source closure or native side duties changed during independent root retirement.");
             authority.VerifyActiveControllerFactoryRetirement(factory, death);
         }
         Verify(); _activeCloseAttempted = _activeCloseBusy = true;

@@ -31,6 +31,7 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
     internal bool RunsAvailable { get; private set; }
     internal RunFinished? CurrentResult { get; private set; }
     private IntPtr _copiedResultPointer;
+    private int _localReuses;
 
     internal GameEventObserver(NativeRuntime api, AdapterBuildProfile profile, IMainThreadDispatcher main,
         EventHub events, ExtensionPointRegistry extensions, ILogger log,
@@ -137,8 +138,10 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
         if (!RunsAvailable) return;
         try
         {
-            using var controllerRoot = Active(_controllerType);
+            var retained = RetainedLocalController();
+            using var controllerRoot = retained ?? Active(_controllerType);
             var controller = controllerRoot?.Target ?? IntPtr.Zero;
+            var skipResultSearch = false;
             if (controller != IntPtr.Zero)
             {
                 var info = _api.Read<IntPtr>(controller, "LevelInformation");
@@ -172,11 +175,15 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
                     var start = _state.Controller(info.ToInt64(), _playback.Started, over, chartId, controller.ToInt64());
                     if (start is not null) Publish(GameExtensionPoints.RunStarted, start);
                     ObservePause(controller, progressRoot?.Target ?? IntPtr.Zero);
+                    // An isolated LOCAL run does not create the stock result
+                    // screen. Recheck after all calls that could publish events.
+                    skipResultSearch = retained is not null && !over && CurrentResult is null
+                        && _state.ObservedLocalRun?.MatchesActiveController(controller.ToInt64(), info.ToInt64()) == true;
                 }
                 else { TraceController(controller, false, false, false, null); _state.ControllerUnavailable(); }
             }
             else { TraceController(IntPtr.Zero, false, false, false, null); _state.ControllerUnavailable(); }
-            using var screenRoot = Active(_resultType);
+            using var screenRoot = skipResultSearch ? null : Active(_resultType);
             var screen = screenRoot?.Target ?? IntPtr.Zero;
             var result = screen == IntPtr.Zero ? IntPtr.Zero : _api.Read<IntPtr>(screen, "levelOverInfo");
             if (_lastResultRoot is not null) _lastResultPointer = _lastResultRoot.Target;
@@ -211,6 +218,35 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
         var previous = _controllerRoot;
         _controllerRoot = controller == IntPtr.Zero ? null : _api.Root(controller);
         previous?.Dispose();
+    }
+
+    // Keep sampling native flags every 250 ms. An ordinary run always uses
+    // full discovery. A committed LOCAL graph is already checked by its owner
+    // every frame, but rescan both types every eighth poll for ambiguity.
+    private NativeRuntime.RootHandle? RetainedLocalController()
+    {
+        if (_state.ObservedLocalRun is { } local && _controllerRoot is not null && _informationRoot is not null
+            && _localReuses < 7)
+        {
+            var controller = _controllerRoot.Target;
+            var information = _informationRoot.Target;
+            if (controller != IntPtr.Zero && information != IntPtr.Zero &&
+                local.MatchesActiveController(controller.ToInt64(), information.ToInt64()))
+            {
+                bool active;
+                try { active = _api.Unbox<bool>(_api.Call(controller, "get_isActiveAndEnabled")); }
+                catch (Exception) { active = false; } // Retry discovery if Unity has already destroyed the component.
+                if (active && _api.Read<IntPtr>(controller, "LevelInformation") == information
+                    && !_api.Read<bool>(information, "levelOver")
+                    && local.MatchesActiveController(controller.ToInt64(), information.ToInt64()))
+                {
+                    ++_localReuses;
+                    return _api.Root(controller);
+                }
+            }
+        }
+        _localReuses = 0;
+        return null;
     }
 
     // Retain the last controller across a sampling gap to prevent address

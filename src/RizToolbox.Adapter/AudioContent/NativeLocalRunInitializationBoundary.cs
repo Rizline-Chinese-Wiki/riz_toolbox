@@ -18,10 +18,11 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState
         if (_backend.RequiresInitializationIsolation && _initializationBinding?.IsActive != true)
             throw new InvalidOperationException("The complete exact initialization boundary must be active before launch reservation.");
     }
-    private bool InitializationHealthy()
+    private bool InitializationHealthy(bool passiveTick = false)
     {
         if (Volatile.Read(ref _initializationFault) != 0) return false;
         if (_initializationBinding is null) return !_backend.RequiresInitializationIsolation;
+        if (passiveTick) return _initializationBinding.RetainsObservation();
         return _initializationBinding.IsActive && _initializationBinding.Describe().UnknownObserved == 0;
     }
     private (long InFlight, long UnknownInFlight, bool Known) ReadInitializationActivity()

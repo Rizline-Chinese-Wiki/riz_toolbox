@@ -32,10 +32,7 @@ internal sealed class NativeLocalActiveSourceClosureSeal : INativeLocalActiveCon
     internal bool CoversEngineCancellationSources(NativeEngineCoroutineRuntimeCoordinator exactOwner)
     {
         ValidateFor(_launch);
-        return ReferenceEquals(_engine, exactOwner)
-            && _engine.ReadSourceClosureProof(this, NativeLocalActiveConsumerObligation.FutureNodeSource)
-            && _engine.ReadSourceClosureProof(this, NativeLocalActiveConsumerObligation.FutureSchedulerSource)
-            && _engine.ReadSourceClosureProof(this, NativeLocalActiveConsumerObligation.FutureWaitSource);
+        return ReferenceEquals(_engine, exactOwner) && _engine.AllSourcesDrained(this);
     }
     public NativeLocalActiveConsumerCheck ReadActiveConsumerClosure(LocalRunLaunchCommitState exactLaunch,
         NativeLocalActiveConsumerObligation obligation)

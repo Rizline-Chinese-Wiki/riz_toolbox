@@ -211,9 +211,11 @@ internal sealed partial class NativeTweenSourceReferences
         if (Production) throw new InvalidOperationException("Production source roots require the real native release cut.");
         ReclaimUnheldRoots();
     }
-    internal void VerifyRetirementCut(NativeTweenRetirementContext.Cut cut)
+    // Called only after Cut has verified this exact observer, native generation
+    // and scope drain. This checks its local borrowers and grants no release.
+    internal void RequireDrainedBorrowers(NativeTweenRetirementContext.Cut cut)
     {
-        VerifyAccess(); ArgumentNullException.ThrowIfNull(cut); cut.VerifyCurrent();
+        VerifyAccess(); ArgumentNullException.ThrowIfNull(cut);
         if (Unknown || cut.Production != Production || cut.SourceEpoch != _sourceEpoch || cut.ReferenceObserverEpoch != _observerEpoch
             || cut.ReferenceDeliveryCutoff > _lastDelivery || _current is not null || _scopes.Count != 0)
             throw new InvalidOperationException("The source-reference local borrowers do not belong to this exact native drained cut.");
@@ -222,7 +224,7 @@ internal sealed partial class NativeTweenSourceReferences
     {
         VerifyAccess(); ArgumentNullException.ThrowIfNull(cut); cut.VerifyReferenceRoots(this);
         if (!cut.Committed) throw new InvalidOperationException("Source roots cannot free before the native owner set commits retirement.");
-        try { return ReclaimCompletedScopesCore(() => cut.VerifyReferenceRoots(this)); }
+        try { return ReclaimCompletedScopesCore(() => cut.VerifyReferenceEntry(this)); }
         catch (Exception error) { Fault(error); throw; }
     }
     internal void ReclaimUnborrowedRootsAfterWithdrawal(NativeTweenRetirementContext.Cut cut)
@@ -233,7 +235,7 @@ internal sealed partial class NativeTweenSourceReferences
         {
             // A real GC free can run nested foreign sources. Their immutable
             // scope leases must reach native End before any last-holder free.
-            if (!ReclaimCompletedScopesCore(() => cut.VerifyReferenceRoots(this)))
+            if (!ReclaimCompletedScopesCore(() => cut.VerifyReferenceEntry(this)))
                 throw new InvalidOperationException("A nested source scope still retains its actual native borrower.");
         }
         catch (Exception error) { Fault(error); throw; }

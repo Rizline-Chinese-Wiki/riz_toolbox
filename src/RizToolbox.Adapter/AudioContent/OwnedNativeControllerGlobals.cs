@@ -261,6 +261,27 @@ internal sealed class OwnedNativeControllerGlobals : IDisposable, INativeLocalAc
         finally { _busy = false; }
     }
 
+    // Disconnect the completed run before loading the list. The native
+    // controller, session, all six leases and their protection stay owned.
+    // Actual retirement must still read the globals again after the return.
+    internal void RestoreBeforeSceneReturn(LocalRunLaunchCommitState launch)
+    {
+        Guard(); ArgumentNullException.ThrowIfNull(launch);
+        var session = launch.Registry.Read(launch.Session);
+        if (!ReferenceEquals(launch, _activeConsumerLaunch) || session.Identity != launch.Identity
+            || _controller is null || _controller.Identity != session.ControllerIdentity
+            || session.Phase != LocalRunSessionPhase.Returning || !session.ReturnRequested || !session.ProviderWithdrawn
+            || session.CleanupAttempted || session.ProtectionRetired || !_captureComplete || _cleanupUnknown)
+            throw new InvalidOperationException("Scene return requires this exact protected controller after provider withdrawal.");
+        var report = RestoreIfOwned();
+        var proof = ReadActiveConsumerClosure(launch, NativeLocalActiveConsumerObligation.GlobalReferences);
+        if (proof.State != NativeLocalActiveConsumerProofState.Proven)
+        {
+            var details = string.Join(", ", report.Fields.Select(row => $"{row.Field}={row.State}"));
+            throw new InvalidOperationException($"Cannot return with a stale LOCAL controller. {proof.Detail} {details} {report.Failure}");
+        }
+    }
+
     internal void BindActiveConsumerLaunch(LocalRunLaunchCommitState exactLaunch)
     {
         Guard(); ArgumentNullException.ThrowIfNull(exactLaunch);
@@ -331,6 +352,19 @@ internal sealed class OwnedNativeControllerGlobals : IDisposable, INativeLocalAc
             return new(this, evidence);
         }
         finally { _busy = false; }
+    }
+    // VerifyConsumersEnded and the six-field readback each own a separate
+    // non-reentrant interval. Do not call one from inside the other's callback.
+    internal ConsumersEndedToken? VerifyActiveConsumersEnded(LocalRunLaunchCommitState launch,
+        IControllerGlobalsConsumersEndedVerifier verifier)
+    {
+        Guard(); ArgumentNullException.ThrowIfNull(launch);
+        if (!ReferenceEquals(launch, _activeConsumerLaunch) || launch.Registry.Read(launch.Session).Phase != LocalRunSessionPhase.Closed)
+            throw new InvalidOperationException("Active globals require the same closed LOCAL launch.");
+        var token = VerifyConsumersEnded(verifier);
+        if (token is null) return null;
+        var proof = ReadActiveConsumerClosure(launch, NativeLocalActiveConsumerObligation.GlobalReferences);
+        return proof.State == NativeLocalActiveConsumerProofState.Proven ? token : null;
     }
     internal void ReleaseAfterConsumersEnded(ConsumersEndedToken token)
     {

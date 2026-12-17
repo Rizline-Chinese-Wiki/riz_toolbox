@@ -47,6 +47,7 @@ internal sealed partial class NativeTweenSource
         internal ulong ReferenceReaderGeneration { get; private set; }
         internal bool Production => Reader.Production;
         internal bool Committed { get; private set; }
+        internal bool Releasing => _committing && !Committed && !Unknown;
         internal bool Unknown { get; private set; }
         internal Exception? Failure { get; private set; }
 
@@ -83,11 +84,12 @@ internal sealed partial class NativeTweenSource
             ArgumentNullException.ThrowIfNull(cut); VerifyCurrent(); cut.VerifySourceWithdrawal(this);
             if (!cut.Committed || cut.Production != Production)
                 throw new InvalidOperationException("Source root release requires this cut's exact complete native retirement commit.");
-            void VerifyRelease() { cut.VerifySourceWithdrawal(this); if (Reader._references is { } references) cut.VerifyReferenceRoots(references); }
-            VerifyRelease();
+            if (Reader._references is { } references) cut.VerifyReferenceRoots(references);
             if (!CommitCore(() => Reader._references?.ReclaimCompletedScopes(cut) ?? true,
-                () => Reader._references?.ReclaimUnborrowedRootsAfterWithdrawal(cut), VerifyRelease))
+                () => Reader._references?.ReclaimUnborrowedRootsAfterWithdrawal(cut),
+                () => cut.VerifySourceEntry(this, Reader._references)))
                 throw new InvalidOperationException("The native release cut still has active source reference borrowers.");
+            cut.VerifySourceWithdrawal(this);
         }
 
         internal bool CommitReleaseForTests()

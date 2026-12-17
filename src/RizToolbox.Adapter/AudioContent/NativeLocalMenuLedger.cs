@@ -135,6 +135,32 @@ internal sealed class NativeLocalMenuLedger
             throw new InvalidOperationException("Initial getter coroutines must naturally end before acquiring a return lock credit.");
         Execute(() => { Reconcile(); _returnAttempted = true; Mutate(LocalMenuOperation.Lock, 2); });
     }
+    internal void RestoreCameraDuringReturn(NativeLocalRunReturnTransition returned)
+    {
+        Guard();
+        if (_controlled || _initialOwner is null || !_returnAttempted || _restored)
+            throw new InvalidOperationException("Menu camera handoff requires an actual pending return.");
+        returned.VerifyMenuCameraRequest(_initialOwner, _launch!.Registry, _launch.Session);
+        RestoreCamera();
+    }
+    internal void RestoreCameraControlled()
+    {
+        Guard();
+        if (!_controlled || !_returnAttempted || _restored)
+            throw new InvalidOperationException("Controlled camera restoration requires a pending controlled return.");
+        RestoreCamera();
+    }
+    private void RestoreCamera() => Execute(() => { Reconcile(); RestoreObject(0); });
+    private void RestoreObject(int slot)
+    {
+        // Never touch successors, dead objects or a later owner's activation.
+        // Own SetActive completion also consumes the change, so a later scene
+        // completion cannot reactivate a camera that has since been turned off.
+        if (!_changed[slot] || _revoked[slot]) return;
+        var state = _backend.Read(); var item = slot == 0 ? state.Camera : state.Particle;
+        if (item.Current && item.Alive) Mutate(LocalMenuOperation.SetActive, slot, 1);
+        _changed[slot] = false;
+    }
     internal void RestoreAfterReturn(NativeLocalRunReturnTransition returned)
     {
         Guard(); if (_controlled || _initialOwner is null) throw new InvalidOperationException("Production menu restore requires actual scene owners.");
@@ -152,13 +178,8 @@ internal sealed class NativeLocalMenuLedger
             Reconcile();
             if (_credits[0]) Mutate(LocalMenuOperation.Unlock, 2);
             if (_credits[1]) Mutate(LocalMenuOperation.Unlock, 3);
-            for (var slot = 0; slot < 2; ++slot)
-            {
-                var state = _backend.Read(); var item = slot == 0 ? state.Camera : state.Particle;
-                if (_changed[slot] && !_revoked[slot] && item.Current && item.Alive) Mutate(LocalMenuOperation.SetActive, slot, 1);
-                // A successor/dead object is never overwritten or revived.
-                _changed[slot] = false;
-            }
+            RestoreObject(0);
+            RestoreObject(1);
             _restored = true;
         });
     }

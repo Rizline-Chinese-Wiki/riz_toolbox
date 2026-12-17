@@ -2,9 +2,15 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
-      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo)
+      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$LongChart, [switch]$DenseTail,
+      [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
+if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
+if ($DenseTail -and !$LongChart) { throw '-DenseTail requires the standalone -LongChart fixture.' }
+if ($LongChart -and (!$RunSong -or $UseInstalledFolderDemo -or $ResultAction -cne 'Return')) {
+    throw 'The long-chart performance probe needs -RunSong -ResultAction Return and the standalone template.'
+}
 if ($RunSong) { $ProbeProtection=$true }
 
 $ErrorActionPreference='Stop'
@@ -79,6 +85,12 @@ try {
     # Use the published SDK and author template. Add a consumer to the generated
     # project only. The normal provider needs neither selection nor replacement.
     $null=& $make -Project $project -Id $id -Template riz-song
+    if ($LongChart) {
+        $variant=@()
+        if ($DenseTail) { $variant+='--dense-tail' }
+        & python -B "$PSScriptRoot/local_soak.py" $project @variant
+        if ($LASTEXITCODE) { throw 'Could not extend the isolated LOCAL template.' }
+    }
     $manifest=Read-Status "$project/plugin.json"
     if (($manifest.requiredCapabilities -join ',') -cne 'riz.content.local.batch,riz.content.local.catalog') {
         throw 'Unexpected template requirements.'
@@ -133,7 +145,8 @@ try {
     $env:SteamGameId='2272590'
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
-    if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag" }
+    if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
+    if ($LongChart) { $launch += '--riztoolbox-local-timings' }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     Wait-Observation 120 {
@@ -146,10 +159,45 @@ try {
     $session=$s.diagnostics.SessionId
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
-        $notice=@{sent=$false}
-        Wait-Observation 130 {
-            if ($NotifyHiddenWindow -and !$notice.sent -and
-                (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag running " -Quiet)) {
+        $notice=@{sent=0}
+        if ($session -cnotmatch '^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}$') {throw 'Unexpected diagnostic session ID.'}
+        $sessionLogs=Join-Path "$data/diagnostics" $session
+        $fatalMessages=@('LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed')
+        $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
+        if ($LongChart) { $runBudget+=125; $notice.last=$null }
+        Wait-Observation $runBudget {
+            # A failed transaction cannot produce another result. Let normal
+            # close flush its evidence, then run the same strict verifier.
+            if (Select-String -Path "$sessionLogs/events-*.jsonl" -SimpleMatch -Pattern $fatalMessages -Quiet) {
+                return $true
+            }
+            if ($LongChart) {
+                $current=Read-Status "$data/status.json"
+                if (!$current) { return $false }
+                $info=$current.developer
+                $perf=$current.performance
+                if ($current.scene -ceq 'Level' -and $current.diagnostics.SessionId -ceq $session -and
+                    $info.phase -cin 'Playing','Paused' -and $perf.CapturedAtUtc -ne $notice.last) {
+                    $notice.last=$perf.CapturedAtUtc
+                    $frame=@($perf.Callbacks | Where-Object { $_.Owner -ceq 'runtime' -and $_.Operation -ceq 'after-entry-total' })
+                    if ($frame.Count -ne 1) {throw 'Missing or duplicate LOCAL host counter.'}
+                    $row=$frame[0]
+                    [ordered]@{
+                        at=([datetimeoffset]$perf.CapturedAtUtc).ToString('o'); pid=$current.processResources.processId
+                        session=$current.diagnostics.SessionId; collector=$perf.SessionId
+                        scene=$current.scene; sceneId=$current.sceneGeneration; chart=$info.ChartId
+                        run=$info.RunId; phase=$info.phase; paused=$info.Paused
+                        dropped=$perf.DroppedSeriesSamples; capacity=$perf.RetainedSamplesPerSeries
+                        frames=$row.TotalSamples; window=$row.WindowSamples; stalls=$row.SamplesAtLeast50Milliseconds
+                        p95=$row.P95Milliseconds; p99=$row.P99Milliseconds; peak=$row.WindowMaximumMilliseconds
+                    } | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/gameplay.ndjson"
+                }
+            }
+            $markers = if ($NotifyHiddenWindow) {
+                @(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch -CaseSensitive -Pattern "$tag running ","$tag resume requested ").Count
+            } else { 0 }
+            if ($markers -gt $notice.sent) {
+                if ($markers -gt 6) { throw 'Unexpected number of LOCAL runs or resume requests.' }
                 $current=Read-Status "$data/status.json"
                 if (!$current) {return $false}
                 if ($child.HasExited -or $child.Path -ine [IO.Path]::GetFullPath("$game/Rizline.exe") -or
@@ -157,8 +205,8 @@ try {
                     $current.stopped -or ![RizControlProbeWindow]::NotifyTestActivation([uint32]$child.Id)) {
                     throw 'Cannot notify the original isolated Unity window.'
                 }
-                $notice.sent=$true
-                @{pid=$child.Id;session=$session;tag=$tag;requested=$true} | ConvertTo-Json |
+                $notice.sent=$markers
+                @{pid=$child.Id;session=$session;tag=$tag;requested=$true;markers=$markers} | ConvertTo-Json |
                     Set-Content -LiteralPath "$Out/window-notification.json"
             }
             Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag finished " -Quiet
@@ -218,8 +266,11 @@ try {
             (Test-Path -LiteralPath $target)) {throw 'Isolated LOCAL fixture was not restored.'}
         $events=Join-Path "$data/diagnostics" $session
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
+        $timing=@()
+        if ($LongChart) { $timing+='--long-chart' }
+        if ($DenseTail) { $timing+='--dense-tail' }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `
-            --pid $child.Id --tag $tag --out $Out
+            --pid $child.Id --tag $tag --out $Out --result-action $ResultAction @timing
         if ($LASTEXITCODE) {throw 'LOCAL playback, result display or score isolation was not verified.'}
     }
 }

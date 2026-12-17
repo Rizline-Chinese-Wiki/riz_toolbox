@@ -379,6 +379,10 @@ internal static partial class LocalCatalogRegression
         internal int Calls;
         internal LocalPlayRequest? Borrowed;
         internal Func<LocalPlayRequest, Result> Execute = _ => Result.Ok();
+        internal Func<LocalRunResultObservation, LocalRunHostResultAction, LocalRunResultObservation?, Result>? Action;
+        public Result RequestResultAction(LocalRunResultObservation current, LocalRunHostResultAction action,
+            LocalRunResultObservation? retry) => Action?.Invoke(current, action, retry)
+                ?? Result.Fail(new(ErrorCode.OperationUnsupported, "Fixture has no LOCAL result action owner."));
         public Result RequestPlay(LocalPlayRequest request, CancellationToken token)
         { Calls++; Borrowed = request; return Execute(request); }
     }

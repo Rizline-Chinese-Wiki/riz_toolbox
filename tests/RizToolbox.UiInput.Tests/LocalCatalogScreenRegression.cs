@@ -188,6 +188,11 @@ internal static partial class LocalCatalogScreenRegression
             f.Events.Publish(new FrameUpdate(3));
             Verify(play.Calls == 0 && Control("play").Text == "Request play", "selection never starts a run");
             Click("play");
+            Click("play");
+            f.Events.Publish(new FrameUpdate(3.01));
+            Verify(play.Calls == 0 && Control("play").Text == "Preparing...", "let the loading state render");
+            f.Events.Publish(new FrameUpdate(3.02));
+            f.Events.Publish(new FrameUpdate(3.03));
             Verify(play.Calls == 1 && play.Last is { } launch && ReferenceEquals(launch.Song, song.Snapshot) && launch.Chart.Id == "easy",
                 "dispatch the exact selection after the player's click");
             Verify(f.Host.Disable(id).Success && f.Backend.LiveWindows == 0 && song.IsPublished,

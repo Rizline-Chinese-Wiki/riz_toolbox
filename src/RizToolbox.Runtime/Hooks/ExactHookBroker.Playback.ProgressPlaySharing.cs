@@ -4,6 +4,9 @@ namespace RizToolbox.Runtime.Hooks;
 
 internal interface ILocalProgressPlayObservation : IDisposable
 {
+    // Passive host ticks only. Retention says nothing about native publication
+    // or outstanding calls. All admission and drain paths use ReadActivity.
+    bool IsRetained { get; }
     ExactHookBroker.ManagedBoundaryActivity ReadActivity();
 }
 
@@ -380,6 +383,10 @@ internal sealed partial class NativePlaybackStockSourceHub
                 try { _fault?.Invoke(reason); } catch { }
             }
 
+            public bool IsRetained
+            {
+                get { lock (_owner._gate) return !_detached && !Failed && ReferenceEquals(_owner._active, this); }
+            }
             public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
             {
                 try { _owner.VerifyPublication(); }

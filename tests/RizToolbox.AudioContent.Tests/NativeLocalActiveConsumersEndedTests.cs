@@ -11,6 +11,7 @@ internal static class NativeLocalActiveConsumersEndedTests
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Active consumer assessment requires every distinct mandatory owner obligation", MandatoryCoverage),
+        ("Returned listener withdrawal waits for all independent consumers and cannot itself authorize Close", ListenerLast),
         ("Each active consumer Unknown Pending or Missing obligation independently prevents Close", EachIncomplete),
         ("Duplicate malformed or unknown consumer obligation evidence cannot mint completeness", Malformed),
         ("Active return identity binds session controller result scene and result generation", ExactReturn),
@@ -20,6 +21,8 @@ internal static class NativeLocalActiveConsumersEndedTests
         ("Actual registry BeginReturn preserves protection and no request diagnostic can close it", ActualRegistryReturn),
         ("Actual registry consumer token cannot cross session or return generation", RegistryTokenIdentity),
         ("Active globals closure rechecks all actual delegate targets without native writes", ActualGlobalClosure),
+        ("Post-close global authorization reads six fields after its verifier without permitting reentry", GlobalAuthorization),
+        ("Returning to LevelList detaches the completed controller before the scene can call ControllerOver again", BeforeSceneReturn),
         ("Restoration history alone cannot hide a returned old delegate or changed manager", GlobalReentryAndOwner),
         ("Verified registry closure preserves actual detached-global observation until independent root retirement", GlobalAfterRegistryClose),
         ("Actual termination work retains its exact completion receipt until the real final-owner interval consumes it", TerminationReceiptLifetime),
@@ -50,6 +53,25 @@ internal static class NativeLocalActiveConsumersEndedTests
                 var value = NativeLocalActiveConsumersEndedVerifier.Assess(rows);
                 Check(!value.MayClose); Check(value.Evidence.Contains(kind.ToString(), StringComparison.Ordinal));
             }
+    }
+    private static void ListenerLast()
+    {
+        var rows = Complete();
+        var listener = Array.FindIndex(rows, row => row.Obligation == NativeLocalActiveConsumerObligation.UnityEventConsumers);
+        Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows).OnlyListenerPending);
+        rows[listener] = rows[listener] with { State = NativeLocalActiveConsumerProofState.Pending };
+        var pending = NativeLocalActiveConsumersEndedVerifier.Assess(rows);
+        Check(!pending.MayClose && pending.OnlyListenerPending);
+        foreach (var row in rows)
+        {
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Where(x => x != row)).OnlyListenerPending);
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Append(row)).OnlyListenerPending);
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Select(x => x != row ? x : x with
+                { State = NativeLocalActiveConsumerProofState.Unknown })).OnlyListenerPending);
+            if (row != rows[listener])
+                Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Select(x => x != row ? x : x with
+                    { State = NativeLocalActiveConsumerProofState.Pending })).OnlyListenerPending);
+        }
     }
     private static void Malformed()
     {
@@ -126,6 +148,24 @@ internal static class NativeLocalActiveConsumersEndedTests
         Check(!registry.Read(second).ProtectionRetired); Check(registry.Close(first, token));
         Check(registry.Close(second, registry.VerifyConsumersEnded(second, new ControlledVerifier())!));
     }
+    private static void BeforeSceneReturn()
+    {
+        using var f = new GlobalFixture(); using var other = new GlobalFixture();
+        Throws<InvalidOperationException>(() => f.Owner.RestoreBeforeSceneReturn(f.Launch));
+        f.Registry.MarkProviderWithdrawn(f.Session); other.Registry.MarkProviderWithdrawn(other.Session);
+        Throws<InvalidOperationException>(() => f.Owner.RestoreBeforeSceneReturn(other.Launch));
+        Equal(0, f.Backend.Writes);
+        f.Owner.RestoreBeforeSceneReturn(f.Launch);
+        Equal(104L, f.Backend.Fields[4]); Check(!f.Backend.Flag);
+        Check(!f.Registry.Read(f.Session).ProtectionRetired && !f.Owner.IsClosed);
+        var writes = f.Backend.Writes;
+        f.Backend.Install();
+        Throws<InvalidOperationException>(() => f.Owner.RestoreBeforeSceneReturn(f.Launch));
+        Equal(writes, f.Backend.Writes);
+        other.Backend.Current = false;
+        Throws<InvalidOperationException>(() => other.Owner.RestoreBeforeSceneReturn(other.Launch));
+        Equal(0, other.Backend.Writes);
+    }
     private static void ActualGlobalClosure()
     {
         using var f = new GlobalFixture();
@@ -158,6 +198,24 @@ internal static class NativeLocalActiveConsumersEndedTests
         Equal(NativeLocalActiveConsumerProofState.Proven, f.Owner.ReadActiveConsumerClosure(f.Launch,
             NativeLocalActiveConsumerObligation.GlobalReferences).State);
         Equal(6, rejected); f.Backend.OnCapture = null;
+    }
+    private static void GlobalAuthorization()
+    {
+        using var f = new GlobalFixture(); f.Owner.RestoreIfOwned();
+        var verifier = new GlobalTeardown();
+        Throws<InvalidOperationException>(() => f.Owner.VerifyActiveConsumersEnded(f.Launch, verifier));
+        Check(f.Registry.Close(f.Session, f.Registry.VerifyConsumersEnded(f.Session, new ControlledVerifier())!));
+        using var other = new GlobalFixture();
+        Throws<InvalidOperationException>(() => f.Owner.VerifyActiveConsumersEnded(other.Launch, verifier));
+        var reads = f.Backend.Captures; var writes = f.Backend.Writes; var rejected = 0;
+        f.Backend.OnCapture = () => {
+            Throws<InvalidOperationException>(() => f.Owner.VerifyActiveConsumersEnded(f.Launch, verifier)); ++rejected;
+        };
+        Check(f.Owner.VerifyActiveConsumersEnded(f.Launch, verifier) is not null);
+        Equal(6, rejected); Equal(reads + 6, f.Backend.Captures); Equal(writes, f.Backend.Writes);
+        f.Backend.OnCapture = null;
+        f.Backend.Fields[2] = 200;
+        Check(f.Owner.VerifyActiveConsumersEnded(f.Launch, verifier) is null && !f.Owner.IsClosed);
     }
     private static void GlobalAfterRegistryClose()
     {

@@ -412,10 +412,6 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
         if (!_ready || Unknown || _reading || _top is not null || RetirementStarted) return;
         try
         {
-            var activity = _backend.ReadActivity(); Known();
-            if (!activity.Known) throw new InvalidOperationException("Tween physical transport became Unknown during host pumping.");
-            if (activity.InFlight != 0) return;
-            _reading = true;
             // An idle LOCAL song is not a source of Tween updates. The actual
             // Play/Add/Execute/Update/Awake callbacks still sample both sides
             // of the original, including an arrival in a shared manager.
@@ -423,9 +419,18 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
             if (idleWhilePlaying && !_sealRequested && _current is not null && _activeUpdateManagers.Length == 0
                 && _backend is not NativeLocalTweenBackend { HasPendingClaims: true })
             {
+                // This frame neither reads a new graph nor retires anything.
+                // Retain the subscriptions and roots. Only an actual graph
+                // read or a teardown needs the native channel counts.
+                _reading = true;
+                if (_backend is NativeLocalTweenBackend backend) backend.RequireIdleObservation();
                 VerifyDynamicSourceRoots();
                 return;
             }
+            var activity = _backend.ReadActivity(); Known();
+            if (!activity.Known) throw new InvalidOperationException("Tween physical transport became Unknown during host pumping.");
+            if (activity.InFlight != 0) return;
+            _reading = true;
             _current = Freeze(_backend.Refresh()); Known(); RegisterGraph(_current);
             VerifyDynamicSourceRoots();
             UpdateLocations(_current, 0);

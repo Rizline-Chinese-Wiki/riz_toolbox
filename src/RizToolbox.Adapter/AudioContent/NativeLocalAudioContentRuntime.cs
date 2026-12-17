@@ -32,6 +32,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
     private long _nextRetryPreparation;
     private bool _installationRequested, _initializationAttempted, _installed, _unknown, _stopping, _busy, _stopReleaseAttempted, _observersReleased;
     private bool _playbackConflict;
+    private bool _dispatchingResult;
     internal string? Failure { get; private set; }
     internal bool Installed { get { _main.VerifyAccess(); return _installed && !_unknown; } }
     internal bool Unknown { get { _main.VerifyAccess(); return _unknown; } }
@@ -52,6 +53,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         internal readonly NativeRuntime.RootHandle?[] Roots = new NativeRuntime.RootHandle?[3];
         internal readonly bool[] FreeAttempted = new bool[3];
         internal LocalRunHostResultAction? Requested;
+        internal LocalRunResultObservation? Observation, RetryObservation;
         internal bool InputsFreeAttempted;
     }
 
@@ -200,6 +202,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
                 return Result.Fail(refusal);
             }
             run.Inputs = LocalPlayBundleInputs.CaptureBorrowing(_main, request, descriptor);
+            run.Observation = request.ResultObservation;
             run.Roots[0] = _api.Root(source.Judge.Target);
             run.Roots[1] = _api.Root(source.Manager.Target);
             run.Roots[2] = _api.Root(source.InLevelControl.Target);
@@ -236,9 +239,30 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
     private LocalRunSessionRegistry.SessionHandle BeginOwned(Run run)
     {
         try { return run.Session = run.Coordinator.Begin(run.Inputs!.Request, run.Inputs.Descriptor,
-            run.Roots[0]!, run.Roots[1]!, run.Roots[2]!); }
+            run.Roots[0]!, run.Roots[1]!, run.Roots[2]!, run.Observation); }
         catch (NativeLocalRunLaunchException error)
         { run.Coordinator = error.Responsibility; throw; }
+    }
+
+    internal Result RequestResultAction(LocalRunResultObservation current, LocalRunHostResultAction action,
+        LocalRunResultObservation? retry)
+    {
+        _main.VerifyAccess();
+        if (!Installed || _sink is null || _run is not { Session: { } session } run
+            || !ReferenceEquals(run.Observation, current))
+            return Result.Fail(new(ErrorCode.TargetExpired, "The observed LOCAL attempt is no longer active."));
+        if (_busy || _dispatchingResult || run.Requested is not null)
+            return Result.Fail(new(ErrorCode.Conflict, "A LOCAL transaction is already in progress."));
+        if ((action == LocalRunHostResultAction.Retry) != (retry is not null) || ReferenceEquals(retry, current))
+            return Result.Fail(new(ErrorCode.InvalidArgument, "A retry needs its own result observation."));
+        _dispatchingResult = true;
+        try
+        {
+            var result = _sink.RequestAction(session, current, action);
+            if (result.Success) run.RetryObservation = retry;
+            return result;
+        }
+        finally { _dispatchingResult = false; }
     }
 
     public Result QueueOwnedResult(LocalRunSessionRegistry.SessionHandle session,
@@ -309,7 +333,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         => _handler!.Handle(boundary, session, receiver);
     public void Tick()
     {
-        _main.VerifyAccess(); if (_busy || _unknown || !_installed) return;
+        _main.VerifyAccess(); if (_busy || _dispatchingResult || _unknown || !_installed) return;
         _busy = true;
         try
         {
@@ -359,6 +383,9 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
                 _retrySourceRefresh.TransferRootsTo(next.Roots);
                 ReleaseRootsOnce(run);
                 next.Inputs = run.Inputs; run.Inputs = null;
+                // Reuse only the content. A UI retry has no observer and an SDK retry
+                // owns a fresh slot, even though both reuse the same prepared request.
+                next.Observation = run.RetryObservation; run.RetryObservation = null;
                 _run = next; _pendingRetryRun = null;
                 // Recheck after old-root cleanup: a callback in root retirement
                 // cannot replace the menu's manager/control unnoticed.
@@ -367,7 +394,11 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
                 finally { _retrySourceRefresh.ReleaseBorrowedSourceAfterBegin(); }
                 _retrySourceRefresh = null;
             }
-            else { ReleaseInputsOnce(run); _run = null; }
+            else
+            {
+                run.RetryObservation?.End(ErrorCode.TargetExpired, "The host stopped before the LOCAL retry could begin.");
+                ReleaseInputsOnce(run); _run = null;
+            }
         }
         catch (Exception error) { Fail(error); throw; }
         finally { _busy = false; }
@@ -420,6 +451,8 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         var firstFailure = !_unknown; _unknown = true;
         if (firstFailure)
         {
+            _run?.RetryObservation?.End(ErrorCode.ObservationUnavailable, "The LOCAL retry could not begin.");
+            _run?.Observation?.End(ErrorCode.ObservationUnavailable, "The LOCAL launch could not continue.");
             if (_run?.Session is { } session)
                 _host.Sessions.FailResultObservation(session, "The LOCAL composition could not continue result observation.");
             Failure = _bridge?.Describe().Failure

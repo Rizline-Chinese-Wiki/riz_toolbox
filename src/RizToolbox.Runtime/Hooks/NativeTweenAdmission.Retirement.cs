@@ -50,6 +50,7 @@ internal sealed partial class NativeTweenAdmission
         internal NativeTweenAdmissionRetirementPhase Phase { get; private set; }
         internal string? Failure { get; private set; }
         internal bool Unknown => Phase == NativeTweenAdmissionRetirementPhase.Unknown || Authority.Unknown;
+        internal bool Releasing => _releasing && Phase == NativeTweenAdmissionRetirementPhase.NativeCommitted && !Unknown;
         internal IReadOnlyList<NativeTweenAdmissionReceipt> NativeReceipts
             => Array.AsReadOnly(_nativeReceipts?.ToArray() ?? Array.Empty<NativeTweenAdmissionReceipt>());
 
@@ -141,7 +142,7 @@ internal sealed partial class NativeTweenAdmission
             {
                 foreach (var lease in _leases)
                 {
-                    try { cut.VerifyAdmissionBatch(this); lease.ReleaseRetiredRoot(Authority._leaseIssuer); }
+                    try { cut.VerifyAdmissionEntry(this); lease.ReleaseRetiredRoot(Authority._leaseIssuer); }
                     catch (Exception error) { first ??= error; }
                 }
                 if (first is not null) throw new InvalidOperationException("An admission root release has an unknown result; attempts will never repeat.", first);

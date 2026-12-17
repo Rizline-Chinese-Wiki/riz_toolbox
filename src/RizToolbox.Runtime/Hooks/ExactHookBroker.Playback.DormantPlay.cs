@@ -119,9 +119,12 @@ internal sealed partial class ExactHookBroker
                 || _operationThread != Environment.CurrentManagedThreadId || _sources.Count != 1 || _getTime is not null)
                 throw new UnsupportedSignatureException("The initial LOCAL Play write requires its sole exact dormant owner.");
             VerifySealIssuer(Module);
-            _targets.VerifyCurrent();
             _foundation?.VerifyCurrent();
-            SourceOwner(NativePlaybackSourceRole.ProgressPlay).VerifyMemberEvidence();
+            // This locked pass has one exact member. Verify the common targets
+            // immediately before that member as in the full group traversal.
+            // A later prepare/commit boundary always starts a fresh pass.
+            _targets.VerifyCurrent();
+            SourceOwner(NativePlaybackSourceRole.ProgressPlay).VerifyMemberEvidenceForGroup(this);
         }
 
         internal void VerifyDormantPlay()

@@ -1,4 +1,4 @@
-"""Validate a single SDK-only Tide Signal launch in the isolated host."""
+"""Validate the SDK-only Tide Signal lifecycle in one isolated host session."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,8 @@ OWNER = "fixture.local-catalog"
 SONG = {"Namespace": OWNER, "Id": "tide-signal"}
 
 
-def check(rows, tag, provider=OWNER):
+def check(rows, tag, provider=OWNER, action="Observe"):
+    require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
               if row["eventCode"] == "log" and obj(row.get("context")).get("pluginId") == OWNER
@@ -26,42 +27,74 @@ def check(rows, tag, provider=OWNER):
                 if r["eventCode"] == "log" and not obj(r.get("context")).get("pluginId")
                 and r["message"].startswith(name + " ")]
 
-    finished, after = once("finished")
+    require(events, "No events from this LOCAL activation.")
     # The host may publish the launch failure immediately after notifying the
     # plugin. Include that final tick, but only from this isolated run's host.
-    host_fault = next((row["message"] for row in rows
+    host_fault = next((row for row in rows
                        if row["sequence"] >= events[0][0] and row["eventCode"] == "log"
                        and not obj(row.get("context")).get("pluginId")
                        and row["message"].startswith(("LOCAL composition responsibility retained",
                                                       "LOCAL host transaction work is unconfirmed"))), None)
-    if not after.startswith("finished matched after=") or host_fault:
-        reason = f"LOCAL fixture reported: {after[:350]}"
-        if host_fault:
-            reason += f" First host failure: {host_fault[:900]}"
-        raise MissingEvidence(reason)
+    if host_fault:
+        # A failed return may leave the plugin waiting forever for a new run.
+        # Keep the originating observation error even without a finish marker.
+        cause = next((str(row["exception"]).splitlines()[0] for row in rows
+                      if events[0][0] <= row["sequence"] < host_fault["sequence"]
+                      and row.get("level") == "Error" and row.get("exception")
+                      and not obj(row.get("context")).get("pluginId")), "")
+        details = f" Earlier host error: {cause[:500]}" if cause else ""
+        raise MissingEvidence(f"First host failure: {host_fault['message'][:900]}{details}")
+    finished, after = once("finished")
+    if not after.startswith("finished matched after="):
+        raise MissingEvidence(f"LOCAL fixture reported: {after[:350]}")
     selected, selection = once("selected")
     requested, before = once("dispatch")
     accepted, receipt = once("accepted")
-    captured, result = once("captured")
-    require(selected < requested < accepted < captured < finished and receipt == "accepted" and selection == "selected",
+    require(selected < requested < accepted < finished and receipt == "accepted" and selection == "selected",
             "The LOCAL launch events are out of order.")
     digest = re.fullmatch(r"dispatch before=(\d+)/([0-9A-F]{64})", before)
     require(digest and after == "finished matched after=" + before.split("=", 1)[1],
             "The before and after official score samples are missing or differ.")
-    sdk = record(result.removeprefix("captured "), "SDK result")
+    count = 2 if action == "RetryAndReturn" else 1
+    captures = [(seq, msg) for seq, msg in events if msg.startswith("captured ")]
     displayed = native("LocalResultDisplayed")
-    require(len(displayed) == 1 and accepted < displayed[0][0] < finished,
-            "Expected one live, read-back LOCAL result window during the accepted run.")
-    window = displayed[0][1].copy()
-    window_id = window.pop("windowId", None)
-    generation = sdk.get("RunGeneration")
-    require(integer(generation) and sdk.get("Song") == dict(SONG, Namespace=provider) and sdk.get("ChartId") == "easy"
-            and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
-            and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
-            and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
-            and finite_number(sdk.get("RawCompletion")) and type(sdk.get("Skipped")) is bool
-            and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"]
-            and window == sdk, "The window and SDK result do not identify the same complete Tide Signal run.")
+    require(len(displayed) == len(captures) == count, "Each attempt needs one SDK result and one live LOCAL window.")
+    attempts = []
+    for (captured, result), (shown, view) in zip(captures, displayed):
+        sdk = record(result.removeprefix("captured "), "SDK result")
+        window = view.copy()
+        window_id = window.pop("windowId", None)
+        generation = sdk.get("RunGeneration")
+        require(accepted < captured < finished and accepted < shown < finished
+                and integer(generation) and sdk.get("Song") == dict(SONG, Namespace=provider) and sdk.get("ChartId") == "easy"
+                and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
+                and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
+                and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
+                and finite_number(sdk.get("RawCompletion")) and type(sdk.get("Skipped")) is bool
+                and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"]
+                and window == sdk, "The window and SDK result do not identify the same complete Tide Signal run.")
+        attempts.append(dict(result=sdk, windowId=window_id))
+    commands = [(seq, msg) for seq, msg in events if msg.split(" ", 1)[0] in ("retry", "return", "returned")]
+    if action == "Observe":
+        require(not commands, "Unexpected command in a read-only observation.")
+    else:
+        starts = [(seq, msg) for seq, msg in events if msg.startswith("running ")]
+        require(len(starts) == count and len({msg for _, msg in starts}) == count
+                and all(re.fullmatch(r"running \S+", msg) and accepted < seq < min(captures[i][0], displayed[i][0])
+                        for i, (seq, msg) in enumerate(starts)), "The LOCAL starts were missing, repeated or late.")
+        if count == 2:
+            first, second = (attempt["result"] for attempt in attempts)
+            retry, message = once("retry")
+            require(message == f"retry {first['localSessionId']}/{first['RunGeneration']}"
+                    and max(captures[0][0], displayed[0][0]) < retry < starts[1][0]
+                    and first["localSessionId"] == second["localSessionId"] and first["RunGeneration"] < second["RunGeneration"]
+                    and first["SongRevision"] == second["SongRevision"], "Retry must use the same session and revision with a fresh generation.")
+        returning, message = once("return")
+        returned, at_list = once("returned")
+        require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
+                and re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list)
+                and max(captures[-1][0], displayed[-1][0]) < returning < returned < finished,
+                "The final result was not returned to the song list.")
     runtime = native("LocalRunComposition")
     require(any(requested < seq < finished and state.get("installed") is True for seq, state in runtime)
             and all(state.get("unknown") is False for _, state in runtime),
@@ -92,12 +125,19 @@ def check(rows, tag, provider=OWNER):
         return counters(after_launch[-1], kind)[key] - counters(before_launch[-1], kind)[key]
 
     terminal = delta(4, "NativeCalls")
-    require(terminal > 0 and terminal == delta(4, "Claimed") == delta(4, "Skipped")
+    require(terminal >= count and terminal == delta(4, "Claimed") == delta(4, "Skipped")
             and delta(4, "OriginalCalls") == delta(1, "OriginalCalls") == 0,
             "No matching LOCAL LevelOver claim or an original result write path ran.")
     report = dict(launched=True, result=sdk, windowId=window_id, protection=True,
                   localLevelOverClaims=terminal, originalResultCalls=0,
                   officialScores=dict(count=int(digest[1]), sha256=digest[2], unchanged=True))
+    if action != "Observe":
+        report["runIds"] = [msg.split(" ", 1)[1] for _, msg in starts]
+        retired = [(seq, state) for seq, state in gates if returning < seq < finished]
+        require(retired and retired[-1][1].get("UnretiredSessions") == 0
+                and retired[-1][1].get("HandlerWorkPending") is False,
+                "Return did not retire the LOCAL session and its outstanding work.")
+        report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
     # These optional timings include the original game and the song itself.
     times = {r["sequence"]: r.get("timestamp") for r in rows}
     try:
@@ -107,6 +147,17 @@ def check(rows, tag, provider=OWNER):
             report["observedLatencyMs"] = dict(
                 requestToAccepted=round((ack - start).total_seconds() * 1000, 2),
                 acceptedToWindow=round((shown - ack).total_seconds() * 1000, 2))
+            if action != "Observe":
+                # Verification includes the probe's three-second stay in LevelList.
+                sent, verified = (timestamp(str(times[i]).replace("Z", "+00:00"))
+                                  for i in (returning, returned))
+                if shown <= sent <= verified:
+                    report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
+                if count == 2:
+                    again, running = (timestamp(str(times[i]).replace("Z", "+00:00"))
+                                      for i in (retry, starts[1][0]))
+                    if shown <= again <= running <= sent:
+                        report["observedLatencyMs"]["retryToRunning"] = round((running - again).total_seconds() * 1000, 2)
     except MissingEvidence:
         pass  # A missing timestamp does not substitute for any evidence above.
     return report
@@ -120,6 +171,9 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--provider", choices=(OWNER, "sample.local-library"), default=OWNER)
+    parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
+    parser.add_argument("--long-chart", action="store_true")
+    parser.add_argument("--dense-tail", action="store_true")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -129,8 +183,18 @@ def main():
                 and obj(last.get("diagnostics")).get("SessionId") == args.session, "Unconfirmed process closure or session.")
         require(load(args.events / "session.json", "diagnostic session").get("sessionId") == args.session,
                 "The host session has no matching diagnostics directory.")
-        report = check(host_rows(args.events, args.session), args.tag, args.provider)
+        report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action)
         report.update(session=args.session, pid=args.pid)
+        require(not args.dense_tail or args.long_chart, "A dense tail requires the long chart.")
+        if args.long_chart:
+            from local_soak import summarize, validate_tail
+            report["testChart"] = validate_tail(report["result"], args.dense_tail)
+            require(args.provider == OWNER and args.result_action == "Return", "Unexpected long LOCAL fixture.")
+            path = args.out / "gameplay.ndjson"
+            require(path.is_file(), "No gameplay samples from the LOCAL probe.")
+            samples = path.read_text("utf-8-sig").splitlines()
+            report["gameplay"] = summarize((record(row, "gameplay sample") for row in samples),
+                                           args.pid, args.session, report["runIds"][0])
         data = json.dumps(report, ensure_ascii=False, indent=2)
         (args.out / "catalog.json").write_text(data + "\n", encoding="utf-8")
         print(data)

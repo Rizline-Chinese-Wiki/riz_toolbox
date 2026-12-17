@@ -183,7 +183,7 @@ if (!saved.Success) throw new InvalidOperationException(saved.Error?.Message);
 | `IGameSettingsReadService` / `IGameSettingsOverrideService` | `riz.settings.read` / `.override` | [实际 getter 与 slider 范围租约](Game-settings.md) |
 | `IGameSettingsChangeService` | `riz.settings.changes` | [可选初始快照与设置修订订阅](Game-settings.md#订阅完整设置修订)，一秒采样，作用域/provider 代次失效 |
 | `ILocalCatalogProviderService` | `riz.content.local.catalog` | [精确资源修订的 LOCAL 歌曲登记](Audio-content.md#登记-local-曲目并描述播放-metadata)；可选 Playback 为作者声明，不授播放权限 |
-| `ILocalCatalogSelectionService` | `riz.content.local.selection` | [选择与 RequestPlay](Audio-content.md#从当前选择请求播放)及 [SDK 1.5.0 的单局结算](Audio-content.md#读取自己发起的-local-单局结算) |
+| `ILocalCatalogSelectionService` | `riz.content.local.selection` | [选择与 RequestPlay](Audio-content.md#从当前选择请求播放)、[单局结算](Audio-content.md#读取自己发起的-local-单局结算)和[返回与重试](Audio-content.md#从-local-结算返回或重试) |
 | `IPluginStorageService` / `IPluginLocalizationService` | `riz.plugin-storage` / `riz.localization` | schema 配置、Data/Cache、独立语言表 |
 | `IPluginServices` | `riz.services` | [跨 ALC 共享契约](Inter-plugin-services.md) |
 | `IPerformanceService` | `riz.performance.read` | [有界回调窗口](Performance.md)，不是整帧或 GPU 时间 |

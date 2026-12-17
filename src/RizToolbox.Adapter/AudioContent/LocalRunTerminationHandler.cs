@@ -289,6 +289,9 @@ internal sealed class LocalRunTerminationHandler : ILocalRunBoundaryHandler, INa
             }
             if (boundary == LocalBoundaryKind.ControllerLevelOver)
             {
+                // A directly delivered command shares the classifier's
+                // idempotent end marker. Keep normal capture authority intact.
+                entry.Launch?.ObserveTerminalClaimFromAnyThread(receiver);
                 // Mark the real currently executing Progress tail before even reading a
                 // frame. Rejected/unknown marking still leaves stock suppressed by the gate.
                 if (!_boundaries.MarkTerminal(session, entry.Controller))

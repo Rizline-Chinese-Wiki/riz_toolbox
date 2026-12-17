@@ -11,6 +11,10 @@ internal sealed partial class GameEventState
     private int _playbackRunMutationDepth;
     private long _playbackRunObservedScene;
 
+    // Bound by the existing LOCAL effect only after its exact controller and
+    // information have also been found by the ordinary lifecycle observer.
+    internal AudioContent.LocalRunModification? ObservedLocalRun { get; set; }
+
     internal GameplayObservationBoundary GameplayObservationBoundary()
     {
         Verify();

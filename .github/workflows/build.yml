@@ -141,6 +141,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release
           dotnet run --project tests/RizToolbox.AudioContent.Tests -c Release -- --isolated-case 'LOCAL selection module retirement closes old play requests and preserves accepted result observations'
+          foreach ($case in @(
+            'LOCAL result Retry gets a fresh observation and Return cannot act on another run',
+            'LOCAL result actions refuse reentry and release retry slots on rejection',
+            'LOCAL result actions enforce the observer budget before dispatch',
+            'LOCAL window and SDK share a single result action gate with exact capture ownership'
+          )) {
+            dotnet run --project tests/RizToolbox.AudioContent.Tests -c Release --no-build -- --isolated-case $case
+          }
+          python -B -m unittest discover -s scripts/diagnostics -p 'test_local_catalog.py'
 
       - name: Test second-song audio with the packaged Runtime DLLs
         shell: pwsh

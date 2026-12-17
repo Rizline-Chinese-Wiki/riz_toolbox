@@ -78,6 +78,8 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 将 `$game` 设为游戏目录。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
 
+在选曲页点击 **Request play**。浏览器显示 **Preparing...** 和本次选中的曲名、难度，再请求原版开局。准备期间连续点击只提交一次。请求发出前切换曲目或难度、离开选曲页、撤回曲目或停用浏览器都会取消本次请求。首次加载和重试仍可能停留十几秒，提示代表正在准备，收到回执后还要等待游戏完成切场。
+
 新增曲目时，复制下方的 `tide-signal` 文件夹，改成一个新的英文或数字 ID，再替换其中的文件。标题、曲师、谱师支持中文。也可从作者包的 `samples/LocalLibrary/Charts/` 复制原始示例。
 
 ```text
@@ -94,6 +96,10 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 - 重新进入主菜单或选曲页会检查文件名、长度和修改时间，不在打歌中扫描。若复制时保留了原时间且大小不变，可停用再启用导入模组。删除该曲的 `song.json` 即可让它在下次刷新时下架。
 - 更新期间会同时保留新旧资源。若某首歌无法导入，在 `toolbox.log` 中搜索 `LOCAL rejected` 和文件夹名。检查格式或缩小资源后重新进入选曲页。
 
+### 读取或操作自制谱结算
+
+用 `RequestPlayWithResult()` 保存本局的结果句柄。在主线程调用 `Read()` 读取结果。需要响应玩家操作时，`RequestReturn()` 请求回到选曲页，`RequestRetry()` 返回新一局的句柄。它们与结算窗口的按钮共用同一条路径。一局只接受一次操作，受理后请等场景切换。完整示例见[LOCAL 结算操作](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/Audio-content.md#从-local-结算返回或重试)。
+
 ## 从游戏日志读取一局结果
 
 在 Steam 27110683 的 0.4.0 主机上保持 Info 或 Debug 日志，在开局前启用 LiveInfo、HookMonitor 和 JudgementAnalysis。正常游玩至结算。以下命令只读取本地日志，不向游戏发送指令。保存过完整日志时可用 `-LogPath ./toolbox.log` 替代 `-GameDirectory`。
@@ -104,6 +110,17 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 ```
 
 默认检查最近一次启动中最后开局的官方谱。尚未结算或中途退出时会报错，可传入同一会话中已结束的局次 ID。需要保留从启动到结算的日志。工具会同时查看当前文件和三份轮转文件。
+
+使用 LOCAL 试玩包时，可以读取最近一次启动以来已确认显示的所有本地结算。保留 Info 日志即可，无需启用上述三个模组。
+
+```powershell
+./Get-RizRunReport.ps1 -GameDirectory $game -Local |
+    Format-Table RunGeneration, @{n='Song';e={$_.Song.Id}}, ChartId, Score, Perfect, Bad, Miss, endReason
+```
+
+每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算窗口的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
+
+官方谱报告中的字段含义如下。
 
 - `completed` 取自原版结算，`paired` 是配对的 GetJudge 调用次数，`timed` 是可用的时间差数量。Miss 不会补成 0 ms。
 - `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。

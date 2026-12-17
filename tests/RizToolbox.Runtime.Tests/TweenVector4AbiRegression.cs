@@ -8,6 +8,7 @@ internal static class TweenVector4AbiRegression
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Tween Vector4 exact adapter carrier preserves all four float bit patterns and buffer boundaries", RoundTrip),
+        ("Warm managed layout checks do not reflect per sample or reuse native field metadata", WarmManagedLayout),
         ("Tween Vector4 field reads use actual native value size and x y z w metadata", NativeFields),
         ("Tween Vector4 refuses wrong native size field offsets names and scalar types before field entry", NativeRejection),
         ("Tween Vector4 cannot substitute Color or an unregistered same-size managed struct", DistinctIdentity)
@@ -45,6 +46,19 @@ internal static class TweenVector4AbiRegression
         Check(native.FieldReads == 1 && native.Invocations == 0 && native.NewRoots == 1 && native.FreedRoots == 1);
     }
 
+    private static void WarmManagedLayout()
+    {
+        var type = typeof(NativeTweenVector4);
+        NativeAbi.ValidateValue(type, Layout());
+        for (var i = 0; i < 64; ++i) Check(NativeAbi.SizeOf(type) == 16);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 512; ++i) Check(NativeAbi.SizeOf(type) == 16);
+        Check(GC.GetAllocatedBytesForCurrentThread() - before < 1024);
+        var wrong = Layout().Fields!.ToArray();
+        wrong[2] = wrong[2] with { Offset = 0 };
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateValue(type, Layout() with { Fields = wrong }));
+        NativeAbi.ValidateValue(type, Layout());
+    }
     private static void NativeRejection()
     {
         foreach (var mode in new[] { "small", "large", "offset", "name", "type", "missing" })

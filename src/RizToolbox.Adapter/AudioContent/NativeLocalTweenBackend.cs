@@ -147,7 +147,9 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     }
     private NativeTweenWorkGraph ReadCurrentStableGraph()
     {
-        var reader = _ready && !_retirementBindingsWithdrawn && _typedEventBinding is not null
+        // The process Single bridge outlives the run's six subscriptions.
+        // The final paired projection can still verify it on both boundaries.
+        var reader = _ready && _typedEventBinding is not null
             && _singleEventBridge is { Production: true } bridge ? bridge : null;
         if (reader is null) RequireKnown(); else RequireLocalKnown();
         return ReadStableGraph(reader);
@@ -189,9 +191,11 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     }
     private NativeTweenWorkGraph ReadStableGraph(NativeTweenSingleEventBridge? reader = null)
     {
+        var withdrawn = _retirementBindingsWithdrawn;
+        if (reader is not null) RequireGraphObservationSinks(withdrawn);
         var before = Read(expected: null);
         var after = Read(before);
-        if (reader is not null) RequireGraphObservationSinks();
+        if (reader is not null) RequireGraphObservationSinks(withdrawn);
         return after;
 
         NativeTweenWorkGraph Read(NativeTweenWorkGraph? expected)
@@ -409,12 +413,12 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     private void RequireKnown(GraphRead? verification)
     {
         if (verification is null) { RequireChannels(null); return; }
-        RequireGraphObservationSinks();
+        RequireGraphObservationSinks(_retirementBindingsWithdrawn);
         verification.VerifyFieldReader(_singleEventBridge!);
     }
     private void RequireChannels(GraphRead? verification)
     {
-        if (verification is null) RequireLocalKnown(); else RequireGraphObservationSinks();
+        if (verification is null) RequireLocalKnown(); else RequireGraphObservationSinks(_retirementBindingsWithdrawn);
         if (_ready)
         {
             foreach (var binding in _bindings)
@@ -424,12 +428,20 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
                 throw new InvalidOperationException("The typed Tween event transport is Unknown.");
         }
     }
-    private void RequireGraphObservationSinks()
+    private void RequireGraphObservationSinks(bool withdrawn = false)
     {
         RequireLocalKnown();
-        if (!_ready || _retirementBindingsWithdrawn || _typedEventBinding is null || _singleEventBridge is null)
+        if (!_ready || _retirementBindingsWithdrawn != withdrawn || _typedEventBinding is null || _singleEventBridge is null)
             throw new InvalidOperationException("The current Tween graph scan lost its retained observation sinks.");
+        if (withdrawn) VerifyTweenCompletionBindingsWithdrawn(_owner!);
     }
+    internal void RequireIdleObservation()
+    {
+        RequireGraphObservationSinks();
+        if (_bindings.Count != TweenOperationProfile.All.Count)
+            throw new InvalidOperationException("An idle Tween observer lost its retained channel set.");
+    }
+
     public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
     {
         _main.VerifyAccess(); RequireRetirementRootsReadable(); if (!Known || _bindings.Count != TweenOperationProfile.All.Count) return new(0, false);

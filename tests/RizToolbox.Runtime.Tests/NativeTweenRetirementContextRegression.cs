@@ -10,7 +10,9 @@ internal static class NativeTweenRetirementContextRegression
         ("Tween native cut rejects forged native receipt and changed request without issuing release authority", BadReceipt),
         ("Tween native cut releases a captured loan after callback failure and retains Unknown without retry", CallbackFailure),
         ("Tween native cut retains Unknown when native loan release itself throws after a committed batch", ReleaseFailure),
-        ("Tween native cut rechecks its exact owner interval before using an otherwise valid native token", OwnerRevoked)
+        ("Tween native cut rechecks its exact owner interval before using an otherwise valid native token", OwnerRevoked),
+        ("Tween backend release requires the same withdrawn source and released batch and expires on return", BackendRelease),
+        ("Tween backend release stops on revoked ownership or a changed native cut before another Free", BackendFault)
     };
     private static void EmptyGroup()
     {
@@ -19,6 +21,9 @@ internal static class NativeTweenRetirementContextRegression
             saved = cut; cut.VerifySourceWithdrawal(f.Withdrawal); cut.VerifyReferenceRoots(f.References);
             Check(!cut.Production && !cut.Committed && cut.SourceEpoch == 7 && cut.ReferenceObserverEpoch == 11);
             f.Batch.CommitNative(cut); Check(cut.Committed);
+            Throws<InvalidOperationException>(() => cut.VerifySourceEntry(f.Withdrawal, f.References));
+            Throws<InvalidOperationException>(() => cut.VerifyReferenceEntry(f.References));
+            Throws<InvalidOperationException>(() => cut.VerifyAdmissionEntry(f.Batch));
             Throws<InvalidOperationException>(() => cut.UnregisterBatch(f.Batch));
             f.Withdrawal.CommitRelease(cut); Check(f.Withdrawal.Committed); f.Batch.ReleaseRoots(cut);
             cut.VerifySourceWithdrawal(f.Withdrawal); cut.VerifyAdmissionBatch(f.Batch);
@@ -84,6 +89,52 @@ internal static class NativeTweenRetirementContextRegression
         }));
         Check(f.Context.Unknown && f.Native.Commits == 0 && f.Native.Releases == 1 && f.Frees == 0);
     }
+    private static void BackendRelease()
+    {
+        using var f = new Fixture(); using var other = new Fixture();
+        Action? escaped = null;
+        Check(f.Context.WithCut(f.Withdrawal, cut =>
+        {
+            f.Batch.CommitNative(cut);
+            Throws<InvalidOperationException>(() => cut.ReleaseBackendRoots(f, _ => throw new Exception("Early Free")));
+            f.Withdrawal.CommitRelease(cut);
+            Throws<InvalidOperationException>(() => cut.ReleaseBackendRoots(f, _ => throw new Exception("Early Free")));
+            f.Batch.ReleaseRoots(cut);
+            Throws<InvalidOperationException>(() => cut.ReleaseBackendRoots(other, _ => throw new Exception("Foreign Free")));
+            cut.ReleaseBackendRoots(f, step =>
+            {
+                escaped = step;
+                var count = f.Native.Verifications;
+                for (var i = 0; i < 64; ++i) { step(); step(); }
+                Check(f.Native.Verifications == count + 128);
+                Task.Run(() => Throws<InvalidOperationException>(step)).GetAwaiter().GetResult();
+                Throws<InvalidOperationException>(() => cut.ReleaseBackendRoots(f, _ => throw new Exception("Nested Free")));
+            });
+            Throws<InvalidOperationException>(escaped!);
+            Throws<InvalidOperationException>(() => cut.ReleaseBackendRoots(f, _ => throw new Exception("Repeated Free")));
+        }));
+        Check(!f.Context.Unknown && f.Native.Releases == 1);
+    }
+    private static void BackendFault()
+    {
+        foreach (var revokeOwner in new[] { true, false })
+        {
+            using var f = new Fixture(); var attempts = 0;
+            Action? escaped = null;
+            Throws<AggregateException>(() => f.Context.WithCut(f.Withdrawal, cut =>
+            {
+                f.Batch.CommitNative(cut); f.Withdrawal.CommitRelease(cut); f.Batch.ReleaseRoots(cut);
+                cut.ReleaseBackendRoots(f, step =>
+                {
+                    escaped = step; step(); ++attempts;
+                    if (revokeOwner) f.Revoked = true; else f.Native.RejectVerification = true;
+                    step(); ++attempts;
+                });
+            }));
+            Check(f.Context.Unknown && f.Native.Releases == 1 && attempts == 1);
+            Throws<InvalidOperationException>(escaped!);
+        }
+    }
     private sealed class Fixture : INativeTweenRetirementCutOwner, IDisposable
     {
         private readonly int _thread = Environment.CurrentManagedThreadId;
@@ -145,7 +196,8 @@ internal static class NativeTweenRetirementContextRegression
     private sealed class CutTransport : INativeTweenRetirementContextTransport
     {
         internal bool Busy, ReleaseThrows; internal string? Bad;
-        internal int Acquires, Commits, Releases;
+        internal int Acquires, Commits, Releases, Verifications;
+        internal bool RejectVerification;
         private NativeTweenRetirementCutReceipt _current;
         public uint Acquire(ref NativeTweenRetirementRequest request, NativeTweenRetirementClaim[] claims, ref NativeTweenRetirementCutReceipt cut)
         {
@@ -163,12 +215,13 @@ internal static class NativeTweenRetirementContextRegression
             if (Bad == "request") ++request.ConfigurationEpoch;
             _current = cut; return 0;
         }
-        public uint Verify(ref NativeTweenRetirementCutReceipt cut) => cut.Equals(_current) ? 0u : 2u;
+        public uint Verify(ref NativeTweenRetirementCutReceipt cut)
+        { ++Verifications; return !RejectVerification && cut.Equals(_current) ? 0u : 2u; }
         public uint VerifyReferenceRoots(ref NativeTweenRetirementCutReceipt cut) => Verify(ref cut);
         public uint UnregisterBatch(ref NativeTweenRetirementCutReceipt cut, NativeTweenRetirementClaim[] claims, NativeTweenAdmissionReceipt[] receipts)
         { if (Verify(ref cut) != 0 || claims.Length != 0 || receipts.Length != 0) return 2; ++Commits; return 0; }
         public uint Release(ref NativeTweenRetirementCutReceipt cut)
-        { ++Releases; if (ReleaseThrows) throw new InvalidOperationException("Actual native release threw."); return Verify(ref cut); }
+        { ++Releases; if (ReleaseThrows) throw new InvalidOperationException("Actual native release threw."); return cut.Equals(_current) ? 0u : 2u; }
     }
     private static void Check(bool value) { if (!value) throw new InvalidOperationException("Tween cut invariant failed."); }
     private static void Throws<T>(Action action) where T : Exception

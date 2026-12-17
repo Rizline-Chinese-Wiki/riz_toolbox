@@ -296,6 +296,8 @@ internal sealed class ModuleManager : IAdapterModuleStatusProvider, IDisposable
             if (entry.State is AdapterModuleState.Unsupported or AdapterModuleState.Suspended || _now < entry.Next) continue;
             if (entry.State == AdapterModuleState.Active)
             {
+                var diagnostics = _slowDiagnostics is { CollectsTimings: true } ? _slowDiagnostics : null;
+                var started = diagnostics?.Start() ?? default;
                 try
                 {
                     var health = entry.Module.Tick();
@@ -303,6 +305,7 @@ internal sealed class ModuleManager : IAdapterModuleStatusProvider, IDisposable
                     else { entry.Failures = 0; entry.Next = NextMaintenance(entry); }
                 }
                 catch (Exception ex) { Fail(entry, FromException(ex)); }
+                finally { diagnostics?.ObserveTickCost(started, hostTickSequence, entry.Manifest.Id); }
             }
             else if (budget-- > 0) Activate(entry, hostTickSequence);
         }

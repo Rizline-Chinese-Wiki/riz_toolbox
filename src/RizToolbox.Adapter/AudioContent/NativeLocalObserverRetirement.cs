@@ -50,10 +50,8 @@ internal sealed class NativeLocalActiveObserverRetirementContext
         if (_authority is not null)
         {
             _sources!.ValidateFor(Launch, _factory);
-            foreach (var obligation in new[] { NativeLocalActiveConsumerObligation.FutureNodeSource,
-                NativeLocalActiveConsumerObligation.FutureSchedulerSource, NativeLocalActiveConsumerObligation.FutureWaitSource })
-                if (_sources.ReadActiveConsumerClosure(Launch, obligation).State != NativeLocalActiveConsumerProofState.Proven)
-                    throw new InvalidOperationException("Observer retirement lost an independently proven owned future-source closure.");
+            // The coordinator now verifies receivers, every scheduler and wait
+            // generation, providers and the live drain in a single owner pass.
             _authority.VerifyActiveControllerFactoryRetirement(_factory, _death);
         }
         else _controlledVerify!();
@@ -134,7 +132,13 @@ internal sealed class NativeLocalObserverRetirementTransaction
                 if (bindings is null || bindings.Length is 0 or > 64 || bindings.Any(binding => binding is null)
                     || bindings.Distinct(ReferenceEqualityComparer.Instance).Count() != bindings.Length)
                     throw new InvalidOperationException("The exact owner has incomplete or duplicate logical binding responsibility.");
-                foreach (var binding in bindings) { Verify(requireDrained: false); binding.Dispose(); ++_withdrawn; Verify(requireDrained: false); }
+                if (backend is NativeLocalUnityEventBackend events)
+                {
+                    // The listener gate already withdrew these exact subscriptions before Close.
+                    events.RequireReturnedBindings(bindings);
+                    _withdrawn = bindings.Length;
+                }
+                else foreach (var binding in bindings) { Verify(requireDrained: false); binding.Dispose(); ++_withdrawn; Verify(requireDrained: false); }
                 Phase = NativeLocalObserverRetirementPhase.Withdrawn;
             }
             var drain = backend.ReadRetirementActivity();

@@ -11,6 +11,9 @@ internal static partial class LocalCatalogRegression
         ("LOCAL receipts keep distinct request identities across a new revision and a different plugin", ResultAcrossRequests),
         ("A LOCAL host retry cannot rebind the original request's pending receipt", ResultRetryDoesNotRebind),
         ("LOCAL result distinguishes a pending request from return without capture and capture failure", ResultTerminalFailures),
+        ("LOCAL result Retry gets a fresh observation and Return cannot act on another run", ResultCommands),
+        ("LOCAL result actions refuse reentry and release retry slots on rejection", ResultCommandRefusal),
+        ("LOCAL result actions enforce the observer budget before dispatch", RetryBudget),
         ("LOCAL result handle and plugin scope expire independently of the protected run", ResultScopeLifetime),
         ("LOCAL selection module retirement closes old play requests and preserves accepted result observations", SelectionModuleRetirement),
         ("LOCAL result preserves dispatcher refusal and legacy RequestPlay creates no observation", ResultAdmission),
@@ -92,6 +95,94 @@ internal static partial class LocalCatalogRegression
         Equal(333L, Need(other.Read()).Result.Score);
         Equal(current, Need(next.Read()));
         Equal(old, Need(first.Read()));
+    }
+
+    private static void ResultCommands()
+    {
+        using var f = new RunResultFixture();
+        using var selection = f.Select("result.actions");
+        using var first = Need(selection.RequestPlayWithResult());
+        var original = f.Play.Last;
+        Equal(ErrorCode.NotReady, first.RequestReturn().Error!.Code);
+        Equal(ErrorCode.NotReady, first.RequestRetry().Error!.Code);
+        f.Play.Capture(original, 300);
+        var saved = Need(first.Read());
+        Equal(ErrorCode.WrongThread, Task.Run(() => first.RequestReturn()).GetAwaiter().GetResult().Error!.Code);
+        Equal(ErrorCode.WrongThread, Task.Run(() => first.RequestRetry()).GetAwaiter().GetResult().Error!.Code);
+        selection.Dispose();
+        f.RepublishSong();
+        using var retry = Need(first.RequestRetry());
+        var next = f.Play.Last;
+        Check(!ReferenceEquals(original, next));
+        CheckPending(retry);
+        Equal(ErrorCode.Conflict, first.RequestReturn().Error!.Code);
+        Equal(ErrorCode.Conflict, first.RequestRetry().Error!.Code);
+        Equal(saved, Need(first.Read()));
+        first.Dispose();
+        f.Play.Capture(next, 700);
+        var second = Need(retry.Read());
+        Equal(saved.SongRevision, second.SongRevision);
+        Equal(saved.LocalSessionId, second.LocalSessionId);
+        Check(second.RunGeneration > saved.RunGeneration);
+        Equal(700L, second.Result.Score);
+        Equal(ErrorCode.ScopeExpired, first.RequestReturn().Error!.Code);
+        Need(retry.RequestReturn());
+        Equal(ErrorCode.Conflict, retry.RequestRetry().Error!.Code);
+        Equal(second, Need(retry.Read()));
+        Check(f.Play.Host.Sessions.Read(next.Session).ProtectionRetired);
+        Equal(2, f.Play.Commands);
+    }
+
+    private static void ResultCommandRefusal()
+    {
+        using var f = new RunResultFixture();
+        using var selected = f.Select("result.refusal");
+        using var handle = Need(selected.RequestPlayWithResult());
+        f.Play.Capture(f.Play.Last, 81);
+        f.Play.BeforeCommand = () => Equal(ErrorCode.Conflict, handle.RequestReturn().Error!.Code);
+        f.Play.DispatchError = new(ErrorCode.NotReady, "Retry temporarily unavailable.");
+        for (var i = 0; i < 35; i++) Equal(ErrorCode.NotReady, handle.RequestRetry().Error!.Code);
+        Equal(35, f.Play.Commands);
+        f.Play.DispatchError = null;
+        Need(handle.RequestReturn());
+        Equal(36, f.Play.Commands);
+        Equal(81L, Need(handle.Read()).Result.Score);
+        using var expired = Need(selected.RequestPlayWithResult());
+        var stale = f.Play.Last;
+        f.Play.Capture(stale, 82);
+        f.Play.Return(stale);
+        using var current = Need(selected.RequestPlayWithResult());
+        f.Play.Capture(f.Play.Last, 83);
+        f.Play.BeforeCommand = null;
+        Equal(ErrorCode.TargetExpired, expired.RequestReturn().Error!.Code);
+        Need(current.RequestReturn());
+        Equal(83L, Need(current.Read()).Result.Score);
+        Check(f.PluginHost.Disable("result.refusal").Success);
+        Equal(ErrorCode.ScopeExpired, expired.RequestRetry().Error!.Code);
+    }
+
+    private static void RetryBudget()
+    {
+        using var f = new RunResultFixture();
+        using var selection = f.Select("result.budget");
+        var handles = new List<ILocalRunResultHandle>();
+        try
+        {
+            for (var i = 0; i < 31; i++)
+            {
+                handles.Add(Need(selection.RequestPlayWithResult()));
+                f.Play.Return(f.Play.Last);
+            }
+            using var current = Need(selection.RequestPlayWithResult());
+            f.Play.Capture(f.Play.Last, 33);
+            Equal(ErrorCode.QuotaExceeded, current.RequestRetry().Error!.Code);
+            Equal(0, f.Play.Commands);
+            handles[0].Dispose();
+            using var retry = Need(current.RequestRetry());
+            Equal(1, f.Play.Commands);
+            CheckPending(retry);
+        }
+        finally { foreach (var handle in handles) handle.Dispose(); }
     }
 
     private static void ResultRetryDoesNotRebind()
@@ -235,6 +326,8 @@ internal static partial class LocalCatalogRegression
         Check(!payload.Disposed);
         CheckPending(result);
         play.Capture(run, 681);
+        Equal(ErrorCode.ScopeExpired, result.RequestRetry().Error!.Code);
+        Equal(ErrorCode.ScopeExpired, result.RequestReturn().Error!.Code);
         play.Return(run);
         Check(payload.Disposed);
         Equal(0, catalog.Service.RetainedCount);
@@ -346,6 +439,7 @@ internal static partial class LocalCatalogRegression
             _catalog = new CatalogFixture(play: target, chartJson: ChartWithLines((true, true)));
             Play = new RunResultDispatcher(_catalog.Main);
             target.Execute = Play.Dispatch;
+            target.Action = Play.Command;
             _provider = _catalog.Context();
             _request = _catalog.Resources(_provider);
             _song = RegisterAuthoredChart(_catalog.Catalog.ForPlugin(_provider), _request);
@@ -393,6 +487,8 @@ internal static partial class LocalCatalogRegression
         internal LocalRunProtectionHost Host { get; }
         internal FixtureRun Last => _runs[^1];
         internal OperationError? DispatchError;
+        internal int Commands;
+        internal Action? BeforeCommand;
         public bool HasPendingWork => false;
 
         internal RunResultDispatcher(MainThreadDispatcher main)
@@ -403,6 +499,25 @@ internal static partial class LocalCatalogRegression
         }
 
         internal Result Dispatch(LocalPlayRequest request)
+            => Dispatch(request, request.ResultObservation);
+
+        internal Result Command(LocalRunResultObservation current, LocalRunHostResultAction action,
+            LocalRunResultObservation? retry)
+        {
+            var run = Last;
+            var state = Host.Sessions.Read(run.Session);
+            if (state.Phase != LocalRunSessionPhase.ResultReady || state.Result is null || !current.Owns(state.Result))
+                return Result.Fail(new(ErrorCode.TargetExpired, "No current fixture result."));
+            Commands++;
+            BeforeCommand?.Invoke();
+            if (DispatchError is { } error) return Result.Fail(error);
+            Check((action == LocalRunHostResultAction.Retry) == (retry is not null));
+            if (retry is not null) Need(Dispatch(run.Prepared, retry));
+            Return(run);
+            return Result.Ok();
+        }
+
+        private Result Dispatch(LocalPlayRequest request, LocalRunResultObservation? observation)
         {
             if (DispatchError is { } error) return Result.Fail(error);
             var prepared = request.Retain();
@@ -412,7 +527,7 @@ internal static partial class LocalCatalogRegression
             try
             {
                 session = Host.RegisterPrepared(new(selection.Song.Song, selection.Song.Revision, selection.Chart.Id),
-                    backend.Source.Metadata, prepared, prepared.ResultObservation);
+                    backend.Source.Metadata, prepared, observation);
             }
             catch { prepared.Dispose(); throw; }
             var run = new FixtureRun(prepared, backend, session);
