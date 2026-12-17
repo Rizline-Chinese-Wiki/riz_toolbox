@@ -50,13 +50,10 @@ internal sealed partial class NativeFirstInstall
 
         internal void VerifyReferenceOrigin(NativeTweenSourceReferenceOrigin origin)
         {
-            VerifyReady();
-            var packet = _producer._tweenSourceIdentity
-                ?? throw new UnsupportedSignatureException("The actual source producer has no retained publication identity.");
-            var row = packet.Row((uint)origin.Site);
+            var row = VerifyLiveSourceSite((uint)origin.Site, out var epoch);
             // One scope keeps the real initial Before/Decision CALL return as its
             // immutable anchor even when a complete replay later emits After.
-            if (origin.SourceEpoch != packet.Epoch || origin.SourcePc != row.SourcePc
+            if (origin.SourceEpoch != epoch || origin.SourcePc != row.SourcePc
                 || origin.RelayReturnPc != row.PreReturnPc || row.PreReturnPc == IntPtr.Zero)
                 throw new UnsupportedSignatureException("A source reference origin crossed its actual published source or initial relay return PC.");
         }

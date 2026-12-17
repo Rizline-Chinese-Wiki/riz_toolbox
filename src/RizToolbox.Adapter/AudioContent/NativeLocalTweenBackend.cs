@@ -164,11 +164,12 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             // scope nor a previous Tick's queue snapshot may span the game original.
             var result = _singleEventBridge!.ReadVerifiedGraph(scope =>
             {
+                RequireChannels(scope);
                 var first = ReadManager(manager, scope);
                 var second = ReadManager(manager, scope);
                 if (!NativeLocalTweenWorkOwner.SameManager(first, second))
                     throw new InvalidOperationException("Shared TweenManager changed during paired queue reads.");
-                RequireKnown(scope);
+                RequireChannels(scope);
                 return second;
             });
             RequireGraphObservationSinks();
@@ -195,17 +196,21 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
 
         NativeTweenWorkGraph Read(NativeTweenWorkGraph? expected)
         {
-            // An unclaimed admission can retry its native claim here. Each
-            // read-only graph traversal starts after that operation returns.
-            RefreshAdmissions();
+            // A pending claim can mutate native state. Resolve those outside
+            // the graph. Already-claimed sources share this traversal's two
+            // publication audits and still read each exact live receipt.
+            var readInGraph = reader is not null && _sourceClaims.Values.All(lease => lease.Claimed);
+            if (!readInGraph) RefreshAdmissions();
             return reader is null ? ReadChecked(null) : reader.ReadVerifiedGraph(ReadChecked);
 
             NativeTweenWorkGraph ReadChecked(GraphRead? verification)
             {
+                if (verification is not null) RequireChannels(verification);
+                if (readInGraph) RefreshAdmissions(verification);
                 var snapshot = ReadGraphOnce(verification);
                 if (expected is not null && !SameGraph(expected, snapshot))
                     throw new InvalidOperationException("Actual Tween graph changed during its paired complete rooted reads.");
-                if (expected is not null || verification is not null) RequireKnown(verification);
+                if (expected is not null || verification is not null) RequireChannels(verification);
                 return snapshot;
             }
         }
@@ -402,6 +407,12 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     }
     private void RequireKnown() => RequireKnown(null);
     private void RequireKnown(GraphRead? verification)
+    {
+        if (verification is null) { RequireChannels(null); return; }
+        RequireGraphObservationSinks();
+        verification.VerifyFieldReader(_singleEventBridge!);
+    }
+    private void RequireChannels(GraphRead? verification)
     {
         if (verification is null) RequireLocalKnown(); else RequireGraphObservationSinks();
         if (_ready)

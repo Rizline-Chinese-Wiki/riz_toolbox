@@ -67,8 +67,59 @@ internal sealed partial class NativeRuntime
     {
         VerifyAccess(); ArgumentNullException.ThrowIfNull(root); ArgumentNullException.ThrowIfNull(expected);
         var value = root.Target;
-        if (InspectTweenSourcesMetadata(module) != expected)
-            throw new UnsupportedSignatureException("Tween source metadata changed after the rooted graph was retained.");
+        var batch = new TweenSourceValidation(this, expected, module);
+        if (batch.Read(root, kind) != value)
+            throw new UnsupportedSignatureException("A pre-rooted Tween source changed during metadata inspection.");
+        return value;
+    }
+
+    // A synchronous group of already rooted references shares one metadata
+    // inspection. Nothing survives the loop. Reads before and after an original
+    // or a journal operation must open separate groups and recheck every root.
+    internal delegate TweenSourceValidation BeginTweenSourceValidation();
+    internal readonly ref struct TweenSourceValidation
+    {
+        private readonly NativeRuntime? _runtime;
+        private readonly NativeTweenSourceMetadata? _expected;
+        private readonly Func<RootHandle, NativeTweenSourceObjectKind, IntPtr>? _controlled;
+
+        internal TweenSourceValidation(NativeRuntime runtime, NativeTweenSourceMetadata expected, IntPtr module)
+        {
+            if (runtime.InspectTweenSourcesMetadata(module) != expected)
+                throw new UnsupportedSignatureException("Tween source metadata changed after the rooted graph was retained.");
+            _runtime = runtime;
+            _expected = expected;
+            _controlled = null;
+        }
+        internal TweenSourceValidation(NativeRuntime runtime, NativeTweenSourceMetadata expected,
+            NativeFirstInstall.TweenSourceReady producer)
+        {
+            runtime.VerifyAccess();
+            producer.RequireBoundMetadata(expected);
+            _runtime = runtime;
+            _expected = expected;
+            _controlled = null;
+        }
+        internal TweenSourceValidation(Func<RootHandle, NativeTweenSourceObjectKind, IntPtr> controlled)
+        {
+            _runtime = null;
+            _expected = null;
+            _controlled = controlled;
+        }
+        internal IntPtr Read(RootHandle root, NativeTweenSourceObjectKind kind)
+        {
+            if (_controlled is not null) return _controlled(root, kind);
+            if (_runtime is null || _expected is null)
+                throw new InvalidOperationException("No source metadata was checked for this read.");
+            return _runtime.ReadTweenSourceObject(root, kind, _expected);
+        }
+    }
+
+    private IntPtr ReadTweenSourceObject(RootHandle root, NativeTweenSourceObjectKind kind,
+        NativeTweenSourceMetadata expected)
+    {
+        VerifyAccess();
+        var value = root.Target;
         var cls = kind switch {
             NativeTweenSourceObjectKind.Manager => expected.ManagerClass,
             NativeTweenSourceObjectKind.Tween => expected.TweenClass,

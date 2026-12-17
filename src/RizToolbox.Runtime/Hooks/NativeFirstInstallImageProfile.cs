@@ -21,6 +21,7 @@ internal sealed class NativeFirstInstallImageProfile
     internal int UnityRva => 0x15642e0 + Displacement;
     internal int UnityEndRva => 0x156454e + Displacement;
     internal int UnityMidReturnRva => 0x1564420 + Displacement;
+    internal int ListPrepareRva => 0x154e1d0 + Displacement;
     internal int DirectListenerRva => 0x154e5b0 + Displacement;
     internal int SingleInvokeRva => 0xbc0ff0 + Displacement;
     internal int SingleMidReturnRva => 0xbc108c + Displacement;

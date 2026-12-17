@@ -199,14 +199,16 @@ internal static class NativeEngineRuntimeSubscriptionLifetimeTests
     }
     private static void FailedStartCapture()
     {
-        var f = new Fixture(); var scopes = new List<Scope>(); var faults = 0; var captures = 0;
+        var f = new Fixture(); var scopes = new List<Scope>(); var faults = 0; var captures = 0; string? reason = null;
         NativeEngineRuntimeCoordinator.Subscription? subscription = null;
         subscription = f.Bind(scopes, frame => {
             ++captures;
             if (frame.Kind == NativeEngineNodeKind.Start) { subscription!.Dispose(); throw new InvalidOperationException("Controlled Start capture failure."); }
             return Add(scopes, frame.Kind);
-        }, (_, _) => ++faults);
+        }, (_, message) => { ++faults; reason = message; });
         var start = f.Begin(); f.Call(NativeEngineNodeKind.Execute); f.End(start); f.Call(NativeEngineNodeKind.Execute);
+        Check(reason?.Contains("Start #") == true && reason.Contains("capture failed")
+            && reason.Contains("InvalidOperationException: Controlled Start capture failure."));
         Check(captures == 2 && faults == 1 && scopes.Count == 1); Finished(scopes); f.Drained(false);
     }
     private static void CleanupFailures()

@@ -83,6 +83,8 @@ foreach($inputRoot in @($buildRoot,$baseRoot,$operationRoot,(Split-Path -Parent 
 $cursor=Split-Path -Parent $output
 while($cursor){Assert-EnginePackage (-not (Test-Path -LiteralPath (Join-Path $cursor 'Rizline.exe'))) 'never pack into a game installation.';$next=Split-Path -Parent $cursor;if($next -eq $cursor){break};$cursor=$next}
 $base=Read-EnginePackageJson $baseManifestPath
+$steamTarget = Get-EngineTransportTarget $base
+Assert-EngineTransportOperationTarget $steamTarget $operationBuild
 Assert-EnginePackage ($base.schemaVersion -in @(2,3)) 'a valid Schema 2 or Schema 3 base package manifest is required.'
 $baseInheritedMap = @{}
 if ($base.schemaVersion -eq 2) {
@@ -129,6 +131,10 @@ $snapshotProof=Read-EnginePackageJson $snapshot
 $snapshotArchive=Assert-EngineOrdinaryPath $snapshotProof.sourceArchive.path
 Assert-EnginePackage ((Get-EnginePackageHash $snapshotArchive) -ceq $snapshotProof.sourceArchive.sha256) 'compiled managed source archive changed.'
 $operationManaged=Read-EnginePackageJson $operationManagedPath
+if ($steamTarget.BuildId -eq 27110683) {
+    Assert-EnginePackage ($operationManaged['targetSteamBuildId'] -eq $steamTarget.BuildId -and
+        $operationManaged['targetGameAssemblySha256'] -ceq $steamTarget.Hash) 'managed adoption proof targets another game image.'
+}
 Assert-EnginePackage ($operationManaged.kind -ceq 'mapped-image-managed-preinit-adoption-summary' -and $operationManaged.passed -eq $true -and
     $operationManaged.publicationVersion -eq 7 -and $operationManaged.operationCount -eq 26 -and $operationManaged.expectedWrites -eq 64 -and
     $operationManaged.helperSha256 -ceq (Get-EnginePackageHash $operationHelper) -and
@@ -242,6 +248,7 @@ try{
     }
     $admitted = ($final.productionAdmissionGranted -eq $true)
     $manifest=[ordered]@{schemaVersion=1;kind='engine-transport-production-candidate-package';payloadScope='full';publicationVersion=5;nativeProfile=2;
+        targetSteamBuildId=$steamTarget.BuildId;targetGameAssemblySha256=$steamTarget.Hash;
         operationPublicationVersion=7;operationPublicationBytes=2528;operationCount=26;operationExpectedWrites=64;tweenSourceCount=22;
         singleEventCapabilityVersion=1;singleEventSectionBytes=416;singleEventSpanCount=7;singleEventExpectedWrites=7;helperExportCount=88;
         playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;

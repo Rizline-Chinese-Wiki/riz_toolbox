@@ -11,6 +11,7 @@ internal static class NativeLocalCutoutCoroutineRegression
         ("Cutout coroutine Start requires the actual dispatch generation and exact caller while foreign hosts stay isolated", DispatchAndCaller),
         ("Cutout typed Start and Auto observations publish the real enum before synchronous child Move", SynchronousFirstMove),
         ("Cutout reset Delay accepts zero or negative synchronous natural false and null Coroutine only after completion", SynchronousReset),
+        ("Both inactive Cutout roles reject changed activity, advanced iterators and late MoveNext after a refusal", InactiveRefusalGuards),
         ("Cutout reset Delay supports provider state one with changing seconds and WaitForSeconds state two", DelayBranches),
         ("Cutout event coroutine requires zero to one to natural false and preserves raw byte boolean results", EventStates),
         ("Cutout coroutine fields cannot change to another captured Trigger or change Action outside their native path", FieldIdentity),
@@ -95,6 +96,31 @@ internal static class NativeLocalCutoutCoroutineRegression
         Check(pending.Owner.Read().Unknown); Check(pending.Backend.AfterError is not null); Equal(1, pending.Backend.RootRecords);
     }
 
+    private static void InactiveRefusalGuards()
+    {
+        foreach (var role in new[] { CutoutCoroutineRole.ResetDelay, CutoutCoroutineRole.DelayedEvent })
+        {
+            using var f = new Fixture();
+            f.Authority.Inactive = true;
+            f.Authority.Dispatch(() => f.Backend.Start(role, coroutine: 0));
+            f.NoErrors();
+            Check(f.Owner.Read() is { InactiveRefusals: 1, NaturallyEnded: 0, Roots: 1 });
+            f.Backend.Move(role, f.Backend.LastEnum, role == CutoutCoroutineRole.ResetDelay ? 2 : 1, 1);
+            Check(f.Owner.Unknown && f.Backend.Frees.Count == 0);
+
+            using var changed = new Fixture();
+            changed.Authority.Inactive = true;
+            changed.Authority.Dispatch(() => changed.Backend.Start(role, coroutine: 0,
+                original: _ => changed.Authority.Inactive = false));
+            Check(changed.Owner.Unknown && changed.Owner.Read().InactiveRefusals == 0);
+
+            using var moved = new Fixture();
+            moved.Authority.Inactive = true;
+            moved.Authority.Dispatch(() => moved.Backend.Start(role, coroutine: 0, original: value =>
+                moved.Backend.Move(role, value, role == CutoutCoroutineRole.ResetDelay ? 2 : 1, 1)));
+            Check(moved.Owner.Unknown && moved.Owner.Read().InactiveRefusals == 0 && moved.Backend.Frees.Count == 0);
+        }
+    }
     private static void DelayBranches()
     {
         using (var f = new Fixture())
@@ -361,7 +387,8 @@ internal static class NativeLocalCutoutCoroutineRegression
 
     private sealed class Authority : ICutoutCoroutineAuthority
     {
-        internal bool Before = true, Allowed = true, Faulted;
+        internal bool Before = true, Allowed = true, Faulted, Inactive;
+        public bool IsDispatchHostInactive(long dispatch) => Inactive && dispatch == Generation && DispatchDepth == 1;
         internal long Generation, Entered, Exited;
         internal int DispatchDepth, ForeignSourceEntries, SourceIdleReads, DispatchReads, Faults;
         public long Host => 201;

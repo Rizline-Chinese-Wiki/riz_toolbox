@@ -103,7 +103,8 @@ internal sealed partial class NativeTweenSingleEventBridge
             && value.ParentsEntered >= value.ParentsExited && value.ParentsEntered - value.ParentsExited == value.ParentsInFlight
             && value.ChildrenEntered >= value.ChildrenExited && value.ChildrenEntered - value.ChildrenExited == value.ChildrenInFlight
             && value.Mids <= value.ParentsEntered && value.RetainedParents <= value.ParentsExited && value.RetainedChildren <= value.ChildrenExited;
-    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity() => ReadActivity(_verifyPublication);
+    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity()
+        => ReadActivity(_producer is null ? _verifyPublication : _producer.VerifyTweenObservationChannels);
 
     private ExactHookBroker.ManagedBoundaryActivity ReadActivity(Action verify)
     {

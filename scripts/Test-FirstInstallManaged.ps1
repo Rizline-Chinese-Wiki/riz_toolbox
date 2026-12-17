@@ -18,6 +18,21 @@ $helperFile = (Resolve-Path -LiteralPath (Join-Path $HelperDirectory 'RizToolbox
 $outputPath = [IO.Path]::GetFullPath($OutputDirectory)
 $managedDirectory = Split-Path -Parent $managedPath
 $testRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot 'tests/RizToolbox.Runtime.Tests/bin'))
+$buildId = 25977441
+$gameHash = '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79'
+$singleSpanRvas = '12324999,12325127,12325133,12325213,12325218,12325403,12325409'
+$observedGame = Hash $gamePath
+if ($observedGame -ceq '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+    . (Join-Path $PSScriptRoot 'FirstInstallFixture.Common.ps1')
+    $null = Get-VerifiedSteamHelper $HelperDirectory $observedGame
+    $buildId = 27110683
+    $gameHash = $observedGame
+    $evidencePath = Join-Path $repoRoot 'docs/validation/steam-27110683/tween-span-port.json'
+    $spanEvidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
+    $singleSpanRvas = ($spanEvidence.spans | Where-Object family -CEQ 'single' | ForEach-Object rva) -join ','
+}
+$dobbyHash = '8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded'
+if ($observedGame -cne $gameHash -or (Hash $dobbyFile) -ne $dobbyHash) { throw 'Mapped CLR validation requires the exact pinned game and Dobby files.' }
 $snapshotProof = $null; $sourceLocks = [Collections.Generic.List[IDisposable]]::new()
 if ($SourceSnapshotManifest) {
     $proofPath = (Resolve-Path -LiteralPath $SourceSnapshotManifest).Path
@@ -36,7 +51,8 @@ if ($SourceSnapshotManifest) {
     # arbitrary EXEs, PDBs, XML or other assemblies are not execution inputs.
     $runtimeRoles = @('RizToolbox.Adapter.dll','RizToolbox.Adapter.deps.json','RizToolbox.Core.dll','RizToolbox.Core.deps.json',
         'RizToolbox.Runtime.dll','RizToolbox.Runtime.deps.json','RizToolbox.Runtime.Tests.dll','RizToolbox.Runtime.Tests.deps.json',
-        'RizToolbox.Runtime.Tests.runtimeconfig.json','RizToolbox.Sdk.dll','RizToolbox.Sdk.deps.json','profiles/steam-25977441.json')
+        'RizToolbox.Runtime.Tests.runtimeconfig.json','RizToolbox.Sdk.dll','RizToolbox.Sdk.deps.json','profiles/steam-25977441.json',
+        'profiles/steam-27110683.json')
     $runtimeArtifacts = @()
     foreach ($artifact in $proof.child.artifacts) {
         $artifactPath = [IO.Path]::GetFullPath($artifact.path)
@@ -77,6 +93,10 @@ if ($SourceSnapshotManifest) {
                 throw 'An actual child Runtime artifact differs from the completed source proof.'
             }
         }
+        $profile = Get-Content -LiteralPath (Join-Path $testRoot "profiles/steam-$buildId.json") -Raw | ConvertFrom-Json
+        if ($profile.id -cne "steam-$buildId" -or $profile.gameAssemblySha256 -cne $gameHash) {
+            throw 'The isolated managed profile does not match this game image.'
+        }
         $snapshotProof = @{ path = $proofPath; sha256 = $proofHash; snapshotRoot = $snapshotRoot }
     } catch { foreach ($held in $sourceLocks) { $held.Dispose() }; throw }
 }
@@ -86,9 +106,6 @@ if (($SourceSnapshotManifest -and $managedPath -ine (Join-Path $testRoot 'RizToo
     foreach ($held in $sourceLocks) { $held.Dispose() }
     throw 'Managed adoption validation must use the repository or exactly proven isolated Runtime.Tests generated output.'
 }
-$gameHash = '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79'
-$dobbyHash = '8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded'
-if ((Hash $gamePath) -ne $gameHash -or (Hash $dobbyFile) -ne $dobbyHash) { throw 'Mapped CLR validation requires the exact pinned game and Dobby files.' }
 New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 $helperDestination = Join-Path $managedDirectory 'RizToolbox.JudgeContext.dll'
 Copy-Item -LiteralPath $helperFile -Destination $helperDestination -Force
@@ -154,7 +171,7 @@ try {
             $single.lookupChecks -lt 15 -or $single.boundaryChecks -lt 15 -or $single.blockBytesVerified -ne 4096 -or
             $single.sourceBytesVerified -ne 53 -or $single.nativeLaneConfigured -ne 1 -or $single.nativeObserverAttached -ne 0 -or
             $single.nativeParentsEntered -ne 0 -or $single.nativeChildrenEntered -ne 0 -or $single.actualGameCallbacksVerified -ne $false -or
-            (@($single.spanRvas) -join ',') -cne '12324999,12325127,12325133,12325213,12325218,12325403,12325409' -or
+            (@($single.spanRvas) -join ',') -cne $singleSpanRvas -or
             (@($single.spanWidths) -join ',') -cne '9,6,9,5,9,6,9' -or
             (@($single.stubSizes) -join ',') -cne '21,21,21' -or (@($single.unwindSizes) -join ',') -cne '36,36,36') {
             throw "Managed adoption $mode did not preserve the actual complete Single event publication."
@@ -187,6 +204,7 @@ try {
     if (-not $unchanged) { throw 'Mapped CLR validation source files changed.' }
 }
 $summary = @{schemaVersion=1;kind='mapped-image-managed-preinit-adoption-summary';passed=$true;
+    targetSteamBuildId=$buildId;targetGameAssemblySha256=$gameHash;
     sourceSnapshot=$snapshotProof;publicationVersion=7;operationCount=26;expectedWrites=64;
     independentProcesses=$rows.Count;checks=($rows | Measure-Object -Property checks -Sum).Sum;failures=0;
     modes=@($rows);processes=@($results);managedAssemblySha256=(Hash $managedPath);helperSha256=(Hash $helperFile);

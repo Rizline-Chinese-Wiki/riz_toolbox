@@ -20,6 +20,7 @@ internal static partial class ListenerMetadataRegression
         ("Tween admission metadata rejects worker access before runtime queries", TweenAdmissionMetadataThread),
         ("Tween source metadata validates actual rooted manager queue array and event roles without journal pointer adoption", TweenSourceMetadata),
         ("Tween source metadata rejects wrong role changed official fields and worker access", TweenSourceMetadataRejection),
+        ("Tween rooted group checks declarations once and every independent role on each read", TweenRootGroup),
         ("Single event resolver binds only the actual closed UnityEvent<float>.Invoke at 0xBC0FF0", SingleEventAdmission),
         ("Single event resolver rejects open wrong-parent wrong-argument changed-entry and foreign metadata", SingleEventRejection),
         ("Single event resolver rejects worker access before metadata enumeration", SingleEventThread),
@@ -177,6 +178,28 @@ internal static partial class ListenerMetadataRegression
         using var root = f.AdmissionApi.Root(value); var attempts = f.Base.NewRoots;
         Check(f.AdmissionApi.ValidateRootedTweenSourceObject(root, NativeTweenSourceObjectKind.Manager, expected, f.Module) == value);
         Check(f.Base.NewRoots == attempts && f.Base.ActiveRoots == 1 && f.Base.Invocations == 0 && f.FieldReads == 0);
+    }
+    private static void TweenRootGroup()
+    {
+        using var f = new Fixture(tween: true); f.InitializeSourceMetadata();
+        var expected = f.AdmissionApi.InspectTweenSourcesMetadata(f.Module);
+        var manager = f.Allocate(256); Marshal.WriteIntPtr(manager, expected.ManagerClass);
+        var tween = f.Allocate(256); Marshal.WriteIntPtr(tween, expected.TweenClass);
+        using var first = f.AdmissionApi.Root(manager);
+        using var second = f.AdmissionApi.Root(tween);
+        var before = f.MethodExports;
+        var batch = new NativeRuntime.TweenSourceValidation(f.AdmissionApi, expected, f.Module);
+        var inspected = f.MethodExports;
+        Check(inspected > before && batch.Read(first, NativeTweenSourceObjectKind.Manager) == manager
+            && batch.Read(second, NativeTweenSourceObjectKind.Tween) == tween);
+        Marshal.WriteIntPtr(tween, expected.ManagerClass);
+        var rejected = false;
+        try { batch.Read(second, NativeTweenSourceObjectKind.Tween); }
+        catch (UnsupportedSignatureException) { rejected = true; }
+        Check(rejected && f.MethodExports == inspected);
+        f.NamedField(expected.ManagerClass, "playingTweens").Offset = 0x28;
+        Throws<UnsupportedSignatureException>(() => { _ = new NativeRuntime.TweenSourceValidation(f.AdmissionApi, expected, f.Module); });
+        Check(f.Base.NewRoots == 2 && f.Base.Invocations == 0 && f.FieldReads == 0);
     }
     private static void TweenSourceMetadataRejection()
     {

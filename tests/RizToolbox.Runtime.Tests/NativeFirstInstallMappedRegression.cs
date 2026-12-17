@@ -348,7 +348,6 @@ internal static partial class NativeFirstInstallMappedRegression
     }
 
     internal const string ModeArgument = "--first-install-mapped-adoption";
-    private const string GameFingerprint = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79";
     private const string DobbyFingerprint = "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded";
     private static readonly List<object> Owners = new();
     [StructLayout(LayoutKind.Sequential)] private struct VoidStatistics
@@ -381,13 +380,14 @@ internal static partial class NativeFirstInstallMappedRegression
             var filesBefore = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 [gamePath] = Hash(gamePath), [dobbyPath] = Hash(dobbyPath), [helperPath] = Hash(helperPath)
             };
-            Check(filesBefore[gamePath] == GameFingerprint && filesBefore[dobbyPath] == DobbyFingerprint,
+            var imageProfile = NativeFirstInstallImageProfile.FromHash(filesBefore[gamePath]);
+            Check(filesBefore[dobbyPath] == DobbyFingerprint,
                 "The mapped producer regression requires the actual pinned game and inspected Dobby files.");
             Check(GetModuleHandle("GameAssembly.dll") == IntPtr.Zero && GetModuleHandle(helperPath) == IntPtr.Zero,
                 "This child must begin without any game/helper module or earlier producer attempt.");
             var noProducerRejected = Rejected<UnsupportedSignatureException>(() => NativeFirstInstall.RequireReady());
             Check(noProducerRejected, "Production RequireReady accepted an unloaded native producer.");
-            VerifyOperationAdoptionUnavailable(IntPtr.Zero, Check);
+            VerifyOperationAdoptionUnavailable(IntPtr.Zero, imageProfile, Check);
             Check(GetModuleHandle("GameAssembly.dll") == IntPtr.Zero && GetModuleHandle(helperPath) == IntPtr.Zero,
                 "The unloaded rejection unexpectedly loaded a native image.");
 
@@ -415,18 +415,18 @@ internal static partial class NativeFirstInstallMappedRegression
             var initial = ReadPublished().Listener.Common;
             Check(initial.Phase == 0 && initial.Unknown == 0 && initial.WritesStarted == 0,
                 "The real producer was not in its initial unwritten phase.");
-            VerifyOperationAdoptionUnavailable(module, Check);
-            var coldBytes = CodeSnapshot(module);
+            VerifyOperationAdoptionUnavailable(module, imageProfile, Check);
+            var coldBytes = CodeSnapshot(module, imageProfile);
             Check(before(init, dobbyPath) == 1, "The real fixed-image native producer did not publish successfully.");
             var readyPublication = ReadPublished(); var readyV2 = readyPublication.Listener; var ready = readyV2.Common;
-            Check(NativeOperationPublication.HasShape(readyPublication) && NativeFirstInstall.ReadyCommonShape(ready, 7, 2528, 64) && ready.WritesStarted == 64
+            Check(NativeOperationPublication.HasShape(readyPublication, imageProfile) && NativeFirstInstall.ReadyCommonShape(ready, 7, 2528, 64) && ready.WritesStarted == 64
                 && ready.ModuleBase == unchecked((ulong)module.ToInt64()) && ready.ImageSize == 0x243c000 && ready.VoidSlot == 31,
                 "The current V7 native publication did not report all twenty-six operations and actual sixty-four writes.");
             var listenerBefore = ReadListener(listenerInfo, readyV2.ListenerSlot);
             Check(NativeListenerPublication.MatchesLane(listenerBefore, readyV2) && listenerBefore.Attached == 0,
                 "The actual listener lane did not match its initially unattached producer identity.");
             var publishedListenerPage = Bytes(readyV2.PostStub0, checked((int)readyV2.AllocationSize));
-            var publishedBytes = CodeSnapshot(module);
+            var publishedBytes = CodeSnapshot(module, imageProfile);
             Check(!coldBytes.SequenceEqual(publishedBytes), "The actual mapped target bytes did not change during publication.");
             var producer = NativeFirstInstall.RequireReady(); Owners.Add(producer);
             Check(producer.Module == module && producer.HelperModule == helper && string.Equals(producer.HelperPath, helperPath, StringComparison.OrdinalIgnoreCase)
@@ -501,6 +501,8 @@ internal static partial class NativeFirstInstallMappedRegression
             else
             {
                 Check(before(init, dobbyPath) == 2, "Repeated original-init producer entry was not rejected as unknown.");
+                Check(Rejected<UnsupportedSignatureException>(producer.VerifyTweenObservationChannels),
+                    "A native reentry still authorized the read-only Tween channels.");
                 var invalidatedPublication = ReadPublished(); var invalidated = invalidatedPublication.Listener.Common;
                 Check(invalidated.Phase == 4 && invalidated.Unknown == 1
                     && invalidated.WritesStarted == 64 && SamePublishedIdentity(invalidated, ready),
@@ -520,7 +522,7 @@ internal static partial class NativeFirstInstallMappedRegression
                 invalidatedPublication.SingleEvent.Phase = readyPublication.SingleEvent.Phase;
                 invalidatedPublication.SingleEvent.Unknown = readyPublication.SingleEvent.Unknown;
                 Check(invalidatedPublication.Equals(readyPublication), "Native reentry replaced one of the twenty-six retained operation claims or publication masks.");
-                VerifyOperationAdoptionUnavailable(module, Check);
+                VerifyOperationAdoptionUnavailable(module, imageProfile, Check);
                 originalReentryRejected = Rejected<UnsupportedSignatureException>(() => NativeFirstInstall.RequireReady());
                 Check(originalReentryRejected && Rejected<UnsupportedSignatureException>(() => producer.VerifyReady()),
                     "A real reentered native producer continued to authorize production CLR adoption.");
@@ -560,13 +562,13 @@ internal static partial class NativeFirstInstallMappedRegression
                 "The listener-only readonly adoption unexpectedly attached observers, called a game leaf or changed native counters.");
             Check(counters.Total == 0 && logger.Errors == 0 && engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0,
                 "CLR adoption invoked a callback, installed another detour or emitted an observer fault.");
-            Check(publishedBytes.SequenceEqual(CodeSnapshot(module)), "CLR adoption or producer reentry modified the already published game instructions.");
+            Check(publishedBytes.SequenceEqual(CodeSnapshot(module, imageProfile)), "CLR adoption or producer reentry modified the already published game instructions.");
             Check(publishedListenerPage.SequenceEqual(Bytes(readyV2.PostStub0, checked((int)readyV2.AllocationSize))),
                 "Readonly adoption or producer reentry changed the sealed listener code/unwind page.");
             var fileProofs = filesBefore.Select(pair => new { path = pair.Key, beforeSha256 = pair.Value, afterSha256 = Hash(pair.Key) }).ToArray();
             Check(fileProofs.All(value => value.beforeSha256 == value.afterSha256), "A mapped producer regression changed a file on disk.");
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
-            Check(CodeSnapshot(module).SequenceEqual(publishedBytes), "Process roots failed to retain the mapped publication across CLR collection.");
+            Check(CodeSnapshot(module, imageProfile).SequenceEqual(publishedBytes), "Process roots failed to retain the mapped publication across CLR collection.");
             if (mode == "happy") Check(NativeFirstInstall.RequireReady().RuntimeEpoch == ready.RuntimeEpoch && RuntimeIdentity(ReadRuntime(runtimeInfo), ready, 1)
                 && ParentIdentity(ReadVoid(voidInfo, ready.VoidSlot), ready, 1)
                 && ListenerViewAgrees(NativeFirstInstall.RequireReady().ListenerPublication, readyV2)
@@ -644,16 +646,21 @@ internal static partial class NativeFirstInstallMappedRegression
         && a.RuntimeTarget == b.RuntimeTarget && a.RuntimeOriginal == b.RuntimeOriginal && a.RuntimeEntry == b.RuntimeEntry && a.RuntimeEpoch == b.RuntimeEpoch
         && a.UnityTarget == b.UnityTarget && a.UnityOriginal == b.UnityOriginal && a.UnityEntry == b.UnityEntry && a.UnityEpoch == b.UnityEpoch
         && a.MidReturnPc == b.MidReturnPc && a.Relay == b.Relay;
-    private static byte[] CodeSnapshot(IntPtr module)
+    private static byte[] CodeSnapshot(IntPtr module, NativeFirstInstallImageProfile profile)
     {
         var result = new List<byte>();
-        foreach (var rva in RizOperationRvas)
-            result.AddRange(Bytes(IntPtr.Add(module, rva), rva switch {
+        for (uint i = 0; i < RizOperationRvas.Length; ++i)
+        {
+            var originalRva = RizOperationRvas[i];
+            var rva = checked((int)profile.OperationRva(i, (uint)originalRva));
+            result.AddRange(Bytes(IntPtr.Add(module, rva), originalRva switch {
                 0x154e890 or 0x154e930 => 147,
                 0x3956f0 => 3576, 0x396be0 => 268, 0x396e40 => 5908, 0x398d60 => 5172, 0x396cf0 => 322,
                 0xbc0ff0 => 647,
                 _ => 32 }));
-        foreach (var (rva, size) in new[] { (0x2af0e0, 64), (0x15642e0, 96), (0x1564410, 48), (0x1564470, 0xc0) })
+        }
+        foreach (var (rva, size) in new[] { (0x2af0e0, 64), (profile.UnityRva, 96),
+            (profile.UnityMidReturnRva - 16, 48), (profile.UnityMidReturnRva + 0x50, 0xc0) })
         { var bytes = new byte[size]; Marshal.Copy(IntPtr.Add(module, rva), bytes, 0, size); result.AddRange(bytes); }
         return result.ToArray();
     }

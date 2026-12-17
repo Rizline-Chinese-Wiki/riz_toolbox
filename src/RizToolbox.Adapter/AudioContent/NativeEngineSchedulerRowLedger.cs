@@ -29,6 +29,10 @@ internal sealed class NativeEngineSchedulerRowLedger
     private readonly List<Context> _calls=new(); private readonly List<RowRecord> _rows=new();
     private int _capturedCalls;
     private readonly Dictionary<(long Tree,long Entry),RowRecord> _latest=new();
+    // At most one retired identity per native node generation. Individual
+    // consumed rows may be recycled many times during one coroutine.
+    private readonly Dictionary<long,(long Pointer,ulong Start,long Identity)> _retiredNodes=new();
+    internal string? FirstFailure => Volatile.Read(ref _failure);
     private Context? _top; private long _generation; private int _unknown,_untracked; private string? _failure;
     internal bool Unknown=>Volatile.Read(ref _unknown)!=0 || _identities.Unknown || _nodes.Unknown || _dispatcher.Unknown;
     internal NativeEngineSchedulerRowLedger(IMainThreadDispatcher main,NativeEngineCoroutineIdentityLedger identities,
@@ -54,13 +58,13 @@ internal sealed class NativeEngineSchedulerRowLedger
         internal Context? Consume,Callback,Root; internal RowRecord? Copy;
         internal Context? Registration,CopyPump;
         internal bool RepeatCopy,CleanupCompleted,RetireCandidate;
-        internal ulong CallbackRaw;
+        internal ulong CallbackRaw,ConsumeSequence;
         internal RowRecord(long generation,NativeEngineCoroutineIdentityLedger.IdentityRecord identity,
             NativeEngineCoroutineNodeLedger.NodeRecord node,NativeEngineSchedulerFrame frame,long entry)
             =>(Generation,Identity,Node,Tree,Entry,Record)=(generation,identity,node,frame.Tree.ToInt64(),entry,frame.Record);
         internal NativeEngineSchedulerRowSnapshot Read(bool unknown)=>new(Generation,Node.Generation,Node.Start.Frame.Sequence,
             Tree,Manager,Entry,Node.Pointer,unknown&&State!=NativeEngineSchedulerRowState.Retired?NativeEngineSchedulerRowState.Unknown:State,
-            Consume?.Frame.Sequence??0,CallbackRaw,CleanupCompleted,RepeatCopy,false);
+            ConsumeSequence,CallbackRaw,CleanupCompleted,RepeatCopy,false);
     }
     internal sealed class Context:IDisposable
     {
@@ -100,7 +104,7 @@ internal sealed class NativeEngineSchedulerRowLedger
                 case NativeEngineSchedulerKind.Register:
                     // Freeze the existing actual node/identity references at
                     // registration entry; never resolve a reused address at Exit.
-                    if(IsOwnedTuple(frame.Record,out var identity,out var node))
+                    if(IsOwnedTuple(new(frame),out var identity,out var node))
                     {call.RegisterIdentity=identity;call.RegisterNode=node;if(!HasRecord(frame.Flags)||!MatchesNode(frame,node!))throw new InvalidOperationException("Owned scheduler registration snapshot differs from its exact node generation.");}
                     break;
                 case NativeEngineSchedulerKind.Remove:
@@ -109,7 +113,7 @@ internal sealed class NativeEngineSchedulerRowLedger
                         ||frame.Tree.ToInt64()!=checked(frame.Manager.ToInt64()+0x30)
                         ||frame.Kind==NativeEngineSchedulerKind.Remove&&frame.Arg1!=frame.SourceRecord)
                         throw new InvalidOperationException("Scheduler erase input does not match its actual manager/entry/record arguments.");
-                    call._row=Find(frame.Tree,frame.Entry,frame.Record);
+                    call._row=Find(frame.Tree,frame.Entry,new(frame));
                     if(call._row is null)break;
                     if(!HasRecord(frame.Flags)||!MatchesNode(frame,call._row.Node))throw new InvalidOperationException("Scheduler row entry snapshot differs from its frozen node generation.");
                     if(call._row.Registration is not {Completed:true,Disposed:true})throw new InvalidOperationException("Scheduler row registration physical scope is still open.");
@@ -129,14 +133,37 @@ internal sealed class NativeEngineSchedulerRowLedger
         catch(Exception error){call.Failed=true;Fault(error.Message);}
         return call;
     }
-    private bool IsOwnedTuple(NativeEngineSchedulerRecord record,out NativeEngineCoroutineIdentityLedger.IdentityRecord? identity,
+    private readonly record struct PayloadSnapshot(NativeEngineSchedulerRecord Record, NativeEngineSchedulerFlags Flags,
+        uint NodeFlags, long Owner, ulong Handle, long Enumerator, uint Type)
+    {
+        internal PayloadSnapshot(NativeEngineSchedulerFrame f) : this(f.Record, f.Flags, f.NodeSnapshotFlags,
+            f.NodeOwner.ToInt64(), f.EnumeratorHandle, f.EnumeratorCache.ToInt64(), f.EnumeratorType) { }
+        internal PayloadSnapshot(NativeEngineSchedulerRowFrame f) : this(f.Record, f.Flags, f.NodeSnapshotFlags,
+            f.NodeOwner.ToInt64(), f.EnumeratorHandle, f.EnumeratorCache.ToInt64(), f.EnumeratorType) { }
+    }
+
+    private bool IsOwnedTuple(PayloadSnapshot snapshot,out NativeEngineCoroutineIdentityLedger.IdentityRecord? identity,
         out NativeEngineCoroutineNodeLedger.NodeRecord? node)
     {
-        if(!_identities.TryGetSchedulerNode(record.Payload.ToInt64(),out identity,out node))
+        var record = snapshot.Record;
+        var pointer = record.Payload.ToInt64();
+        if(!_identities.TryGetSchedulerNode(pointer,out identity,out node))
         {
-            if(record.Payload!=IntPtr.Zero&&_nodes.Read().Nodes.Any(value=>value.Node==record.Payload.ToInt64()))
-                throw new InvalidOperationException("A historical owned node address cannot lend a retired generation to a new scheduler row.");
-            return false;
+            if(pointer == 0 || _nodes.LatestAt(pointer) is not { } last) return false;
+            // The engine can reuse a freed allocation for another coroutine.
+            // Follow the identity ledger's exact release boundary. Never give
+            // a different receiver any credit for an old row or cleanup.
+            if (last.CanObserveNewGeneration && HasRecord(snapshot.Flags)
+                && record.Callback == _callback && record.Cleanup == _cleanup
+                && snapshot.NodeFlags == 3 && snapshot.Type == 2 && snapshot.Owner != 0
+                && !_identities.IsOwnedReceiver(snapshot.Owner) && snapshot.Handle != 0
+                && snapshot.Enumerator != 0 && snapshot.Enumerator != last.Enumerator
+                && !_rows.Any(row => ReferenceEquals(row.Node, last) && row.State != NativeEngineSchedulerRowState.Retired))
+                return false;
+            throw new InvalidOperationException("A historical owned node address cannot lend a retired generation to a new scheduler row. "
+                + $"Released={last.CanObserveNewGeneration}, flags={snapshot.NodeFlags}, type={snapshot.Type}, "
+                + $"ownerKnown={_identities.IsOwnedReceiver(snapshot.Owner)}, sameEnumerator={last.Enumerator == snapshot.Enumerator}, "
+                + $"callback={record.Callback == _callback}, cleanup={record.Cleanup == _cleanup}.");
         }
         if(record.Callback!=_callback || record.Cleanup!=_cleanup)
             throw new InvalidOperationException("Known node was published with an unproved scheduler callback or cleanup target.");
@@ -155,15 +182,18 @@ internal sealed class NativeEngineSchedulerRowLedger
         =>_nodes.IsLatest(node)&&!node.FinalCleanup&&frame.Record.Payload.ToInt64()==node.Pointer&&frame.NodeSnapshotFlags==3
             &&frame.EnumeratorHandle==node.Handle&&frame.EnumeratorCache.ToInt64()==node.Enumerator&&frame.EnumeratorType==2
             &&(frame.NodeOwner.ToInt64()==node.NativeOwner||frame.NodeOwner==IntPtr.Zero&&node.DetachObserved);
-    private RowRecord? Find(IntPtr tree,IntPtr entry,NativeEngineSchedulerRecord record)
+    private RowRecord? Find(IntPtr tree,IntPtr entry,PayloadSnapshot snapshot)
     {
+        var record = snapshot.Record;
         if(_latest.TryGetValue((tree.ToInt64(),entry.ToInt64()),out var row))
         {
             if(row.State==NativeEngineSchedulerRowState.Retired || !SameTuple(row.Record,record))
-                throw new InvalidOperationException("Late or changed scheduler entry cannot borrow an old registration generation.");
+                throw new InvalidOperationException($"Late or changed scheduler entry cannot borrow an old registration generation. "
+                    + $"State={row.State}, generation={row.Generation}, sameNode={row.Record.Payload==record.Payload}, "
+                    + $"sameCallback={row.Record.Callback==record.Callback}, sameTuple={SameTuple(row.Record,record)}.");
             return row;
         }
-        if(IsOwnedTuple(record,out _,out _))throw new InvalidOperationException("Owned scheduler entry has no actual observed registration generation.");
+        if(IsOwnedTuple(snapshot,out _,out _))throw new InvalidOperationException("Owned scheduler entry has no actual observed registration generation.");
         return null;
     }
     private static void BindManager(RowRecord row,IntPtr manager)
@@ -177,7 +207,7 @@ internal sealed class NativeEngineSchedulerRowLedger
         if(row.Record.Repeat!=0 && (row.Copy is null||!ReferenceEquals(row.CopyPump,pump)||row.Copy.Registration is not {Completed:true,Disposed:true}))
             throw new InvalidOperationException("Repeat Consume has no earlier actual completed Register copy in this exact Pump.");
         if(row.Record.Repeat==0 && !row.Record.Equals(call.Frame.Record))throw new InvalidOperationException("Nonrepeat row changed before actual consumption.");
-        row.Consume=call;row.Root=pump;row.State=NativeEngineSchedulerRowState.ConsumedPendingCallback;
+        row.Consume=call;row.ConsumeSequence=call.Frame.Sequence;row.Root=pump;row.State=NativeEngineSchedulerRowState.ConsumedPendingCallback;
         pump._pending.Add(call.Frame.Sequence,row);call._row=row;
     }
     private void CaptureCallback(Context call)
@@ -238,18 +268,72 @@ internal sealed class NativeEngineSchedulerRowLedger
         catch(Exception error){call.Failed=true;Fault(error.Message);}
         static bool parentPump(Context context)=>context.Parent?.Frame.Kind==NativeEngineSchedulerKind.Pump;
     }
+    private static bool EntryWasErased(RowRecord row, Context registration)
+    {
+        if (row.State == NativeEngineSchedulerRowState.Retired) return true;
+        // The engine erases the tree entry before invoking the callback. Its
+        // allocator can return that same address to a new Register inside the
+        // callback. The old callback and cleanup still belong to the exact
+        // consuming Pump, independently of the new address lookup.
+        if (row.Consume is not { Completed:true, Disposed:true, Failed:false } consume
+            || !consume.Completion.Normal || row.Root is not { Completed:false, Disposed:false, Failed:false } pump
+            || !ReferenceEquals(consume.Parent, pump) || !pump._pending.TryGetValue(row.ConsumeSequence, out var pending)
+            || !ReferenceEquals(pending, row)) return false;
+        for (var parent = registration.Parent; parent is not null; parent = parent.Parent)
+            if (ReferenceEquals(parent, pump)) return true;
+        return false;
+    }
+
+    private void MakeRoomForRegistration()
+    {
+        if (_rows.Count < MaximumRows) return;
+        // Snapshots are a bounded history. Never discard an outstanding duty
+        // or delete a newer registration that reused a retired row's key.
+        _rows.RemoveAll(row =>
+        {
+            if (row.State != NativeEngineSchedulerRowState.Retired) return false;
+            var key = (row.Tree, row.Entry);
+            if (_latest.TryGetValue(key, out var current) && ReferenceEquals(current, row))
+                _latest.Remove(key);
+            return true;
+        });
+        if (_rows.Count >= MaximumRows)
+            throw new InvalidOperationException("Scheduler active registration capacity exhausted.");
+    }
+
+    private void Retire(RowRecord row)
+    {
+        row.State = NativeEngineSchedulerRowState.Retired;
+        _retiredNodes[row.Node.Generation] = (row.Node.Pointer, row.Node.Start.Frame.Sequence, row.Identity.Id);
+        // A Register may be nested inside a previous callback. Break the chain
+        // to its parent Pump after that Pump has discharged all obligations.
+        row.Consume = row.Callback = row.Root = row.Registration = row.CopyPump = null;
+        row.Copy = null;
+    }
+
     private void Register(Context call,NativeEngineSchedulerCompletion completion)
     {
         var frame=call.Frame;
         var identity=call.RegisterIdentity;var node=call.RegisterNode;
-        if(identity is null||node is null)return;
-        if(!_nodes.IsLatest(node)||node.FinalCleanup)throw new InvalidOperationException("Registration completed after its exact native node generation retired.");
+        var key=(frame.Tree.ToInt64(),completion.OutputEntry.ToInt64());
+        _latest.TryGetValue(key,out var old);
+        // A foreign registration cannot discharge an owned callback. It can
+        // replace the address lookup only with a complete Register receipt for
+        // an already erased entry. Keep the old duty in its Pump until Dispose.
+        if(identity is null && old is null)return;
+        if(identity is not null && (node is null||!_nodes.IsLatest(node)||node.FinalCleanup))
+            throw new InvalidOperationException("Registration completed after its exact native node generation retired.");
         if(!HasRecord(frame.Flags)||frame.Tree==IntPtr.Zero||frame.SourceRecord!=frame.Arg2||frame.OutputSlot!=frame.Arg1
             || completion.OutputFlags!=3||completion.OutputEntry==IntPtr.Zero||completion.RawRax!=unchecked((ulong)frame.OutputSlot.ToInt64()))
             throw new InvalidOperationException("Register lacks the actual normal output-slot pointer/entry receipt.");
-        var key=(frame.Tree.ToInt64(),completion.OutputEntry.ToInt64());
-        if(_rows.Count==MaximumRows||_latest.TryGetValue(key,out var old)&&old.State!=NativeEngineSchedulerRowState.Retired)
-            throw new InvalidOperationException("Scheduler registration capacity exhausted or a live entry address was reused.");
+        if(old is not null&&!EntryWasErased(old,call))
+            throw new InvalidOperationException($"Scheduler registration reused an occupied entry ({old.State}, generation {old.Generation}).");
+        if(identity is null)
+        {
+            _latest.Remove(key);
+            return;
+        }
+        MakeRoomForRegistration();
         var row=new RowRecord(checked(++_generation),identity!,node!,frame,key.Item2){Registration=call};_rows.Add(row);_latest[key]=row;
         if(call.Parent?.Frame.Kind==NativeEngineSchedulerKind.Pump)
         {
@@ -268,7 +352,7 @@ internal sealed class NativeEngineSchedulerRowLedger
             if(frame.Kind==NativeEngineSchedulerRowKind.Begin)
             {
                 if(call._drainMask is not null)throw new InvalidOperationException("Drain row mask overlapped.");
-                call._drainMask=frame;call._drainRow=Find(frame.Tree,frame.Entry,frame.Record);
+                call._drainMask=frame;call._drainRow=Find(frame.Tree,frame.Entry,new(frame));
                 if(call._drainRow is { } row)
                 {BindManager(row,frame.Manager);if(row.State!=NativeEngineSchedulerRowState.Registered||row.Registration is not {Completed:true,Disposed:true}
                     ||!HasRecord(frame.Flags)||!MatchesNode(frame,row.Node))throw new InvalidOperationException("Drain row is no longer completely registered with its exact node snapshot.");row.Root=call;row.State=NativeEngineSchedulerRowState.DrainOpen;}
@@ -366,7 +450,7 @@ internal sealed class NativeEngineSchedulerRowLedger
                 Fault("Remove returned without its actual cleanup completion/disposal.");
             if(call.Frame.Kind==NativeEngineSchedulerKind.Pump&&call._pending.Values.Any(row=>!row.RetireCandidate))
                 Fault("Pump returned with a consumed callback/cleanup obligation still pending.");
-            if(!Unknown)foreach(var row in call._retire.Distinct())if(row.RetireCandidate)row.State=NativeEngineSchedulerRowState.Retired;
+            if(!Unknown)foreach(var row in call._retire.Distinct())if(row.RetireCandidate)Retire(row);
         }
         call.Disposed=true;
         try
@@ -388,6 +472,9 @@ internal sealed class NativeEngineSchedulerRowLedger
     {
         _main.VerifyAccess();ArgumentNullException.ThrowIfNull(selected);
         if(Unknown||selected.Node==0||selected.EngineGeneration<=0||selected.StartSequence==0)return false;
+        if (_retiredNodes.TryGetValue(selected.EngineGeneration, out var retired)
+            && (retired.Pointer != selected.Node || retired.Start != selected.StartSequence || retired.Identity != selected.IdentityId))
+            return false;
         foreach(var row in _rows)
         {
             if(row.Node.Pointer!=selected.Node||row.Node.Generation!=selected.EngineGeneration

@@ -146,11 +146,13 @@ internal sealed class NativeEngineCoroutineIdentityLedger
             Node?.Pointer ?? 0, Node?.Generation ?? 0, NativeStartReturned, HandleUpgraded, Start.Disposed, WaitUntilSource);
     }
 
+    internal bool IsOwnedReceiver(long owner) => _pairs.Any(pair => pair.NativeOwner == owner);
+
     internal bool IsRelevantFrame(NativeEngineNodeFrame frame)
     {
         // Worker-safe: immutable pairs and an immutable published pointer table.
         var owner = frame.Kind == NativeEngineNodeKind.Start ? frame.Arg0.ToInt64() : frame.Owner.ToInt64();
-        return _pairs.Any(pair => pair.NativeOwner == owner)
+        return IsOwnedReceiver(owner)
             || frame.Kind != NativeEngineNodeKind.Start && Volatile.Read(ref _knownNodes).Contains(frame.Node.ToInt64());
     }
     internal void ObserveFault(NativeEngineNodeFrame frame, string reason)

@@ -70,7 +70,8 @@ function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLoc
     $lock = Get-Content -LiteralPath $DependencyLockPath -Raw | ConvertFrom-Json
     $supported = $steamBuildId -eq 25977441 -and $fingerprint -eq $lock.supportedBuild.gameAssemblySha256
     $status = if ($supported) { 'supported-build' } elseif ($null -eq $steamBuildId) { 'unknown-build' } else { 'unsupported-build' }
-    $advancedStatus = if ($supported) { 'requires-runtime-admission' } else { $status }
+    $advancedStatus = if ($steamBuildId -eq 27110683) { 'requires-matched-candidate' }
+        elseif ($supported) { 'requires-runtime-admission' } else { $status }
     $ordinaryStatus = if ($steamBuildId -eq 27110683) { 'requires-matched-preview' } else { $status }
 
     $result = [ordered]@{
@@ -82,7 +83,7 @@ function Get-InstallCompatibility([string]$GameDirectory, [string]$DependencyLoc
         ordinaryHost = [ordered]@{ status = $ordinaryStatus; eligibleByBuild = ($supported -or $steamBuildId -eq 27110683) }
         advancedRuntime = [ordered]@{
             status = $advancedStatus
-            eligibleByBuild = $supported
+            eligibleByBuild = ($supported -or $steamBuildId -eq 27110683)
             readOnlyClockCodeProfileAvailable = $null -ne $steamBuildId
         }
     }

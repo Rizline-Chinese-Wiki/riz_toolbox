@@ -2,7 +2,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$InitializationContextHelper
+    [Parameter(Mandatory)][string]$InitializationContextHelper,
+    [Parameter(Mandatory)][string]$InitializationAbiFixture,
+    [Parameter(Mandatory)][string]$DobbyPath,
+    [Parameter(Mandatory)][string]$TransportProfileSource
 )
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 
@@ -12,28 +15,28 @@ if (-not [IO.Path]::IsPathFullyQualified($OutputDirectory)) { throw 'An absolute
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Use a fresh output directory.' }
 $dotnet = (Get-RizDotnetPath)
-$profile = 'C:/Users/71957/riz-build-cache/engine-production-r5-20261026/NativeEngineProductionProfile.Generated.cs'
-$fixtureDirectory = 'C:/Users/71957/riz-build-cache/engine-production-audio-checks-r2-20261026'
-$native = @('RizToolbox.InitializationAbiFixture.dll', 'RizToolbox.JudgeContext.dll', 'dobby.dll') |
-    ForEach-Object { Join-Path $fixtureDirectory $_ }
-if ($InitializationContextHelper) {
-    if (-not [IO.Path]::IsPathFullyQualified($InitializationContextHelper)) {
-        throw 'InitializationContextHelper must be an absolute file path.'
+# Compile the regressions with the same V5 profile as the six shipping assemblies.
+foreach ($path in @($InitializationContextHelper, $InitializationAbiFixture, $DobbyPath, $TransportProfileSource)) {
+    if (![IO.Path]::IsPathFullyQualified($path) -or !(Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Expected an absolute, existing fixture or profile file: $path"
     }
-    $native[1] = (Resolve-Path -LiteralPath $InitializationContextHelper).Path
 }
+$profile = (Resolve-Path -LiteralPath $TransportProfileSource).Path
+$native = @($InitializationAbiFixture, $InitializationContextHelper, $DobbyPath) |
+    ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
 function Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function WriteJson([object]$Value, [string]$Path) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 16), [Text.UTF8Encoding]::new($false))
 }
 function Sources {
-    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj')
+    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj' -g '!**/obj/**' -g '!**/bin/**')
     if ($LASTEXITCODE -ne 0) { throw 'Source inventory failed.' }
     @($relative | ForEach-Object { Join-Path $repo $_ }) + @(
         (Join-Path $repo 'Directory.Build.props'), (Join-Path $repo 'global.json'),
         (Join-Path $repo 'dependencies.lock.json'), (Join-Path $PSScriptRoot 'Toolchain.Common.ps1'), $profile, $PSCommandPath) + $native
 }
 $manifest = [ordered]@{ schemaVersion=1; kind='engine-wait-managed-checks'; passed=$false
+    configuration='Release'; transportProfileSha256=Hash $profile; transportChecks=0
     sourceHashesUnchanged=$false; coordinatorChecks=0; receiverChecks=0; audioChecks=0
     actualNativeWaitClrIntegration=$false; actualNativeSchedulerClrIntegration=$false; gameExecuted=$false; installed=$false
     productionAdmissionVerified=$false; engineCancellationCompleted=$false; inputs=@(); artifacts=@(); failure=$null }
@@ -69,15 +72,16 @@ try {
     foreach ($project in @('Runtime','AudioContent')) {
         $binary = Join-Path $output ($project + '/bin')
         $buildLog = Join-Path $output "$project-build.log"
-        & $dotnet build "tests/RizToolbox.$project.Tests/RizToolbox.$project.Tests.csproj" --no-restore -m:1 `
-            -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers "-p:RizEngineProductionProfileSource=$profile" -o $binary 2>&1 |
+        & $dotnet build "tests/RizToolbox.$project.Tests/RizToolbox.$project.Tests.csproj" -c Release -p:RestoreIgnoreFailedSources=true -m:1 `
+            -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers "-p:RizEngineTransportProfileSource=$profile" -o $binary 2>&1 |
             Out-File -LiteralPath $buildLog
         Get-Content -LiteralPath $buildLog -Tail 6
         if ($LASTEXITCODE -ne 0) { throw "$project build failed: $LASTEXITCODE" }
         $assembly = Join-Path $binary "RizToolbox.$project.Tests.dll"
-        $modes = if ($project -eq 'Runtime') { @('--engine-runtime-coordinator-checks','--unity-coroutine-owner-checks') } else { @('') }
+        $modes = if ($project -eq 'Runtime') { @('--engine-runtime-coordinator-checks','--unity-coroutine-owner-checks','--engine-transport-publication-checks') } else { @('') }
         foreach ($mode in $modes) {
-            $name = if ($mode -eq '') { 'audio' } elseif ($mode -eq '--unity-coroutine-owner-checks') { 'receiver' } else { 'coordinator' }
+            $name = if ($mode -eq '') { 'audio' } elseif ($mode -eq '--unity-coroutine-owner-checks') { 'receiver' }
+                elseif ($mode -eq '--engine-transport-publication-checks') { 'transport' } else { 'coordinator' }
             $log = Join-Path $output "$name-tests.log"
             if ($mode -eq '') { & $dotnet $assembly 2>&1 | Out-File -LiteralPath $log }
             else { & $dotnet $assembly $mode 2>&1 | Out-File -LiteralPath $log }
@@ -85,6 +89,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "$name checks failed: $LASTEXITCODE" }
             $text = [IO.File]::ReadAllText($log)
             $pattern = if ($name -eq 'audio') { '(\d+)/(\d+) audio/content checks passed\.' }
+                elseif ($name -eq 'transport') { 'Engine transport publication checks:\s*(\d+)/(\d+) passed\.' }
                 else { 'Engine managed checks:\s*(\d+)/(\d+) passed\.' }
             $match = [regex]::Match($text, $pattern)
             if (-not $match.Success -or $match.Groups[1].Value -ne $match.Groups[2].Value -or [int]$match.Groups[1].Value -le 0) {

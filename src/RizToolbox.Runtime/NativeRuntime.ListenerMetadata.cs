@@ -119,7 +119,7 @@ internal sealed partial class NativeRuntime
             throw new UnsupportedSignatureException("An exact UnityEvent PrepareInvoke observation is required.");
         var eventBase = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "UnityEventBase");
         var list = Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", "InvokableCallList");
-        if (!(declaringClass == eventBase && rva == 0x1563A60 + NativeFirstInstall.ObservedImage.Displacement || declaringClass == list && rva == 0x154E1D0 + NativeFirstInstall.ObservedImage.Displacement))
+        if (!(declaringClass == eventBase && rva == 0x1563A60 + NativeFirstInstall.ObservedImage.Displacement || declaringClass == list && rva == NativeFirstInstall.ObservedImage.ListPrepareRva))
             throw new UnsupportedSignatureException("Only the two pinned PrepareInvoke declarations may use ref0 observation.");
         const string resultType = "System.Collections.Generic.List<UnityEngine.Events.BaseInvokableCall>";
         RequireInstanceFieldLayout(list, "m_ExecutingCalls", resultType, 0x20);

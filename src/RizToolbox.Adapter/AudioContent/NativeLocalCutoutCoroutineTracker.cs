@@ -8,7 +8,7 @@ internal enum CutoutCoroutineRole { ResetDelay, DelayedEvent }
 internal sealed record CutoutCoroutineObservation(long Enumerator, int State, long Trigger, long Events,
     int OffsetBits, long Action, int SecondsBits, long Provider);
 internal sealed record NativeLocalCutoutCoroutineSnapshot(int Created, int NaturallyEnded, int LiveRecords,
-    int RetiredRecords, int Roots, bool Unknown, string? Failure);
+    int RetiredRecords, int Roots, bool Unknown, string? Failure, int InactiveRefusals = 0);
 internal interface ICutoutCoroutineBackend
 {
     bool CleanupUnknown { get; }
@@ -29,6 +29,7 @@ internal interface ICutoutCoroutineAuthority
     void VerifyBeforeCapture();
     void VerifyObservation();
     bool TryGetDispatch(out long generation);
+    bool IsDispatchHostInactive(long dispatch) => false;
     bool TryConfirmSourceIdle();
     void ObserveFaultFromAnyThread();
 }
@@ -53,7 +54,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
     private readonly long _host, _delayCaller, _eventCaller;
     private readonly Record[] _records;
     private NativeEngineCoroutineObserverRetirementAuthority? _engineRetirement;
-    private int _fault, _created, _completed, _live, _retired;
+    private int _fault, _created, _completed, _live, _retired, _refused;
     private bool _ready, _recycling;
     private string? _failure;
     private sealed class Record
@@ -63,6 +64,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
         internal long Enumerator, Generation, Dispatch, ObservedHandle;
         internal CutoutCoroutineRole Role;
         internal bool Reserved, Published, StartReturned, Terminal, Retiring, FreeAttempted, HandleConfirmed;
+        internal bool InactiveAtEntry, Refused;
         internal CutoutCoroutineObservation? Current;
         internal NativeEngineCoroutineObserverRetirementAuthority.Permit? Retirement;
         internal Record(NativeLocalCutoutCoroutineTracker owner, int slot)
@@ -72,6 +74,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
             if (Reserved || Generation == long.MaxValue) throw new InvalidOperationException("Cutout coroutine slot generation exhausted.");
             ++Generation; Role = role; Dispatch = dispatch; Interlocked.Exchange(ref Enumerator, enumerator);
             ObservedHandle = 0;
+            InactiveAtEntry = Refused = false;
             Current = null; StartReturned = Terminal = Retiring = FreeAttempted = Published = HandleConfirmed = false; Reserved = true;
             Retirement = null;
         }
@@ -158,7 +161,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
         _engineRetirement = authority;
     }
     internal NativeLocalCutoutCoroutineSnapshot Read()
-    { _main.VerifyAccess(); return new(_created, _completed, _live, _retired, _backend.RootRecords, Unknown, Volatile.Read(ref _failure)); }
+    { _main.VerifyAccess(); return new(_created, _completed, _live, _retired, _backend.RootRecords, Unknown, Volatile.Read(ref _failure), _refused); }
     internal IReadOnlyList<NativeCoroutineCancellationIdentity> ReadCancellationIdentities()
     {
         _main.VerifyAccess();
@@ -220,6 +223,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
             var value = _backend.ReadEnumerator(record.Slot, role); RequireFields(record, value, true);
             if (value.State != 0 || role == CutoutCoroutineRole.ResetDelay && value.Provider != 0)
                 throw new InvalidOperationException("Cutout coroutine output is not the actual fresh state0 iterator.");
+            Guard(); record.InactiveAtEntry = _authority.IsDispatchHostInactive(dispatch);
             Guard(); record.Current = value; record.Start.Begin(record.Generation); Volatile.Write(ref record.Published, true); return record.Start;
         }
         catch (Exception error) { Fault(error.Message); throw; }
@@ -235,7 +239,18 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
             if (frame.Self.ToInt64() != _host || !_authority.TryGetDispatch(out var dispatch) || dispatch != record.Dispatch)
                 throw new InvalidOperationException("Cutout Start returned outside its exact source generation.");
             RequireCurrent(record, _backend.ReadEnumerator(record.Slot, record.Role));
-            if (coroutine == 0 && !record.Terminal) throw new InvalidOperationException("Pending Cutout iterator has no real Coroutine output.");
+            // Unity refuses StartCoroutine on an inactive GameObject. Keep this
+            // separate from a synchronous final MoveNext and a lost handle.
+            if (coroutine == 0 && !record.Terminal)
+            {
+                if (!record.InactiveAtEntry || record.Move.Active || record.Current?.State != 0
+                    || !_authority.IsDispatchHostInactive(dispatch))
+                    throw new InvalidOperationException("Pending Cutout iterator has no real Coroutine output.");
+                _engineRetirement?.CheckInactiveStart(CancellationIdentity(record));
+                Guard();
+                record.Refused = true;
+                ++_refused;
+            }
             if (coroutine != 0) _backend.RetainCoroutine(record.Slot, unchecked((long)coroutine));
             Guard(); record.HandleConfirmed = coroutine != 0; record.StartReturned = true; context.After = true;
         }
@@ -249,7 +264,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
         try
         {
             Guard(); _authority.VerifyObservation();
-            if (_recycling || !record.Published || record.Retiring || record.Terminal || record.Role != role
+            if (_recycling || !record.Published || record.Retiring || record.Terminal || record.Refused || record.Role != role
                 || !frame.IsValid || frame.Kind != NativeCoroutineKind.MoveNext)
                 throw new InvalidOperationException("Owned Cutout iterator reentered, changed role or advanced after completion/withdrawal.");
             RequireCurrent(record, _backend.ReadEnumerator(record.Slot, role)); Guard();
@@ -370,6 +385,17 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
             throw new InvalidOperationException("An independent Cutout root lost its exact retirement scope.");
         record.Retirement.RequireFreeInProgress();
     }
+    internal bool IsInactiveRefusal(NativeCoroutineCancellationIdentity identity)
+    {
+        _main.VerifyAccess();
+        if (Unknown || !ReferenceEquals(identity.Owner, this) || identity.Receiver != _host
+            || (uint)identity.Slot >= (uint)_records.Length || identity.NaturalTerminal
+            || !identity.StartReturned || identity.ObservedHandle != 0 || identity.HandleConfirmed) return false;
+        var row = _records[identity.Slot];
+        return row.Reserved && row.Generation == identity.Generation && row.Enumerator == identity.Enumerator
+            && row.Refused && row.InactiveAtEntry && row.StartReturned && !row.Start.Active && !row.Move.Active
+            && !row.Terminal && row.Current?.State == 0 && row.ObservedHandle == 0 && !row.HandleConfirmed;
+    }
     internal int RecycleNaturallyEnded()
     {
         Guard(); if (CoroutineCancellationPending) return 0; if (_recycling) throw new InvalidOperationException("Cutout coroutine cleanup cannot reenter.");
@@ -381,7 +407,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
         {
             foreach (var record in _records)
             {
-                if (!record.Reserved || !record.StartReturned || !record.Terminal) continue;
+                if (!record.Reserved || !record.StartReturned || !(record.Terminal || record.Refused)) continue;
                 if (!TryConfirmNativeIdle()) break;
                 RequireCurrent(record, _backend.ReadEnumerator(record.Slot, record.Role)); Guard(); if (CoroutineCancellationPending) break;
                 if (!record.Retiring)
@@ -437,6 +463,7 @@ internal sealed partial class NativeLocalCutoutCoroutineTracker
                 throw new InvalidOperationException("Cutout coroutine observations require the same exact activated protected run.");
         }
         public bool TryGetDispatch(out long generation) => _source.TryGetCurrentDispatch(out generation);
+        public bool IsDispatchHostInactive(long dispatch) => _source.IsDispatchHostInactive(Host, dispatch);
         public bool TryConfirmSourceIdle() => _source.TryConfirmNativeIdle();
         public void ObserveFaultFromAnyThread() => _launch.ObserveNativeFaultFromAnyThread("Cutout coroutine observation is unknown.");
     }

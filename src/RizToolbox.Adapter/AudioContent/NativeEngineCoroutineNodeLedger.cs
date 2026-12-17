@@ -177,6 +177,11 @@ internal sealed class NativeEngineCoroutineNodeLedger
                 if (node.Inline?.MayConfirm(node) == true)
                 { node.FinalCleanup = true; node.InlineCleanupUnproven = false; }
     }
+    internal NodeRecord? LatestAt(long pointer)
+    {
+        _main.VerifyAccess();
+        return _latest.GetValueOrDefault(pointer);
+    }
     internal bool IsLatest(NodeRecord node) => !Unknown && _latest.TryGetValue(node.Pointer, out var actual) && ReferenceEquals(actual, node);
     internal void ObserveInlineFault(string reason) => Fault(reason);
     internal void ObserveFault(NativeEngineNodeFrame frame, string reason)

@@ -8,12 +8,12 @@ internal sealed partial class NativeLocalUnityEventBackend
     private readonly List<ExactHookBroker.Binding> _mutationBindings = new();
     private readonly Dictionary<UnityEventOperation, VerifiedHookTarget> _mutationTargets = new();
     private IntPtr _reflectionMethodClass;
-    private void InitializeMutationObservations(NativeLocalUnityEventLedger owner)
+    private void InitializeMutationObservations(NativeLocalUnityEventLedger owner, NativeFirstInstallImageProfile image)
     {
         _reflectionMethodClass = Native(() => _api.Class("mscorlib.dll", "System.Reflection", "MethodInfo"));
         // Resolve the entire finite ABI set before publishing its first entry.
         foreach (var row in UnityEventOperationProfile.All)
-            _mutationTargets.Add(row.Operation, Native(() => _api.ResolveUnityEventOperation(_module, row.Operation)));
+            _mutationTargets.Add(row.Operation, Native(() => _api.ResolveUnityEventOperation(_module, row.Operation, image)));
         foreach (var row in UnityEventOperationProfile.All)
         {
             RequireObservationKnown();

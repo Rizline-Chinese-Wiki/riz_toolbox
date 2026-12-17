@@ -319,7 +319,8 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             { ReleaseIdleCompositionOnce(); return; }
             var run = _run;
             if (run?.Session is null) return;
-            if (run.Coordinator.CommandOutcomeUnknown) throw new InvalidOperationException("The actual launch command outcome became Unknown.");
+            if (run.Coordinator.CommandOutcomeUnknown)
+                throw new InvalidOperationException("The actual launch command outcome became Unknown. " + run.Coordinator.CommandFailure);
             var receipt = run.Coordinator.TryReadCompletedCommandReceipt(_host.Sessions, run.Session);
             if (receipt is null) return;
             receipt.ValidateFor(run.Coordinator, _host.Sessions, run.Session);

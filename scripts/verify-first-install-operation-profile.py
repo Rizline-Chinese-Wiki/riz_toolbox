@@ -14,21 +14,45 @@ import capstone
 import pefile
 
 
+ORIGINAL = "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79"
+STEAM_27110683 = "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba"
+STEAM_HEADERS = {
+    "Steam27110683FirstInstall.generated.h": "6584bbf2b5006084e5fd84c03461d9c9e0dcf3d11242eea59ceb2965379451db",
+    "Steam27110683TweenSource.generated.h": "5128b237aa6f9858f0297b156982cd1abb1652b32de529e23af6128441c6e26a",
+}
+
+
 def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
 def verify(game_path, profile_path):
     game = game_path.read_bytes()
-    if digest(game) != "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79":
+    image = digest(game)
+    if image not in (ORIGINAL, STEAM_27110683):
         raise ValueError("Unsupported GameAssembly image")
+    current = image == STEAM_27110683
+    displacement = 0x130 if current else 0
     profile_bytes = profile_path.read_bytes()
     profile = profile_bytes.decode("utf-8-sig")
-    companion_path = profile_path.with_name("FirstInstallTweenProfile.h")
-    companion_bytes = companion_path.read_bytes()
-    if '#include "FirstInstallTweenProfile.h"' not in profile:
-        raise ValueError("The current profile must compile its declared Tween companion")
-    arrays_source = profile + "\n" + companion_bytes.decode("utf-8-sig")
+    generated = {}
+    if current:
+        # The generator embeds all 26 operations in one header. Freeze both
+        # generated inputs so a relocated package can be verified independently.
+        companion_path = profile_path.with_name("Steam27110683TweenSource.generated.h")
+        companion_bytes = companion_path.read_bytes()
+        if {profile_path.name: digest(profile_bytes), companion_path.name: digest(companion_bytes)} != STEAM_HEADERS:
+            raise ValueError("Expected the two fixed Steam 27110683 generated headers")
+        generated = {profile_path.name: profile_bytes.decode("utf-8"), companion_path.name: companion_bytes.decode("utf-8")}
+        arrays_source = profile
+        single_publisher_path = Path(__file__).resolve().parents[1] / "native/RizToolbox.JudgeContext/TweenSingleEventPublication.inl"
+    else:
+        companion_path = profile_path.with_name("FirstInstallTweenProfile.h")
+        companion_bytes = companion_path.read_bytes()
+        if '#include "FirstInstallTweenProfile.h"' not in profile:
+            raise ValueError("The current profile must compile its declared Tween companion")
+        arrays_source = profile + "\n" + companion_bytes.decode("utf-8-sig")
+        single_publisher_path = profile_path.with_name("TweenSingleEventPublication.inl")
     pe = pefile.PE(data=game, fast_load=True)
     if pe.FILE_HEADER.Machine != 0x8664 or pe.OPTIONAL_HEADER.Magic != 0x20B:
         raise ValueError("The fixed image is not AMD64 PE32+")
@@ -40,7 +64,7 @@ def verify(game_path, profile_path):
         if name in arrays:
             raise ValueError("Duplicate operation byte array")
         arrays[name] = bytes(int(value.strip(), 0) for value in values.split(",") if value.strip())
-    row_pattern = r"\{\s*(\d+),\s*(\d+),\s*(\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(?:RizFirstInstallTweenProfile::)?Operation(\d+)Bytes,\s*sizeof\((?:RizFirstInstallTweenProfile::)?Operation\7Bytes\),\s*(?:RizFirstInstallTweenProfile::)?Operation\7Unwind,\s*sizeof\((?:RizFirstInstallTweenProfile::)?Operation\7Unwind\)\s*\}"
+    row_pattern = r"\{\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(?:RizFirstInstallTweenProfile::)?Operation(\d+)Bytes,\s*sizeof\((?:RizFirstInstallTweenProfile::)?Operation\7Bytes\),\s*(?:RizFirstInstallTweenProfile::)?Operation\7Unwind,\s*sizeof\((?:RizFirstInstallTweenProfile::)?Operation\7Unwind\)\s*\}"
     rows = [tuple(int(value, 0) for value in match) for match in re.findall(row_pattern, profile)]
     if len(rows) != 26 or [row[0] for row in rows] != list(range(26)):
         raise ValueError("The latest profile lacks the complete ordered operation table")
@@ -48,6 +72,8 @@ def verify(game_path, profile_path):
                      0x154DED0, 0x154DF90, 0x154E280, 0x154E110, 0x154E050, 0x1550EE0,
                      0x154E890, 0x154E930, 0x153D900, 0x153D7F0, 0x153D6C0, 0x153D750,
                      0x153D700, 0x153D7A0, 0x3956F0, 0x396BE0, 0x396E40, 0x398D60, 0x396CF0, 0xBC0FF0)
+    expected_rvas = tuple(rva if 20 <= index <= 24 else rva + displacement
+                          for index, rva in enumerate(expected_rvas))
     expected_kinds = (1, 1, 2, 0, 0, 0, 1, 1, 2, 0, 0, 2, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 3)
     exception = pe.OPTIONAL_HEADER.DATA_DIRECTORY[3]
     if not exception.VirtualAddress or exception.Size % 12:
@@ -108,11 +134,13 @@ def verify(game_path, profile_path):
     # The Single Invoke primary RF ends before its listener dispatch loop. All
     # three adjacent chained RFs must be compiled into the immutable profile;
     # checking only the 122-byte entry cannot establish the function identity.
-    continuation_pattern = r"\{\s*(\d+),\s*(\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*Operation25Continuation(\d+)Bytes,\s*sizeof\(Operation25Continuation\6Bytes\),\s*Operation25Continuation\6Unwind,\s*sizeof\(Operation25Continuation\6Unwind\)\s*\}"
+    continuation_pattern = r"\{\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*Operation25Continuation(\d+)Bytes,\s*sizeof\(Operation25Continuation\6Bytes\),\s*Operation25Continuation\6Unwind,\s*sizeof\(Operation25Continuation\6Unwind\)\s*\}"
     continuation_rows = [tuple(int(value, 0) for value in match) for match in re.findall(continuation_pattern, profile)]
     expected_continuations = ((25, 0, 0xBC106A, 0xBC1255, 0x1D4E3B4, 0),
                               (25, 1, 0xBC1255, 0xBC1271, 0x1D4E3D8, 1),
                               (25, 2, 0xBC1271, 0xBC1277, 0x1D4E3FC, 2))
+    expected_continuations = tuple((op, i, begin + displacement, end + displacement, unwind, array)
+                                   for op, i, begin, end, unwind, array in expected_continuations)
     if tuple(continuation_rows) != expected_continuations or not re.search(r"OperationContinuationCount\s*=\s*3\s*;", profile):
         raise ValueError("The Single event profile omits its complete ordered CHAININFO continuation table")
     continuation_facts = []
@@ -139,25 +167,32 @@ def verify(game_path, profile_path):
     ordered = sorted(facts + continuation_facts, key=lambda row: row["rva"])
     if any(left["endRva"] > right["rva"] for left, right in zip(ordered, ordered[1:])):
         raise ValueError("Operation source bodies overlap")
-    single_publisher_path = profile_path.with_name("TweenSingleEventPublication.inl")
     single_publisher_bytes = single_publisher_path.read_bytes()
     single_publisher = single_publisher_bytes.decode("utf-8-sig")
     span_rvas = (0xbc1087, 0xbc1107, 0xbc110d, 0xbc115d, 0xbc1162, 0xbc121b, 0xbc1221)
+    span_rvas = tuple(rva + displacement for rva in span_rvas)
     span_widths = (9, 6, 9, 5, 9, 6, 9)
     originals = ("660f1f840000000000", "ff9098010000", "ffc68bcee97affffff", "e84ed49800",
                  "ffc68bcee925ffffff", "ff9078010000", "ffc68bcee966feffff")
-    for name, expected in (("singleSpanRva", span_rvas), ("singleSpanWidth", span_widths)):
-        match = re.search(name + r"\[7\]\s*\{([^}]*)\}", single_publisher)
+    return_rvas = tuple(span_rvas[i] for i in (2, 4, 6))
+    for name, expected in (("singleSpanRva", span_rvas), ("singleReturnRva", return_rvas), ("singleSpanWidth", span_widths)):
+        source = single_publisher
+        if current and name.endswith("Rva"):
+            declared = "S" + name[1:]
+            if f"constexpr auto& {name} = Profile::{declared};" not in single_publisher:
+                raise ValueError("The current Single publisher does not use the generated profile")
+            name, source = declared, profile
+        match = re.search(name + rf"\[{len(expected)}\]\s*" + r"\{([^}]*)\}", source)
         if not match or tuple(int(value.strip(), 0) for value in match[1].split(",")) != expected:
-            raise ValueError("The actual Single publisher omits the exact seven source declarations")
+            raise ValueError(f"The actual Single publisher differs at {name}")
     single_spans = []
     for index, (rva, width, original) in enumerate(zip(span_rvas, span_widths, originals)):
         body = pe.get_data(rva, width)
-        if body != bytes.fromhex(original) or not 0xbc106a <= rva < rva + width <= 0xbc1255:
+        if body != bytes.fromhex(original) or not expected_continuations[0][2] <= rva < rva + width <= expected_continuations[0][3]:
             raise ValueError("A Single span differs from the complete pinned function observation")
         single_spans.append(dict(index=index, rva=rva, width=width, bytesSha256=digest(body)))
     return dict(schemaVersion=1, kind="latest-first-install-operation-profile-verification", passed=True,
-                gameAssembly=dict(path=str(game_path.resolve()), sha256=digest(game)),
+                gameAssembly=dict(path=str(game_path.resolve()), sha256=image), generatedHeaders=generated,
                 profile=dict(path=str(profile_path.resolve()), sha256=digest(profile_bytes)),
                 additionalProfiles=[dict(fileName=companion_path.name, sha256=digest(companion_bytes))],
                 singleEventPublisher=dict(fileName=single_publisher_path.name, sha256=digest(single_publisher_bytes)),

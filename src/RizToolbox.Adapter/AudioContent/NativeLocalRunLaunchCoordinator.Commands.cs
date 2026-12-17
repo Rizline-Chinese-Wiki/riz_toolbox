@@ -4,6 +4,18 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
 {
     private readonly object _completedCommandIssuer = new();
     internal bool CommandOutcomeUnknown { get { _main.VerifyAccess(); return _phase == NativeLocalRunLaunchPhase.Unknown; } }
+    // Do not read the entire native graph after a failure. The commit state
+    // preserves the first callback failure, including one on another thread.
+    internal string? CommandFailure
+    {
+        get
+        {
+            _main.VerifyAccess();
+            return _phase == NativeLocalRunLaunchPhase.Unknown
+                ? _reservation?.State.Read().Failure ?? _failure
+                : null;
+        }
+    }
 
     // The host UI has no stock ResultScene receiver. Its authority is this
     // exact retained launch and actual cached result, never receiver==0 alone.

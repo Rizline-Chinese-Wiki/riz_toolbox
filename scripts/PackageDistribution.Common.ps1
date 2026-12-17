@@ -227,6 +227,7 @@ function New-RuntimeDistribution {
         [Parameter(Mandatory)][string]$PlaybackRuntimeOutput,
         [string]$OutputDirectory,
         [string]$SdkDirectory,
+        [string]$ManagedDirectory,
         [string[]]$BasicPluginIds = @(),
         [ValidateSet(25977441, 27110683)][int]$SteamBuildId = 25977441
     )
@@ -278,7 +279,9 @@ function New-RuntimeDistribution {
         Copy-DistributionFile (Join-Path $DoorstopOutput $name) "BepInEx/plugins/RizToolbox/licenses/$name"
     }
     foreach ($name in @('RizToolbox.Sdk','RizToolbox.Core','RizToolbox.Runtime','RizToolbox.Adapter','RizToolbox.Hosting','RizToolbox.Loader')) {
-        Copy-DistributionFile (Join-Path $RepoRoot "src/$name/bin/Release/net6.0/$name.dll") "BepInEx/plugins/RizToolbox/$name.dll"
+        $assembly = if ($ManagedDirectory) { Join-Path $ManagedDirectory "$name.dll" }
+            else { Join-Path $RepoRoot "src/$name/bin/Release/net6.0/$name.dll" }
+        Copy-DistributionFile $assembly "BepInEx/plugins/RizToolbox/$name.dll"
     }
     $helperRelative = 'BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll'
     Copy-DistributionFile $nativeHelper $helperRelative

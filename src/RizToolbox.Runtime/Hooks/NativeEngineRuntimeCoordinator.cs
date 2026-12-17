@@ -268,7 +268,7 @@ internal sealed class NativeEngineRuntimeCoordinator
             if (!context.Registered)
             { context.ReportFault("Engine subscription context capacity exhausted; physical responsibility remains untracked."); return context; }
             try { context.Value = capture(frame); }
-            catch { context.ReportFault("Engine subscription consumer capture failed; its actual physical scope remains retained."); }
+            catch (Exception error) { context.ReportConsumerFailure("capture", error); }
             return context;
         }
         internal sealed class Context<T> : IDisposable, IStartResponsibility where T : class, IDisposable
@@ -291,6 +291,20 @@ internal sealed class NativeEngineRuntimeCoordinator
                 _owner._owner.MarkUnknown();
                 try { _fault(_frame, reason); } catch { }
             }
+            internal void ReportConsumerFailure(string stage, Exception error)
+            {
+                // A consumer's Message accessor is untrusted inside a physical
+                // callback. A diagnostic failure must not skip fault retention.
+                var detail = error.GetType().Name;
+                try
+                {
+                    var message = error.Message;
+                    if (message.Length > 512) message = message[..512];
+                    detail += ": " + message.Replace('\r', ' ').Replace('\n', ' ');
+                }
+                catch { }
+                ReportFault($"Engine {_frame.Kind} #{_frame.Sequence} {stage} failed, scope retained. {detail}");
+            }
             internal void Complete(NativeEngineNodeFrame frame, NativeEngineNodeCompletion completion)
             {
                 if (_completed || _disposed || _thread != Environment.CurrentManagedThreadId
@@ -299,7 +313,7 @@ internal sealed class NativeEngineRuntimeCoordinator
                 _completed = true;
                 if (Value is not null)
                     try { _complete(Value, frame, completion); }
-                    catch { ReportFault("Engine subscription consumer completion failed; Dispose responsibility remains."); }
+                    catch (Exception error) { ReportConsumerFailure("completion", error); }
             }
             public void Dispose()
             {
@@ -307,7 +321,7 @@ internal sealed class NativeEngineRuntimeCoordinator
                 { ReportFault("Engine subscription cleanup has no exact completed physical scope; responsibility remains retained."); return; }
                 _disposed = true;
                 try { Value?.Dispose(); }
-                catch { ReportFault("Engine subscription consumer Dispose failed."); }
+                catch (Exception error) { ReportConsumerFailure("Dispose", error); }
                 finally
                 {
                     if (Registered)

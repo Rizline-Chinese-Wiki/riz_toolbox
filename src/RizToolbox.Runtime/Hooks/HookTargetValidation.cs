@@ -66,6 +66,35 @@ internal static class HookTargetValidation
             throw new UnsupportedSignatureException("The executable range is empty or its native page protection changed.");
     }
 
+    // A single synchronous verification pass can cover several adjacent
+    // operations in one Windows region. This cursor stays on the caller's
+    // stack. Only equal protection, module and a fully contained range match.
+    internal ref struct ExecutableRegion
+    {
+        private MemoryInformation _region;
+
+        internal void Verify(IntPtr address, IntPtr module, nuint length, uint protection)
+        {
+            if (length == 0 || !NativeListenerPublication.ExecutableProtection(protection))
+                throw new UnsupportedSignatureException("Expected a nonempty executable range.");
+            if (_region.AllocationBase != module || _region.Protect != protection || length > _region.RegionSize
+                || unchecked((ulong)address.ToInt64() - (ulong)_region.BaseAddress.ToInt64()) > (ulong)(_region.RegionSize - length))
+            {
+                var current = QueryExecutable(address, module, length);
+                if (current.Protect != protection)
+                    throw new UnsupportedSignatureException("Native operation page protection changed.");
+                _region = current;
+            }
+        }
+    }
+
+    internal static void VerifyExecutableAddress(IntPtr address)
+    {
+        var info = QueryReadable(address, 1);
+        if ((info.Protect & 0xf0) == 0)
+            throw new UnsupportedSignatureException("The producer retained an original or relay outside executable memory.");
+    }
+
     private static MemoryInformation QueryExecutable(IntPtr address, IntPtr module, nuint length)
     {
         // Use one fresh observation for readability, protection and image owner.

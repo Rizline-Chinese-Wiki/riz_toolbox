@@ -56,7 +56,7 @@ int PartialSingle(const unsigned char* base,unsigned stop)
         &&info.configuredMask==127&&info.publishedMask==mask&&info.attemptedWrites==count&&info.completedWrites==count
         &&info.epoch&&info.parentEpoch==actual.operations[25].epoch&&info.allocation&&info.allocationSize==4096&&info.registeredFunctionCount==3);
     for(unsigned span=0;span!=7;++span){const auto* source=base+RizSingleEventChecks::Rvas[span];const bool changed=span<count;
-        const unsigned char* original=RizFirstInstallProfile::Operation25Continuation0Bytes+RizSingleEventChecks::Rvas[span]-0xbc106a;
+        const unsigned char* original=RizFirstInstallProfile::Operation25Continuation0Bytes+(RizSingleEventChecks::Rvas[span]-Profile::OperationContinuations[0].rva);
         if(changed){unsigned char expected[9];std::memset(expected,0x90,9);const auto start=span==1||span==5?1u:0u;
             const bool call=span==0||span%2==1;const auto* target=span==0?info.midRelay:call?info.preRelay:info.postStub[(span-2)/2];
             RizSingleEventChecks::Relative(expected+start,source+start,target,5,call?0xe8u:0xe9u);

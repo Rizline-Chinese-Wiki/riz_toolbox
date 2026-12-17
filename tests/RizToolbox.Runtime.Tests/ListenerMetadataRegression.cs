@@ -23,6 +23,7 @@ internal static partial class ListenerMetadataRegression
         ("Observed native void0 resolver admits only the actual pinned UnityEvent Invoke without invoking it", NativeVoidAdmission),
         ("Observed native void0 resolver binds the Steam 27110683 entry only with its matching image profile", NativeVoidUpdatedImage),
         ("Observed native void0 resolver rejects unsupported method shape entry and worker access", NativeVoidShape),
+        ("All LOCAL UnityEvent writers require their matching Steam image and exact IL2CPP entries", UpdatedUnityEventOperations),
         ("Delegate writer resolver binds both exact non-generic InvokableCall UnityAction methods without invocation", DelegateWriterAdmission),
         ("Delegate writer resolver refuses shared generic inflated and changed native metadata", DelegateWriterShape),
         ("Delegate writer resolver rejects worker access before metadata or native state reads", DelegateWriterThread)
@@ -192,13 +193,13 @@ internal static partial class ListenerMetadataRegression
     private static void NativeVoidAdmission()
     {
         using var f = new Fixture();
-        var target = f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x15642E0);
+        var target = f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x15642E0, NativeFirstInstallImageProfile.Original);
         Check(target.Address == f.EventInvoke.Entry && target.MethodInfo == f.EventInvoke.Pointer
             && target.DeclaringClass == f.EventClass && target.ReturnClass == IntPtr.Zero && target.Abi == ExactHookAbi.NativeVoid0);
-        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(IntPtr.Zero, f.EventClass, "Invoke", 0x15642E0));
-        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventBaseClass, "Invoke", 0x15642E0));
-        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "PrepareInvoke", 0x15642E0));
-        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x154E5B0));
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(IntPtr.Zero, f.EventClass, "Invoke", 0x15642E0, NativeFirstInstallImageProfile.Original));
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventBaseClass, "Invoke", 0x15642E0, NativeFirstInstallImageProfile.Original));
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "PrepareInvoke", 0x15642E0, NativeFirstInstallImageProfile.Original));
+        Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x154E5B0, NativeFirstInstallImageProfile.Original));
         Throws<UnsupportedSignatureException>(() => f.Api.ResolveExactHook("ordinary", f.Module, f.EventClass,
             "Invoke", Array.Empty<string>(), 0x15642E0, ExactHookAbi.NativeVoid0));
         Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots);
@@ -208,6 +209,10 @@ internal static partial class ListenerMetadataRegression
         using var f = new Fixture();
         var profile = NativeFirstInstallImageProfile.FromHash(NativeFirstInstallImageProfile.Steam27110683);
         var original = NativeFirstInstallImageProfile.Original.UnityRva;
+        Equal(0x154E300, profile.ListPrepareRva);
+        Equal(0x154E1D0, NativeFirstInstallImageProfile.Original.ListPrepareRva);
+        Throws<ArgumentNullException>(() => f.Api.ResolveObservedInstanceVoid0(
+            f.Module, f.EventClass, "Invoke", original, null!));
         Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
             f.Module, f.EventClass, "Invoke", profile.UnityRva, profile));
         f.EventInvoke.Entry = IntPtr.Add(f.Module, profile.UnityRva);
@@ -217,7 +222,7 @@ internal static partial class ListenerMetadataRegression
         Check(target.Address == f.EventInvoke.Entry && target.MethodInfo == f.EventInvoke.Pointer
             && target.DeclaringClass == f.EventClass && target.Abi == ExactHookAbi.NativeVoid0);
         Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
-            f.Module, f.EventClass, "Invoke", profile.UnityRva));
+            f.Module, f.EventClass, "Invoke", profile.UnityRva, NativeFirstInstallImageProfile.Original));
         Throws<UnsupportedSignatureException>(() => f.Api.ResolveObservedInstanceVoid0(
             f.Module, f.EventClass, "Invoke", original, profile));
         Equal(0, f.Base.Invocations);
@@ -239,14 +244,14 @@ internal static partial class ListenerMetadataRegression
             if (mode == "entry") method.Entry = IntPtr.Add(f.Module, 0x154E5B0);
             f.Sync(method);
             if (mode == "layout") { var layout = Marshal.PtrToStructure<HookTargetValidation.MethodInfo2022>(method.Pointer); layout.Flags = 0x10; Marshal.StructureToPtr(layout, method.Pointer, false); }
-            try { f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x15642E0); throw new InvalidOperationException("Unsupported native void0 method admitted: " + mode); }
+            try { f.Api.ResolveObservedInstanceVoid0(f.Module, f.EventClass, "Invoke", 0x15642E0, NativeFirstInstallImageProfile.Original); throw new InvalidOperationException("Unsupported native void0 method admitted: " + mode); }
             catch (MissingMethodException) { }
             catch (UnsupportedSignatureException) { }
             Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots);
         }
         using var thread = new Fixture();
         Task.Run(() => Throws<InvalidOperationException>(() => thread.Api.ResolveObservedInstanceVoid0(
-            thread.Module, thread.EventClass, "Invoke", 0x15642E0))).GetAwaiter().GetResult();
+            thread.Module, thread.EventClass, "Invoke", 0x15642E0, NativeFirstInstallImageProfile.Original))).GetAwaiter().GetResult();
         Equal(0, thread.MethodExports); Equal(0, thread.Base.Invocations);
     }
     private static void Check(bool value) { if (!value) throw new InvalidOperationException("Listener metadata assertion failed."); }
@@ -256,13 +261,31 @@ internal static partial class ListenerMetadataRegression
 
     // Synthetic IL2CPP exports over real readable buffers. The SEC_IMAGE mapping
     // supplies only executable-range validation evidence; no mapped code executes.
+    private static void UpdatedUnityEventOperations()
+    {
+        using var f = new Fixture();
+        var updated = NativeFirstInstallImageProfile.FromHash(NativeFirstInstallImageProfile.Steam27110683);
+        var rows = f.AddUpdatedOperations();
+        Equal(14, rows.Count);
+        foreach (var (operation, method) in rows)
+        {
+            var target = f.Api.ResolveUnityEventOperation(f.Module, operation, updated);
+            Check(target.Address == method.Entry && target.MethodInfo == method.Pointer
+                && target.DeclaringClass == method.Class && target.Abi == ExactHookBroker.OperationAbi(UnityEventOperationProfile.Get(operation).Kind));
+            Throws<UnsupportedSignatureException>(() => f.Api.ResolveUnityEventOperation(f.Module, operation, NativeFirstInstallImageProfile.Original));
+            method.Entry = IntPtr.Add(method.Entry, 1);
+            f.Sync(method);
+            Throws<UnsupportedSignatureException>(() => f.Api.ResolveUnityEventOperation(f.Module, operation, updated));
+        }
+        Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots);
+    }
     private static void DelegateWriterAdmission()
     {
         using var f = new Fixture();
         foreach (var (operation, method) in new[] {
             (UnityEventOperation.AddDelegate, f.AddDelegate), (UnityEventOperation.RemoveDelegate, f.RemoveDelegate) })
         {
-            var target = f.Api.ResolveUnityEventOperation(f.Module, operation);
+            var target = f.Api.ResolveUnityEventOperation(f.Module, operation, NativeFirstInstallImageProfile.Original);
             Check(target.Address == method.Entry && target.MethodInfo == method.Pointer && target.DeclaringClass == f.InvokableClass
                 && target.Abi == ExactHookAbi.OperationReference1Void && target.ReturnClass == IntPtr.Zero);
         }
@@ -288,7 +311,7 @@ internal static partial class ListenerMetadataRegression
                 var layout = Marshal.PtrToStructure<HookTargetValidation.MethodInfo2022>(method.Pointer);
                 layout.Class = f.EventClass; Marshal.StructureToPtr(layout, method.Pointer, false);
             }
-            try { f.Api.ResolveUnityEventOperation(f.Module, UnityEventOperation.AddDelegate); }
+            try { f.Api.ResolveUnityEventOperation(f.Module, UnityEventOperation.AddDelegate, NativeFirstInstallImageProfile.Original); }
             catch (Exception error) when (error is UnsupportedSignatureException or MissingMethodException)
             { Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots); continue; }
             throw new InvalidOperationException("Changed delegate writer metadata was admitted: " + mode);
@@ -297,7 +320,7 @@ internal static partial class ListenerMetadataRegression
     private static void DelegateWriterThread()
     {
         using var f = new Fixture();
-        Task.Run(() => Throws<InvalidOperationException>(() => f.Api.ResolveUnityEventOperation(f.Module, UnityEventOperation.AddDelegate)))
+        Task.Run(() => Throws<InvalidOperationException>(() => f.Api.ResolveUnityEventOperation(f.Module, UnityEventOperation.AddDelegate, NativeFirstInstallImageProfile.Original)))
             .GetAwaiter().GetResult();
         Equal(0, f.MethodExports); Equal(0, f.Base.Invocations); Equal(0, f.Base.NewRoots);
     }
@@ -383,6 +406,31 @@ internal static partial class ListenerMetadataRegression
         internal FieldRow AddField(IntPtr cls, string name, IntPtr type, int offset)
         { var row = new FieldRow { Class = cls, Name = name, Type = type, Offset = offset, Pointer = Allocate(16) }; _fields.Add(row); return row; }
         internal FieldRow NamedField(IntPtr cls, string name) => _fields.Single(row => row.Class == cls && row.Name == name);
+        internal Dictionary<UnityEventOperation, MethodRow> AddUpdatedOperations()
+        {
+            // Entries taken from the independent 27110683 publication profile.
+            int[] entries = { 0x15641D0, 0x1563210, 0x1563D80, 0x1563CB0, 0x15632D0, 0x1563C70,
+                0x154E000, 0x154E0C0, 0x154E3B0, 0x154E240, 0x154E180, 0x1551010, 0x154E9C0, 0x154EA60 };
+            AddType("UnityEngine.Events.BaseInvokableCall", 18, false, 8);
+            AddType("UnityEngine.Events.PersistentCallGroup", 18, false, 8);
+            AddType("System.Reflection.MethodInfo", 18, false, 8);
+            IntPtr TypeOf(string name) => Types.Single(pair => pair.Value.Name == name).Key;
+            var methods = new Dictionary<UnityEventOperation, MethodRow>();
+            foreach (var row in UnityEventOperationProfile.All)
+            {
+                var entry = entries[(int)row.Operation];
+                var cls = ClassOf(TypeOf("UnityEngine.Events." + row.Class));
+                var method = row.Operation switch {
+                    UnityEventOperation.AddDelegate => AddDelegate,
+                    UnityEventOperation.RemoveDelegate => RemoveDelegate,
+                    _ => AddMethod(cls, row.Method, _void, entry, row.Parameters.Select(TypeOf).ToArray())
+                };
+                method.Entry = IntPtr.Add(Module, entry);
+                Sync(method);
+                methods.Add(row.Operation, method);
+            }
+            return methods;
+        }
         private MethodRow AddMethod(IntPtr cls, string name, IntPtr returns, int rva, params IntPtr[] parameters)
         { var row = new MethodRow { Class = cls, Name = name, Return = returns, Entry = IntPtr.Add(Module, rva), Parameters = parameters, Pointer = Allocate(Marshal.SizeOf<HookTargetValidation.MethodInfo2022>()), NamePointer = AllocName(name) }; _methods.Add(row); Sync(row); return row; }
         internal void Sync(MethodRow row)

@@ -50,7 +50,9 @@ internal sealed partial class NativeLocalUnityEventBackend : ICutoutListenerBack
         _attempted = true; _owner = owner;
         try
         {
-            RequireBuild(); ResolveMetadata();
+            RequireBuild();
+            var image = NativeFirstInstallImageProfile.FromHash(_profile.GameAssemblySha256);
+            ResolveMetadata(image);
             RequireObservationKnown();
             _source.BorrowUnityEvents(_launch, (_, borrowed) => {
                 // Adopt before ObjectClass/graph work. Source retains its own root.
@@ -73,12 +75,12 @@ internal sealed partial class NativeLocalUnityEventBackend : ICutoutListenerBack
             _prepareBinding = _broker.BindNativeCoroutineObservation(_prepare!, NativeCoroutineKind.Factory,
                 owner.CapturePrepare, owner.CompletePrepare, owner.ObservePrepareFault);
             RequireObservationKnown();
-            InitializeMutationObservations(owner);
+            InitializeMutationObservations(owner, image);
             _ready = true;
         }
         catch { CleanupUnknown = true; throw; }
     }
-    private void ResolveMetadata()
+    private void ResolveMetadata(NativeFirstInstallImageProfile image)
     {
         IntPtr EventType(string name) => Native(() => _api.Class("UnityEngine.CoreModule.dll", "UnityEngine.Events", name));
         _eventClass = EventType("UnityEvent"); _eventBase = EventType("UnityEventBase");
@@ -124,8 +126,9 @@ internal sealed partial class NativeLocalUnityEventBackend : ICutoutListenerBack
         Field(multicast, "delegates", "System.Delegate[]", 0x78);
         _delegateArrayClass = Native(() => _api.InspectMetadataFieldClass(multicast, "delegates", "System.Delegate[]")).FieldClass.Class;
         Native(() => _api.RequireAssignable(_eventBase, _eventClass)); Native(() => _api.RequireAssignable(multicast, _actionClass));
-        _invoke = Native(() => _api.ResolveObservedInstanceVoid0(_module, _eventClass, "Invoke", NativeFirstInstallImageProfile.Updated.UnityRva));
-        _prepare = Native(() => _api.ResolveObservedReferenceReturn0(_module, _callsClass, "PrepareInvoke", _baseListClass, 0x154E300));
+        // The declaring entry and its validation must use the same admitted image.
+        _invoke = Native(() => _api.ResolveObservedInstanceVoid0(_module, _eventClass, "Invoke", image.UnityRva, image));
+        _prepare = Native(() => _api.ResolveObservedReferenceReturn0(_module, _callsClass, "PrepareInvoke", _baseListClass, image.ListPrepareRva));
     }
     public NativeUnityEventGraph ReadGraph(int eventSlot)
     {

@@ -27,6 +27,7 @@ internal sealed class NativeEngineCoroutineReceiverLifetime
     private bool _sourceAlive = true;
     private int _unknown;
     private string? _failure;
+    internal string? FirstFailure => Volatile.Read(ref _failure);
 
     internal NativeEngineCoroutineReceiverLifetime(IMainThreadDispatcher main, LocalRunSessionIdentity session,
         IReadOnlyList<NativeUnityCoroutineOwner> retained, ActiveDestructionIdentity destruction,

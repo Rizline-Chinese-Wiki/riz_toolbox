@@ -79,9 +79,9 @@ internal static class NativeOperationPublication
             _ => throw new ArgumentOutOfRangeException(nameof(index)) };
         return (kind, slot, rva);
     }
-    internal static bool HasShape(NativeFirstInstallInformationV7 info, NativeFirstInstallImageProfile? imageProfile = null)
+    internal static bool HasShape(NativeFirstInstallInformationV7 info, NativeFirstInstallImageProfile imageProfile)
     {
-        imageProfile ??= NativeFirstInstallImageProfile.Original;
+        ArgumentNullException.ThrowIfNull(imageProfile);
         if (!NativeListenerPublication.HasShapeV7Prefix(info.Listener, imageProfile)
             || info.OperationCapabilityVersion != 4 || info.OperationCount != Count || info.ExpectedWrites != 64
             || info.Reserved != 0 || info.ConfiguredMask != CompleteMask || info.PublishedMask != CompleteMask) return false;

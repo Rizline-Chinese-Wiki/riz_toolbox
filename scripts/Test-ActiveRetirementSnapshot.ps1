@@ -3,7 +3,10 @@
 param(
     [Parameter(Mandatory)][string]$OutputDirectory,
     [switch]$ExcludeObserverRetirementDraft,
-    [string]$InitializationContextHelper
+    [Parameter(Mandatory)][string]$InitializationContextHelper,
+    [Parameter(Mandatory)][string]$InitializationAbiFixture,
+    [Parameter(Mandatory)][string]$DobbyPath,
+    [Parameter(Mandatory)][string]$TransportProfileSource
 )
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 
@@ -42,21 +45,15 @@ try{
     # agents may edit the live worktree without changing this run's provenance.
     foreach($lock in $locks){$lock.Dispose()};$locks.Clear()
     $copiedRunner=Join-Path $snapshot 'scripts/Test-EngineWaitManagedChecks.ps1'
-    $body=[IO.File]::ReadAllText($copiedRunner)
-    if($body.Split(@('--no-restore'),[StringSplitOptions]::None).Count -ne 2){throw 'The existing regression runner build seam changed.'}
-    $body=$body.Replace('--no-restore','-p:RestoreIgnoreFailedSources=true')
-    $inventorySeam="rg --files src tests -g '*.cs' -g '*.csproj'"
-    if($body.Split(@($inventorySeam),[StringSplitOptions]::None).Count -ne 2){throw 'The frozen regression source inventory seam changed.'}
-    $body=$body.Replace($inventorySeam,($inventorySeam+" -g '!**/obj/**' -g '!**/bin/**'"))
-    [IO.File]::WriteAllText($copiedRunner,$body,[Text.UTF8Encoding]::new($false))
-    $manifest.runnerTransformation='Restore this fresh isolated source tree; explicitly exclude compiler-generated obj/bin from before/after source inventory because the snapshot has no enclosing Git repository.'
+    if ((Hash $copiedRunner) -cne (Hash $runner)) { throw 'Snapshot runner differs from the checked-in source.' }
     $manifest.snapshotFiles=@(Get-ChildItem -LiteralPath $snapshot -Recurse -File|ForEach-Object{[ordered]@{path=$_.FullName;sha256=Hash $_.FullName;bytes=$_.Length}})
     WriteJson $manifest.inputs (Join-Path $output 'worktree-source-before.json');WriteJson $manifest.snapshotFiles (Join-Path $output 'snapshot-source-before.json')
     $archive=Join-Path $output 'source-snapshot.zip';[IO.Compression.ZipFile]::CreateFromDirectory($snapshot,$archive,[IO.Compression.CompressionLevel]::Optimal,$false)
     $manifest.sourceArchive=[ordered]@{path=$archive;sha256=Hash $archive}
     $checks=Join-Path $output 'checks'
     $runnerArguments = @('-NoProfile', '-File', $copiedRunner, '-OutputDirectory', $checks)
-    if ($InitializationContextHelper) { $runnerArguments += @('-InitializationContextHelper', $InitializationContextHelper) }
+    $runnerArguments += @('-InitializationContextHelper', $InitializationContextHelper, '-InitializationAbiFixture', $InitializationAbiFixture,
+        '-DobbyPath', $DobbyPath, '-TransportProfileSource', $TransportProfileSource)
     & (Join-Path $PSHOME 'pwsh.exe') @runnerArguments
     $manifest.runnerExitCode=$LASTEXITCODE
     $childPath=Join-Path $checks 'test-result.json';if(Test-Path -LiteralPath $childPath){$manifest.child=Get-Content -LiteralPath $childPath -Raw|ConvertFrom-Json}

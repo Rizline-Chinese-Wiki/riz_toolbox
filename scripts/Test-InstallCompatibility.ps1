@@ -136,7 +136,7 @@ Assert-InstallGate $unknown 'Unrecognized game build' 'Unsupported actual game b
 if ($sourceRoots.Count) {
     $results += @(
         (Assert-Compatibility $oldRoot 25977441 'supported-build' 'requires-runtime-admission' $true)
-        (Assert-Compatibility $newRoot 27110683 'requires-matched-preview' 'unsupported-build' $false)
+        (Assert-Compatibility $newRoot 27110683 'requires-matched-preview' 'requires-matched-candidate' $true)
     )
     $oldCopy = New-GameFixture 'old'
     $newCopy = New-GameFixture 'new'
@@ -144,7 +144,7 @@ if ($sourceRoots.Count) {
     Copy-Item -LiteralPath (Join-Path $newRoot 'GameAssembly.dll') -Destination $newCopy
     [IO.File]::WriteAllText((Join-Path $oldCopy 'winhttp.dll'), 'foreign loader')
     Assert-InstallGate $oldCopy 'Existing loader installation' 'Foreign loader entry refused'
-    Assert-InstallGate $newCopy 'Specify the matching Steam 27110683 preview' 'Unsupported actual game build'
+    Assert-InstallGate $newCopy 'Specify the matching Steam 27110683 preview' 'Specify the matching Steam 27110683 transport candidate'
 }
 
 $originalTrees = foreach ($root in $sourceRoots) {

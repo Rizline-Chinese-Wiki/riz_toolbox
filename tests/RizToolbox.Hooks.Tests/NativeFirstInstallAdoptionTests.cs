@@ -94,7 +94,7 @@ internal static class NativeFirstInstallAdoptionTests
             }
             Check(!Ready(value), "Incomplete native receipt was accepted: " + field);
         }
-        var publication = Publication(); Check(NativeListenerPublication.HasShapeV7Prefix(publication));
+        var publication = Publication(); Check(NativeListenerPublication.HasShapeV7Prefix(publication, NativeFirstInstallImageProfile.Original));
         foreach (var field in new[] { "version", "size", "writes", "capability", "slot", "epoch", "pre", "source", "return", "stub", "transport",
             "direct", "table", "base", "unwind", "sourceWidth", "postWidth", "protection", "lookup", "boundary", "reserved", "allocation" })
         {
@@ -114,7 +114,7 @@ internal static class NativeFirstInstallAdoptionTests
                 case "boundary": value.PrewriteBoundaryChecks = 11; break; case "reserved": value.Reserved2 = 1; break;
                 default: value.AllocationSize = 0; break;
             }
-            Check(!NativeListenerPublication.HasShapeV7Prefix(value), "Incomplete V7 listener prefix was accepted: " + field);
+            Check(!NativeListenerPublication.HasShapeV7Prefix(value, NativeFirstInstallImageProfile.Original), "Incomplete V7 listener prefix was accepted: " + field);
         }
         var lane = new NativeListenerInformation { Version = 1, Size = 176, Slot = publication.ListenerSlot,
             Epoch = publication.ListenerEpoch, ParentEpoch = publication.Common.UnityEpoch, PreEntry = publication.PreEntry, PostEntry = publication.PostEntry,

@@ -3,8 +3,9 @@
 param([Parameter(Mandatory)][string]$CandidateDirectory,[Parameter(Mandatory)][string]$OutputDirectory,
     [string]$GameDirectory='D:/SteamLibrary/steamapps/common/Rizline',
     [string]$BasePackageDirectory,[string]$BaseManifestPath,
+    [string]$RejectedV3HelperPath,
     [string]$Python = '',
-    [string]$Pwsh='C:/Users/71957/.cache/codex-runtimes/codex-primary-runtime/dependencies/native/powershell/pwsh.exe')
+    [string]$Pwsh=(Join-Path $PSHOME 'pwsh.exe'))
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 if (-not $Python) { $Python = Get-RizPythonPath }
 
@@ -29,14 +30,34 @@ Assert-EnginePackage ($output -ine $baseRoot -and -not $output.StartsWith($baseR
     -not $baseRoot.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) 'result directory overlaps the frozen base package.'
 $BaseManifestPath=Assert-EngineOrdinaryPath $BaseManifestPath
 $baseManifest=Read-EnginePackageJson $BaseManifestPath
-# This fixture deliberately starts with the historical distribution, which lacks both playback helpers.
+# Current distributions retain both playback helpers. Only the historical Schema 2 base lacks them.
 $playbackHelpers = @(
     'BepInEx/plugins/RizToolbox/RizToolbox.SingleReturn.Prototype.dll',
     'BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll'
 )
-$basePaths=@(Get-EngineTransportBasePackagePaths | Where-Object { $_ -cnotin $playbackHelpers })
-Assert-EnginePackage ($baseManifest.schemaVersion -eq 2) 'an actual complete Schema 2 base package is required.'
+if ($baseManifest.schemaVersion -eq 3) {
+    # The packaging staging tree already includes the new loader. Recovery
+    # must be exercised against the independently distributed Runtime ZIP.
+    $baseTarget = Get-EngineTransportTarget $baseManifest
+    $loaderRows = @($baseManifest.files | Where-Object path -CEQ 'winhttp.dll')
+    Assert-EnginePackage ($loaderRows.Count -eq 1 -and $loaderRows[0].sha256 -ine $candidate.Payload['winhttp.dll']) 'use a separately built ordinary Runtime package for the interrupted upgrade, not the staging base.'
+    Assert-EnginePackage ($baseManifest.packageKind -ceq 'Runtime' -and $baseTarget.BuildId -eq $candidate.Target.BuildId) 'the upgrade fixture requires the matching Runtime distribution.'
+    $basePaths = @(Get-EngineTransportPackagePaths $baseManifest | Where-Object { $_ -cnotin @('RizToolbox.EngineBootstrap.dll','RizToolbox.EngineNodeKernel.dll') })
+    $basePaths += 'BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll'
+} else {
+    Assert-EnginePackage ($baseManifest.schemaVersion -eq 2 -and $candidate.Target.BuildId -eq 25977441) 'historical distribution requires its original game build.'
+    $basePaths=@(Get-EngineTransportBasePackagePaths | Where-Object { $_ -cnotin $playbackHelpers })
+}
 Assert-EnginePackageTree $baseRoot $basePaths;$null=Assert-EngineFileRows $baseManifest.files $basePaths $baseRoot
+# A current Runtime build already carries the V7 helper. The downgrade
+# negative uses a separate, inert V3 image and never loads that library.
+if ($RejectedV3HelperPath) {
+    $oldHelper=Assert-EngineOrdinaryPath (Resolve-Path -LiteralPath $RejectedV3HelperPath).Path
+} elseif ($candidate.Target.BuildId -eq 27110683) {
+    throw 'For the negative test supply -RejectedV3HelperPath with an archived V3-only JudgeContext DLL.'
+} else {
+    $oldHelper=Get-EnginePackageFile $baseRoot 'BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll'
+}
 $null=New-Item -ItemType Directory -Path $output
 $fixtureRoot=Join-Path $output 'fixtures';$null=New-Item -ItemType Directory -Path $fixtureRoot
 $results=[Collections.Generic.List[object]]::new();$workers=[Collections.Generic.List[object]]::new()
@@ -82,7 +103,7 @@ function New-Fixture([string]$Name,[switch]$Bare){
         try{
             $hash=Get-InstallHash $source
             $expected=@($candidate.FinalNative.images|Where-Object module -ceq $name)
-            $expectedHash=if($name -ceq 'GameAssembly.dll'){'853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79'}else{
+            $expectedHash=if($name -ceq 'GameAssembly.dll'){$candidate.Target.Hash}else{
                 Check ($expected.Count -eq 1) 'The actual fixed game role is missing.';$expected[0].sha256
             }
             Check ($hash -ceq $expectedHash) 'Real PE identity changed before the synthetic copy.'
@@ -183,7 +204,7 @@ function Uninstall-OnlyOwned($Fixture){
 }
 function Entry-Fixture($Fixture){
     $scripts=Inside (Join-Path $Fixture.Root 'scripts');$null=New-Item -ItemType Directory -Path $scripts
-    foreach($name in @('Install-EngineTransportCandidate.ps1','Install.Common.ps1',
+    foreach($name in @('Install-EngineTransportCandidate.ps1','Install.Common.ps1','Toolchain.Common.ps1',
         'EngineTransportPackage.Common.ps1','EngineProductionPackage.Common.ps1','verify-engine-transport-production-package.py')){
         $source=Join-Path $PSScriptRoot $name;$destination=Inside (Join-Path $scripts $name)
         [IO.File]::Copy($source,$destination,$false)
@@ -213,6 +234,7 @@ function Validate-Entry($Fixture,$Entry,[string]$Root=$candidate.Root){
     $raw=@(& $Entry.New -GameDirectory $Fixture.Game -CandidateDirectory $Root -Python $Python -ValidateOnly)
     $value=($raw -join "`n")|ConvertFrom-Json -AsHashtable
     Check ($value.kind -ceq 'engine-transport-candidate-install-validation' -and $value.passed -eq $true -and
+        $value.targetSteamBuildId -eq $candidate.Target.BuildId -and $value.targetGameAssemblySha256 -ceq $candidate.Target.Hash -and
         $value.validateOnly -eq $true -and $value.payloadFiles -eq $expectedPayloadCount -and $value.gameAssemblyVerified -eq $true -and
         $value.finalGraphComplete -eq $true -and $value.publicationVersion -eq 5 -and $value.nativeProfile -eq 2) 'The actual ValidateOnly entry did not produce complete V5 disk validation.'
     foreach($name in @('journalRecoveryPerformed','dependenciesPrepared','payloadWritten','nativeExecuted','gameExecuted','installed')){
@@ -272,8 +294,8 @@ try{
     }
 }
 
-$inputPaths=@($PSCommandPath,(Join-Path $PSScriptRoot 'Install.Common.ps1'),(Join-Path $PSScriptRoot 'Uninstall.ps1'),
-    (Join-Path $PSScriptRoot 'Install-EngineTransportCandidate.ps1'),(Join-Path $repo 'dependencies.lock.json'),
+$inputPaths=@($PSCommandPath,$oldHelper,(Join-Path $PSScriptRoot 'Install.Common.ps1'),(Join-Path $PSScriptRoot 'Uninstall.ps1'),
+    (Join-Path $PSScriptRoot 'Install-EngineTransportCandidate.ps1'),(Join-Path $PSScriptRoot 'Toolchain.Common.ps1'),(Join-Path $repo 'dependencies.lock.json'),
     (Join-Path $PSScriptRoot 'EngineTransportPackage.Common.ps1'),(Join-Path $PSScriptRoot 'EngineProductionPackage.Common.ps1'),
     (Join-Path $PSScriptRoot 'verify-engine-transport-production-package.py'),$BaseManifestPath)+
     @($candidate.Manifest.files|ForEach-Object{Get-EnginePackageFile $candidate.PackageRoot $_.path})+
@@ -284,7 +306,7 @@ $inputRows=@($inputPaths|Sort-Object -Unique|ForEach-Object{@{path=$_;sha256=Get
 $report=[ordered]@{schemaVersion=1;kind='engine-transport-candidate-synthetic-install-matrix';passed=$false;scope='Synthetic resolved game directories and disk PE validation only';
     candidateManifestSha256=Get-InstallHash (Join-Path $candidate.Root 'transport-candidate-package-manifest.json');inputs=$inputRows;inputHashesUnchanged=$false;
     realGameFilesReadOnlyCopied=@('Rizline.exe','UnityPlayer.dll','GameAssembly.dll');realGameMutated=$false;nativeExecuted=$false;gameExecuted=$false;prepareDependenciesExecuted=$false;
-    productionAdmissionGranted=([bool]$candidate.Manifest.productionAdmissionGranted);installed=$false;expectedCases=26;operationPublicationVersion=7;operationPublicationBytes=2528;operationCount=26;operationExpectedWrites=64;tweenSourceCount=22;
+    productionAdmissionGranted=([bool]$candidate.Manifest.productionAdmissionGranted);installed=$false;expectedCases=$(if ($candidate.Target.BuildId -eq 27110683) { 29 } else { 26 });operationPublicationVersion=7;operationPublicationBytes=2528;operationCount=26;operationExpectedWrites=64;tweenSourceCount=22;
     helperExportCount=88;playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;
     singleEventSectionBytes=416;singleEventSpanCount=7;singleNativeMappedProcesses=182;singleSourceByteTamperProcesses=53;singleSampledBlockTamperProcesses=80;singleProtectionTamperProcesses=8;
     candidateEvidenceFiles=@($candidate.Manifest.evidence).Count;ownedTweenSourceProcesses=13;ownedTweenSourceInputs=14;ownedTweenSourceProductionCoreInputs=11;
@@ -300,10 +322,10 @@ try{
         Install-Transport $f;Check-State $f $before
         Check ([IO.File]::ReadAllText((Join-Path $f.Game 'BepInEx/RizToolbox/user-preserved.txt')) -ceq 'unowned generated user data') 'Reinstall changed unowned bytes.'
     }
-    Case 'upgrade-actual-base23-nested-Kernel-to-root-V5' {
+    Case 'upgrade-actual-base-nested-Kernel-to-root-V5' {
         $f=New-Fixture 'upgrade';Install-Base $f
         $nested=Join-Path $f.Game 'BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll'
-        Check (Test-Path -LiteralPath $nested) 'Actual base23 did not install its legacy nested Kernel.'
+        Check (Test-Path -LiteralPath $nested) 'The base package did not install its nested Kernel.'
         Install-Transport $f
         Check (-not (Test-Path -LiteralPath $nested)) 'Upgrade retained the old nested Kernel.'
         Check ((Get-InstallHash (Join-Path $f.Game 'RizToolbox.EngineNodeKernel.dll')) -ceq $candidate.Payload['RizToolbox.EngineNodeKernel.dll']) 'Root Kernel differs after upgrade.'
@@ -335,7 +357,6 @@ try{
     Case 'actual-current-entry-rejects-V3-helper-even-with-rebound-package-hashes' {
         $f=New-Fixture 'entry-old-helper' -Bare;$copy=Clone-Candidate 'rejected-helper'
         $helperRelative='BepInEx/plugins/RizToolbox/RizToolbox.JudgeContext.dll'
-        $oldHelper=Get-EnginePackageFile $baseRoot $helperRelative
         # This is a malformed-current-package negative, not an old-version
         # installation or compatibility route. Inspect the actual invalid PE;
         # it is copied as inert bytes and is never loaded or executed.
@@ -591,6 +612,41 @@ print(json.dumps(dict(readers=names,amd64=image.FILE_HEADER.Machine==0x8664)))
         Check (-not (Test-Path -LiteralPath (Join-Path $f.Game 'winhttp.dll'))) 'Uninstall retained unchanged owned loader.'
         Check ([IO.File]::ReadAllText((Join-Path $f.Game 'BepInEx/RizToolbox/user-preserved.txt')) -ceq 'unowned generated user data') 'Uninstall removed unowned data.'
         Check (@((Read-InstallManifest $f.Game $f.Manifest).files).Count -eq 1) 'Uninstall ownership did not retain exactly the one modified owner.'
+    }
+    if ($candidate.Target.BuildId -eq 27110683) {
+        Case 'current-entry-rejects-wrong-target-after-rehash' {
+            $f=New-Fixture 'wrong-target' -Bare
+            $copy=Clone-Candidate 'wrong-target'
+            $path=Join-Path $copy 'evidence/base-package-manifest.json'
+            $value=Read-EnginePackageJson $path
+            $value.targetSteamBuildId=25977441
+            Text $path ($value|ConvertTo-Json -Depth 40)
+            Rehash-CandidateRows $copy @() @('base-package-manifest.json')
+            $failure=Check-ReadonlyCandidateRefusal $f $copy 'mismatched base Steam target'
+            Check ($failure.Contains('transport and base target differ')) 'The actual entry missed the base Steam target.'
+        }
+        Case 'current-entry-rejects-cross-build-managed-receipt' {
+            $f=New-Fixture 'wrong-managed' -Bare
+            $copy=Clone-Candidate 'wrong-managed'
+            $path=Join-Path $copy 'evidence/operation-managed-proof.json'
+            $value=Read-EnginePackageJson $path
+            $value.targetSteamBuildId=25977441
+            Text $path ($value|ConvertTo-Json -Depth 40)
+            Rehash-CandidateRows $copy @() @('operation-managed-proof.json')
+            $failure=Check-ReadonlyCandidateRefusal $f $copy 'mismatched managed target'
+            Check ($failure.Contains('managed adoption used a different game image')) 'The actual entry missed the managed target.'
+        }
+        Case 'current-entry-rejects-changed-generated-header' {
+            $f=New-Fixture 'wrong-header' -Bare
+            $copy=Clone-Candidate 'wrong-header'
+            $path=Join-Path $copy 'evidence/operation-profile-verification.json'
+            $value=Read-EnginePackageJson $path
+            $value.generatedHeaders['Steam27110683TweenSource.generated.h']+=' '
+            Text $path ($value|ConvertTo-Json -Depth 40)
+            Rehash-CandidateRows $copy @() @('operation-profile-verification.json')
+            $failure=Check-ReadonlyCandidateRefusal $f $copy 'changed generated header'
+            Check ($failure.Contains('actual relocated final PE validation failed')) 'The generated header did not reach the independent validator.'
+        }
     }
     Case 'wrong-GameAssembly-refused-by-real-install-plan' {
         $f=New-Fixture 'wrong-gameassembly-plan';Text (Join-Path $f.Game 'GameAssembly.dll') 'incorrect original GameAssembly bytes'

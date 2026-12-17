@@ -62,9 +62,9 @@ internal static class NativeSingleEventPublication
     }
 
     internal static bool HasShape(NativeTweenSingleEventPublication value, NativeFirstInstallInformation common,
-        NativeOperationPublicationRow parent, NativeFirstInstallImageProfile? imageProfile = null)
+        NativeOperationPublicationRow parent, NativeFirstInstallImageProfile imageProfile)
     {
-        imageProfile ??= NativeFirstInstallImageProfile.Original;
+        ArgumentNullException.ThrowIfNull(imageProfile);
         if (value.CapabilityVersion != 1 || value.ByteSize != 416 || value.Phase != 3 || value.Unknown != 0
             || value.OperationId != 25 || value.Kind != 3 || value.Slot != 31 || value.ExpectedWrites != 7
             || value.Epoch == 0 || value.ParentEpoch != parent.Epoch || parent.Id != 25 || parent.Kind != 3 || parent.Slot != 31

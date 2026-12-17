@@ -38,6 +38,51 @@ internal sealed partial class NativeFirstInstall
     private readonly object _tweenSourceIssuer = new();
     private NativeTweenSourcePublication? _tweenSourceIdentity;
     private TweenSourceReady? _tweenSourceReady;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate uint ReadRetirementActivity(ref RetirementActivity value);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RetirementActivity
+    {
+        internal uint Version, Size, Unknown, ActiveCut;
+        internal ulong Generation, Reservations, Entered, Exited, Cuts, Commits;
+    }
+    private ReadRetirementActivity? _readTweenRetirement;
+
+    internal void VerifyTweenRetirementActivity(bool graph)
+    {
+        var value = new RetirementActivity { Version = 1, Size = 64 };
+        if (_readTweenRetirement is null || _readTweenRetirement(ref value) != 0
+            || value.Version != 1 || value.Size != 64 || value.Unknown != 0
+            || value.ActiveCut > 1 || graph && value.ActiveCut != 0
+            || value.Entered < value.Exited || value.Entered - value.Exited != value.Reservations)
+            throw new UnsupportedSignatureException("The Tween retirement channel is not valid for this observation.");
+    }
+
+    // Read-only graph and journal boundaries have a narrower contract than
+    // installation. Re-read the live Runtime epoch, the five Tween lanes and
+    // Single (slots 20..25), plus the native sticky fault set by MarkUnknown.
+    // Activation, claims, mutation, retirement and explicit audits still use
+    // VerifyReady. No successful observation is reused on the next read.
+    internal void VerifyTweenObservationChannels()
+    {
+        try
+        {
+            VerifyPlaybackRuntimeChannelOwnership();
+            if (_tweenSourceIdentity is null || _readTweenRetirement is null)
+                throw new UnsupportedSignatureException("The retained Tween source has not completed publication.");
+            VerifyOperationMemory(_operationPublication, HelperModule, Module, _readOperation, first: 20);
+            VerifyTweenRetirementActivity(graph: false);
+            RequireKnown();
+        }
+        catch (Exception error)
+        {
+            // Preserve the native producer's first failure in diagnostics.
+            VerifyReady();
+            RememberFailure(nameof(VerifyTweenObservationChannels), error.Message);
+            throw;
+        }
+    }
     internal ulong RetainedTweenSourceEpoch => _tweenSourceIdentity?.Epoch
         ?? throw new UnsupportedSignatureException("The actual producer has no retained Tween source epoch.");
 
@@ -46,6 +91,9 @@ internal sealed partial class NativeFirstInstall
     internal sealed partial class TweenSourceReady
     {
         private readonly NativeFirstInstall _producer;
+        private NativeTweenSourceMetadata? _boundMetadata;
+        private ulong _boundEpoch;
+        private IntPtr _boundCachedPointer;
         internal TweenSourceReady(NativeFirstInstall producer, object issuer)
         {
             if (!ReferenceEquals(issuer, producer._tweenSourceIssuer)) throw new InvalidOperationException("Foreign Tween source publication issuer.");
@@ -83,30 +131,33 @@ internal sealed partial class NativeFirstInstall
             VerifyRecordIdentity(record, packet.Epoch, packet.Row((uint)record.Site));
         }
 
-        // A bounded journal read checks the full managed publication at its two
-        // boundaries. Each row still reads the native publication afresh. That
-        // export checks current V7, relay bytes, unwind and source spans in the
-        // actual producer. The row also gets its independent managed site check.
-        internal void VerifyAvailableRecordBinding(NativeTweenSourceRecord record, NativeTweenSource.AvailableRead scope)
+        // Live channel checks bracket the bounded journal read. A synchronous
+        // reference also arrives with an independently checked native TLS
+        // notice. Check the actual source and relay for every use, without
+        // rescanning all other lanes and sites on each row or notification.
+        private NativeTweenPublishedSourceSite VerifyLiveSourceSite(uint site, out ulong epoch)
         {
-            scope.VerifyRecordOwner(this);
-            ulong epoch;
-            NativeTweenPublishedSourceSite row;
             try
             {
                 _producer.VerifyRuntimeChannelOwnership();
-                var publication = _producer.ReadTweenSourcePublication();
-                epoch = publication.Epoch;
-                row = _producer.VerifyTweenSourceSiteMemory(publication, (uint)record.Site);
+                var packet = _producer._tweenSourceIdentity
+                    ?? throw new UnsupportedSignatureException("The source producer lost its retained publication identity.");
+                epoch = packet.Epoch;
+                return _producer.VerifyTweenSourceSiteMemory(packet, site);
             }
             catch (Exception error)
             {
-                // A failed native source export has no V7 diagnostic of its own.
-                // Read the producer's original first failure before retaining it here.
+                // Prefer the producer's first failure if the publication changed.
                 VerifyReady();
-                _producer.RememberFailure(nameof(VerifyAvailableRecordBinding), error.Message);
+                _producer.RememberFailure(nameof(VerifyLiveSourceSite), error.Message);
                 throw;
             }
+        }
+
+        internal void VerifyAvailableRecordBinding(NativeTweenSourceRecord record, NativeTweenSource.AvailableRead scope)
+        {
+            scope.VerifyRecordOwner(this);
+            var row = VerifyLiveSourceSite((uint)record.Site, out var epoch);
             VerifyRecordIdentity(record, epoch, row);
         }
 
@@ -119,6 +170,9 @@ internal sealed partial class NativeFirstInstall
         internal void BindMetadata(NativeTweenSourceMetadata metadata, IntPtr cachedPointerField)
         {
             ArgumentNullException.ThrowIfNull(metadata); VerifyReady();
+            if (_boundMetadata is not null && (metadata != _boundMetadata || cachedPointerField != _boundCachedPointer
+                || _boundEpoch != _producer.RetainedTweenSourceEpoch))
+                throw new UnsupportedSignatureException("The shared source metadata differs from the bound producer.");
             var address = NativeLibrary.GetExport(HelperModule, "RizFirstInstall_BindTweenSourceMetadata");
             HookTargetValidation.VerifyExecutable(address, HelperModule);
             var binding = new NativeTweenSourceMetadataBinding { Version = 1, Size = 32,
@@ -128,6 +182,20 @@ internal sealed partial class NativeFirstInstall
             if (result is not (0 or 4) || !binding.Equals(expected))
                 throw new UnsupportedSignatureException("Actual Tween source metadata binding failed: " + result);
             VerifyReady();
+            _boundMetadata = metadata;
+            _boundCachedPointer = cachedPointerField;
+            _boundEpoch = _producer.RetainedTweenSourceEpoch;
+        }
+
+        // The running player cannot replace the declarations within a bound
+        // IL2CPP image. Revalidate the live owner and epoch for each delivery.
+        // No GC target, field value or journal entry is cached here.
+        internal void RequireBoundMetadata(NativeTweenSourceMetadata metadata)
+        {
+            _producer.VerifyRuntimeChannelOwnership();
+            if (_boundMetadata is null || _boundMetadata != metadata || _boundCachedPointer == IntPtr.Zero
+                || _boundEpoch == 0 || _boundEpoch != _producer.RetainedTweenSourceEpoch)
+                throw new UnsupportedSignatureException("A Tween source read lost the exact bound image metadata.");
         }
     }
     internal TweenSourceReady RequireTweenSourceReady()
@@ -164,6 +232,14 @@ internal sealed partial class NativeFirstInstall
         HookTargetValidation.VerifyReadable(value.FunctionTable, checked(value.FunctionCount * 12));
         for (uint site = 0; site < 22; ++site)
             VerifyTweenSourceSiteMemory(value, site);
+        if (_readTweenRetirement is null)
+        {
+            if (Marshal.SizeOf<RetirementActivity>() != 64)
+                throw new UnsupportedSignatureException("The Tween retirement activity layout differs.");
+            var address = NativeLibrary.GetExport(HelperModule, "RizTweenRetirement_GetInfo");
+            HookTargetValidation.VerifyExecutable(address, HelperModule);
+            _readTweenRetirement = Marshal.GetDelegateForFunctionPointer<ReadRetirementActivity>(address);
+        }
         _tweenSourceIdentity ??= value;
     }
 

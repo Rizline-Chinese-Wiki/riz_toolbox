@@ -150,6 +150,9 @@ internal sealed partial class NativeLocalCutoutEventSource
     /// <summary>Pure physical StartEvents window for its typed coroutine starts.
     /// Idle is deliberately false during this window. A caller must additionally
     /// match the pinned native Start return site, actual host and enum fields.</summary>
+    internal bool IsDispatchHostInactive(long receiver, long dispatch)
+        => _backend is NativeLocalCutoutEventSourceBackend actual
+            && actual.IsDispatchHostInactive(receiver, dispatch);
     internal bool TryGetCurrentDispatch(out long generation)
     {
         _main.VerifyAccess(); generation = 0;

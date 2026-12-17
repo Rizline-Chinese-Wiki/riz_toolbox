@@ -28,20 +28,19 @@ internal sealed partial class NativeFirstInstall
         throw new UnsupportedSignatureException("The pre-init receipt does not own this exact operation target and kind.");
     }
 
-    private static void VerifyOperationMemory(NativeFirstInstallInformationV7 info, IntPtr helper, IntPtr module, ReadOperationNative read)
+    private static void VerifyOperationMemory(NativeFirstInstallInformationV7 info, IntPtr helper, IntPtr module,
+        ReadOperationNative read, uint first = 0)
     {
-        for (uint index = 0; index < NativeOperationPublication.Count; ++index)
+        var targets = new HookTargetValidation.ExecutableRegion();
+        for (uint index = first; index < NativeOperationPublication.Count; ++index)
         {
             var row = NativeOperationPublication.Row(info, index);
             var actual = new NativeOperationBootstrapInformation { Version = 1, Size = 96 };
             if (read(row.Kind, row.Slot, ref actual) != 0
                 || !NativeBootstrappedOperationBridge.MatchesInformation(actual, row.Identity, null))
                 throw new UnsupportedSignatureException("A native operation lane differs from its permanent pre-init receipt.");
-            HookTargetValidation.VerifyExecutable(row.Target, module);
+            targets.Verify(row.Target, module, row.BodySize, row.Protection);
             HookTargetValidation.VerifyExecutable(row.Entry, helper); VerifyExecutable(row.Original);
-            HookTargetValidation.VerifyReadable(row.Target, row.BodySize);
-            VerifyProtection(row.Target, row.Protection);
-            var last = IntPtr.Add(row.Target, checked((int)row.BodySize - 1)); VerifyProtection(last, row.Protection);
             var function = RtlLookupFunctionEntry(unchecked((ulong)row.Target.ToInt64()), out var imageBase, IntPtr.Zero);
             if (function == IntPtr.Zero || imageBase != info.Listener.Common.ModuleBase)
                 throw new UnsupportedSignatureException("A published operation lost its actual native function identity.");
