@@ -398,13 +398,19 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             if (!_menu.TryVerifyCurrent()) return;
             _phase = NativeLocalRunLaunchPhase.AwaitingInitialization;
             if (TryCommitInitialized(_main, _host, _handler, _bridge, state,
-                () => _activation!.ReadAfterSceneTransition(_sceneTransition), _initialCoroutines!.TryConfirmEnded,
+                () => _activation!.ReadAfterSceneTransition(_sceneTransition), TryConfirmLaunchSources,
                 () => !_coroutineCancellation.MustRetainCoroutineResources(), _engineCoroutines.VerifyReceiversReadyForCommit))
                 _phase = NativeLocalRunLaunchPhase.Ready;
         }
         catch (Exception error) { Fail(error); }
         finally { _busy = false; }
     }
+
+    // Re-read the live animation graph after the initial coroutines finish.
+    // TryCommitInitialized then rechecks cancellation, receivers and the
+    // initialized graph before it can commit the launch.
+    private bool TryConfirmLaunchSources()
+        => _initialCoroutines!.TryConfirmEnded() && _tweenWork!.TryConfirmLaunchGraph();
 
     // The same commit pump is exercised with controlled native graph/activation
     // observations in regression tests. Production supplies the post-transition

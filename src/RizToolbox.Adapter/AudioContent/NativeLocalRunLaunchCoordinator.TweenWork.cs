@@ -12,6 +12,15 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         }
         catch (NativeLocalTweenWorkException error) { _tweenWork = error.Responsibility; throw; }
     }
+    internal static NativeLocalTweenWorkOwner.FrameRead TweenReadMode(NativeLocalRunLaunchPhase phase, bool returning)
+        => returning ? NativeLocalTweenWorkOwner.FrameRead.Full : phase switch
+        {
+            NativeLocalRunLaunchPhase.AwaitingScene or NativeLocalRunLaunchPhase.AwaitingInitialization
+                => NativeLocalTweenWorkOwner.FrameRead.Initializing,
+            NativeLocalRunLaunchPhase.Ready => NativeLocalTweenWorkOwner.FrameRead.Playing,
+            _ => NativeLocalTweenWorkOwner.FrameRead.Full
+        };
+
     private void PumpTweenWork()
     {
         if (_tweenWork?.RetirementStarted == true)
@@ -21,7 +30,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             return;
         }
         var returning = _activeReturnQueued || _session is not null && _host.Sessions.Read(_session).ReturnRequested;
-        _tweenWork?.Tick(idleWhilePlaying: _phase == NativeLocalRunLaunchPhase.Ready && !returning);
+        _tweenWork?.Tick(TweenReadMode(_phase, returning));
         if (_tweenWork is not null && _reservation is not null && _session is not null && returning)
         {
             _tweenWork.RequestAdmissionSeal(_reservation.State, this);

@@ -30,7 +30,54 @@ def transition_stages(rows, intervals):
     return stages
 
 
-def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False):
+def check_folder_commands(batch, last, session):
+    """Validate both player plugins in the same session, even when one waited for a dependency."""
+    expected = ("sample.local-library", "tools.local-catalog")
+    require(isinstance(batch, list) and len(batch) == len(expected) and isinstance(last.get("plugins"), list),
+            "Missing folder activation command results or final plugin state.")
+    seen = set()
+    for item, plugin in zip(batch, expected):
+        result = obj(item)
+        receipt = obj(result.get("Receipt"))
+        command = result.get("Id")
+        live = [p for p in last["plugins"] if obj(p).get("Id") == plugin]
+        require(isinstance(command, str) and command and command not in seen and command == receipt.get("commandId")
+                and plugin == result.get("PluginId") == receipt.get("pluginId")
+                and session == result.get("SessionId") == receipt.get("sessionId")
+                and result.get("Action") == receipt.get("action") == "enable"
+                and result.get("Succeeded") is True and result.get("Outcome") == "succeeded"
+                and receipt.get("outcome") in ("succeeded", "waiting")
+                and len(live) == 1 and live[0].get("State") == 2 and live[0].get("DesiredEnabled") is True,
+                f"No matching live folder activation for {plugin}.")
+        seen.add(command)
+
+
+def check_folder_browser(rows, after, before, *, reopening=False):
+    """The browser reports catalog changes, so a remount alone need not log another revision."""
+    windows, catalog = [], []
+    source = "tools.local-catalog"
+    prefix = f"[{source}] LocalCatalogProbe "
+    for row in rows:
+        seq = row["sequence"]
+        if not after < seq < before or row["eventCode"] != "log" or obj(row.get("context")).get("pluginId") != source:
+            continue
+        message = row["message"]
+        if message.startswith(prefix + "WINDOW CREATED "):
+            window = record(message[len(prefix + "WINDOW CREATED "):], "browser window")
+            require(window.get("scene") == "LevelList" and window.get("mount") == "framework.overlay"
+                    and integer(window.get("_sceneGeneration"), 1 if reopening else 0), "The browser mounted outside the original song list.")
+            windows.append((seq, window["_sceneGeneration"]))
+        elif message.startswith(prefix + "CATALOG "):
+            state = record(message[len(prefix + "CATALOG "):], "browser listing")
+            if integer(state.get("count")) and integer(state.get("displayed")) and state["displayed"] == state["count"] == 1:
+                catalog.append(seq)
+    require(len(windows) == 1, "Expected one folder browser window on this visit to the song list.")
+    if not reopening:
+        require(any(seq > windows[0][0] for seq in catalog), "The browser did not list the installed demo before launch.")
+    return windows[0][1]
+
+
+def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False):
     require(not packed or provider == "sample.local-library" and action == "Return",
             "A packed LOCAL run needs the external provider and an independent return.")
     require(not dense or packed, "The Hard chart belongs to the packed fixture.")
@@ -163,6 +210,20 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 and retired[-1][1].get("HandlerWorkPending") is False,
                 "Return did not retire the LOCAL session and its outstanding work.")
         report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
+    if folder_activation:
+        require(provider == "sample.local-library" and not packed and action != "Observe",
+                "Browser activation requires a short folder song and a return to the original list.")
+        waits = [seq for seq, msg in events if msg == "waiting for folder import"]
+        require(len(waits) == 1 and waits[0] < selected,
+                "The fixture must reach the empty song list before enabling the two folder plugins.")
+        opened = check_folder_browser(rows, waits[0], requested)
+        reopened = check_folder_browser(rows, returning, finished, reopening=True)
+        require(opened < reopened == int(at_list.split()[-1]), "The folder browser did not reopen in the returned scene.")
+        report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, displayed=1)
+        if count == 2:
+            interim = check_folder_browser(rows, retry, starts[1][0], reopening=True)
+            require(opened < interim < reopened, "The retry did not have a distinct folder browser scene.")
+            report["folderBrowser"]["retryScene"] = interim
     intervals = {"requestToAccepted": (requested, accepted)}
     if action != "Observe":
         if count == 2:
@@ -207,6 +268,7 @@ def main():
     parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
     parser.add_argument("--long-chart", action="store_true")
     parser.add_argument("--dense-tail", action="store_true")
+    parser.add_argument("--test-folder-activation", action="store_true")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -218,7 +280,13 @@ def main():
                 "The host session has no matching diagnostics directory.")
         packed = args.long_chart and args.provider == "sample.local-library"
         report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action,
-                       packed=packed, dense=packed and args.dense_tail)
+                       packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation)
+        if args.test_folder_activation:
+            try:
+                batch = json.loads((args.out / "folder-commands.json").read_bytes())
+            except (OSError, ValueError):
+                raise MissingEvidence("Missing or malformed folder activation receipts.") from None
+            check_folder_commands(batch, last, args.session)
         report.update(session=args.session, pid=args.pid)
         require(not args.dense_tail or args.long_chart, "A dense tail requires the long chart.")
         if args.long_chart:

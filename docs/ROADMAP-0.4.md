@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | 文件夹曲库支持[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载、重试和独立结算。[同机四局实测](validation/steam-27110683-local-preflight-20261217/)中，首次开局受理中位数由 13.03 降至 10.30 秒。两张长谱稳态共 214.85 秒，框架最慢窗口 P95 / P99 为 0.40 / 0.89 毫秒，未新增 50 毫秒阻塞。471 条官方最佳成绩未变 | 普通包仅供浏览。两张长谱开局约 8 秒内分别新增 19、21 次长帧。短谱重试仍需 17.46 秒，返回验证中位数约 12 秒。继续排查开局时重复读取动画对象、重试清理和 CutOut、Event System 提示 |
-| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署文件夹曲目。另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。[同批安装与恢复](validation/steam-27110683-local-preflight-20261217/#安装与恢复) 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
+| 5 本地内容 | 文件夹曲库支持[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载、重试和独立结算。[同机开局对比](validation/steam-27110683-local-opening-20261218/)中，两张长谱前约 8 秒的长帧分别从 19、21 次降至 5、6 次。稳态 212.84 秒，框架最慢窗口 P95 / P99 为 0.41 / 0.96 毫秒，未新增 50 毫秒阻塞。六局的 471 条官方最佳成绩摘要均未变 | 普通包仅供浏览。首次受理中位数 10.74 秒，短谱重试 16.34 秒，返回验证中位数 12.90 秒。继续排查引擎状态检查、重试清理和 CutOut、Event System 提示 |
+| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署文件夹曲目。另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取六次独立结算，与 SDK 和窗口逐项一致。[同批安装与恢复](validation/steam-27110683-local-opening-20261218/#构建与恢复) 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
 
 ## 怎样判断某项能力能否使用
 
@@ -53,13 +53,19 @@ $r.changes | Format-Table
 
 ### 给玩家和谱师的曲包示例
 
-[本次曲包实测](validation/steam-27110683-local-song-pack-20261217/)使用同一份 120.25 秒双声道 WAV 部署 Easy 和 Hard，另用短曲核对重试与返回。两首 90 秒音频在独立测试中的登记留存从约 60.6 MiB 降到约 1 KiB，仅统计音频的托管堆增量。[之前的切场景测试](validation/steam-27110683-local-transitions-20261217/)和首包记录保留作对照。
+[曲包工具实测](validation/steam-27110683-local-song-pack-20261217/)使用同一份 120.25 秒双声道 WAV 部署 Easy 和 Hard，另用短曲核对重试与返回。两首 90 秒音频在独立测试中的登记留存从约 60.6 MiB 降到约 1 KiB，仅统计音频的托管堆增量。[之前的切场景测试](validation/steam-27110683-local-transitions-20261217/)和首包记录保留作对照。
 
 2026-12-17，用[首个可独立结算的交付包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
 要实际游玩自制谱，按 LOCAL 包内的《安装说明》单独安装该包，并在 Steam 启动选项中加入 `--riztoolbox-local-play`。普通 Runtime 或 Basic 可用于浏览曲包。切换包时请勿直接叠加文件。
 
-关闭游戏后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录。进入主菜单后，启用 `sample.local-library` 和 `tools.local-catalog`。在选曲页的 LOCAL Catalog 里选择《Tide Signal》Easy，点击 Request play。显示 Preparing... 时请等待。独立结算后可点 Retry 重试或 Return 返回。
+关闭游戏后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录。进入选曲页后，在 LOCAL 试玩包解压目录的 PowerShell 中执行以下命令。`$game` 指向当前游戏目录。
+
+```powershell
+./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
+```
+
+两个模组的 `Succeeded` 都为 `True` 后，在 LOCAL Catalog 里选择《Tide Signal》Easy，点击 Request play。显示 Preparing... 时请等待。独立结算后可点 Retry 重试或 Return 返回。
 
 自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
 
