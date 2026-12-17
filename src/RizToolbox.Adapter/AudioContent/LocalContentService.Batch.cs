@@ -62,9 +62,13 @@ internal sealed partial class LocalContentService
                     return FailBatch(ErrorCode.Conflict,"Duplicate published or in-batch content ID: "+request.Id);
                 if(request.Kind==LocalContentKind.Chart&&parser is null)
                     return FailBatch(ErrorCode.OperationUnsupported,"The build-specific chart parser is unavailable.");
-                if(request.Kind==LocalContentKind.Chart
-                    ?request.Format!="rizline.chart.json"||request.FormatVersion!=0
-                    :request.FormatVersion!=1||request.Format!=(request.Kind==LocalContentKind.Audio?"wav.pcm16":"png.rgba8"))
+                if (!(request.Kind switch
+                {
+                    LocalContentKind.Chart => request.Format == "rizline.chart.json" && request.FormatVersion == 0,
+                    LocalContentKind.Audio => request.Format == "wav.pcm16" && request.FormatVersion is 1 or 2,
+                    LocalContentKind.Cover => request.Format == "png.rgba8" && request.FormatVersion == 1,
+                    _ => false
+                }))
                     return FailBatch(ErrorCode.ContentInvalid,"Unsupported content format/version.");
                 staged.Add(id,new Entry{Published=false,Snapshot=new(id,request.Kind,request.Format,request.FormatVersion,0,
                     request.Kind==LocalContentKind.Chart,Array.AsReadOnly(request.Dependencies!.Select(x=>x.Content).ToArray()))});
@@ -109,11 +113,31 @@ internal sealed partial class LocalContentService
                 var request=copied[i];var extension=request.Kind switch{LocalContentKind.Audio=>".wav",LocalContentKind.Cover=>".png",_=>".json"};
                 if(!string.Equals(Path.GetExtension(request.File.RelativePath),extension,StringComparison.OrdinalIgnoreCase))
                     return FailBatch(ErrorCode.ContentInvalid,"File extension differs from its content kind.");
-                var bytes=_files.Read(context.PluginId,request.File,token);
-                object payload;long decoded;
-                if(request.Kind==LocalContentKind.Audio){var audio=WavDecoder.Decode(bytes,token);payload=audio;decoded=audio.EstimatedBytes;}
-                else if(request.Kind==LocalContentKind.Cover){var image=PngDecoder.Decode(bytes,2048,2048*2048,64L*1024*1024,ContentFileAccess.MaximumFileBytes);payload=image;decoded=checked((long)image.Width*image.Height*16);}
-                else{payload=parser!.Parse(bytes,token);decoded=checked((long)bytes.Length*8);}
+                object payload; long decoded;
+                if (request.Kind == LocalContentKind.Audio && request.FormatVersion == 2)
+                {
+                    payload = new IndexedWave(_files, context.PluginId, request.File, token);
+                    decoded = LocalContentFormat.WaveIndexBytes;
+                }
+                else
+                {
+                    var bytes = _files.Read(context.PluginId, request.File, token);
+                    if (request.Kind == LocalContentKind.Audio)
+                    {
+                        var audio = WavDecoder.Decode(bytes, token);
+                        payload = audio; decoded = audio.EstimatedBytes;
+                    }
+                    else if (request.Kind == LocalContentKind.Cover)
+                    {
+                        var image = LocalContentFormat.DecodeCover(bytes);
+                        payload = image; decoded = LocalContentFormat.CoverBytes(image);
+                    }
+                    else
+                    {
+                        payload = parser!.Parse(bytes, token);
+                        decoded = LocalContentFormat.ChartBytes(bytes.Length);
+                    }
+                }
                 entries[i].Payload=payload;entries[i].Bytes=decoded;bytesAdded=checked(bytesAdded+decoded);
                 if(payload is IDisposable)pending.Add(entries[i]);
                 if(ownedBytes+bytesAdded>MaximumOwnerBytes||totalBytes+bytesAdded>MaximumBytes)

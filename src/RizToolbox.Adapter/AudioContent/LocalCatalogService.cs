@@ -112,6 +112,9 @@ internal sealed class LocalCatalogService : IDisposable
                 return lease;
             }
             var audio = Acquire(request.Audio with { }, LocalContentKind.Audio); var cover = Acquire(request.Cover with { }, LocalContentKind.Cover);
+            if (audio.Payload is IndexedWave file && cover.Payload is PngDecoder.Image image
+                && LocalContentFormat.UploadBytes(file.Layout.DecodedBytes, image) > LocalContentFormat.MaximumUploadBytes)
+                throw new InvalidDataException("The selected PCM clip and cover would exceed the 64 MiB LOCAL upload limit.");
             var chartSnapshots = charts.Select(chart =>
             {
                 var resource = Acquire(chart.Content, LocalContentKind.Chart);
@@ -190,7 +193,25 @@ internal sealed class LocalCatalogService : IDisposable
             return Result<LocalPlayRequest>.Fail(new(ErrorCode.TargetExpired, "Selection generation expired."));
         if (_preparedRequests >= MaximumPreparedRequests)
             return Result<LocalPlayRequest>.Fail(new(ErrorCode.QuotaExceeded, "Prepared local requests exhaust the host consumer quota."));
-        return Result<LocalPlayRequest>.Ok(RetainPrepared(selection.Song, selection.Snapshot, observation));
+        // Disk-backed songs must fail before native preparation if the author
+        // changed or removed the source after this revision was registered.
+        try
+        {
+            _busy = true;
+            var request = RetainPrepared(selection.Song, selection.Snapshot, observation, null, token);
+            if (token.IsCancellationRequested || !selection.IsCurrent)
+            {
+                request.Dispose();
+                return Result<LocalPlayRequest>.Fail(new(token.IsCancellationRequested ? ErrorCode.Cancelled : ErrorCode.TargetExpired,
+                    "LOCAL preparation cancelled or selection changed before dispatch."));
+            }
+            return Result<LocalPlayRequest>.Ok(request);
+        }
+        catch (OperationCanceledException)
+        { return Result<LocalPlayRequest>.Fail(new(ErrorCode.Cancelled, "Preparation cancelled.")); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { return Result<LocalPlayRequest>.Fail(new(ErrorCode.ContentInvalid, error.Message, AudioContentCapabilityIds.LocalCatalogSelection)); }
+        finally { _busy = false; }
     }
     private static Result NoPlayBackend() => Result.Fail(new(ErrorCode.OperationUnsupported,
         "Browse only. LOCAL playback needs a verified startup profile for this game build and --riztoolbox-local-play.",
@@ -248,7 +269,8 @@ internal sealed class LocalCatalogService : IDisposable
         }
         finally { if (!returned) handle.Dispose(); }
     }
-    private LocalPlayRequest RetainPrepared(Song song, LocalSongSelectionSnapshot selection, LocalRunResultObservation? observation)
+    private LocalPlayRequest RetainPrepared(Song song, LocalSongSelectionSnapshot selection, LocalRunResultObservation? observation,
+        IndexedWave.Playback? previous, CancellationToken token)
     {
         _main.VerifyAccess();
         // This is a host continuation of an existing consumer, including after publication or
@@ -258,11 +280,22 @@ internal sealed class LocalCatalogService : IDisposable
         if (_preparedRequests >= MaximumPreparedRequests)
             throw new InvalidOperationException("Prepared local requests exhaust the host consumer quota.");
         var references = checked(song.References + 1);
-        var request = new LocalPlayRequest(selection, song.Resources,
-            () => RetainPrepared(song, selection, observation),
-            () => { _preparedRequests--; Release(song); }, _main.VerifyAccess, observation);
-        song.References = references; _preparedRequests++;
-        return request;
+        var audio = song.Resources.Single(lease => ReferenceEquals(lease.Snapshot, selection.Song.Audio));
+        var playback = audio.Payload is IndexedWave wave ? previous?.Retain(wave) ?? wave.Open(token) : null;
+        try
+        {
+            var request = new LocalPlayRequest(selection, song.Resources,
+                () => RetainPrepared(song, selection, observation, playback, default),
+                () =>
+                {
+                    _preparedRequests--;
+                    try { Release(song); }
+                    finally { playback?.Release(); }
+                }, _main.VerifyAccess, observation, playback);
+            song.References = references; _preparedRequests++;
+            return request;
+        }
+        catch { playback?.Release(); throw; }
     }
     internal void RetireSelectionViews()
     {
@@ -452,14 +485,16 @@ internal sealed class LocalPlayRequest : IDisposable
 {
     internal LocalSongSelectionSnapshot Selection { get; }
     internal LocalRunResultObservation? ResultObservation { get; }
+    internal IndexedWave.Playback? Playback { get; }
     private readonly IReadOnlyList<ValidatedContentLease> _resources;
     internal IReadOnlyList<ValidatedContentLease> Resources { get { VerifyActive(); return _resources; } }
     internal bool IsDisposed => _release is null;
     private readonly Action _verify; private readonly Func<LocalPlayRequest> _retain; private Action? _release;
     internal LocalPlayRequest(LocalSongSelectionSnapshot selection, ValidatedContentLease[] resources,
-        Func<LocalPlayRequest> retain, Action release, Action verify, LocalRunResultObservation? observation = null)
+        Func<LocalPlayRequest> retain, Action release, Action verify, LocalRunResultObservation? observation = null,
+        IndexedWave.Playback? playback = null)
     {
-        Selection = selection; ResultObservation = observation; _resources = Array.AsReadOnly(resources);
+        Selection = selection; ResultObservation = observation; Playback = playback; _resources = Array.AsReadOnly(resources);
         _retain = retain; _release = release; _verify = verify;
     }
     /// <summary>Forks host responsibility for the exact loaded revision; does not grant game playback.</summary>

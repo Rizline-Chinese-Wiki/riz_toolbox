@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using RizToolbox.Sdk;
 
 namespace LocalLibrary;
@@ -33,15 +30,11 @@ public sealed class Plugin : IRizPlugin
     // All leases and the subscription belong to the activation scope.
     public void Disable() { }
 
-    private sealed record Pack(string Title, string Artist, string ThemeColor, Chart[] Charts, string Illustrator = "");
-    private sealed record Chart(string Id, string Name, string File, int DifficultyIndex, string Designer,
-        int MaxHit, int MaxScore, float Rating = 0);
     private sealed record Published(PluginStorageEntry[] Files, LocalSongRequest Request, IPluginScope Assets,
         IPluginScope Listing, ILocalSongRegistration Song);
 
     private sealed class Library
     {
-        private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, MaxDepth = 8 };
         private readonly IScopedPluginContext _context;
         private readonly IPluginStorageService _storage;
         private readonly Dictionary<string, Published> _songs = new(StringComparer.Ordinal);
@@ -65,7 +58,7 @@ public sealed class Plugin : IRizPlugin
 
             // A failed directory listing must never look like an empty library.
             var folders = listed.Value.Select(file => (file, path: file.Name.Split('/')))
-                .Where(x => x.path.Length == 3 && x.path[0] == "Charts" && ValidName(x.path[1]))
+                .Where(x => x.path.Length == 3 && x.path[0] == "Charts" && SongManifest.ValidName(x.path[1]))
                 .GroupBy(x => x.path[1], x => x.file, StringComparer.Ordinal)
                 .Where(group => group.Any(file => file.Name == $"Charts/{group.Key}/song.json"))
                 .ToDictionary(group => group.Key, group => group.OrderBy(f => f.Name, StringComparer.Ordinal).ToArray(),
@@ -88,29 +81,15 @@ public sealed class Plugin : IRizPlugin
             }
         }
 
-        private static bool ValidName(string? name) => name is { Length: > 0 and <= 64 }
-            && Regex.IsMatch(name, @"\A[A-Za-z0-9][A-Za-z0-9._-]*\z") && !name.EndsWith('.');
-
         private void Publish(string id, PluginStorageEntry[] files, Published? old)
         {
             var root = $"Charts/{id}/";
             var manifest = root + "song.json";
-            if (files.Single(item => item.Name == manifest).Bytes is < 1 or > 65536)
+            if (files.Single(item => item.Name == manifest).Bytes is < 1 or > SongManifest.MaxBytes)
                 throw new InvalidDataException("song.json must be 1..65536 bytes.");
             var read = _storage.Read(PluginStorageArea.Data, manifest);
             if (!read.Success || read.Value is null) throw new InvalidDataException(read.Error?.Message);
-            ReadOnlySpan<byte> bytes = read.Value;
-            if (bytes.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) bytes = bytes[3..];
-            var pack = JsonSerializer.Deserialize<Pack>(bytes, Json);
-            if (pack?.Charts is not { Length: >= 1 and <= 16 }
-                || string.IsNullOrWhiteSpace(pack.Title) || string.IsNullOrWhiteSpace(pack.Artist)
-                || pack.Charts.Any(c => c is null || !ValidName(c.Id) || !ValidName(c.File)
-                    || !c.File.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || c.File.Equals("song.json", StringComparison.OrdinalIgnoreCase))
-                || pack.Charts.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != pack.Charts.Length)
-                throw new InvalidDataException("Supply title, artist and 1..16 charts with distinct IDs and plain JSON filenames.");
-            if (pack.ThemeColor is not { Length: 7 } || pack.ThemeColor[0] != '#'
-                || !uint.TryParse(pack.ThemeColor.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb))
-                throw new InvalidDataException("themeColor must be #RRGGBB.");
+            var pack = SongManifest.Read(read.Value, out var rgb);
             var color = new ResourceColor((rgb >> 16) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, 1);
 
             // Stage fresh asset IDs so a malformed replacement cannot withdraw
@@ -121,7 +100,8 @@ public sealed class Plugin : IRizPlugin
             var cover = Asset("cover");
             var batch = new List<LocalContentRequest>
             {
-                new(audio.Id, LocalContentKind.Audio, "wav.pcm16", 1, new(ContentFileArea.PluginData, root + "song.wav")),
+                new(audio.Id, LocalContentKind.Audio, "wav.pcm16", 2,
+                    new(ContentFileArea.PluginData, root + "song.wav") { MaximumBytes = 32 * 1024 * 1024 }),
                 new(cover.Id, LocalContentKind.Cover, "png.rgba8", 1, new(ContentFileArea.PluginData, root + "cover.png"))
             };
             var charts = new List<LocalSongChartRequest>();

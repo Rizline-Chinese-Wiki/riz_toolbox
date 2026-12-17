@@ -12,6 +12,7 @@ internal static partial class LocalCatalogScreenRegression
         var initial = read().Songs.Single();
         Verify(initial.Song.Id == "tide" && initial.Charts.Single() is { Id: "easy", HasPlaybackContent: true },
             "read the bundled folder on the first scene sample");
+        Verify(initial.Audio is { Format: "wav.pcm16", FormatVersion: 2 }, "folder songs register indexed PCM");
         scene.Scene("LevelList");
         Verify(read().Songs.Single().Revision == initial.Revision, "unchanged folder kept its registration");
 

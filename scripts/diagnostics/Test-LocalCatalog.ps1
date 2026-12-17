@@ -7,9 +7,9 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
-if ($DenseTail -and !$LongChart) { throw '-DenseTail requires the standalone -LongChart fixture.' }
-if ($LongChart -and (!$RunSong -or $UseInstalledFolderDemo -or $ResultAction -cne 'Return')) {
-    throw 'The long-chart performance probe needs -RunSong -ResultAction Return and the standalone template.'
+if ($DenseTail -and !$LongChart) { throw '-DenseTail requires -LongChart.' }
+if ($LongChart -and (!$RunSong -or $ResultAction -cne 'Return')) {
+    throw 'The long-chart performance probe needs -RunSong -ResultAction Return.'
 }
 if ($RunSong) { $ProbeProtection=$true }
 
@@ -63,6 +63,22 @@ if ($UseInstalledFolderDemo) {
 }
 $child=$null
 $deployed=$false
+$packed=$null
+$packedHashes=@{}
+$probeOptions=''
+function Confirm-PackedFixture {
+    $items=@(Get-ChildItem -LiteralPath $packed -Force)
+    if ($items.Count -ne 5 -or $packedHashes.Count -ne 5 -or
+        ((Get-Item -LiteralPath $packed -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Unexpected LOCAL folder fixture.'
+    }
+    foreach ($entry in $items) {
+        if ($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $packedHashes[$entry.Name] -cne (Get-FileHash -LiteralPath $entry.FullName).Hash) {
+            throw "Packed fixture changed: $($entry.Name)"
+        }
+    }
+}
 $verifyResult=$false
 $tag=[guid]::NewGuid().ToString('N')
 function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
@@ -87,9 +103,43 @@ try {
     $null=& $make -Project $project -Id $id -Template riz-song
     if ($LongChart) {
         $variant=@()
-        if ($DenseTail) { $variant+='--dense-tail' }
+        if ($UseInstalledFolderDemo) { $variant+='--both' }
+        elseif ($DenseTail) { $variant+='--dense-tail' }
         & python -B "$PSScriptRoot/local_soak.py" $project @variant
         if ($LASTEXITCODE) { throw 'Could not extend the isolated LOCAL template.' }
+        if ($UseInstalledFolderDemo) {
+            # Generate only from the checked author example. The packer must
+            # copy the 120.25-second stereo track without a second conversion.
+            $demo="$Out/tide-signal-long"
+            $null=New-Item -ItemType Directory -Path $demo
+            foreach ($name in 'cover.png','chart.json','hard.json') {
+                Copy-Item -LiteralPath "$project/assets/$name" -Destination $demo
+            }
+            $song=Get-Content -LiteralPath "$folder/song.json" -Raw | ConvertFrom-Json
+            $easy=$song.charts[0]
+            $easy.maxHit=14
+            $hard=$easy.PSObject.Copy()
+            $hard.id='hard'; $hard.name='Hard'; $hard.file='hard.json'; $hard.difficultyIndex=1; $hard.maxHit=112
+            $song.charts=@($easy,$hard)
+            $song | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$demo/song.json" -Encoding utf8
+            & ffmpeg -nostdin -v error -n -i "$project/assets/song.wav" -ac 2 -ar 44100 -c:a pcm_s16le -bitexact "$demo/song.wav"
+            if ($LASTEXITCODE) { throw 'Cannot prepare the stereo source for the folder test.' }
+            foreach ($name in 'song.json','cover.png','song.wav','chart.json','hard.json') {
+                $packedHashes[$name]=(Get-FileHash -LiteralPath "$demo/$name").Hash
+            }
+            $summary=& "$kit/New-RizSong.ps1" $demo -GameDirectory $game
+            $expected=[IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $folder) 'tide-signal-long'))
+            if ($summary.action -cne 'deploy' -or $summary.destination -ine $expected) { throw 'Unexpected output folder.' }
+            $packed=$expected
+            Confirm-PackedFixture
+            $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath "$Out/pack.json" -Encoding utf8
+            if ($summary.audio.converted -or $summary.audio.channels -ne 2 -or $summary.audio.sampleRate -ne 44100 -or
+                $summary.audio.seconds -ne 120.25 -or $summary.audio.bytes -le 16MB -or $summary.registeredItems -ne 4 -or
+                $summary.charts.Count -ne 2 -or $summary.charts[0].notes -ne 14 -or $summary.charts[1].notes -ne 112) {
+                throw 'Unexpected packed audio or difficulty data.'
+            }
+            $probeOptions=if ($DenseTail) { ', true, true' } else { ', true, false' }
+        }
     }
     $manifest=Read-Status "$project/plugin.json"
     if (($manifest.requiredCapabilities -join ',') -cne 'riz.content.local.batch,riz.content.local.catalog') {
@@ -127,7 +177,7 @@ try {
         # The observer does not register a song or resources of its own.
         $source=$source.Substring(0,$source.IndexOf('    public void Enable(')) + @"
     public void Enable(IPluginContext context)
-        => _ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, "$tag");
+        => _ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, "$tag"$probeOptions);
     public void Disable() { }
 }
 "@
@@ -259,6 +309,10 @@ try {
         }
         if ($child -or !(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
             [IO.File]::WriteAllBytes($activation,$original)
+            if ($packed) {
+                Confirm-PackedFixture
+                [IO.Directory]::Move($packed, "$Out/installed-song")
+            }
         }
     }
     if ($verifyResult) {

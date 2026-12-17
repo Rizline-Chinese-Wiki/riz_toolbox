@@ -109,7 +109,7 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         _unconfirmedCall = true;
         _metadata = new NativeLocalMetadataFactory(_api, _main, profile, module).Create(_inputs.Descriptor);
         _unconfirmedCall = false;
-        var image = _inputs.Cover; var pcm = _inputs.Audio;
+        var image = _inputs.Cover; var pcm = _inputs.AudioLayout;
         var texture = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D");
         ConstructRoot(0, texture, new[] { "System.Int32", "System.Int32" }, A.Value(image.Width), A.Value(image.Height));
         if (!_api.Unbox<bool>(_api.CallTyped(Root(0), "Reinitialize", new[] { "System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Boolean" },
@@ -135,11 +135,28 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         var createAudio = _api.Method(audio, "Create", 5, true, new[] { "System.String", "System.Int32", "System.Int32", "System.Int32", "System.Boolean" });
         InvokeRoot(2, createAudio, _api.Str("RizToolbox.LOCAL." + Guid.NewGuid().ToString("N")),
             A.Value(pcm.SampleFrames), A.Value(pcm.Channels), A.Value(pcm.Frequency), A.Value(false));
-        RetainUpload(publish => _api.CreateSingleArrayWithPublication(pcm.Samples, publish));
-        if (!_api.Unbox<bool>(_api.CallTyped(Root(2), "SetData", new[] { "System.Single[]", "System.Int32" }, A.Ref(_upload!.Target), A.Value(0))))
-            throw new InvalidDataException("LOCAL PCM upload was refused.");
-        // Mark before free; an unknown free remains in its slot and is never retried.
-        ReleaseUpload();
+        var nextFrame = 0;
+        _inputs.UploadAudio((samples, frame) =>
+        {
+            if (frame != nextFrame || samples.Length == 0 || samples.Length % pcm.Channels != 0
+                || samples.Length / pcm.Channels > pcm.SampleFrames - frame)
+                throw new InvalidDataException("PCM upload would skip frames or wrap around the clip.");
+            // Reopen the single pinned slot only after the previous block was
+            // accepted and its free returned. Any ambiguous free stops the loop.
+            if (frame > 0)
+            {
+                if (!_uploadFreeAttempted || _upload is not null || CleanupUnknown)
+                    throw new InvalidOperationException("Previous LOCAL audio block still owns its upload slot.");
+                _uploadFreeAttempted = false;
+            }
+            RetainUpload(publish => _api.CreateSingleArrayWithPublication(samples, publish));
+            if (!_api.Unbox<bool>(_api.CallTyped(Root(2), "SetData", new[] { "System.Single[]", "System.Int32" },
+                    A.Ref(_upload!.Target), A.Value(frame))))
+                throw new InvalidDataException("LOCAL PCM upload was refused.");
+            ReleaseUpload();
+            nextFrame += samples.Length / pcm.Channels;
+        });
+        if (nextFrame != pcm.SampleFrames) throw new InvalidDataException("Incomplete LOCAL PCM upload.");
         var chartClass = _api.Class("Assembly-CSharp.dll", "InLevel", "Chart");
         var json = _api.Class("UnityEngine.JSONSerializeModule.dll", "UnityEngine", "JsonUtility");
         var fromJson = _api.Method(json, "FromJson", 2, true, new[] { "System.String", "System.Type" });
@@ -196,7 +213,7 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         if (_budgetReserved || _destroyRequested || _closed) throw new InvalidOperationException("Bundle upload reservation is one-shot.");
         lock (Gate)
         {
-            if (bytes <= 0 || bytes > 64L * 1024 * 1024 || bytes > MaximumProcessUploadBytes - ProcessUploadBytes)
+            if (bytes <= 0 || bytes > LocalContentFormat.MaximumUploadBytes || bytes > MaximumProcessUploadBytes - ProcessUploadBytes)
                 throw new InvalidOperationException("LOCAL upload estimates exceed per-bundle/process limits, including unknown cleanup.");
             _bytes = bytes; ProcessUploadBytes += bytes; _budgetReserved = true;
         }
@@ -230,7 +247,7 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
     }
     internal LocalNativePlayBundleObservation Read()
     {
-        GuardRead(); var image = _inputs!.Cover; var pcm = _inputs.Audio;
+        GuardRead(); var image = _inputs!.Cover; var pcm = _inputs.AudioLayout;
         if (!Alive(Root(0)) || !Alive(Root(1)) || !Alive(Root(2))) throw new TargetExpiredException("An owned bundle resource was destroyed.");
         var width = _api.Unbox<int>(_api.Call(Root(0), "get_width")); var height = _api.Unbox<int>(_api.Call(Root(0), "get_height"));
         var frames = _api.Unbox<int>(_api.Call(Root(2), "get_samples")); var channels = _api.Unbox<int>(_api.Call(Root(2), "get_channels"));

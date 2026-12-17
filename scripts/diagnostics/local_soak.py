@@ -7,11 +7,14 @@ from pathlib import Path
 from official_resume import finite_number, integer, require, timestamp
 
 
-def extend(project, dense_tail=False):
+def extend(project, dense_tail=False, *, both=False):
     project = Path(project)
     chart, audio, plugin = project / "assets/chart.json", project / "assets/song.wav", project / "Plugin.cs"
     require(project.name == "CatalogCheck" and all(p.resolve().is_relative_to(project.resolve()) for p in (chart, audio, plugin)),
             "Only the generated catalog fixture may be extended.")
+    require(not (dense_tail and both), "The packed fixture always includes both difficulties.")
+    hard = project / "assets/hard.json"
+    require(not both or not hard.exists(), "The packed chart already exists.")
     source = plugin.read_text("utf-8-sig")
     data = json.loads(chart.read_text("utf-8-sig"))
     require(len(data.get("lines", [])) == 1 and len(data["lines"][0].get("notes", [])) == 1,
@@ -30,8 +33,15 @@ def extend(project, dense_tail=False):
     line["linePoints"][-1].update(time=240, floorPosition=120)
     # Quarter beats at 120 BPM give exactly eight taps per second. Keep the
     # same first note and audio in both variants. No synthetic hits are sent.
-    beats = (quarter / 4 for quarter in range(840, 952)) if dense_tail else range(210, 238, 2)
-    line["notes"] = [dict(note, time=beat, floorPosition=beat / 2) for beat in beats]
+    def notes(dense):
+        beats = (quarter / 4 for quarter in range(840, 952)) if dense else range(210, 238, 2)
+        return [dict(note, time=beat, floorPosition=beat / 2) for beat in beats]
+
+    if both:
+        line["notes"] = notes(True)
+        with hard.open("x", encoding="utf-8") as output:
+            json.dump(data, output, ensure_ascii=False)
+    line["notes"] = notes(dense_tail)
     with wave.open(str(audio), "wb") as extended:
         extended.setparams(params)
         extended.writeframes(loop * 20 + tail)
@@ -54,7 +64,10 @@ def validate_tail(result, dense_tail):
                 endReason=result["endReason"])
 
 
-def summarize(samples, pid, session, run):
+def summarize(samples, pid, session, run, *, packed=False, dense=False):
+    require(not dense or packed, "A standalone fixture has no Hard chart ID.")
+    song = "sample.local-library/tide-signal-long" if packed else "fixture.local-catalog/tide-signal"
+    chart = f"riztoolbox.local/{song}/chart/{'hard' if dense else 'easy'}"
     start = first = last = previous = None
     windows = 0
     peak95 = peak99 = peak = 0
@@ -62,7 +75,7 @@ def summarize(samples, pid, session, run):
         require(row.get("pid") == pid and row.get("session") == session and row.get("run") == run
                 and row.get("dropped") == 0 and row.get("capacity") == 2048 and row.get("scene") == "Level"
                 and row.get("phase") == "Playing" and row.get("paused") is False and row.get("collector")
-                and integer(row.get("sceneId")) and row.get("chart") == "riztoolbox.local/fixture.local-catalog/tide-signal/chart/easy",
+                and integer(row.get("sceneId")) and row.get("chart") == chart,
                 "Mixed, paused or incomplete LOCAL gameplay samples.")
         captured = timestamp(row.get("at"))
         require(captured and integer(row.get("frames")) and integer(row.get("stalls"), 0)
@@ -95,6 +108,8 @@ def summarize(samples, pid, session, run):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
-    parser.add_argument("--dense-tail", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--dense-tail", action="store_true")
+    variant.add_argument("--both", action="store_true")
     args = parser.parse_args()
-    extend(args.project, args.dense_tail)
+    extend(args.project, args.dense_tail, both=args.both)

@@ -80,7 +80,40 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 在选曲页点击 **Request play**。浏览器显示 **Preparing...** 和本次选中的曲名、难度，再请求原版开局。准备期间连续点击只提交一次。请求发出前切换曲目或难度、离开选曲页、撤回曲目或停用浏览器都会取消本次请求。首次加载和重试仍可能停留十几秒，提示代表正在准备，收到回执后还要等待游戏完成切场。
 
-新增曲目时，复制下方的 `tide-signal` 文件夹，改成一个新的英文或数字 ID，再替换其中的文件。标题、曲师、谱师支持中文。也可从作者包的 `samples/LocalLibrary/Charts/` 复制原始示例。
+### 检查和打包自己的曲目
+
+解压作者包，在根目录打开 PowerShell 7.2 或更高版本，需要 .NET 8。下面的命令会创建可编辑的 `my-song` 文件夹。把曲名、作者、难度和计数填入 `song.json`，替换谱面、曲绘和音频。标题、曲师、画师和谱师支持中文。
+
+```powershell
+./New-RizSong.ps1 ./samples/LocalLibrary/Charts/tide-signal -Folder ./my-song
+./New-RizSong.ps1 ./my-song
+./New-RizSong.ps1 ./my-song -ArchivePath ./my-song.zip
+```
+
+不传输出参数时只检查。报告列出每个难度的 BPM、线数、音符数、作者填写的 MaxHit 和 MaxScore，以及音频时长、采样率和声道数。报告中的 `retainedBytes` 是曲库登记预算，`uploadBytes` 是选中这首歌后上传音频与曲绘的预算，两项都不代表整个游戏的内存占用。加 `-Json` 可给其他工具读取。工具与游戏内的导入模组共用曲包格式，并使用框架的谱面、PNG 和 WAV 读取代码。检查通过后，实际开局仍取决于当前游戏版本、场景和原版解析结果。
+
+ZIP 从 `BepInEx/` 开始，只含这一首歌的清单、曲绘、音频和引用的谱面。接收方先安装 LOCAL Folders 示例。已有同名内容时，请保留原文件，用 `-Id my-song-2` 另存。也可以关掉游戏后直接部署到装有导入模组的游戏目录，省去压缩和解压。
+
+```powershell
+./New-RizSong.ps1 ./my-song -GameDirectory $game
+```
+
+部署前会估算整个文件夹曲库的资源数和登记占用。格式不合法的其他曲目列入 `warnings`。此估算不含其他模组和上一局仍然持有的资源。工具不会改动启用列表，也不会覆盖已有曲目或压缩包。
+
+### 转换长音频
+
+若已有合规的 `song.wav`，默认原样复制，无需 FFmpeg。指定 `-Audio` 时，需在 PATH 中提供 `ffmpeg` 和 `ffprobe`，支持本地 WAV、FLAC、MP3、OGG。
+
+```powershell
+./New-RizSong.ps1 ./my-song -Audio ./music.flac -ArchivePath ./my-song.zip
+./New-RizSong.ps1 ./my-song -Audio ./music.ogg -Mono -Folder ./my-song-mono
+```
+
+转换时优先保留源采样率和声道数。若超出预算，工具会尝试较低的常用采样率，输出为 PCM16 WAV。显式加 `-Mono` 才会混为单声道。无法完整放入时会报错。采样率降低会影响高频细节，转换后请试听并检查谱面偏移。原音频保持不变。
+
+### 文件和难度
+
+也可以直接复制示例到下面的曲库目录，替换文件后重新进入选曲页。
 
 ```text
 BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/
@@ -92,7 +125,9 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 ```
 
 - `song.json` 填写曲名、曲师、画师、`#RRGGBB` 主题色和 `charts` 数组。每个难度一项，`id` 不重复，`file` 指向同目录的谱面 JSON。难度索引 `difficultyIndex` 为 0、1、2，`maxHit` 和 `maxScore` 使用谱面作者提供的值。
-- 使用 PCM16 WAV、RGBA8 PNG 和 Rizline v0 谱面。每个资源文件最多 16 MiB，每个导入模组同时保留的资源最多 32 项、解码后共 64 MiB。音频和曲绘各算一项，每张谱面再算一项。
+- 使用 PCM16 WAV（最多 32 MiB）、RGBA8 PNG（最多 16 MiB）和 Rizline v0 谱面（每份最多 4 MiB）。每个导入模组最多登记 32 项资源，合计保留预算为 64 MiB。音频和曲绘各算一项，每张谱面再算一项。
+- 文件夹曲库使用 `wav.pcm16` 第 2 版。登记时扫描文件并保存摘要，音频按 2 KiB 计入登记预算。开局时重新核对文件，分块填充 Unity 的完整音频剪辑。重试复用同一份打开的文件，退出并完成清理后才能替换它。游戏中请勿修改曲包。
+- 单曲音频与曲绘的上传预算共 64 MiB。44.1 kHz 双声道 PCM16 每秒 176,400 字节，小曲绘时约能放 190 秒。大曲绘会降低可用时长。直接调用 SDK 时，`wav.pcm16` 第 1 版仍在登记时解码，文件限 16 MiB。
 - 重新进入主菜单或选曲页会检查文件名、长度和修改时间，不在打歌中扫描。若复制时保留了原时间且大小不变，可停用再启用导入模组。删除该曲的 `song.json` 即可让它在下次刷新时下架。
 - 更新期间会同时保留新旧资源。若某首歌无法导入，在 `toolbox.log` 中搜索 `LOCAL rejected` 和文件夹名。检查格式或缩小资源后重新进入选曲页。
 

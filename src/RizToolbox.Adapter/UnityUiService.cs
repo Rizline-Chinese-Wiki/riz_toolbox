@@ -6,7 +6,6 @@ using A=RizToolbox.Runtime.NativeRuntime.Arg;
 namespace RizToolbox.Adapter;
 
 [StructLayout(LayoutKind.Sequential)] internal readonly record struct Vec2(float X,float Y);
-[StructLayout(LayoutKind.Sequential)] internal readonly record struct Rgba(float R,float G,float B,float Alpha);
 
 /// <summary>Small UGUI backend. Resource overrides are limited to explicitly registered panel icon slots.</summary>
 internal sealed class UnityUiService:IUiService,IResourceService,IDisposable

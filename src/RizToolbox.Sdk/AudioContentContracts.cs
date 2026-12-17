@@ -15,7 +15,8 @@ public static class AudioContentCapabilityIds
 public enum ContentFileArea { Package, PluginData }
 public sealed record ContentFile(ContentFileArea Area, string RelativePath)
 {
-    /// <summary>Maximum bytes to read from the opened content file. Must be 1..16 MiB; defaults to 16 MiB.</summary>
+    /// <summary>Maximum bytes to read, default 16 MiB. Only wav.pcm16 format version 2
+    /// accepts an explicit limit above 16 MiB, up to 32 MiB.</summary>
     public int MaximumBytes { get; init; } = 16 * 1024 * 1024;
 }
 public sealed record AudioAsset(string Id);
@@ -60,7 +61,9 @@ public interface IAudioClockService { Result<AudioClockSnapshot> Read(); }
 public sealed record LocalContentId(string Namespace, string Id);
 public sealed record LocalContentDependency(LocalContentId Content, int MinimumFormatVersion = 1);
 public enum LocalContentKind { Audio, Cover, Chart }
-/// <summary>The namespace is always the caller's plugin ID. Chart format versions require a build-specific parsing boundary.</summary>
+/// <summary>The namespace is always the caller's plugin ID. Chart formats require a build-specific parser.
+/// wav.pcm16 version 1 retains decoded samples. Version 2 validates the file and indexes its digest.
+/// The file must still match when playback is requested. The host holds a read lease during playback and retries.</summary>
 public sealed record LocalContentRequest(string Id, LocalContentKind Kind, string Format, int FormatVersion,
     ContentFile File, IReadOnlyList<LocalContentDependency>? Dependencies = null);
 public sealed record LocalContentSnapshot(LocalContentId Content, LocalContentKind Kind, string Format, int FormatVersion,
