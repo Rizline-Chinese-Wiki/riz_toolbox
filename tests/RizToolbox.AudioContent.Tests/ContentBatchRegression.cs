@@ -2,9 +2,17 @@ using RizToolbox.Adapter.AudioContent;
 using RizToolbox.Sdk;
 using static Assert;
 
-internal static class ContentBatchRegression
+internal static partial class ContentBatchRegression
 {
     internal static readonly (string Name,Action Test)[] Cases={
+        ("Background batch snapshots calls and parses only on the main thread", BackgroundSnapshot),
+        ("Background batch rejects duplicate and stale dependencies before constructing a chart", BackgroundConflict),
+        ("Background batch rechecks parser generation and root approvals", BackgroundChanges),
+        ("Background cancellation and ownership errors never publish partial charts", BackgroundCancellation),
+        ("Background preparation rejects invalid files before any native calls", BackgroundFailure),
+        ("Background queue bounds memory and releases capacity after cancellation", BackgroundQueue),
+        ("Background queued registration expires on scope or service shutdown", BackgroundShutdown),
+        ("Background WAV registration uses live approvals for playback", BackgroundWave),
         ("Batch forward dependencies publish one immutable revision and withdraw together",Forward),
         ("Batch duplicate IDs conflict without publishing preceding entries",Duplicates),
         ("Batch missing incompatible duplicate and cyclic dependencies publish nothing",InvalidDependencies),
@@ -142,7 +150,7 @@ internal static class ContentBatchRegression
     {
         private readonly ILocalChartParser _inner;private readonly Action _callback;
         internal CallbackParser(ILocalChartParser inner,Action callback)=>(_inner,_callback)=(inner,callback);
-        public IParsedLocalChart Parse(byte[] bytes,CancellationToken token){var parsed=_inner.Parse(bytes,token);_callback();return parsed;}
+        public IParsedLocalChart Parse(ValidatedChartJson source,CancellationToken token){var parsed=_inner.Parse(source,token);_callback();return parsed;}
     }
     private static void Ownership()
     {
@@ -283,8 +291,8 @@ internal static class ContentBatchRegression
     {
         private readonly HashSet<int> _fail;internal readonly List<CleanupChart> Created=new();
         internal CleanupParser(params int[] fail)=>_fail=new(fail);
-        public IParsedLocalChart Parse(byte[] bytes,CancellationToken token)
-        {var chart=new CleanupChart(ChartJsonValidator.Validate(bytes,token),Created.Count,_fail.Contains(Created.Count));Created.Add(chart);return chart;}
+        public IParsedLocalChart Parse(ValidatedChartJson source,CancellationToken token)
+        {var chart=new CleanupChart(source,Created.Count,_fail.Contains(Created.Count));Created.Add(chart);return chart;}
     }
     private static void ModuleCleanupRecovery()
     {

@@ -45,7 +45,8 @@ public sealed class PluginStorageManager
     private sealed class View : IPluginStorageService, IDisposable
     {
         private readonly PluginStorageManager _manager; private readonly IPluginContext _context; private readonly string _directory;
-        private readonly int _thread = Environment.CurrentManagedThreadId; private bool _disposed;
+        private readonly int _thread = Environment.CurrentManagedThreadId; private volatile bool _disposed;
+        private int _pendingReads;
         private object Gate => Gates.GetOrAdd(_directory, _ => new());
         internal View(PluginStorageManager manager, IPluginContext context, string directory) => (_manager, _context, _directory) = (manager, context, directory);
 
@@ -70,9 +71,10 @@ public sealed class PluginStorageManager
         private void BinaryArea(PluginStorageArea area)
         { if (area == PluginStorageArea.Configuration) throw new StorageException(ErrorCode.InvalidArgument, "Use schema-aware configuration methods for the configuration area."); _ = AreaRoot(area); }
         private long Used() => StoragePaths.EnumerateFiles(_directory).Sum(path => new FileInfo(path).Length);
-        private byte[] ReadBounded(string path)
+        private byte[] ReadBounded(string path, bool allowReplace = false)
         {
-            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read,
+                allowReplace ? FileShare.Read | FileShare.Delete : FileShare.Read);
             if (input.Length > _manager._maximumFileBytes) throw new StorageException(ErrorCode.QuotaExceeded, "File exceeds the plugin file-size budget.");
             var bytes = new byte[(int)input.Length]; input.ReadExactlyCompat(bytes); return bytes;
         }
@@ -175,12 +177,52 @@ public sealed class PluginStorageManager
             {
                 try
                 {
-                    Verify(); BinaryArea(area); var path = FilePath(area, name);
-                    if (!File.Exists(path)) return Result<byte[]>.Fail(new(ErrorCode.TargetMissing, "Plugin data file does not exist."));
-                    return Result<byte[]>.Ok(ReadBounded(path));
+                    Verify();
+                    return ReadFile(area, name);
                 }
                 catch (Exception ex) { return Result<byte[]>.Fail(StoragePaths.Error(ex)); }
             }
+        }
+
+        private Result<byte[]> ReadFile(PluginStorageArea area, string name, bool allowReplace = false)
+        {
+            BinaryArea(area);
+            var path = FilePath(area, name);
+            return !File.Exists(path)
+                ? Result<byte[]>.Fail(new(ErrorCode.TargetMissing, "Plugin data file does not exist."))
+                : Result<byte[]>.Ok(ReadBounded(path, allowReplace));
+        }
+
+        public Task<Result<byte[]>> ReadAsync(PluginStorageArea area, string name, CancellationToken cancellationToken = default) =>
+            BackgroundRead(_ => ReadFile(area, name, allowReplace: true), cancellationToken);
+
+        // Do not hold the synchronous storage gate during background I/O.
+        // Files are replaced atomically. A read can see either complete revision.
+        private async Task<Result<T>> BackgroundRead<T>(Func<CancellationToken, Result<T>> read, CancellationToken cancellationToken)
+        {
+            try
+            {
+                Verify();
+                if (Volatile.Read(ref _pendingReads) >= 4)
+                    return Result<T>.Fail(new(ErrorCode.QueueFull, "Plugin storage read queue is full."));
+                var lifetime = _context is IScopedPluginContext scoped ? scoped.Lifetime : CancellationToken.None;
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+                var token = linked.Token;
+                Interlocked.Increment(ref _pendingReads);
+                try
+                {
+                    var result = await Task.Run(() => read(token), token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (_disposed) throw new ObjectDisposedException("Plugin storage");
+                    return result;
+                }
+                finally { Interlocked.Decrement(ref _pendingReads); }
+            }
+            catch (OperationCanceledException)
+            {
+                return Result<T>.Fail(new(ErrorCode.Cancelled, "Plugin storage read cancelled."));
+            }
+            catch (Exception ex) { return Result<T>.Fail(StoragePaths.Error(ex)); }
         }
 
         public Result Write(PluginStorageArea area, string name, byte[] data)
@@ -219,17 +261,29 @@ public sealed class PluginStorageManager
             {
                 try
                 {
-                    Verify(); var root = AreaRoot(area);
-                    var files = StoragePaths.EnumerateFiles(root).Select(path =>
-                    {
-                        var file = new FileInfo(path);
-                        return new PluginStorageEntry(area, Path.GetRelativePath(root, path).Replace('\\', '/'), file.Length)
-                            { LastWriteTimeUtc = file.LastWriteTimeUtc };
-                    }).ToArray();
-                    return Result<IReadOnlyList<PluginStorageEntry>>.Ok(Array.AsReadOnly(files));
+                    Verify();
+                    return ListFiles(area, CancellationToken.None);
                 }
                 catch (Exception ex) { return Result<IReadOnlyList<PluginStorageEntry>>.Fail(StoragePaths.Error(ex)); }
             }
+        }
+
+        public Task<Result<IReadOnlyList<PluginStorageEntry>>> ListAsync(PluginStorageArea area,
+            CancellationToken cancellationToken = default) =>
+            BackgroundRead(token => ListFiles(area, token), cancellationToken);
+
+        private Result<IReadOnlyList<PluginStorageEntry>> ListFiles(PluginStorageArea area, CancellationToken token)
+        {
+            var root = AreaRoot(area);
+            var files = StoragePaths.EnumerateFiles(root, token: token)
+                .Where(path => !Path.GetFileName(path).StartsWith(".write-", StringComparison.Ordinal))
+                .Select(path =>
+                {
+                    var file = new FileInfo(path);
+                    return new PluginStorageEntry(area, Path.GetRelativePath(root, path).Replace('\\', '/'), file.Length)
+                        { LastWriteTimeUtc = file.LastWriteTimeUtc };
+                }).ToArray();
+            return Result<IReadOnlyList<PluginStorageEntry>>.Ok(Array.AsReadOnly(files));
         }
 
         public Result<PluginStorageQuota> GetQuota()

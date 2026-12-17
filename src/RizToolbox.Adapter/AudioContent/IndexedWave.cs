@@ -15,9 +15,12 @@ internal sealed class IndexedWave
     private readonly byte[] _digest;
     internal WaveLayout Layout { get; }
 
-    internal IndexedWave(ContentFileAccess files, string owner, ContentFile file, CancellationToken token)
+    internal IndexedWave(ContentFileAccess files, string owner, ContentFile file, CancellationToken token,
+        ContentFileAccess? playbackFiles = null)
     {
-        _files = files;
+        // Background indexing uses a snapshot. Opening a new playback lease
+        // must consult the current host approval again, even after a reload.
+        _files = playbackFiles ?? files;
         _owner = owner;
         _file = file;
         using var input = files.OpenWave(owner, file, token);

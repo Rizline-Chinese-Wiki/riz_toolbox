@@ -83,6 +83,16 @@ v2 登记时完整读取一次文件以计算摘要，随后关闭文件。请�
 
 从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/README.md#直接放入自制谱)
 
+### 后台导入文件夹
+
+[LocalLibrary](../templates/author-kit/samples/LocalLibrary/Plugin.cs) 只调用公开 SDK。进入主菜单和选曲页时，先用 `IPluginStorageService.ListAsync` 获取文件信息，再对有变化的目录调用 `ReadAsync` 读取 `song.json`。每个存储视图最多有 4 个未完成的后台读取。列表只用于发现变化，不能证明文件未被替换。
+
+在主线程向 `ILocalContentBatchProviderService.RegisterBatchAsync` 提交这一首歌的音频、封面和全部难度。请求马上复制，文件读取、音频摘要、PNG 解码和谱面 JSON 校验交给后台。主线程只在文件准备好后调用原版谱面解析器并整组登记。一个服务允许 8 批未完成请求，每次准备一批，队列已满时返回 `QueueFull`。推荐每次只提交一首。
+
+不要在主线程等任务完成。示例只在扫描期间订阅 `FrameUpdate`，每帧检查任务是否已完成。也可以使用 `await`，随后通过 `context.MainThread.InvokeAsync` 调用 SDK。提交后进入游玩、停用导入模组或更换场景会撤销示例的临时作用域。已经发布的歌曲由单独作用域保留。提供者停用后所有歌曲下架。取消、依赖撤回或解析器更换发生在发布前时，这批资源不会登记。
+
+### 同步登记一组资源
+
 在插件 manifest 声明 `AudioContentCapabilityIds.LocalContentBatch`；若需要读取发布列表，同时声明 `LocalContent`。登记本地谱面时会校验版本、谱线及音符，再交给原版解析器。下面先列谱面，再列它依赖的音频/封面，允许组内前向引用：
 
 ```csharp

@@ -4,7 +4,7 @@ using A=RizToolbox.Runtime.NativeRuntime.Arg;
 namespace RizToolbox.Adapter.AudioContent;
 
 internal interface IParsedLocalChart:IDisposable { ValidatedChartJson Source{get;} }
-internal interface ILocalChartParser { IParsedLocalChart Parse(byte[] bytes,CancellationToken token); }
+internal interface ILocalChartParser { IParsedLocalChart Parse(ValidatedChartJson source,CancellationToken token); }
 internal sealed class NativeChartParser:ILocalChartParser
 {
     private readonly NativeRuntime _api;
@@ -32,9 +32,9 @@ internal sealed class NativeChartParser:ILocalChartParser
     [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string name);
 
-    public IParsedLocalChart Parse(byte[] bytes,CancellationToken token)
+    public IParsedLocalChart Parse(ValidatedChartJson source,CancellationToken token)
     {
-        var source=ChartJsonValidator.Validate(bytes,token);token.ThrowIfCancellationRequested();var chart=Instantiate(source);
+        token.ThrowIfCancellationRequested();var chart=Instantiate(source);
         if(token.IsCancellationRequested){chart.Dispose();token.ThrowIfCancellationRequested();}return chart;
     }
     internal ParsedNativeChart Instantiate(ValidatedChartJson source)

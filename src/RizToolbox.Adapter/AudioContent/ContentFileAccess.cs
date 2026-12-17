@@ -10,6 +10,29 @@ internal sealed class ContentFileAccess
     internal const int MaximumFileBytes = LocalContentFormat.MaximumFileBytes;
     private readonly Func<string,string?> _packages, _data;
     internal ContentFileAccess(Func<string,string?> packages, Func<string,string?> data) { _packages=packages; _data=data; }
+    // Resolve host-owned roots only on the calling game thread. A worker
+    // receives fixed paths for the requested areas, never a plugin callback.
+    internal sealed record Roots(string Owner, string? Package, string? Data)
+    {
+        internal ContentFileAccess Bind() => new(
+            id => id == Owner ? Package : null, id => id == Owner ? Data : null);
+    }
+
+    internal Roots Capture(string owner, IReadOnlyList<LocalContentRequest> requests)
+    {
+        var package = requests.Any(x => x.File.Area == ContentFileArea.Package);
+        var data = requests.Any(x => x.File.Area == ContentFileArea.PluginData);
+        return new(owner, package ? Root(owner, ContentFileArea.Package) : null,
+            data ? Root(owner, ContentFileArea.PluginData) : null);
+    }
+
+    private string Root(string owner, ContentFileArea area)
+    {
+        var approved = (area == ContentFileArea.Package ? _packages : _data)(owner);
+        if (string.IsNullOrWhiteSpace(approved)) throw new InvalidDataException("The host has not approved this plugin directory.");
+        return Path.GetFullPath(approved);
+    }
+
     internal byte[] Read(string owner, ContentFile file, CancellationToken cancellationToken)
     {
         using var input = Open(owner, file, MaximumFileBytes, cancellationToken);
@@ -32,9 +55,7 @@ internal sealed class ContentFileAccess
         var maximumBytes=file.MaximumBytes;
         if(maximumBytes < 1 || maximumBytes > limit)
             throw new InvalidDataException($"Content byte limit must be between 1 and {limit} bytes.");
-        var approved=(file.Area==ContentFileArea.Package?_packages:_data)(owner);
-        if(string.IsNullOrWhiteSpace(approved)) throw new InvalidDataException("The host has not approved this plugin directory.");
-        var root=Path.GetFullPath(approved).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+        var root=Root(owner,file.Area).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
         var path=Path.GetFullPath(Path.Combine(root,file.RelativePath));
         if(!Inside(root,path)) throw new InvalidDataException("Content is outside the approved plugin root.");
         for(var p=path;p.Length>=root.Length;p=Path.GetDirectoryName(p)??"")

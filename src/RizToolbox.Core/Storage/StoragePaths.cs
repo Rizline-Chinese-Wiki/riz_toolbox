@@ -40,15 +40,17 @@ internal static class StoragePaths
             catch (FileNotFoundException) { } catch (DirectoryNotFoundException) { }
     }
 
-    internal static IEnumerable<string> EnumerateFiles(string root, int depth = 0)
+    internal static IEnumerable<string> EnumerateFiles(string root, int depth = 0, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         VerifyNoLinks(root);
         if (!Directory.Exists(root)) yield break;
         if (depth > 16) throw new StorageException(ErrorCode.InvalidArgument, "Storage directory depth exceeds 16 levels.");
         foreach (var path in Directory.GetFileSystemEntries(root).OrderBy(x => x, StringComparer.Ordinal))
         {
+            token.ThrowIfCancellationRequested();
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new StorageException(ErrorCode.InvalidArgument, "Storage paths cannot contain symbolic links or reparse points.");
-            if (Directory.Exists(path)) { foreach (var file in EnumerateFiles(path, depth + 1)) yield return file; }
+            if (Directory.Exists(path)) { foreach (var file in EnumerateFiles(path, depth + 1, token)) yield return file; }
             else yield return path;
         }
     }

@@ -70,7 +70,7 @@ public sealed record LocalContentSnapshot(LocalContentId Content, LocalContentKi
     long Revision, bool AvailableForGameResolution, IReadOnlyList<LocalContentId> Dependencies);
 public interface ILocalContentRegistration : IDisposable { LocalContentSnapshot Content { get; } bool IsPublished { get; } }
 /// <summary>Main-thread provider registry. Audio and covers are validated completely before publication.
-/// Listing metadata does not imply the game can resolve or play a chart. No built-in chart format is currently declared.</summary>
+/// Chart registration requires the adapted game parser. A catalog listing alone does not guarantee play support.</summary>
 public interface ILocalContentProviderService
 {
     Result<ILocalContentRegistration> Register(LocalContentRequest request, CancellationToken cancellationToken = default);
@@ -91,6 +91,14 @@ public interface ILocalContentBatchRegistration : IDisposable
 public interface ILocalContentBatchProviderService
 {
     Result<ILocalContentBatchRegistration> RegisterBatch(IReadOnlyList<LocalContentRequest> requests,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Submit on the main thread. The host snapshots requests, reads and validates files
+    /// on a worker, then uses the original chart parser and publishes atomically on the main thread.
+    /// Never block the game thread waiting for this task. Dispatch any further SDK calls via MainThread.
+    /// Cancellation before publication, an expired scope or changed dependencies publish nothing.
+    /// The bounded preparation queue can return QueueFull. Dispose the registration on the main thread.</summary>
+    Task<Result<ILocalContentBatchRegistration>> RegisterBatchAsync(IReadOnlyList<LocalContentRequest> requests,
         CancellationToken cancellationToken = default);
 }
 public interface ILocalChartBinding : IDisposable

@@ -22,7 +22,7 @@ public sealed record PluginStorageChanged(string PluginId, PluginStorageArea Are
 public sealed record ConfigurationMigration(int FromVersion, int ToVersion, Func<JsonElement, JsonElement> Transform);
 public sealed record ConfigurationSnapshot<T>(int SchemaVersion, T Value, bool Migrated = false);
 
-/// <summary>Activation-owned storage for this plugin only. All calls are synchronous on the verified main thread.
+/// <summary>Activation-owned storage for this plugin only. Start calls on the verified main thread.
 /// Configuration migrations are pure callbacks; their failures preserve the original. Quotas count committed files, including migration backups.
 /// Data/cache methods accept relative logical names, never game save paths; there is no arbitrary game setting/save mutation API.</summary>
 public interface IPluginStorageService
@@ -31,9 +31,16 @@ public interface IPluginStorageService
         IReadOnlyList<ConfigurationMigration>? migrations = null, Func<T, string?>? validate = null);
     Result SaveConfiguration<T>(string name, int schemaVersion, T value, Func<T, string?>? validate = null);
     Result<byte[]> Read(PluginStorageArea area, string name);
+    /// <summary>Read one bounded data or cache file on a worker. The result owns the bytes.
+    /// Cancellation, a closed scope or a full read queue returns a structured failure.</summary>
+    Task<Result<byte[]>> ReadAsync(PluginStorageArea area, string name, CancellationToken cancellationToken = default);
     Result Write(PluginStorageArea area, string name, byte[] data);
     Result Delete(PluginStorageArea area, string name);
     Result<IReadOnlyList<PluginStorageEntry>> List(PluginStorageArea area);
+    /// <summary>Enumerate metadata on a worker without holding up writes. Entries are change hints.
+    /// A concurrently modified directory may need a later rescan. Return to MainThread for SDK calls.</summary>
+    Task<Result<IReadOnlyList<PluginStorageEntry>>> ListAsync(PluginStorageArea area,
+        CancellationToken cancellationToken = default);
     Result<PluginStorageQuota> GetQuota();
     /// <summary>Subscription automatically expires with the activation. Only changes to this plugin's namespace are delivered.</summary>
     Result<IDisposable> Subscribe(Action<PluginStorageChanged> handler);

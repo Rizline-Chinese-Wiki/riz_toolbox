@@ -82,7 +82,7 @@ internal sealed partial class LocalContentService:IDisposable
     }
     public void Dispose()
     {
-        _main.VerifyAccess();if(_disposed)return;_disposed=true;WithdrawBatch(_published.Values.ToArray());
+        _main.VerifyAccess();if(_disposed)return;_disposed=true;_shutdown.Cancel();WithdrawBatch(_published.Values.ToArray());
         // Host consumer leases own retained content until their run ends, even after module/provider withdrawal.
     }
     private static bool Id(string? id)=>id is {Length:>0 and <=128}&&id.All(c=>c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '.' or '_' or '-');

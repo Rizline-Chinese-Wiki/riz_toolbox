@@ -8,6 +8,7 @@ using RizToolbox.Sdk;
 var tests = new (string Name, Action Test)[]
 {
     ("data/cache namespaces isolate identical plugin-local names and copy bytes", DataIsolation),
+    ("background directory and file reads preserve scope, quota and cancellation rules", BackgroundReads),
     ("cumulative quota and per-file limits preserve previous files", QuotaLimits),
     ("schema configuration validates, migrates atomically and preserves backups", ConfigurationMigration),
     ("migration failures preserve originals and do not affect other plugins", MigrationIsolation),
@@ -52,6 +53,35 @@ static void DataIsolation()
     Check(a.Storage.Write(PluginStorageArea.Cache, "folder/item.bin", Bytes("cache")).Success && Read(a.Storage, "folder/item.bin", PluginStorageArea.Cache) == "cache", "Data/cache areas collided.");
     Check(a.Storage.List(PluginStorageArea.Data).Value!.Single().Name == "folder/item.bin", "List leaked filesystem paths.");
     Check(a.Storage.Delete(PluginStorageArea.Data, "folder/item.bin").Success && a.Storage.Delete(PluginStorageArea.Data, "folder/item.bin").Success && !a.Storage.Read(PluginStorageArea.Data, "folder/item.bin").Success, "Delete is not idempotent.");
+}
+
+static void BackgroundReads()
+{
+    using var f = new Fixture(maximumFile: 32);
+    var a = f.Start("a").Storage;
+    var b = f.Start("b").Storage;
+    const PluginStorageArea area = PluginStorageArea.Data;
+    const string name = "Charts/test/song.json";
+    Check(a.Write(area, name, Bytes("first")).Success, "Could not stage the manifest.");
+    var result = a.ReadAsync(area, name).GetAwaiter().GetResult();
+    Check(result.Success && result.Value!.SequenceEqual(Bytes("first")), "Missing bytes.");
+    result.Value![0] = 0;
+    Check(Read(a, name) == "first", "An async buffer changed the stored data.");
+    Check(a.ListAsync(area).GetAwaiter().GetResult().Value!.SequenceEqual(a.List(area).Value!), "Listing metadata differs.");
+    Check(b.ListAsync(area).GetAwaiter().GetResult().Value!.Count == 0 &&
+        b.ReadAsync(area, name).GetAwaiter().GetResult().Error?.Code == ErrorCode.TargetMissing, "Namespace escape.");
+    Check(a.ReadAsync(area, "../x").GetAwaiter().GetResult().Error?.Code == ErrorCode.InvalidArgument &&
+        a.ReadAsync(PluginStorageArea.Configuration, name).GetAwaiter().GetResult().Error?.Code == ErrorCode.InvalidArgument,
+        "Invalid file accepted.");
+    var cancelled = new CancellationToken(true);
+    Check(a.ListAsync(area, cancelled).GetAwaiter().GetResult().Error?.Code == ErrorCode.Cancelled &&
+        a.ReadAsync(area, name, cancelled).GetAwaiter().GetResult().Error?.Code == ErrorCode.Cancelled, "Cancelled read.");
+    var wrongThread = Task.Run(() => a.ListAsync(area)).GetAwaiter().GetResult();
+    Check(wrongThread.Error?.Code == ErrorCode.WrongThread, "Storage was submitted from a worker.");
+    File.WriteAllBytes(Path.Combine(f.Storage.GetDataDirectory("a"), "large"), new byte[33]);
+    Check(a.ReadAsync(area, "large").GetAwaiter().GetResult().Error?.Code == ErrorCode.QuotaExceeded, "Oversized read.");
+    Check(f.Host.Disable("a").Success && a.ListAsync(area).GetAwaiter().GetResult().Error?.Code == ErrorCode.ScopeExpired,
+        "Disabled view was accepted.");
 }
 
 static void QuotaLimits()

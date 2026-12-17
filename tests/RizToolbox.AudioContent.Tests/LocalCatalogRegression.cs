@@ -349,9 +349,9 @@ internal static partial class LocalCatalogRegression
     private sealed class FailingCleanupParser : ILocalChartParser
     {
         internal readonly List<FailingCleanupChart> Created = new();
-        public IParsedLocalChart Parse(byte[] bytes, CancellationToken token)
+        public IParsedLocalChart Parse(ValidatedChartJson source, CancellationToken token)
         {
-            var chart = new FailingCleanupChart(ChartJsonValidator.Validate(bytes, token)); Created.Add(chart); return chart;
+            var chart = new FailingCleanupChart(source); Created.Add(chart); return chart;
         }
     }
     private sealed class FailingCleanupChart : IParsedLocalChart

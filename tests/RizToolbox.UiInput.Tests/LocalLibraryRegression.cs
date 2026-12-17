@@ -46,7 +46,9 @@ internal static partial class LocalCatalogScreenRegression
             File.WriteAllText(path, pack.ToJsonString());
             File.SetLastWriteTimeUtc(path, previousTime.AddMinutes(i + 1));
             scene.Scene(i % 2 == 0 ? "LevelList" : "MainMenu");
-            Verify(read().Songs.Single().Title == title && counts() == bound, "each replacement retires the previous scopes");
+            var current = read().Songs.Single();
+            Verify(current.Title == title && counts() == bound,
+                $"each replacement retires the previous scopes. {current.Title} vs {title}, {counts()} vs {bound}");
         }
         File.Delete(path);
         scene.Scene("LevelList");
@@ -82,7 +84,7 @@ internal static partial class LocalCatalogScreenRegression
         File.WriteAllText(saved, "{}");
         scene.Scene("MainMenu");
         Verify(read().Songs.Count == 2 && read().Songs.All(x => x.Charts.Single().HasPlaybackContent) && counts() == bound,
-            "invalid chart batch kept both previous songs");
+            $"invalid chart batch kept both previous songs. {read().Songs.Count} songs, {counts()} vs {bound}");
     });
 
     private static void WithLibrary(Action<GameEventState, Func<LocalCatalogSnapshot>, string, Func<PluginResourceCounts>> check)
@@ -104,20 +106,73 @@ internal static partial class LocalCatalogScreenRegression
             f.Registry.RegisterScoped<ILocalContentBatchProviderService>(AudioContentCapabilityIds.LocalContentBatch, content.BatchForPlugin);
             f.Registry.RegisterScoped<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog, catalog.ForPlugin);
             var reader = catalog.ForPlugin(f.Contexts["b"]);
-            LocalCatalogSnapshot Read() => reader.Read().Value!;
+            using (var temporary = ((IScopedPluginContext)f.Contexts["b"]).CreateScope("async-guard"))
+            {
+                var service = temporary.GetService<IPluginStorageService>(StorageCapabilityIds.Storage).Service!;
+                var batch = temporary.GetService<ILocalContentBatchProviderService>(AudioContentCapabilityIds.LocalContentBatch).Service!;
+                Verify(Task.Run(() => service.ListAsync(PluginStorageArea.Data)).GetAwaiter().GetResult().Error?.Code == ErrorCode.WrongThread,
+                    "async proxy preserves wrong-thread errors");
+                temporary.Dispose();
+                Verify(batch.RegisterBatchAsync(Array.Empty<LocalContentRequest>()).GetAwaiter().GetResult().Error?.Code == ErrorCode.ScopeExpired,
+                    "async proxy preserves expired-scope errors");
+            }
             var plugin = new LocalLibrary.Plugin();
             var id = plugin.Manifest.Id;
+            var seconds = 0d;
+            PluginResourceCounts Counts() => f.Host.GetResourceCounts().Single(x => x.PluginId == id);
+            void Frame()
+            {
+                f.Main.Pump();
+                f.Events.Publish(new FrameUpdate(seconds += 0.016));
+            }
+            LocalCatalogSnapshot Read()
+            {
+                // One activation plus the asset and catalog scopes per song.
+                // The scan and any uncommitted song have additional scopes.
+                Verify(SpinWait.SpinUntil(() =>
+                {
+                    Frame();
+                    return Counts().Scopes == 1 + 2 * reader.Read().Value!.Songs.Count;
+                }, TimeSpan.FromSeconds(8)), "folder preparation did not finish. " + string.Join(" / ", f.Log.Messages.TakeLast(4)));
+                return reader.Read().Value!;
+            }
+            void StopAtPublication()
+            {
+                Verify(SpinWait.SpinUntil(() =>
+                {
+                    f.Events.Publish(new FrameUpdate(seconds += 0.016));
+                    return f.Main.PendingCount != 0;
+                }, TimeSpan.FromSeconds(8)), "asset preparation never reached the main queue.");
+            }
             var folders = Path.Combine(storage.GetDataDirectory(id), "Charts");
             var target = Directory.CreateDirectory(Path.Combine(folders, "tide"));
             foreach (var asset in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LocalSong")))
                 File.Copy(asset, Path.Combine(target.FullName, Path.GetFileName(asset)));
             Verify(f.Host.Register(plugin).Success && f.Host.Enable(id).Success, "enable SDK-only library");
+            scene.Scene("FakeMainMenu");
+            Verify(reader.Read().Value!.Songs.Count == 0, "The scene callback returned before folder import.");
+            StopAtPublication();
+            scene.Scene("Level");
+            Frame();
+            Verify(Counts().Scopes == 1 && reader.Read().Value!.Songs.Count == 0 && content.RetainedCount == 0,
+                "Entering gameplay cancels the in-flight song before publication.");
             scene.Scene("MainMenu");
             Verify(Read().Songs.Count == 1, "catalog after initial scan. " + string.Join(" / ", f.Log.Messages.TakeLast(4)));
-            check(scene, Read, folders, () => f.Host.GetResourceCounts().Single(x => x.PluginId == id));
-            Verify(f.Host.Disable(id).Success && Read().Songs.Count == 0, "withdraw all songs with the plugin scope");
+            try { check(scene, Read, folders, Counts); }
+            catch (Exception error) { throw new InvalidOperationException(error.Message + " " + string.Join(" / ", f.Log.Messages.TakeLast(6)), error); }
+            Verify(f.Host.Disable(id).Success && reader.Read().Value!.Songs.Count == 0, "withdraw all songs with the plugin scope");
             scene.Scene("FakeMainMenu");
-            Verify(Read().Songs.Count == 0 && play.Calls == 0, "no callback after disable and no automatic play");
+            Frame();
+            Verify(reader.Read().Value!.Songs.Count == 0 && play.Calls == 0, "no callback after disable and no automatic play");
+
+            foreach (var asset in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "LocalSong")))
+                File.Copy(asset, Path.Combine(target.FullName, Path.GetFileName(asset)), overwrite: true);
+            Verify(f.Host.Enable(id).Success, "Re-enable the folder provider.");
+            StopAtPublication();
+            Verify(f.Host.Disable(id).Success, "Disable during preparation.");
+            Frame();
+            Verify(reader.Read().Value!.Songs.Count == 0 && content.RetainedCount == 0 && play.Calls == 0,
+                "A pending publish was cancelled on disable.");
         }
         finally { root.Delete(true); }
     }
