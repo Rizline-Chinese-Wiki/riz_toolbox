@@ -1,0 +1,15 @@
+{
+  "id": "sample.local-library",
+  "version": "0.1.0",
+  "entryAssembly": "LocalLibrary.dll",
+  "entryType": "LocalLibrary.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.plugin-storage",
+    "riz.lifecycle.observe",
+    "riz.content.local.batch",
+    "riz.content.local.catalog"
+  ]
+}

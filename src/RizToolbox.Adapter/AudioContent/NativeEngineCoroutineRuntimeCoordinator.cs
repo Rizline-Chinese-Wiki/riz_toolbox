@@ -266,17 +266,27 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         || _inline?.Unknown == true || _scheduler?.Unknown == true || _wait?.Unknown == true || _receivers?.Unknown == true
         || _launch.Read().Phase == LocalRunLaunchCommitPhase.Unknown;
     private void RequireKnown()
-    { if (Unknown) throw new InvalidOperationException("Engine receiver observation remains Unknown."); }
+    {
+        if (!Unknown) return;
+        var reason = Volatile.Read(ref _failure) ?? _scheduler?.FirstFailure ?? _wait?.FirstFailure
+            ?? _identities?.FirstFailure ?? _inline?.FirstFailure ?? _receivers?.FirstFailure;
+        throw new InvalidOperationException(reason is null ? "Engine receiver observation remains Unknown."
+            : "Engine receiver observation remains Unknown. " + reason);
+    }
+    private ExactHookBroker.ManagedBoundaryActivity RefreshAndReadActivity()
+    {
+        RequireKnown();
+        if (!_installed) throw new InvalidOperationException("Engine tracker observation is not installed.");
+        VerifyReceivers(); _identities!.RefreshTrackedIdentities();
+        var activity = _runtime.ReadActivity();
+        RequireKnown();
+        if (!activity.Known) throw new InvalidOperationException("Engine/tracker identity refresh is Unknown.");
+        return activity;
+    }
     internal void RefreshTrackedIdentities()
     {
         _main.VerifyAccess(); _observerRetirementReady = false;
-        try
-        {
-            if (Unknown || !_installed) throw new InvalidOperationException("Engine tracker observation remains unavailable or Unknown.");
-            VerifyReceivers(); _identities!.RefreshTrackedIdentities();
-            if (!_runtime.ReadActivity().Known || _identities.Unknown)
-                throw new InvalidOperationException("Engine/tracker identity refresh is Unknown.");
-        }
+        try { RefreshAndReadActivity(); }
         catch (Exception error) { Fault(error.Message); }
     }
 
@@ -288,8 +298,9 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         _main.VerifyAccess(); _observerRetirementReady = false;
         try
         {
-            RequireKnown(); var activity = _runtime.ReadActivity(); RequireKnown();
-            if (!activity.Known) throw new InvalidOperationException("Engine activity is unknown while observing receiver death.");
+            // Identity refresh ends at the same live activity boundary that
+            // starts death observation. No callback or cached frame intervenes.
+            var activity = RefreshAndReadActivity();
             if (activity.InFlight != 0) return false;
             var confirmed = PumpDeathSources(() => { _cutoutEvents.Tick(); RequireKnown(); },
                 () => { RequireKnown(); return _activeDestruction.Tick(); });
@@ -318,6 +329,8 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     }
     internal bool AwaitingIndependentReceiverDeath
     { get { _main.VerifyAccess(); return _receivers?.Read().AwaitingIndependentDeath != false; } }
+    internal bool ReceiversStillLive
+    { get { _main.VerifyAccess(); RequireKnown(); return _receivers!.Read().MayCommit; } }
 
     internal bool MayRetireTrackedObserverRoots()
     {

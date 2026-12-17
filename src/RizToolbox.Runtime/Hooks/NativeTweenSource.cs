@@ -56,7 +56,7 @@ internal sealed partial class NativeTweenSource
     private readonly INativeTweenSourceTransport _native;
     private readonly Action _verify;
     private readonly Func<IntPtr, NativeRuntime.RootHandle> _adopt;
-    private readonly Func<NativeRuntime.RootHandle, NativeTweenSourceObjectKind, IntPtr> _validate;
+    private readonly NativeRuntime.BeginTweenSourceValidation _beginValidation;
     private readonly List<NativeTweenSourceRootSet> _sets = new();
     private readonly NativeFirstInstall.TweenSourceReady? _production;
     private readonly ulong _epoch;
@@ -70,12 +70,12 @@ internal sealed partial class NativeTweenSource
     internal int RootRecords { get { _verify(); return _sets.Sum(set => set.RootRecords); } }
 
     private NativeTweenSource(INativeTweenSourceTransport native, Action verify,
-        Func<IntPtr, NativeRuntime.RootHandle> adopt, Func<NativeRuntime.RootHandle, NativeTweenSourceObjectKind, IntPtr> validate,
+        Func<IntPtr, NativeRuntime.RootHandle> adopt, NativeRuntime.BeginTweenSourceValidation beginValidation,
         NativeFirstInstall.TweenSourceReady? production = null)
     {
         if (production is not null && (native is not LoadedTransport loaded || !production.IsIssuedBy(loaded.Producer)))
             throw new InvalidOperationException("A production source reader requires its exact loaded transport owner.");
-        (_native, _verify, _adopt, _validate) = (native, verify, adopt, validate);
+        (_native, _verify, _adopt, _beginValidation) = (native, verify, adopt, beginValidation);
         _production = production;
         ValidateLayout(); var info = ReadInformation(); _epoch = info.Epoch;
     }
@@ -85,7 +85,7 @@ internal sealed partial class NativeTweenSource
     {
         ArgumentNullException.ThrowIfNull(native); ArgumentNullException.ThrowIfNull(verify);
         ArgumentNullException.ThrowIfNull(adopt); ArgumentNullException.ThrowIfNull(validate); verify();
-        var reader = new NativeTweenSource(native, verify, adopt, validate);
+        var reader = new NativeTweenSource(native, verify, adopt, () => new(validate));
         lock (ProcessOwners) ProcessOwners.Add(reader); return reader;
     }
 
@@ -96,7 +96,7 @@ internal sealed partial class NativeTweenSource
         verify(); var ready = NativeFirstInstall.RequireReady(); ready.VerifyReady();
         var metadata = runtime.InspectTweenSourcesMetadata(ready.Module);
         var reader = new NativeTweenSource(new LoadedTransport(ready), verify, runtime.Root,
-            (root, kind) => runtime.ValidateRootedTweenSourceObject(root, kind, metadata, ready.Module));
+            () => new(runtime, metadata, ready.Module));
         lock (ProcessOwners) ProcessOwners.Add(reader); return reader;
     }
     internal static NativeTweenSource BindProduction(NativeRuntime runtime, Action verify)
@@ -107,7 +107,7 @@ internal sealed partial class NativeTweenSource
         var admission = runtime.InspectTweenAdmissionMetadata(source.Module);
         source.BindMetadata(metadata, admission.CachedPointerField.Field);
         var reader = new NativeTweenSource(new LoadedTransport(ready), verify, runtime.Root,
-            (root, kind) => runtime.ValidateRootedTweenSourceObject(root, kind, metadata, source.Module), source);
+            () => new(runtime, metadata, source), source);
         lock (ProcessOwners) ProcessOwners.Add(reader);
         reader.AttachProductionReferences(runtime, source); return reader;
     }
@@ -139,7 +139,7 @@ internal sealed partial class NativeTweenSource
                 // after an unknown read or unfinished source transaction.
                 var entry = set.ReserveRoot(value, reference.Kind, _issuer, reference.OwnershipAnchor);
                 var retained = _adopt(value); set.RecordRoot(entry, retained, _issuer);
-                if (_validate(retained, reference.Kind) != value)
+                if (_beginValidation().Read(retained, reference.Kind) != value || retained.Target != value)
                     throw new UnsupportedSignatureException("The independently rooted source object changed its exact identity.");
             }
             var info = ReadInformation(); owner.VerifyTweenSourceOwner();
@@ -235,14 +235,14 @@ internal sealed partial class NativeTweenSource
         internal void Open()
         {
             VerifyOwner();
-            _loaded?.Producer.VerifyReady();
+            _loaded?.Producer.VerifyTweenObservationChannels();
             _open = true;
         }
 
         internal void VerifyExit()
         {
             VerifyOwner();
-            _loaded?.Producer.VerifyReady();
+            _loaded?.Producer.VerifyTweenObservationChannels();
         }
 
         private void VerifyOwner()
@@ -269,7 +269,7 @@ internal sealed partial class NativeTweenSource
         internal uint ReadInformation(ref NativeTweenSourceInformation information)
         {
             VerifyCurrent();
-            return _loaded is null ? _reader._native.GetInfo(ref information) : _loaded.GetInfoWithinAvailableRead(ref information);
+            return _loaded is null ? _reader._native.GetInfo(ref information) : _loaded.GetInfoOnRetainedChannel(ref information);
         }
     }
 
@@ -280,6 +280,7 @@ internal sealed partial class NativeTweenSource
     { yield return record.Manager; yield return record.Container; yield return record.ArrayBefore; yield return record.ArrayAfter; yield return record.Tween; yield return record.Prior; }
     private void VerifyRoots(NativeTweenSourceRootSet roots)
     {
+        var batch = _beginValidation();
         foreach (var row in roots.Entries)
         {
             row.ReferenceBorrow?.VerifyRetained(row.Root ?? throw new TargetExpiredException("A source-root borrow lost its handle."));
@@ -291,7 +292,7 @@ internal sealed partial class NativeTweenSource
                     || row.ReferenceCapture.Identity != row.Identity || !ReferenceEquals(row.ReferenceCapture.Root, row.Root))
                     throw new UnsupportedSignatureException("A dynamic source root lost its actual synchronous capture occurrence.");
             }
-            if (row.Root is null || row.Root.Target != row.Identity || _validate(row.Root, row.Kind) != row.Identity)
+            if (row.Root is null || row.Root.Target != row.Identity || batch.Read(row.Root, row.Kind) != row.Identity)
                 throw new UnsupportedSignatureException("A pre-rooted source object changed during journal observation.");
         }
     }
@@ -305,6 +306,25 @@ internal sealed partial class NativeTweenSource
     {
         _verify(); var info = new NativeTweenSourceInformation { Version = 1, Size = 96 };
         var status = scope is null ? _native.GetInfo(ref info) : scope.ReadInformation(ref info);
+        return ValidateInformation(status, info);
+    }
+
+    // Only a current notice from this exact observer may use the source
+    // channel directly. Its watermark must be read now, never cached.
+    private ulong ReadReferenceWatermark(NativeTweenSourceReferences.Receipt receipt)
+    {
+        _verify();
+        receipt.VerifyCurrent(_references ?? throw new InvalidOperationException("The source observer is not bound."));
+        if (!receipt.Known || receipt.Production != Production || receipt.Origin.SourceEpoch != _epoch)
+            throw new UnsupportedSignatureException("The current source observer lost its producing epoch.");
+        var info = new NativeTweenSourceInformation { Version = 1, Size = 96 };
+        var status = _native is LoadedTransport loaded
+            ? loaded.GetInfoOnRetainedChannel(ref info) : _native.GetInfo(ref info);
+        return ValidateInformation(status, info).Events;
+    }
+
+    private NativeTweenSourceInformation ValidateInformation(uint status, NativeTweenSourceInformation info)
+    {
         if (status != 0 || !InformationShape(info) || _epoch != 0 && info.Epoch != _epoch
             || info.Events < _lastEvents || info.Transactions < _lastTransactions || info.CompletedTransactions < _lastCompleted)
             throw new UnsupportedSignatureException("The actual source journal is unavailable, regressed or permanently unknown.");
@@ -359,7 +379,7 @@ internal sealed partial class NativeTweenSource
         }
         public uint GetInfo(ref NativeTweenSourceInformation information)
         { Producer.VerifyReady(); return _info(ref information); }
-        internal uint GetInfoWithinAvailableRead(ref NativeTweenSourceInformation information)
+        internal uint GetInfoOnRetainedChannel(ref NativeTweenSourceInformation information)
         { Producer.VerifyRuntimeChannelOwnership(); return _info(ref information); }
         public uint ReadRecord(ulong epoch, ulong eventSequence, ref NativeTweenSourceRecord record) => _record(epoch, eventSequence, ref record);
     }

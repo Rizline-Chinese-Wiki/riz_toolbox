@@ -1,8 +1,8 @@
-> 0.4.0 / SDK 1.8.0 的当前状态见[开发清单](ROADMAP-0.4.md)。本文只适用于旧 V5 引擎候选包。
+> 0.4.0 / SDK 1.8.0 的当前状态见[开发清单](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/ROADMAP-0.4.md)。本文适用于单独构建的 V5 引擎候选包。日常查分、快捷键和界面模组可直接使用普通 Runtime 或 Basic 包。
 
 # RizToolbox 候选包安装
 
-适用于 Windows 64 位 Steam 版 Rizline，支持的游戏构建为 25977441。解压整个 ZIP 到游戏目录之外的文件夹，在该文件夹打开 PowerShell 7.2 或更高版本。
+适用于 Windows 64 位 Steam 版 Rizline，每个包只支持一个游戏构建。旧包对应 25977441，新 LOCAL 测试包对应 27110683。两个包的原版方法位置和验证记录不能混用。解压整个 ZIP 到游戏目录之外的文件夹，在该文件夹打开 PowerShell 7.2 或更高版本。
 
 ## 选择版本
 
@@ -21,7 +21,9 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 ./scripts/Install-EngineTransportCandidate.ps1 -GameDirectory $game -CheckCompatibility
 ```
 
-把路径换成 Steam「浏览本地文件」打开的目录。命令读取本地游戏指纹和依赖清单，并输出 JSON。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查 V5 候选包。Steam 27110683 使用独立的普通 Runtime 或 Basic 预览包，其构建方式见[新版适配记录](validation/steam-27110683/README.md)。
+把路径换成 Steam「浏览本地文件」打开的目录。命令读取本地游戏指纹和依赖清单，并输出 JSON。看到 `advancedRuntime.eligibleByBuild: true` 后，可以继续用 `-ValidateOnly` 检查 V5 候选包。这个标记仅说明存在对应构建的适配。必须再核对候选包内的实际目标、游戏文件和整套验证记录。
+
+27110683 普通包支持本地曲库浏览。需要测试本地开局时，先在隔离目录验证同版本的 V5 包，按需添加启动参数 `--riztoolbox-local-play`，并通过 SDK 的 `CheckPlaySupport()` 查询可用状态。保护入口未就绪时应停止开局。请勿把两种包的文件叠加复制。
 
 游戏运行时可加 `-IncludeRunningHost`。例如，`-CheckCompatibility -IncludeRunningHost` 会同时显示当前进程的宿主状态。只有当启动记录属于该目录下的游戏进程，且记录时间晚于或等于进程启动时间，结果才显示 `current-report`。看到 `no-current-report` 表示本次启动还没有可核实的宿主记录。
 
@@ -57,6 +59,21 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 ```powershell
 ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId basic.quick-panel
 ```
+
+## 试玩自制谱
+
+1. 安装对应 Steam 27110683 的 LOCAL 包后，退出游戏。将同版 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。如果改过示例曲，请保留自己的文件。
+2. 打开 Steam 游戏属性，在启动选项中添加 `--riztoolbox-local-play`。启动游戏，进入主菜单。在本安装包的解压目录中运行以下命令。
+
+   ```powershell
+   ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId sample.local-library -WaitSeconds 30
+   ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
+   ```
+
+3. 到选曲页，在 **LOCAL Catalog** 中选择 **Tide Signal** 和 **Easy**，点击 **Request play**。首次开局检查可能耗时十几秒。若显示 **Browse only**，请核对安装版本、启动选项和插件状态。
+4. 添加曲目时，在 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/` 下复制 `tide-signal`，为新文件夹取一个独立的英文或数字 ID，再替换其中的谱面、音频、曲绘和 `song.json`。重新进入选曲页刷新。格式说明见[作者包文档](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/templates/author-kit/README.md)。
+
+本地谱使用独立结算。试玩前建议保留原存档备份。需要恢复纯浏览时移除本地开局的启动参数并重启游戏。
 
 ## 卸载
 

@@ -66,6 +66,8 @@ internal static class NativeOperationPreinitTests
             && tweenRows.Where(row => row.Kind == NativeOperationKind.Reference1).All(row => row.Parameters.SequenceEqual(new[] { "TweenInfo" }))
             && tweenRows.Where(row => row.Kind == NativeOperationKind.Void0).All(row => row.Parameters.Count == 0));
     }
+    private static bool HasOriginalShape(NativeFirstInstallInformationV7 packet)
+        => NativeOperationPublication.HasShape(packet, NativeFirstInstallImageProfile.Original);
     private static NativeFirstInstallInformationV7 Publication()
     {
         var listener = NativeFirstInstallAdoptionTests.Publication();
@@ -107,7 +109,7 @@ internal static class NativeOperationPreinitTests
     }
     private static void SingleReceipt()
     {
-        var good = Publication(); Check(NativeOperationPublication.HasShape(good));
+        var good = Publication(); Check(HasOriginalShape(good));
         foreach (var field in new[] { "CapabilityVersion", "ByteSize", "Phase", "Unknown", "OperationId", "Kind", "Slot", "ExpectedWrites",
             "Epoch", "ParentEpoch", "MidEntry", "PreEntry", "PostEntry", "Allocation", "AllocationSize", "MidRelay", "PreRelay", "PostRelay",
             "DirectTarget", "FunctionTable", "FunctionTableBase", "MidReturnPc", "RegisteredFunctionCount", "LookupChecks", "BoundaryChecks",
@@ -123,15 +125,15 @@ internal static class NativeOperationPreinitTests
             property.SetValue(boxed, current switch { uint number => number == 0 ? 1u : 0u,
                 ulong number => number == 0 ? 1UL : 0UL, IntPtr _ => IntPtr.Zero, _ => throw new InvalidOperationException(field) });
             changed.SingleEvent = (NativeTweenSingleEventPublication)boxed;
-            Check(!NativeOperationPublication.HasShape(changed));
+            Check(!HasOriginalShape(changed));
         }
         for (var i = 0; i < 7; ++i) {
-            var changed = good; changed.SingleEvent.PublishedMask &= ~(1u << i); Check(!NativeOperationPublication.HasShape(changed));
-            changed = good; changed.SingleEvent.ConfiguredMask &= ~(1u << i); Check(!NativeOperationPublication.HasShape(changed));
+            var changed = good; changed.SingleEvent.PublishedMask &= ~(1u << i); Check(!HasOriginalShape(changed));
+            changed = good; changed.SingleEvent.ConfiguredMask &= ~(1u << i); Check(!HasOriginalShape(changed));
         }
-        var excess = good; excess.SingleEvent.PublishedMask |= 128; Check(!NativeOperationPublication.HasShape(excess));
-        excess = good; excess.SingleEvent.CompletedWrites = 8; Check(!NativeOperationPublication.HasShape(excess));
-        excess = good; excess.SingleEvent.ParentEpoch++; Check(!NativeOperationPublication.HasShape(excess));
+        var excess = good; excess.SingleEvent.PublishedMask |= 128; Check(!HasOriginalShape(excess));
+        excess = good; excess.SingleEvent.CompletedWrites = 8; Check(!HasOriginalShape(excess));
+        excess = good; excess.SingleEvent.ParentEpoch++; Check(!HasOriginalShape(excess));
     }
     private static NativeFirstInstallInformationV7 SetRow(NativeFirstInstallInformationV7 value, uint index, NativeOperationPublicationRow row)
     {
@@ -141,8 +143,8 @@ internal static class NativeOperationPreinitTests
     }
     private static void Receipt()
     {
-        var good = Publication(); Check(NativeOperationPublication.HasShape(good));
-        Check(NativeListenerPublication.HasShapeV7Prefix(good.Listener));
+        var good = Publication(); Check(HasOriginalShape(good));
+        Check(NativeListenerPublication.HasShapeV7Prefix(good.Listener, NativeFirstInstallImageProfile.Original));
         for (uint i = 0; i < 26; ++i) {
             foreach (var field in new[] { "slot", "kind", "target", "epoch", "reserved", "rva", "body", "unwind", "protection", "duplicate" }) {
                 var row = NativeOperationPublication.Row(good,i);
@@ -154,10 +156,10 @@ internal static class NativeOperationPreinitTests
                     case "protection": row.Protection |= 0x100; break;
                     default: row.Original = NativeOperationPublication.Row(good,(i + 1) % 26).Original; break;
                 }
-                Check(!NativeOperationPublication.HasShape(SetRow(good,i,row)));
+                Check(!HasOriginalShape(SetRow(good,i,row)));
             }
-            var missing = good; missing.ConfiguredMask &= ~(1UL << (int)i); Check(!NativeOperationPublication.HasShape(missing));
-            missing = good; missing.PublishedMask &= ~(1UL << (int)i); Check(!NativeOperationPublication.HasShape(missing));
+            var missing = good; missing.ConfiguredMask &= ~(1UL << (int)i); Check(!HasOriginalShape(missing));
+            missing = good; missing.PublishedMask &= ~(1UL << (int)i); Check(!HasOriginalShape(missing));
         }
         foreach (var field in new[] { "version", "size", "writes", "count", "capability", "unknown", "reserved", "extra", "previous-version", "previous-capability" }) {
             var value = good;
@@ -170,7 +172,7 @@ internal static class NativeOperationPreinitTests
                 case "previous-capability": value.OperationCapabilityVersion = 2; break;
                 default: value.PublishedMask |= 1UL << 26; break;
             }
-            Check(!NativeOperationPublication.HasShape(value));
+            Check(!HasOriginalShape(value));
         }
     }
     private static void Information()

@@ -18,6 +18,7 @@ internal sealed class NativeEngineCoroutineInlineLedger
     private readonly List<Context> _contexts = new();
     private int _unknown;
     private string? _failure;
+    internal string? FirstFailure => Volatile.Read(ref _failure);
     internal bool Unknown => Volatile.Read(ref _unknown) != 0;
     internal NativeEngineCoroutineInlineLedger(IMainThreadDispatcher main, NativeEngineCoroutineIdentityLedger identities,
         NativeEngineCoroutineNodeLedger nodes)

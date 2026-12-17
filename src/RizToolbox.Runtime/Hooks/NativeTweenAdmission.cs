@@ -92,7 +92,7 @@ internal sealed partial class NativeTweenAdmission
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(verifyAccess); verifyAccess();
         var ready = NativeFirstInstall.RequireReady(); ready.VerifyReady();
-        if (!NativeOperationPublication.HasShape(ready.OperationPublication))
+        if (!ready.HasCompleteOperationPublication)
             throw new UnsupportedSignatureException("Tween admission requires the actual complete 26-operation 64-write producer.");
         var metadata = runtime.InspectTweenAdmissionMetadata(ready.Module);
         var configuration = new NativeTweenAdmissionConfiguration { Version = 1, Size = 32,
@@ -181,12 +181,16 @@ internal sealed partial class NativeTweenAdmission
         catch { lease.Fault(); Fault(); throw; }
     }
 
-    internal NativeTweenAdmissionSnapshot Observe(NativeTweenAdmissionLease lease, bool seal)
+    internal NativeTweenAdmissionSnapshot Observe(NativeTweenAdmissionLease lease, bool seal,
+        NativeTweenSingleEventBridge.GraphRead? graph = null)
     {
         _verifyAccess(); VerifyLease(lease);
         try
         {
-            lease.Owner.VerifyTweenAdmissionOwner(); RequireKnown(); VerifyInformation();
+            // A read-only graph cannot claim a pending lease or seal a live one.
+            if (graph is not null && (seal || !lease.Claimed))
+                throw new InvalidOperationException("The current graph may only read an already-claimed Tween lease.");
+            lease.Owner.VerifyTweenAdmissionOwner(); RequireKnown(); VerifyInformation(graph);
             if (_verifyReceiver(lease.Root!) != lease.Object)
                 throw new TargetExpiredException("The retained Tween admission root changed its actual identity.");
             if (!lease.Claimed && !TryClaim(lease))
@@ -202,7 +206,7 @@ internal sealed partial class NativeTweenAdmission
                 || !CanAdvance(lease.Phase, receipt.Phase, seal)
                 || receipt.AdmittedIssuers < lease.AdmittedIssuers || receipt.DeniedIssuers < lease.DeniedIssuers || receipt.DeniedDead < lease.DeniedDead)
                 throw new UnsupportedSignatureException("Native Tween admission observation is foreign, regressed or unknown: " + status);
-            VerifyInformation(); lease.Accept(receipt, _leaseIssuer); lease.Owner.VerifyTweenAdmissionOwner(); return Snapshot(receipt);
+            VerifyInformation(graph); lease.Accept(receipt, _leaseIssuer); lease.Owner.VerifyTweenAdmissionOwner(); return Snapshot(receipt);
         }
         catch { lease.Fault(); Fault(); throw; }
     }
@@ -229,9 +233,12 @@ internal sealed partial class NativeTweenAdmission
     internal bool IsLeaseIssuer(object issuer) => ReferenceEquals(issuer, _leaseIssuer);
     private void RequireKnown()
     { if (!_configured || Unknown) throw new InvalidOperationException("Tween admission responsibility is permanently unknown or not configured."); }
-    private void VerifyInformation()
+    private void VerifyInformation(NativeTweenSingleEventBridge.GraphRead? graph = null)
     {
-        _verifyProducer(); var info = NewInformation();
+        if (graph is null) _verifyProducer();
+        else if (_native is LoadedTransport loaded) graph.VerifyAdmissionProducer(loaded.Producer);
+        else throw new InvalidOperationException("A controlled admission lease cannot enter a production graph.");
+        var info = NewInformation();
         if (_native.GetInfo(ref info) != 0 || !InformationMatches(info, _configuration) || info.ConfigurationEpoch != _configurationEpoch)
             throw new UnsupportedSignatureException("The permanent Tween admission policy changed or became unknown.");
     }
@@ -277,9 +284,10 @@ internal sealed partial class NativeTweenAdmission
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint OperationNative(uint slot, ulong epoch, ref NativeTweenAdmissionReceipt receipt);
         private readonly ConfigureNative _configure; private readonly InfoNative _info; private readonly ClaimNative _claim;
         private readonly OperationNative _read, _seal, _unregister;
+        internal NativeFirstInstall Producer { get; }
         internal LoadedTransport(NativeFirstInstall actual)
         {
-            actual.VerifyReady();
+            actual.VerifyReady(); Producer = actual;
             T Export<T>(string name) where T : Delegate
             { var address = NativeLibrary.GetExport(actual.HelperModule, name); HookTargetValidation.VerifyExecutable(address, actual.HelperModule); return Marshal.GetDelegateForFunctionPointer<T>(address); }
             _configure = Export<ConfigureNative>("RizTweenAdmission_Configure"); _info = Export<InfoNative>("RizTweenAdmission_GetInfo");
@@ -329,5 +337,7 @@ internal sealed partial class NativeTweenAdmissionLease
     internal void Fault() => Unknown = true;
     private void VerifyIssuer(object issuer) { if (!Authority.IsLeaseIssuer(issuer)) throw new InvalidOperationException("Foreign Tween lease issuer."); }
     internal NativeTweenAdmissionSnapshot Read() => Authority.Observe(this, false);
+    internal NativeTweenAdmissionSnapshot ReadInGraph(NativeTweenSingleEventBridge.GraphRead graph)
+        => Authority.Observe(this, false, graph ?? throw new ArgumentNullException(nameof(graph)));
     internal NativeTweenAdmissionSnapshot Seal() => Authority.Observe(this, true);
 }

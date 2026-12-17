@@ -165,6 +165,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
     }
     private void VerifyTypedAndCoverage()
     {
+        var targetRegion = new HookTargetValidation.ExecutableRegion();
         var sourceFirst = 0; var source = _modules[2]; var originals = new HashSet<ulong>(); var entries = new HashSet<ulong>();
         for (var i = 0; i < 13; ++i)
         {
@@ -195,6 +196,11 @@ internal sealed partial class NativeEngineTransportFirstInstall
             Require(slot % 8 == 0 && BinaryPrimitives.ReadUInt64LittleEndian(ReadMemory(Pointer(slot), 8, _modules[0].Handle, 0)) == row.Continuation,
                 "The original's actual private continuation slot changed.");
             var windows = Enumerable.Range(0, 36).Where(w => _wire.Windows[w].TypedIndex == i).OrderBy(w => _wire.Windows[w].PhysicalRva).ToArray();
+            // One current, fully checked read per function. Compare each
+            // physical window and the complete overlay against the same bytes.
+            var target = Pointer(row.Target);
+            targetRegion.Verify(target, source.Handle, checked((nuint)body.Length), 0x20);
+            var actualBody = CopyVerifiedRange(target, body.Length);
             uint previousEnd = fact.Begin;
             foreach (var index in windows)
             {
@@ -202,16 +208,19 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 Require(window.PhysicalRva >= previousEnd && window.PhysicalRva >= fact.Begin
                     && window.PhysicalRva <= fact.End && window.PhysicalBytes <= fact.End - window.PhysicalRva,
                     "V5 source windows overlap or leave their exact whole function.");
-                VerifyWindow(index); window.PatchBytes.AsSpan(0, checked((int)window.PhysicalBytes)).CopyTo(body.AsSpan(checked((int)(window.PhysicalRva - fact.Begin))));
+                var offset = checked((int)(window.PhysicalRva - fact.Begin));
+                var length = checked((int)window.PhysicalBytes);
+                VerifyWindow(index, actualBody.AsSpan(offset, length));
+                window.PatchBytes.AsSpan(0, length).CopyTo(body.AsSpan(offset));
                 previousEnd = checked(window.PhysicalRva + window.PhysicalBytes);
             }
             Require(windows.Length == 1 + Enumerable.Range(0, 23).Count(s => NativeEngineTransportFixedFacts.SiteFunction(s) == i)
-                && ReadMemory(Pointer(row.Target), body.Length, source.Handle, 0x20).AsSpan().SequenceEqual(body),
+                && actualBody.AsSpan().SequenceEqual(body),
                 "V5 actual full function differs outside the complete nonoverlapping 36-window patch overlay.");
         }
         Require(sourceFirst == 27, "V5 must retain all 27 source runtime functions.");
     }
-    private void VerifyWindow(int index)
+    private void VerifyWindow(int index, ReadOnlySpan<byte> actualWindow)
     {
         var row = _wire.Windows[index]; var side = index >= 13; var siteIndex = index - 13;
         var typedIndex = side ? NativeEngineTransportFixedFacts.SiteFunction(siteIndex) : index;
@@ -241,7 +250,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             && row.SourceWindowSha256.AsSpan().SequenceEqual(SHA256.HashData(expected))
             && IsZero(row.ExpectedBytes.AsSpan(expected.Length)) && IsZero(row.PatchBytes.AsSpan(expected.Length)) && IsZero(row.ObservedBytes.AsSpan(expected.Length))
             && row.ObservedBytes.AsSpan(0, expected.Length).SequenceEqual(row.PatchBytes.AsSpan(0, expected.Length))
-            && ReadMemory(Pointer(row.Source), expected.Length, _modules[2].Handle, 0x20).AsSpan().SequenceEqual(row.PatchBytes.AsSpan(0, expected.Length)),
+            && actualWindow.SequenceEqual(row.PatchBytes.AsSpan(0, expected.Length)),
             "A V5 source window differs from independent original/readback bytes.");
         if (!side)
         {

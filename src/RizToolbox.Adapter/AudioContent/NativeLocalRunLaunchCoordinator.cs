@@ -303,7 +303,6 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             PumpTweenWork();
             if (_session is not null && _host.Sessions.Read(_session).ProtectionRetired)
                 throw new InvalidOperationException("Native protection retired before the exact factory death observation was frozen.");
-            _engineCoroutines?.RefreshTrackedIdentities();
             if (_engineCoroutines is null || _engineCoroutines.Unknown)
                 throw new InvalidOperationException("Engine/tracker observation is unavailable or Unknown.");
             var retiring = _phase is NativeLocalRunLaunchPhase.Ready or NativeLocalRunLaunchPhase.AwaitingControllerDestruction
@@ -315,7 +314,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             if (retiring)
             {
                 if (_phase == NativeLocalRunLaunchPhase.Ready
-                    && (!_engineCoroutines.Read().Receivers!.MayCommit || _terminalCoroutines!.Read().CutoutNaturallyEnded))
+                    && (!_engineCoroutines.ReceiversStillLive || _terminalCoroutines!.Read().CutoutNaturallyEnded))
                     _phase = NativeLocalRunLaunchPhase.AwaitingControllerDestruction;
                 if (controllerDestroyed) _phase = NativeLocalRunLaunchPhase.ControllerDestroyed;
             }

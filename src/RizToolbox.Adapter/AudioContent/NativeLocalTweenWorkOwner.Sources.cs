@@ -42,7 +42,8 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
         _main.VerifyAccess();
         lock (Gate)
             if (!Owners.Contains(this) || !_ready && !_initializing || Unknown)
-                throw new InvalidOperationException("Source journal owner is not this known retained Tween work owner.");
+                throw new InvalidOperationException("Source journal owner is not this known retained Tween work owner. "
+                    + (_launch?.Read().Failure ?? _failure));
         if (_backend is NativeLocalTweenBackend) VerifyTweenAdmissionOwner();
     }
     internal void AttachSourceJournal(NativeTweenSource journal, NativeTweenSourceRootSet roots)

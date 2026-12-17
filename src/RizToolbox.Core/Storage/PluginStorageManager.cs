@@ -220,7 +220,12 @@ public sealed class PluginStorageManager
                 try
                 {
                     Verify(); var root = AreaRoot(area);
-                    var files = StoragePaths.EnumerateFiles(root).Select(path => new PluginStorageEntry(area, Path.GetRelativePath(root, path).Replace('\\', '/'), new FileInfo(path).Length)).ToArray();
+                    var files = StoragePaths.EnumerateFiles(root).Select(path =>
+                    {
+                        var file = new FileInfo(path);
+                        return new PluginStorageEntry(area, Path.GetRelativePath(root, path).Replace('\\', '/'), file.Length)
+                            { LastWriteTimeUtc = file.LastWriteTimeUtc };
+                    }).ToArray();
                     return Result<IReadOnlyList<PluginStorageEntry>>.Ok(Array.AsReadOnly(files));
                 }
                 catch (Exception ex) { return Result<IReadOnlyList<PluginStorageEntry>>.Fail(StoragePaths.Error(ex)); }

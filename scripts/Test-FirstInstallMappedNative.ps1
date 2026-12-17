@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory = $true)][string]$GameAssemblyPath,
     [Parameter(Mandatory = $true)][string]$DobbyPath,
     [Parameter(Mandatory = $true)][string]$HelperDirectory,
-    [string]$SinglePartialProof
+    [string]$SinglePartialProof,
+    [ValidateRange(1,4)][int]$Workers = 1,
+    [switch]$Resume
 )
 . (Join-Path $PSScriptRoot 'Toolchain.Common.ps1')
 if (-not $VcVars) { $VcVars = Get-RizVcVarsPath }
@@ -42,14 +44,8 @@ if ($beforeGame -eq $newGame) {
     $evidencePath = Join-Path $repoRoot 'docs/validation/steam-27110683/tween-span-port.json'
     $spanEvidence = Get-Content -LiteralPath $evidencePath -Raw | ConvertFrom-Json
     $singleSpanRvas = ($spanEvidence.spans | Where-Object family -CEQ 'single' | ForEach-Object rva) -join ','
-    if ($SinglePartialProof) { throw 'The supplied partial fixture proof applies to the old image only.' }
-    $build = Get-Content -LiteralPath (Join-Path $HelperDirectory 'native-manifest.json') -Raw | ConvertFrom-Json -AsHashtable
-    $dllRow = @($build.files | Where-Object path -EQ $helperDll)
-    if ($build['targetSteamBuildId'] -ne 27110683 -or $build['targetGameAssemblySha256'] -ne $beforeGame -or
-        $build.passed -ne $true -or $build.inputHashesUnchanged -ne $true -or
-        $dllRow.Count -ne 1 -or (Get-FileHash -LiteralPath $helperDll -Algorithm SHA256).Hash -ne $dllRow[0].sha256) {
-        throw 'Expected a matching Steam 27110683 production helper build receipt.'
-    }
+    . (Join-Path $PSScriptRoot 'FirstInstallFixture.Common.ps1')
+    $build = Get-VerifiedSteamHelper $HelperDirectory $beforeGame
 }
 $partialPublication=$null
 if($SinglePartialProof){
@@ -63,6 +59,16 @@ if($SinglePartialProof){
         $partial.actualHelperObjectsLinked -ne $true -or $partial.productionDLLInvoked -ne $false -or
         $partial.singlePartialWriteModes.Count -ne 7 -or $nativeBuild.passed -ne $true -or $nativeBuild.publicationVersion -ne 7 -or
         $partialManifest.fixtureCompileTimeMacro -cne 'RIZ_FIRST_INSTALL_UNKNOWN_FIXTURE'){throw 'A bounded actual partial publication proof is required.'}
+    $partialInputs = @($partialManifest.files | Where-Object { [IO.Path]::GetFileName($_.path) -eq 'GameAssembly.dll' })
+    if ($partialInputs.Count -ne 1 -or $partialInputs[0].sha256 -cne $beforeGame) {
+        throw 'Partial publication was not verified against this game image.'
+    }
+    if ($beforeGame -eq $newGame) {
+        foreach ($profile in $build.generatedProfile) {
+            $headers = @($partialManifest.files | Where-Object { [IO.Path]::GetFileName($_.path) -ceq $profile.name })
+            if ($headers.Count -ne 1 -or $headers[0].sha256 -cne $profile.sha256) { throw 'Partial fixture used a different header.' }
+        }
+    }
     $declaredHelper=@($partialManifest.files|Where-Object{[IO.Path]::GetFileName($_.path) -ceq 'RizToolbox.JudgeContext.dll'})
     if(-not $declaredHelper -or @($declaredHelper|Where-Object sha256 -cne (PartialHash $helperDll)).Count){throw 'The partial fixture used a different helper build.'}
     $objects=@($partialManifest.files|Where-Object{[IO.Path]::GetExtension($_.path) -ceq '.obj'})
@@ -84,31 +90,58 @@ if($SinglePartialProof){
         sourceFiles=@($sourceRows|Select-Object relativePath,sha256,bytes);actualHelperObjectsLinked=$true;productionDLLInvoked=$false;
         boundedCompileTimeSeam='RIZ_FIRST_INSTALL_UNKNOWN_FIXTURE'}
 }
-if(Test-Path -LiteralPath $nativeOutput){throw 'Preserve earlier native fixture evidence; use a fresh output directory.'}
-New-Item -ItemType Directory -Path $nativeOutput | Out-Null
+if ($Resume) {
+    if (!(Test-Path -LiteralPath "$nativeOutput/run-inputs.json" -PathType Leaf) -or
+        (Test-Path -LiteralPath "$nativeOutput/fixture-manifest.json") -or
+        (Get-Item -LiteralPath $nativeOutput -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Resume requires an incomplete, ordinary mapped fixture directory with pinned inputs.'
+    }
+} else {
+    if (Test-Path -LiteralPath $nativeOutput) { throw 'Use a fresh output or explicitly resume an interrupted check.' }
+    $null=New-Item -ItemType Directory -Path $nativeOutput
+}
+$lease=[IO.File]::Open((Join-Path $nativeOutput '.check.lock'),'OpenOrCreate','ReadWrite','None')
+try {
 $fixture = Join-Path $nativeOutput 'FirstInstallMapped.Fixture.exe'
 $cmdPath = Join-Path $nativeOutput 'build-first-install-mapped-fixture.cmd'
-$profileOptions = ''
-if ($beforeGame -eq $newGame) {
-    $generated = Join-Path $nativeOutput 'local-profile'
-    $python = Get-RizPythonPath
-    & $python -B (Join-Path $PSScriptRoot 'generate-steam-27110683-first-install.py') --game-assembly $gameDll --output $generated
-    if ($LASTEXITCODE) { throw 'Could not regenerate the fixed Steam 27110683 fixture profile.' }
-    foreach ($file in Get-ChildItem -LiteralPath $generated -File) {
-        $rows = @($build.generatedProfile | Where-Object name -CEQ $file.Name)
-        if ($rows.Count -ne 1 -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $rows[0].sha256) {
-            throw 'Regenerated profile differs from the native helper compilation inputs.'
-        }
+if (!$Resume) {
+    $profileOptions = ''
+    if ($beforeGame -eq $newGame) {
+        $profileOptions = New-SteamFixtureProfile $gameDll $nativeOutput $build
     }
-    $profileOptions = "/DRIZ_FIRST_INSTALL_STEAM_27110683 /I`"$generated`" "
+    $commands = @(
+        '@echo off', "call `"$vcvarsPath`" >nul", 'if errorlevel 1 exit /b 1',
+        "cl /nologo ${profileOptions}/std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallMappedFixture.obj`" /Fd`"$nativeOutput\FirstInstallMappedFixture.compiler.pdb`" `"$source`" /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallMapped.Fixture.pdb`" /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF", 'if errorlevel 1 exit /b 1'
+    )
+    [IO.File]::WriteAllLines($cmdPath, $commands, [Text.UTF8Encoding]::new($false))
+    & $env:ComSpec /d /c $cmdPath 2>&1 | Tee-Object -FilePath (Join-Path $nativeOutput 'build.log')
+    if ($LASTEXITCODE -ne 0) { throw "Mapped first-install fixture build failed: $LASTEXITCODE" }
 }
-$commands = @(
-    '@echo off', "call `"$vcvarsPath`" >nul", 'if errorlevel 1 exit /b 1',
-    "cl /nologo ${profileOptions}/std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallMappedFixture.obj`" /Fd`"$nativeOutput\FirstInstallMappedFixture.compiler.pdb`" `"$source`" /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallMapped.Fixture.pdb`" /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF", 'if errorlevel 1 exit /b 1'
-)
-[IO.File]::WriteAllLines($cmdPath, $commands, [Text.UTF8Encoding]::new($false))
-& $env:ComSpec /d /c $cmdPath 2>&1 | Tee-Object -FilePath (Join-Path $nativeOutput 'build.log')
-if ($LASTEXITCODE -ne 0) { throw "Mapped first-install fixture build failed: $LASTEXITCODE" }
+# Pin binaries and test inputs before any child runs. A receipt is reusable
+# only in this directory with identical inputs and the original console logs.
+$inputFiles=@($PSCommandPath,$source,$helperDll,$gameDll,$dobbyDll,$fixture,$cmdPath)
+if ($beforeGame -eq $newGame) {
+    $inputFiles+=@((Join-Path $PSScriptRoot 'FirstInstallFixture.Common.ps1'),$evidencePath,
+        (Join-Path $HelperDirectory 'native-manifest.json'))
+    foreach ($row in $build.generatedProfile) {
+        $file=Join-Path $nativeOutput "local-profile/$($row.name)"
+        if ((Get-FileHash -LiteralPath $file).Hash -ne $row.sha256) { throw 'Mapped fixture profile changed.' }
+        $inputFiles+=$file
+    }
+}
+if ($SinglePartialProof) { $inputFiles+=@($partialPath,$partialManifestPath) }
+function Get-MappedRunInputs {
+    @($inputFiles | ForEach-Object {
+        $item=Get-Item -LiteralPath $_ -Force
+        [ordered]@{path=$item.FullName;sha256=(Get-FileHash -LiteralPath $item.FullName).Hash}
+    }) | ConvertTo-Json -Compress
+}
+$pinPath=Join-Path $nativeOutput 'run-inputs.json'
+$pin=Get-MappedRunInputs
+if ($Resume) {
+    if ([IO.File]::ReadAllText($pinPath) -cne $pin) { throw 'Refusing mixed mapped fixture inputs.' }
+} else { [IO.File]::WriteAllText($pinPath,$pin) }
+$pinHash=(Get-FileHash -LiteralPath $pinPath).Hash
 $fixtureExit = -1
 $modeResults = [Collections.Generic.List[object]]::new()
 try {
@@ -129,34 +162,57 @@ try {
     foreach($offset in $singleBlockOffsets){$requestedModes+="tamper-single-block-byte-$offset"}
     foreach($span in 0..6){$requestedModes+="tamper-single-source-protection-$span"}
     $requestedModes+='tamper-single-block-protection'
-    foreach ($mode in $requestedModes) {
-        $start = [Diagnostics.ProcessStartInfo]::new($fixture)
-        $start.UseShellExecute = $false
-        $start.CreateNoWindow = $true
-        $start.RedirectStandardOutput = $true
-        $start.RedirectStandardError = $true
-        foreach ($argument in @($helperDll, $dobbyDll, $gameDll)) { $start.ArgumentList.Add($argument) }
+    # A child owns a separate mapping. Keep the default serial and limit
+    # local parallel checks to four low-priority processes, even on large hosts.
+    $pending=@($requestedModes | Where-Object { !(Test-Path -LiteralPath "$nativeOutput/$_.exit.json") })
+    $completed=@($pending | ForEach-Object -ThrottleLimit $Workers -Parallel {
+        $ErrorActionPreference='Stop'
+        $mode=$_
+        $output=$using:nativeOutput
+        $start=[Diagnostics.ProcessStartInfo]::new($using:fixture)
+        $start.UseShellExecute=$false
+        $start.CreateNoWindow=$true
+        $start.RedirectStandardOutput=$true
+        $start.RedirectStandardError=$true
+        foreach ($argument in @($using:helperDll,$using:dobbyDll,$using:gameDll)) { $start.ArgumentList.Add($argument) }
         if ($mode -ne 'normal') { $start.ArgumentList.Add($mode) }
-        $child = [Diagnostics.Process]::new()
-        $child.StartInfo = $start
-        if (-not $child.Start()) { throw "Could not start the owned mapped publication $mode child." }
-        $stdout = $child.StandardOutput.ReadToEndAsync()
-        $stderr = $child.StandardError.ReadToEndAsync()
-        if (-not $child.WaitForExit(60000)) {
-            # Only the specific fixture process created here is terminated.
-            $child.Kill($true)
-            $child.WaitForExit()
-            $stdout.GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $nativeOutput "$mode.stdout.log") -Encoding utf8
-            $stderr.GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $nativeOutput "$mode.stderr.log") -Encoding utf8
-            $child.Dispose()
-            throw "The owned mapped publication $mode child exceeded its finite timeout."
-        }
-        $fixtureExit = $child.ExitCode
-        $outText = $stdout.GetAwaiter().GetResult()
-        $errorText = $stderr.GetAwaiter().GetResult()
-        $child.Dispose()
-        $outText | Set-Content -LiteralPath (Join-Path $nativeOutput "$mode.stdout.log") -Encoding utf8
-        $errorText | Set-Content -LiteralPath (Join-Path $nativeOutput "$mode.stderr.log") -Encoding utf8
+        $child=[Diagnostics.Process]::new()
+        $child.StartInfo=$start
+        try {
+            if (!$child.Start()) { throw "Could not start the mapped publication $mode child." }
+            $stdout=$child.StandardOutput.ReadToEndAsync()
+            $stderr=$child.StandardError.ReadToEndAsync()
+            if (!$child.HasExited) { $child.PriorityClass=[Diagnostics.ProcessPriorityClass]::BelowNormal }
+            $timedOut=!$child.WaitForExit(180000)
+            if ($timedOut) { $child.Kill($true); $child.WaitForExit() }
+            $outText=$stdout.GetAwaiter().GetResult()
+            $errorText=$stderr.GetAwaiter().GetResult()
+            $outFile="$output/$mode.stdout.log"
+            $errFile="$output/$mode.stderr.log"
+            [IO.File]::WriteAllText($outFile,$outText)
+            [IO.File]::WriteAllText($errFile,$errorText)
+            if ($timedOut -or $child.ExitCode -ne 0) {
+                throw "Mapped publication $mode failed (timeout=$timedOut exit=$($child.ExitCode)): $errorText"
+            }
+            $receipt=[ordered]@{mode=$mode;pin=$using:pinHash;exitCode=$child.ExitCode;pid=$child.Id
+                stdout=(Get-FileHash -LiteralPath $outFile).Hash;stderr=(Get-FileHash -LiteralPath $errFile).Hash}
+            $done="$output/$mode.exit.json"
+            [IO.File]::WriteAllText("$done.tmp",($receipt|ConvertTo-Json -Compress))
+            [IO.File]::Move("$done.tmp",$done)
+            $mode
+        } finally { $child.Dispose() }
+    })
+    if ($completed.Count -ne $pending.Count) { throw 'An isolated mapped process did not complete.' }
+    foreach ($mode in $requestedModes) {
+        $receipt=Get-Content -LiteralPath "$nativeOutput/$mode.exit.json" -Raw|ConvertFrom-Json -AsHashtable
+        $outFile="$nativeOutput/$mode.stdout.log"
+        $errFile="$nativeOutput/$mode.stderr.log"
+        if ($receipt.mode -cne $mode -or $receipt.pin -cne $pinHash -or $receipt.exitCode -ne 0 -or
+            $receipt.pid -le 0 -or (Get-FileHash -LiteralPath $outFile).Hash -cne $receipt.stdout -or
+            (Get-FileHash -LiteralPath $errFile).Hash -cne $receipt.stderr) { throw "Mapped publication $mode log identity differs." }
+        $fixtureExit=$receipt.exitCode
+        $outText=[IO.File]::ReadAllText($outFile)
+        $errorText=[IO.File]::ReadAllText($errFile)
         $jsonLines = @($outText -split '\r?\n' | Where-Object { $_.StartsWith('{') })
         if ($fixtureExit -ne 0 -or $jsonLines.Count -ne 1) {
             throw "Mapped publication $mode failed (exit $fixtureExit): $errorText $outText"
@@ -225,6 +281,9 @@ try {
         $modeResults.Add($modeResult)
         Write-Output "PASS mapped publication $mode ($($modeResult.checks) checks); no game code executed."
     }
+    if ((Get-MappedRunInputs) -cne $pin -or (Get-FileHash -LiteralPath $pinPath).Hash -cne $pinHash) {
+        throw 'Mapped fixture inputs changed during the run.'
+    }
     $normalResult = $modeResults[0]
     $normalResult.independentProcesses = $modeResults.Count
     $normalResult.allProcessChecks = ($modeResults | Measure-Object -Property checks -Sum).Sum
@@ -264,3 +323,4 @@ $files = @($helperDll, $dobbyDll, $gameDll, $fixture) | ForEach-Object {
     sourceImagesUnchanged = $true; firstInstallSafetyVerified = $false; gameRuntimeVerified = $false; files = @($files) } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $nativeOutput 'fixture-manifest.json') -Encoding utf8
 Write-Output "Mapped first-install publication fixture: $nativeOutput"
+} finally { $lease.Dispose() }

@@ -65,7 +65,7 @@ $history="$out/isolated-capabilities.json"
   capabilities=@(@{id='fixture.only';state='Dormant'})} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $history
 $sampleOut=Join-Path $out 'sample-packages'
 $null=New-Item -ItemType Directory -Path $sampleOut
-$names='LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme','BackgroundPlay'
+$names='LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme','BackgroundPlay','LocalLibrary'
 if (Compare-Object $names @(Get-ChildItem "$kit/samples" -Directory -Name) -CaseSensitive) {throw 'Unexpected sample projects.'}
 foreach ($name in $names) {
     $path="$kit/samples/$name/plugin.json"
@@ -81,5 +81,38 @@ foreach ($name in $names) {
     $plugin=& $make -Project "$kit/samples/$name"
     Check-Archive $plugin $name
     Copy-Item -LiteralPath $plugin.Archive -Destination $sampleOut
+    if ($name -ceq 'LocalLibrary') {
+        $demoRoot=Join-Path $out 'local-library-demo'
+        $data=Join-Path $demoRoot 'BepInEx/RizToolbox'
+        $mods=Join-Path $data 'mods'
+        $songs=Join-Path $data 'plugin-storage/storage/plugin-sample.local-library/data/Charts'
+        $null=New-Item -ItemType Directory -Path $mods,$songs
+        [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive, $mods)
+        Copy-Item -LiteralPath "$kit/tools/tools.local-catalog" -Destination $mods -Recurse
+        Copy-Item -LiteralPath "$kit/samples/LocalLibrary/Charts/tide-signal" -Destination $songs -Recurse
+        $song=Get-Content -LiteralPath "$songs/tide-signal/song.json" -Raw | ConvertFrom-Json
+        if ($song.title -cne 'Tide Signal' -or $song.charts.Count -ne 1 -or $song.charts[0].file -cne 'chart.json') {
+            throw 'Missing LOCAL folder manifest or unexpected demo chart.'
+        }
+        foreach ($asset in 'song.wav','cover.png','chart.json') {
+            if ((Get-FileHash "$songs/tide-signal/$asset").Hash -cne (Get-FileHash "$kit/templates/riz-song/assets/$asset").Hash) {
+                throw "LOCAL demo asset differs from the template: $asset"
+            }
+        }
+        $folderZip=Join-Path $out 'RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip'
+        [IO.Compression.ZipFile]::CreateFromDirectory($demoRoot,$folderZip)
+        $zip=[IO.Compression.ZipFile]::OpenRead($folderZip)
+        try {
+            $chartRoot='plugin-storage/storage/plugin-sample.local-library/data/Charts/tide-signal'
+            $expected=@('mods/sample.local-library/LocalLibrary.dll','mods/sample.local-library/plugin.json',
+                'mods/tools.local-catalog/RizToolbox.Examples.dll','mods/tools.local-catalog/plugin.json',
+                "$chartRoot/song.json","$chartRoot/song.wav","$chartRoot/chart.json","$chartRoot/cover.png")
+            $actual=@($zip.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+            if (Compare-Object @($expected | ForEach-Object { "BepInEx/RizToolbox/$_" }) $actual -CaseSensitive) {
+                throw 'Unexpected files in LOCAL folders demo.'
+            }
+        } finally { $zip.Dispose() }
+        Write-Output 'PASS standalone LOCAL folders demo with browser and original template assets'
+    }
 }
 if (@(Get-ChildItem -LiteralPath $sampleOut -File -Filter '*.zip').Count -ne $names.Count) {throw 'Missing standalone mod archives.'}

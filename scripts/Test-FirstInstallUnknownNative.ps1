@@ -33,7 +33,8 @@ foreach ($path in @($producerSource, $fixtureSource, $vcvarsPath, $helperDll, $h
 }
 $beforeGame = (Get-FileHash -LiteralPath $gameDll -Algorithm SHA256).Hash.ToLowerInvariant()
 $beforeDobby = (Get-FileHash -LiteralPath $dobbyDll -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($beforeGame -ne '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79' -or
+$updatedGame = '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba'
+if ($beforeGame -notin @('853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79', $updatedGame) -or
     $beforeDobby -ne '8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded') {
     throw 'UnsupportedBuild: the unknown snapshot fixture requires the exact inspected GameAssembly and Dobby images.'
 }
@@ -49,16 +50,24 @@ if ((Get-FileHash -LiteralPath $fixtureHelper -Algorithm SHA256).Hash.ToLowerInv
 }
 $fixture = Join-Path $nativeOutput 'FirstInstallUnknown.Fixture.exe'
 $cmdPath = Join-Path $nativeOutput 'build-first-install-unknown-fixture.cmd'
+$profileOptions = ''
+$headers = @()
+if ($beforeGame -ceq $updatedGame) {
+    . (Join-Path $PSScriptRoot 'FirstInstallFixture.Common.ps1')
+    $build = Get-VerifiedSteamHelper $helperRoot $beforeGame
+    $profileOptions = New-SteamFixtureProfile $gameDll $nativeOutput $build
+    $headers = @($build.generatedProfile | ForEach-Object { Join-Path $nativeOutput "local-profile/$($_.name)" })
+}
 $commands = @(
     '@echo off', "call `"$vcvarsPath`" >nul", 'if errorlevel 1 exit /b 1',
-    "cl /nologo /c /std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /DRIZ_FIRST_INSTALL_UNKNOWN_FIXTURE /Fo`"$nativeOutput\FirstInstallUnderTest.obj`" /Fd`"$nativeOutput\FirstInstallUnderTest.compiler.pdb`" `"$producerSource`"", 'if errorlevel 1 exit /b 1',
+    "cl /nologo ${profileOptions}/c /std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /DRIZ_FIRST_INSTALL_UNKNOWN_FIXTURE /Fo`"$nativeOutput\FirstInstallUnderTest.obj`" /Fd`"$nativeOutput\FirstInstallUnderTest.compiler.pdb`" `"$producerSource`"", 'if errorlevel 1 exit /b 1',
     "dumpbin /nologo /exports `"$helperDll`" > `"$nativeOutput\production-helper-exports.txt`"", 'if errorlevel 1 exit /b 1'
 )
 $actualObjects=@('JudgeContext','JudgeEntry','MidEntry','ListenerEntry','ListenerContext','InitializationContext','CoroutineContext','OperationContext',
     'TweenAdmission','TweenRetirementContext','TweenSourceContext','TweenSourceReferences','TweenSourcePublication','TweenSourceEntry',
     'TweenSingleEventContext','TweenSingleEventEntry','EngineNodeContext','VoidContext','MidContext','BootstrapVoidContext','RuntimeInvokeContext')
 $objectArguments=@($actualObjects|ForEach-Object{$path=Join-Path $helperRoot ($_.ToString()+'.obj');if(-not(Test-Path -LiteralPath $path)){throw 'A real helper build object is missing.'};'"'+$path+'"'}) -join ' '
-$commands+="cl /nologo /std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallUnknownFixture.obj`" /Fd`"$nativeOutput\FirstInstallUnknownFixture.compiler.pdb`" `"$fixtureSource`" `"$nativeOutput\FirstInstallUnderTest.obj`" $objectArguments bcrypt.lib /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallUnknown.Fixture.pdb`" /INCREMENTAL:NO /OPT:NOICF /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF"
+$commands+="cl /nologo ${profileOptions}/std:c++17 /O2 /W4 /WX /EHa /MD /Zi /guard:cf /Fo`"$nativeOutput\FirstInstallUnknownFixture.obj`" /Fd`"$nativeOutput\FirstInstallUnknownFixture.compiler.pdb`" `"$fixtureSource`" `"$nativeOutput\FirstInstallUnderTest.obj`" $objectArguments bcrypt.lib /link /OUT:`"$fixture`" /PDB:`"$nativeOutput\FirstInstallUnknown.Fixture.pdb`" /INCREMENTAL:NO /OPT:NOICF /DYNAMICBASE /NXCOMPAT /CETCOMPAT /GUARD:CF"
 $commands+='if errorlevel 1 exit /b 1'
 [IO.File]::WriteAllLines($cmdPath, $commands, [Text.UTF8Encoding]::new($false))
 & $env:ComSpec /d /c $cmdPath 2>&1 | Tee-Object -FilePath (Join-Path $nativeOutput 'build.log')
@@ -154,7 +163,7 @@ foreach($stop in 0..6){
 }
 $result|Add-Member -NotePropertyName singlePartialWriteModes -NotePropertyValue $partialModes
 $result|ConvertTo-Json -Depth 12|Set-Content -LiteralPath (Join-Path $nativeOutput 'fixture-result.json') -Encoding utf8
-$files = @($producerSource, $fixtureSource, $helperDll, $helperLib, $fixtureHelper, $dobbyDll, $gameDll, $fixture) | ForEach-Object {
+$files = (@($producerSource, $fixtureSource, $helperDll, $helperLib, $fixtureHelper, $dobbyDll, $gameDll, $fixture) + $headers) | ForEach-Object {
     [ordered]@{ path = $_; sha256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() }
 }
 $files+=@($actualObjects|ForEach-Object{$path=Join-Path $helperRoot ($_.ToString()+'.obj');@{path=$path;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}})

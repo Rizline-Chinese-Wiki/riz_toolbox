@@ -18,6 +18,8 @@ internal static class NativeEngineObserverRetirementTests
         ("A late callback during withdrawn record recheck faults authority before any root free", WithdrawLateEntry),
         ("Initialization Delay roots retire independently while Wait remains observable and its final cleanup is missing", InitializationPartial),
         ("Cutout record retires independently while another source record is still running", CutoutPartial),
+        ("Inactive Cutout with no physical Start withdraws only its enumerator after idle and never claims MoveNext completion", InactiveCutout),
+        ("Inactive Cutout cannot discard an actual engine generation that returned no handle", InactiveCutoutStarted),
         ("Observer retirement refuses records without actual Start or inline final cleanup evidence", MissingNativeProof),
         ("Withdrawn permit rejects changed tracker slot generation Enumerator handle and terminal identity", IdentityDrift),
         ("Retirement scalar reader reentry and duplicate issuance cannot manufacture a second permit", ReentryAndDuplicate),
@@ -215,7 +217,8 @@ internal static class NativeEngineObserverRetirementTests
 
     private sealed class CutoutAuthority : ICutoutCoroutineAuthority
     {
-        internal bool Before = true; internal int Active; internal long Generation;
+        internal bool Before = true, Inactive; internal int Active; internal long Generation;
+        public bool IsDispatchHostInactive(long dispatch) => Inactive && dispatch == Generation && Active == 1;
         public bool Unknown => false; public long Host => 201;
         public NativeCutoutEventObservation Source { get; } = new(101, 201, 202, 203, 204, 1, true,
             new[] { new NativeCutoutTrigger(301, 401, BitConverter.SingleToInt32Bits(1f)) });
@@ -237,12 +240,14 @@ internal static class NativeEngineObserverRetirementTests
         public void Initialize(NativeLocalCutoutCoroutineTracker owner) => Owner = owner;
         public void RetainEnumerator(int slot, CutoutCoroutineRole role, long enumerator) { Slots.Add(slot, enumerator); ++Roots; }
         public CutoutCoroutineObservation ReadEnumerator(int slot, CutoutCoroutineRole role) => Values[Slots[slot]];
-        public void RetainCoroutine(int slot, long coroutine) => ++Roots;
+        private readonly HashSet<int> _handles = new();
+        public void RetainCoroutine(int slot, long coroutine) { Check(_handles.Add(slot)); ++Roots; }
         public ExactHookBroker.ManagedBoundaryActivity ReadActivity() => new(Source.Active, true);
         public void ReleaseEndedRoots(int slot, long enumerator, long generation)
         {
             Check(Owner.IsRetiringForCleanup(slot, enumerator, generation) && Slots[slot] == enumerator); ++Frees;
-            for (var index = 0; index < 2; ++index)
+            var roots = _handles.Remove(slot) ? 2 : 1;
+            for (var index = 0; index < roots; ++index)
             {
                 Owner.RequireEngineRetirementFree(slot, enumerator, generation);
                 --Roots; AfterRootFree?.Invoke(); Owner.RequireEngineRetirementFree(slot, enumerator, generation);
@@ -256,7 +261,11 @@ internal static class NativeEngineObserverRetirementTests
             var frame = new NativeCoroutineFrame { Version = 1, Size = 48, Kind = NativeCoroutineKind.Start, Self = new(201),
                 Enumerator = new(value), Method = new(1), Caller = new(Module + 0x38A6B2) };
             var context = Owner.CaptureStart(frame)!;
-            try { engine.StartObserved(201, value, node); Owner.CompleteStart(context, frame, 9001); }
+            try
+            {
+                if (node != 0) engine.StartObserved(201, value, node);
+                Owner.CompleteStart(context, frame, Source.Inactive ? 0u : 9001u);
+            }
             finally { context.Dispose(); --Source.Active; }
             engine.Ledger.RefreshTrackedIdentities(); return value;
         }
@@ -267,6 +276,32 @@ internal static class NativeEngineObserverRetirementTests
             try { Values[value] = Values[value] with { State = state }; Owner.CompleteMove(context, frame, result); }
             finally { context.Dispose(); }
         }
+    }
+    private static void InactiveCutout() => CheckInactiveCutout(false);
+    private static void InactiveCutoutStarted() => CheckInactiveCutout(true);
+    private static void CheckInactiveCutout(bool started)
+    {
+        using var main = new MainThreadDispatcher();
+        var source = new CutoutAuthority { Inactive = true }; var backend = new CutoutBackend(source);
+        var owner = NativeLocalCutoutCoroutineTracker.CaptureBackend(main, backend, source, CutoutBackend.Module);
+        source.Before = false;
+        var engine = new Engine(main, new[] { new NativeCoroutineCancellationIdentityProvider(owner, 201,
+            owner.ReadCancellationIdentities, owner.IsCurrentCancellationIdentity) }, () => !owner.ObservationAuthorityUnknown);
+        owner.AttachControlledEngineRetirementAuthority(engine.Authority);
+        if (started)
+        {
+            Throws<InvalidOperationException>(() => backend.Start(engine, 301));
+            Check(owner.Unknown && engine.Authority.Unknown && backend.Roots == 1 && backend.Frees == 0);
+            return;
+        }
+        backend.Start(engine, 0);
+        Check(owner.Read() is { NaturallyEnded: 0, InactiveRefusals: 1, LiveRecords: 1, Unknown: false });
+        engine.InFlight = 1;
+        Check(owner.RecycleNaturallyEnded() == 0 && backend.Roots == 1 && !owner.TryConfirmObservedEnded());
+        engine.InFlight = 0;
+        Check(owner.RecycleNaturallyEnded() == 1 && backend.Roots == 0 && backend.Frees == 1);
+        Check(engine.Authority.ReadPermits().Single() is { Node: 0, StartSequence: 0, Phase: NativeEngineObserverRetirementPhase.Completed }
+            && owner.TryConfirmObservedEnded() && owner.Read().NaturallyEnded == 0 && !owner.Unknown);
     }
     private static void CutoutPartial()
     {

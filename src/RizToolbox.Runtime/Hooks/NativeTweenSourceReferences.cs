@@ -86,7 +86,7 @@ internal sealed partial class NativeTweenSourceReferences
     private readonly INativeTweenSourceReferencesTransport _native;
     private readonly Action _verify;
     private readonly Func<IntPtr, NativeRuntime.RootHandle> _adopt;
-    private readonly Func<NativeRuntime.RootHandle, NativeTweenSourceObjectKind, IntPtr> _validate;
+    private readonly NativeRuntime.BeginTweenSourceValidation _beginValidation;
     private readonly Action<Receipt> _consume;
     private readonly ILogger? _diagnostics;
     private readonly NativeFirstInstall.TweenSourceReady? _production;
@@ -113,11 +113,11 @@ internal sealed partial class NativeTweenSourceReferences
 
     private NativeTweenSourceReferences(INativeTweenSourceReferencesTransport native, ulong sourceEpoch, Action verify,
         Func<IntPtr, NativeRuntime.RootHandle> adopt,
-        Func<NativeRuntime.RootHandle, NativeTweenSourceObjectKind, IntPtr> validate, Action<Receipt> consume,
+        NativeRuntime.BeginTweenSourceValidation beginValidation, Action<Receipt> consume,
         ILogger? diagnostics, NativeFirstInstall.TweenSourceReady? production = null)
     {
-        (_native, _sourceEpoch, _verify, _adopt, _validate, _consume, _diagnostics, _production)
-            = (native, sourceEpoch, verify, adopt, validate, consume, diagnostics, production);
+        (_native, _sourceEpoch, _verify, _adopt, _beginValidation, _consume, _diagnostics, _production)
+            = (native, sourceEpoch, verify, adopt, beginValidation, consume, diagnostics, production);
         _managedThreadId = Environment.CurrentManagedThreadId; _threadId = CurrentThreadId(); _notify = Notify;
     }
 
@@ -130,7 +130,7 @@ internal sealed partial class NativeTweenSourceReferences
         var admission = runtime.InspectTweenAdmissionMetadata(ready.Module);
         ready.BindMetadata(metadata, admission.CachedPointerField.Field);
         var owner = new NativeTweenSourceReferences(new LoadedTransport(ready), ready.GetSourceEpoch(), verify,
-            runtime.Root, (root, kind) => runtime.ValidateRootedTweenSourceObject(root, kind, metadata, ready.Module),
+            runtime.Root, () => new(runtime, metadata, ready),
             consume, runtime.Diagnostics, ready);
         // Native attachment is permanent, including an attach that throws after
         // publishing. Retain the owner and callback delegate BEFORE that call.
@@ -147,7 +147,7 @@ internal sealed partial class NativeTweenSourceReferences
         ArgumentNullException.ThrowIfNull(adopt); ArgumentNullException.ThrowIfNull(validate);
         ArgumentNullException.ThrowIfNull(consume); verify();
         if (sourceEpoch == 0) throw new ArgumentOutOfRangeException(nameof(sourceEpoch));
-        var owner = new NativeTweenSourceReferences(native, sourceEpoch, verify, adopt, validate, consume, diagnostics);
+        var owner = new NativeTweenSourceReferences(native, sourceEpoch, verify, adopt, () => new(validate), consume, diagnostics);
         lock (ProcessGate) ProcessOwners.Add(owner);
         owner.Attach(); return owner;
     }
@@ -252,10 +252,11 @@ internal sealed partial class NativeTweenSourceReferences
             step = "source origin and scope validation";
             if (_scopes.Count > MaximumScopes || scope.References.Count > MaximumReferencesPerScope)
                 throw new UnsupportedSignatureException("The source reference observer exceeded its complete scope or reference responsibility bound.");
-            ValidateOrigin(origin); ValidateScope(scope, origin, notice.Phase,
-                rows.Any(row => row.Raw.Value != IntPtr.Zero));
+            var hasReferences = rows.Any(row => row.Raw.Value != IntPtr.Zero);
+            ValidateOrigin(origin); ValidateScope(scope, origin, notice.Phase, hasReferences);
             _production?.VerifyReferenceOrigin(origin);
             step = "rooted reference validation";
+            var batch = hasReferences && scope.Consumers.Count != 0 ? _beginValidation() : default;
             foreach (var row in rows)
             {
                 var role = (uint)row.Raw.Role;
@@ -266,7 +267,7 @@ internal sealed partial class NativeTweenSourceReferences
                 {
                     var record = row.Record ?? throw new TargetExpiredException("Source reference generation was lost.");
                     var root = record.Root ?? throw new TargetExpiredException("A prior source reference root allocation is permanently unknown.");
-                    if (root.Target != row.Raw.Value || _validate(root, kind) != row.Raw.Value || root.Target != row.Raw.Value)
+                    if (root.Target != row.Raw.Value || batch.Read(root, kind) != row.Raw.Value || root.Target != row.Raw.Value)
                         throw new UnsupportedSignatureException("A synchronously rooted source reference changed its exact identity or official object class.");
                 }
                 row.CompleteValidation(kind, _issuer);

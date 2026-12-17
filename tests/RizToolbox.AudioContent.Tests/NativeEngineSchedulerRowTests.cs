@@ -28,6 +28,14 @@ internal static class NativeEngineSchedulerRowTests
         ,("Scheduler callback reentry can register another independent row without retiring its producer",CallbackReentry)
         ,("Scheduler owner mismatch callback EAX1 requires actual conditional cleanup without Execute",OwnerMismatch)
         ,("Scheduler retired tree entry address reuse creates another registration generation",EntryReuse)
+        ,("Scheduler consumed address can be allocated inside the callback without retiring its cleanup",ConsumedAddressReuse)
+        ,("Scheduler address reuse before completed Consume and missing former callback stay unknown",OccupiedAddress)
+        ,("Scheduler bounded history preserves current reused keys and exact retired node identity",BoundedHistory)
+        ,("Scheduler active registration limit cannot evict a live entry",LiveLimit)
+        ,("Scheduler released allocation reused by another receiver never lends local identity",ReleasedNode)
+        ,("Scheduler live, same-owner, stale and incomplete node identities remain unconfirmed",RejectedReuse)
+        ,("Scheduler observed foreign address reuse masks a retired row and leaves old cleanup owned",ForeignReuse)
+        ,("Scheduler rejects foreign overwrites of live rows, missing Register and mismatched output receipts",ForeignOverwrite)
         ,("Scheduler callback and cleanup abnormal originals retain row responsibility",Abnormal)
         ,("Scheduler recursive Release is not a second cleanup receipt and row delivery cannot forge original phase",CleanupBoundaries)
         ,("Scheduler per generation retirement waits for its real registered row callback cleanup and Pump Dispose",PerGenerationReadiness)
@@ -284,6 +292,173 @@ internal static class NativeEngineSchedulerRowTests
         var old=f.Rows.Read();f.Register();var next=f.Rows.Read();Check(!next.Unknown&&next.Rows==2
             &&next.Records[0].Entry==next.Records[1].Entry&&next.Records[0].RegistrationGeneration<next.Records[1].RegistrationGeneration
             &&old.Records.Single().State==NativeEngineSchedulerRowState.Retired&&next.Records[1].State==NativeEngineSchedulerRowState.Registered);}
+    private static void ConsumedAddressReuse()
+    {
+        using var f = new F();
+        f.Register();
+        var pump = f.Pump();
+        var first = f.Consume();
+        var callback = f.CallbackCall(first);
+        f.Register();
+        f.End(callback, 1);
+        var before = f.Rows.Read();
+        Check(!before.Unknown && before.Records[0].State == NativeEngineSchedulerRowState.CleanupPending
+            && before.Records[1].State == NativeEngineSchedulerRowState.Registered);
+        f.Release();
+        var second = f.Consume();
+        f.End(f.CallbackCall(second), 0);
+        f.End(pump);
+        var after = f.Rows.Read();
+        Check(!after.Unknown && !after.Pending && after.Records.Count == 2
+            && after.Records[0].ConsumeSequence == first && after.Records[0].CleanupCompleted
+            && after.Records[1].ConsumeSequence == second && !after.Records[1].CleanupCompleted);
+    }
+    private static void OccupiedAddress()
+    {
+        using (var f = new F())
+        {
+            f.Register();
+            f.Register();
+            Check(f.Rows.Unknown && f.Rows.FirstFailure?.Contains("occupied entry") == true && f.Rows.Read().Rows == 1);
+        }
+        using (var f = new F())
+        {
+            f.Register();
+            var pump = f.Pump();
+            var inFlight = f.Begin(f.Frame(NativeEngineSchedulerKind.Consume));
+            f.Register();
+            Check(f.Rows.Unknown && f.Rows.Read().Rows == 1);
+            f.End(inFlight);
+            f.End(pump);
+        }
+        using (var f = new F())
+        {
+            f.Register();
+            var pump = f.Pump();
+            f.Consume();
+            f.Register();
+            Check(!f.Rows.Unknown && f.Rows.Read().Rows == 2);
+            f.End(pump);
+            Check(f.Rows.Unknown && f.Rows.Read().Pending);
+        }
+    }
+    private static void BoundedHistory()
+    {
+        using var f = new F();
+        var selected = f.Identities.Read().Identities.Single();
+        f.Register();
+        for (var i = 0; i < NativeEngineSchedulerRowLedger.MaximumRows * 3; i++)
+        {
+            var pump = f.Pump();
+            var callback = f.CallbackCall(f.Consume());
+            f.Register();
+            f.End(callback, 0);
+            f.End(pump);
+        }
+        var rows = f.Rows.Read();
+        Check(!rows.Unknown && rows.Pending && rows.Rows <= NativeEngineSchedulerRowLedger.MaximumRows
+            && rows.Records.Last().RegistrationGeneration == NativeEngineSchedulerRowLedger.MaximumRows * 3 + 1
+            && !f.Rows.MayRetireNodeGeneration(selected));
+        var last = f.Pump();
+        f.End(f.CallbackCall(f.Consume()), 0);
+        f.End(last);
+        Check(!f.Rows.Read().Pending && f.Rows.MayRetireNodeGeneration(selected)
+            && !f.Rows.MayRetireNodeGeneration(selected with { IdentityId = selected.IdentityId + 1 }));
+    }
+    private static void ForeignReuse()
+    {
+        foreach (var nested in new[] {true, false})
+        {
+            using var f = new F();
+            f.Register();
+            var pump = f.Pump();
+            var callback = f.CallbackCall(f.Consume());
+            var foreign = f.Record(); foreign.Payload = new(0x5432);
+            if (!nested) { f.End(callback, 0); f.End(pump); }
+            var register = f.Begin(f.Frame(NativeEngineSchedulerKind.Register, record:foreign));
+            f.End(register, 0xb000, 701);
+            if (nested) { f.End(callback, 1); f.Release(); f.End(pump); }
+            var remove = f.Begin(f.Frame(NativeEngineSchedulerKind.Remove, record:foreign));
+            f.End(remove);
+            var rows = f.Rows.Read();
+            Check(!rows.Unknown && !rows.Pending && rows.Records.Single().CleanupCompleted == nested);
+            var late = f.Begin(f.Frame(NativeEngineSchedulerKind.Remove));
+            f.End(late);
+            Check(f.Rows.Unknown);
+        }
+    }
+    private static void ForeignOverwrite()
+    {
+        foreach (var scenario in new[] { "occupied", "missing", "bad-output" })
+        {
+            using var f = new F();
+            f.Register();
+            if (scenario != "occupied")
+            {
+                var pump = f.Pump();
+                f.End(f.CallbackCall(f.Consume()), 0);
+                f.End(pump);
+            }
+            var foreign = f.Record(); foreign.Payload = new(0x5432);
+            if (scenario == "missing")
+                f.End(f.Begin(f.Frame(NativeEngineSchedulerKind.Remove, record:foreign)));
+            else
+                f.End(f.Begin(f.Frame(NativeEngineSchedulerKind.Register, record:foreign)), scenario == "bad-output" ? 0UL : 0xb000UL, 701);
+            Check(f.Rows.Unknown && f.Rows.Read().Rows == 1);
+        }
+    }
+    private static NativeEngineSchedulerFrame OtherNode(F f, NativeEngineSchedulerKind kind)
+    {
+        var next = f.Frame(kind);
+        next.NodeOwner = new(F.NativeOwner + 1);
+        next.EnumeratorCache = new(4001);
+        return next;
+    }
+    private static void EndNode(F f, uint raw)
+    {
+        f.Register();
+        var pump = f.Pump();
+        f.End(f.CallbackCall(f.Consume()), 1);
+        f.Release(raw:raw);
+        f.End(pump);
+        Check(!f.Rows.Unknown && !f.Rows.Read().Pending);
+    }
+    private static void ReleasedNode()
+    {
+        using var f = new F();
+        EndNode(f, 0);
+        var reads = f.ProviderReads;
+        f.End(f.Begin(OtherNode(f, NativeEngineSchedulerKind.Register)), 0xb000, 701);
+        f.End(f.Begin(OtherNode(f, NativeEngineSchedulerKind.Remove)));
+        var snapshot = f.Rows.Read();
+        Check(!snapshot.Unknown && !snapshot.Pending && snapshot.Records.Single().State == NativeEngineSchedulerRowState.Retired
+            && f.ProviderReads == reads && f.Nodes.Read().Nodes.Single().FinalCleanupObserved);
+    }
+    private static void RejectedReuse()
+    {
+        foreach (var variant in new[] { "live", "receiver", "stale", "missing", "snapshot", "zero-owner" })
+        {
+            using var f = new F();
+            EndNode(f, variant == "live" ? 1u : 0u);
+            var frame = OtherNode(f, NativeEngineSchedulerKind.Register);
+            if (variant == "receiver") frame.NodeOwner = new(F.NativeOwner);
+            if (variant == "stale") frame.EnumeratorCache = new(1001);
+            if (variant == "missing") frame.EnumeratorHandle = 0;
+            if (variant == "snapshot") frame.NodeSnapshotFlags = 0;
+            if (variant == "zero-owner") frame.NodeOwner = IntPtr.Zero;
+            f.End(f.Begin(frame), 0xb000, 701);
+            Check(f.Rows.Unknown && f.Rows.Read().Rows == 1, variant);
+        }
+    }
+    private static void LiveLimit()
+    {
+        using var f = new F();
+        for (var i = 0; i < NativeEngineSchedulerRowLedger.MaximumRows; i++) f.Register(701 + i);
+        Check(!f.Rows.Unknown);
+        f.Register(701 + NativeEngineSchedulerRowLedger.MaximumRows);
+        Check(f.Rows.Unknown && f.Rows.Read().Rows == NativeEngineSchedulerRowLedger.MaximumRows
+            && f.Rows.FirstFailure?.Contains("active registration capacity") == true);
+    }
     private static void Abnormal()
     {
         using(var f=new F()){f.Register();var p=f.Pump();var source=f.Consume();var c=f.CallbackCall(source);f.End(c,abnormal:true);f.End(p);

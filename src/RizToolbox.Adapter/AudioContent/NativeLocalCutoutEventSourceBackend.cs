@@ -18,7 +18,7 @@ internal sealed partial class NativeLocalCutoutEventSourceBackend : INativeCutou
     // controller, EventTrigger, GO, Transform, list, then 32 trigger/event pairs.
     private readonly NativeRuntime.RootHandle?[] _roots = new NativeRuntime.RootHandle?[69];
     private IntPtr _eventClass, _triggerClass, _unityEvent, _listClass, _alive, _getGo, _getTransform, _getItem;
-    private IntPtr _rectTransformClass;
+    private IntPtr _rectTransformClass, _activeInHierarchy;
     private VerifiedHookTarget? _target;
     private ExactHookBroker.Binding? _binding;
     private ExactHookBroker.BoundaryProbeBinding? _probe;
@@ -66,6 +66,7 @@ internal sealed partial class NativeLocalCutoutEventSourceBackend : INativeCutou
             Native(() => _api.RequireInstanceFieldLayout(_triggerClass, "offset", "System.Single", 0x18));
             _alive = Method(unityObject, "op_Implicit", new[] { "UnityEngine.Object" }, "System.Boolean", true, 0x1540AE0);
             _getGo = Method(component, "get_gameObject", Array.Empty<string>(), "UnityEngine.GameObject", false, 0x1536530);
+            _activeInHierarchy = Method(go, "get_activeInHierarchy", Array.Empty<string>(), "System.Boolean", false, 0x1538FE0);
             _getTransform = Method(go, "get_transform", Array.Empty<string>(), "UnityEngine.Transform", false);
             _getItem = Method(_listClass, "get_Item", new[] { "System.Int32" }, triggerName, false);
             _target = Native(() => _api.ResolveExactHook("local.cutout.EventTrigger.StartEvents", _module, _eventClass,
@@ -136,6 +137,26 @@ internal sealed partial class NativeLocalCutoutEventSourceBackend : INativeCutou
             // Target read, then verifies its exact Trigger association.
             adopt(index, root); RequireKnown();
         }
+    }
+    // Read the same rooted Unity object that owns this dispatch. A dead
+    // component, swapped field or missing getter is never an inactive host.
+    internal bool IsDispatchHostInactive(long receiver, long dispatch)
+    {
+        _main.VerifyAccess();
+        void VerifyHost()
+        {
+            RequireKnown();
+            if (_baseline is null || _baseline.EventTrigger != receiver
+                || _owner is null || !_owner.TryGetCurrentDispatch(out var generation) || generation != dispatch
+                || Pointer(1).ToInt64() != receiver || Pointer(2).ToInt64() != _baseline.GameObject
+                || !Alive(Pointer(0)) || !Alive(Pointer(1)) || !Alive(Pointer(2))
+                || Read<IntPtr>(Pointer(0), "cutoutMaskEventTrigger") != Pointer(1))
+                throw new InvalidOperationException("Cutout Start lost its active dispatch or exact GameObject.");
+        }
+        VerifyHost();
+        var active = Native(() => _api.InvokeValueWithPublication<bool>(_activeInHierarchy, Pointer(2)));
+        VerifyHost();
+        return !active;
     }
     public NativeCutoutEventObservation Refresh()
     {

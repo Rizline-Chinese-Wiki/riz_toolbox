@@ -406,7 +406,7 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
         => a is not null && b is not null && a.Object == b.Object && a.Class == b.Class && a.Generation == b.Generation
             && a.TrackSize == b.TrackSize && a.WorkingCount == b.WorkingCount
             && SamePlaying(a.Playing, b.Playing) && SameContainer(a.Scheduled, b.Scheduled) && SameContainer(a.Ready, b.Ready);
-    internal void Tick()
+    internal void Tick(bool idleWhilePlaying = false)
     {
         _main.VerifyAccess();
         if (!_ready || Unknown || _reading || _top is not null || RetirementStarted) return;
@@ -415,7 +415,18 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
             var activity = _backend.ReadActivity(); Known();
             if (!activity.Known) throw new InvalidOperationException("Tween physical transport became Unknown during host pumping.");
             if (activity.InFlight != 0) return;
-            _reading = true; _current = Freeze(_backend.Refresh()); Known(); RegisterGraph(_current);
+            _reading = true;
+            // An idle LOCAL song is not a source of Tween updates. The actual
+            // Play/Add/Execute/Update/Awake callbacks still sample both sides
+            // of the original, including an arrival in a shared manager.
+            // Never use the last graph to seal, retire or approve a new claim.
+            if (idleWhilePlaying && !_sealRequested && _current is not null && _activeUpdateManagers.Length == 0
+                && _backend is not NativeLocalTweenBackend { HasPendingClaims: true })
+            {
+                VerifyDynamicSourceRoots();
+                return;
+            }
+            _current = Freeze(_backend.Refresh()); Known(); RegisterGraph(_current);
             VerifyDynamicSourceRoots();
             UpdateLocations(_current, 0);
         }

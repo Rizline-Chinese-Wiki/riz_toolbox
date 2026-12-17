@@ -1,0 +1,17 @@
+{
+  "title": "Tide Signal",
+  "artist": "RizToolbox",
+  "illustrator": "RizToolbox",
+  "themeColor": "#2ECCC2",
+  "charts": [
+    {
+      "id": "easy",
+      "name": "Easy",
+      "file": "chart.json",
+      "difficultyIndex": 0,
+      "designer": "RizToolbox",
+      "maxHit": 1,
+      "maxScore": 1000000
+    }
+  ]
+}

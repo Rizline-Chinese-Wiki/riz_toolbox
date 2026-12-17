@@ -12,16 +12,46 @@ internal static partial class NativeFirstInstallMappedRegression
         0x3956f0,0x396be0,0x396e40,0x398d60,0x396cf0,0xbc0ff0 };
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint FirstInfoV7Native(ref NativeFirstInstallInformationV7 info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint OperationInfoNative(uint kind, uint slot, ref NativeOperationBootstrapInformation info);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint SourcePublicationNative(ref NativeTweenSourcePublication publication);
+
+    private static void CheckLiveSourceOrigins(NativeFirstInstall producer, IntPtr helper, Action<bool, string> check)
+    {
+        var ready = producer.RequireTweenSourceReady();
+        var packet = new NativeTweenSourcePublication { Version = 1, Size = 2032 };
+        var read = Export<SourcePublicationNative>(helper, "RizFirstInstall_GetTweenSourceInfoV1");
+        check(read(ref packet) == 0 && packet.SiteCount == 22 && packet.Epoch == producer.RetainedTweenSourceEpoch,
+            "Mapped source publication was not available.");
+        for (uint site = 0; site < packet.SiteCount; ++site)
+        {
+            var row = packet.Row(site);
+            var origin = new NativeTweenSourceReferenceOrigin {
+                Site = (NativeTweenSourceSite)site, SourceEpoch = packet.Epoch,
+                SourcePc = row.SourcePc, RelayReturnPc = row.PreReturnPc
+            };
+            ready.VerifyReferenceOrigin(origin);
+            var wrong = origin;
+            wrong.SourcePc = IntPtr.Add(wrong.SourcePc, 1);
+            check(Rejected<UnsupportedSignatureException>(() => ready.VerifyReferenceOrigin(wrong)), "Foreign source PC accepted.");
+            wrong = origin;
+            wrong.RelayReturnPc = IntPtr.Add(wrong.RelayReturnPc, 1);
+            check(Rejected<UnsupportedSignatureException>(() => ready.VerifyReferenceOrigin(wrong)), "Foreign relay return accepted.");
+            wrong = origin;
+            ++wrong.SourceEpoch;
+            check(Rejected<UnsupportedSignatureException>(() => ready.VerifyReferenceOrigin(wrong)), "Foreign source epoch accepted.");
+        }
+        producer.VerifyReady();
+    }
+
     private sealed record OperationAdoptionEvidence(bool ProductionV7Verified, int DeclaredChannels, int ReadOnlyChannels,
         int AttachedChannels, int SharedPeerSinks, int LogicalDetachChecks, int RejectedWrongTargets, int RejectedWrongKinds,
         int RejectedConflictingMetadata, bool UnchangedInstructions, bool ZeroEngineInstallCalls, bool MetadataControlled,
         bool ActualGameCallbacksVerified, bool SingleEventPublicationVerified, bool SingleEventMemoryVerified,
         bool SingleEventReadonlyAdoption, double HoldStopAttachMilliseconds);
 
-    private static void VerifyOperationAdoptionUnavailable(IntPtr module, Action<bool, string> check)
+    private static void VerifyOperationAdoptionUnavailable(IntPtr module, NativeFirstInstallImageProfile profile, Action<bool, string> check)
     {
         var row = CoroutineStopProfile.Get(CoroutineStopOperation.All);
-        var target = new VerifiedHookTarget("mapped.hold.stop.unavailable", IntPtr.Add(module, row.Rva),
+        var target = new VerifiedHookTarget("mapped.hold.stop.unavailable", IntPtr.Add(module, profile.CoroutineStopRva(row)),
             new(0x340000), new(0x450000), ExactHookBroker.OperationAbi(row.Kind));
         var engine = new NeverInstallEngine();
         var broker = new ExactHookBroker(engine, new MainDispatcher(), new Logger());
@@ -44,9 +74,11 @@ internal static partial class NativeFirstInstallMappedRegression
         var read = Export<FirstInfoV7Native>(helper, "RizFirstInstall_GetInfoV7");
         var readLane = Export<OperationInfoNative>(helper, "RizOperationBootstrap_GetInfo");
         var publication = new NativeFirstInstallInformationV7 { Listener = new() { Common = new() { Version = 7, Size = 2528 } } };
-        check(read(ref publication) == 0 && NativeOperationPublication.HasShape(publication)
-            && publication.Equals(producer.OperationPublication), "The actual V7 publication differs from the private production owner.");
-        var before = CodeSnapshot(module); var attached = 0; var shared = 0; var detached = 0;
+        check(read(ref publication) == 0 && NativeOperationPublication.HasShape(publication, producer.ImageProfile)
+            && producer.HasCompleteOperationPublication && publication.Equals(producer.OperationPublication),
+            "The actual V7 publication differs from the private production owner or its late Tween admission.");
+        CheckLiveSourceOrigins(producer, helper, check);
+        var before = CodeSnapshot(module, producer.ImageProfile); var attached = 0; var shared = 0; var detached = 0;
         var wrongTarget = 0; var wrongKind = 0; var metadata = 0;
         double holdStopAttachMilliseconds = 0;
         var main = new MainDispatcher(); var broker = new ExactHookBroker(engine, main, logger); var peer = new ExactHookBroker(engine, main, logger);
@@ -60,7 +92,8 @@ internal static partial class NativeFirstInstallMappedRegression
         for (uint i = 0; i < NativeOperationPublication.Count; ++i)
         {
             var row = NativeOperationPublication.Row(publication, i); var identity = row.Identity;
-            check(row.Id == i && row.Rva == RizOperationRvas[i] && row.Target == IntPtr.Add(module, RizOperationRvas[i]), "V7 declaration order or pinned target differs.");
+            var expectedRva = checked((int)producer.ImageProfile.OperationRva(i, (uint)RizOperationRvas[i]));
+            check(row.Id == i && row.Rva == expectedRva && row.Target == IntPtr.Add(module, expectedRva), "V7 declaration order or pinned target differs.");
             check(NativeBootstrappedOperationBridge.MatchesInformation(Info(row), identity, false), "An initially unattached permanent operation identity changed.");
             if (mode != "happy") continue;
             // These metadata values deliberately are opaque controlled carriers.
@@ -97,7 +130,7 @@ internal static partial class NativeFirstInstallMappedRegression
             check(after.Entered == 0 && after.Exited == 0 && after.InFlight == 0 && after.EnterFaults == 0 && after.ExitFaults == 0,
                 "A read-only mapped adoption unexpectedly called game code or a native original.");
         }
-        check(before.SequenceEqual(CodeSnapshot(module)), "Operation CLR adoption modified published instructions.");
+        check(before.SequenceEqual(CodeSnapshot(module, producer.ImageProfile)), "Operation CLR adoption modified published instructions.");
         check(engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0, "Production operation adoption attempted a second instruction installation.");
         producer.VerifyReady();
         return new(true, 26, 26, attached, shared, detached, wrongTarget, wrongKind, metadata, true, true, true, false, true, true, true,

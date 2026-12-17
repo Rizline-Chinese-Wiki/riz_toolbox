@@ -87,13 +87,25 @@ internal sealed class NativeEngineCoroutineObserverRetirementAuthority
         try { _fault(reason); } catch { } // Never replace the original cleanup failure.
     }
 
+    internal void CheckInactiveStart(NativeCoroutineCancellationIdentity identity)
+    {
+        _main.VerifyAccess(); RequireKnown();
+        // The containing StartEvents may still be inside another physical
+        // engine call. This check grants no permission to withdraw roots.
+        var snapshot = _identities.Read();
+        if (!Owns(identity.Owner, identity.Receiver) || snapshot.Unknown || snapshot.Nodes.Unknown
+            || snapshot.Untracked != 0 || snapshot.Nodes.Untracked != 0
+            || snapshot.Identities.Any(item => SameKey(item.Tracker, identity)))
+            Reject("An inactive Cutout refusal cannot account for an observed or unknown physical Start.");
+    }
     internal bool TryBegin(NativeCoroutineCancellationIdentity identity, out Permit? permit)
     {
         _main.VerifyAccess(); permit = null; RequireKnown();
         if (_reading) Reject("Observer retirement reentered its scalar identity reader.");
         if (_permits.Any(previous => SameKey(previous.Tracker, identity)))
             Reject("An exact observer record already owns its one retirement permit.");
-        if (!identity.Known || !identity.Published || identity.Retiring || !identity.NaturalTerminal
+        var refused = identity.Owner is NativeLocalCutoutCoroutineTracker cutout && cutout.IsInactiveRefusal(identity);
+        if (!identity.Known || !identity.Published || identity.Retiring || !(identity.NaturalTerminal || refused)
             || !identity.StartReturned || identity.Enumerator == 0 || !Owns(identity.Owner, identity.Receiver))
             return false;
         if (!ReadIdle()) return false;
@@ -104,13 +116,23 @@ internal sealed class NativeEngineCoroutineObserverRetirementAuthority
         if (snapshot.Outstanding != 0 || snapshot.Nodes.Outstanding != 0) return false;
         var matches = snapshot.Identities.Where(record => SameKey(record.Tracker, identity)
             && SameEngineTracker(record.Tracker, identity)).ToArray();
-        if (matches.Length != 1) return false; // No Start or missing final native branch remains Pending.
-        var selected = matches[0];
-        if (!FinalNode(snapshot, selected)) return false;
-        if (!ReadRecordReady(selected)) return false;
+        NativeEngineCoroutineIdentitySnapshot? selected = null;
+        if (refused)
+        {
+            // Unity rejected the call before creating a physical Start. Never
+            // infer this from a missing node, an empty handle or elapsed time.
+            if (!NoPhysicalStart(snapshot, identity)) Reject("Inactive Cutout refusal overlaps an actual engine Start.");
+        }
+        else
+        {
+            if (matches.Length != 1) return false;
+            selected = matches[0];
+            if (!FinalNode(snapshot, selected) || !ReadRecordReady(selected)) return false;
+        }
         var current = ReadCurrent(identity, withdrawn: false);
         if (!SameFrozen(current, identity)) Reject("The actual observer identity changed before retirement publication.");
-        if (!ReadIdle() || !ReadRecordReady(selected)) return false;
+        if (!ReadIdle() || (selected is not null ? !ReadRecordReady(selected)
+            : !NoPhysicalStart(_identities.Read(), identity))) return false;
         if (_permits.Count == NativeEngineCoroutineIdentityLedger.MaximumIdentities)
             Reject("Observer retirement permit capacity exhausted.");
         permit = new(this, _issuer, identity, selected); _permits.Add(permit); return true;
@@ -120,16 +142,17 @@ internal sealed class NativeEngineCoroutineObserverRetirementAuthority
     {
         private readonly NativeEngineCoroutineObserverRetirementAuthority _authority;
         internal readonly NativeCoroutineCancellationIdentity Tracker;
-        private readonly NativeEngineCoroutineIdentitySnapshot _engine;
+        private readonly NativeEngineCoroutineIdentitySnapshot? _engine;
         private NativeEngineObserverRetirementPhase _phase;
         internal Permit(NativeEngineCoroutineObserverRetirementAuthority authority, object issuer,
-            NativeCoroutineCancellationIdentity tracker, NativeEngineCoroutineIdentitySnapshot engine)
+            NativeCoroutineCancellationIdentity tracker, NativeEngineCoroutineIdentitySnapshot? engine)
         {
             if (!ReferenceEquals(issuer, authority._issuer)) throw new InvalidOperationException("Only the actual engine retirement issuer can create a permit.");
             (_authority, Tracker, _engine) = (authority, tracker, engine);
         }
         internal NativeEngineObserverRetirementSnapshot Read()
-        { _authority._main.VerifyAccess(); return new(Tracker, _engine.NativeOwner, _engine.Node, _engine.EngineGeneration, _engine.StartSequence, _phase); }
+        { _authority._main.VerifyAccess(); return new(Tracker, _engine?.NativeOwner ?? 0, _engine?.Node ?? 0,
+            _engine?.EngineGeneration ?? 0, _engine?.StartSequence ?? 0, _phase); }
         internal void MarkWithdrawn(NativeCoroutineCancellationIdentity actual)
         {
             _authority._main.VerifyAccess(); _authority.RequireKnown();
@@ -175,6 +198,13 @@ internal sealed class NativeEngineCoroutineObserverRetirementAuthority
             var snapshot = _authority._identities.Read();
             if (snapshot.Unknown || snapshot.Untracked != 0 || snapshot.Nodes.Unknown || snapshot.Nodes.Untracked != 0)
                 Fail("Withdrawn observer engine responsibility became Unknown.");
+            if (_engine is null)
+            {
+                if (snapshot.Outstanding != 0 || snapshot.Nodes.Outstanding != 0) return false;
+                if (!NoPhysicalStart(snapshot, Tracker))
+                    Fail("A withdrawn inactive Cutout refusal lost its exact never-started identity.");
+                return _authority.ReadIdle() && NoPhysicalStart(_authority._identities.Read(), Tracker);
+            }
             var matches = snapshot.Identities.Where(record => record.IdentityId == _engine.IdentityId && SameKey(record.Tracker, Tracker)).ToArray();
             if (matches.Length != 1 || !SameFrozen(matches[0].Tracker, _engine.Tracker)
                 || matches[0].NativeOwner != _engine.NativeOwner || matches[0].Node != _engine.Node
@@ -233,6 +263,14 @@ internal sealed class NativeEngineCoroutineObserverRetirementAuthority
         }
         finally { _readingReadiness = false; }
     }
+    private static bool NoPhysicalStart(NativeEngineCoroutineIdentityLedgerSnapshot snapshot, NativeCoroutineCancellationIdentity tracker)
+        => tracker.Owner is NativeLocalCutoutCoroutineTracker cutout && cutout.IsInactiveRefusal(tracker)
+            && !snapshot.Unknown && snapshot.Untracked == 0 && snapshot.Outstanding == 0
+            && !snapshot.Nodes.Unknown && snapshot.Nodes.Untracked == 0 && snapshot.Nodes.Outstanding == 0
+            && !snapshot.Identities.Any(item => SameKey(item.Tracker, tracker)
+                || (item.Enumerator == tracker.Enumerator && !FinalNode(snapshot, item)))
+            && !snapshot.Nodes.Nodes.Any(node => node.Enumerator == tracker.Enumerator && !node.FinalCleanupObserved);
+
     private static bool FinalNode(NativeEngineCoroutineIdentityLedgerSnapshot snapshot, NativeEngineCoroutineIdentitySnapshot selected)
     {
         if (selected.Node == 0 || selected.EngineGeneration <= 0 || selected.StartSequence == 0

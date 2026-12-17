@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 
 internal static partial class NativeFirstInstallMappedRegression
@@ -20,7 +21,7 @@ internal static partial class NativeFirstInstallMappedRegression
         var value = producer.SingleEventPublication;
         var parent = producer.OperationPublication.Row25;
         check(Marshal.SizeOf<NativeTweenSingleEventPublication>() == 416 && Marshal.SizeOf<ActualSingleProducerInfo>() == 144
-            && NativeSingleEventPublication.HasShape(value, producer.OperationPublication.Listener.Common, parent),
+            && NativeSingleEventPublication.HasShape(value, producer.OperationPublication.Listener.Common, parent, producer.ImageProfile),
             "The actual Single publication has no complete current managed layout and parent identity.");
         var read = Export<ReadSingleInfoNative>(helper, "RizTweenSingleEventContext_GetInfo");
         var native = new ActualSingleProducerInfo { Version = 1, Size = 144 };
@@ -70,6 +71,24 @@ internal static partial class NativeFirstInstallMappedRegression
         var initial = first.ReadActivity();
         check(ReferenceEquals(first, second) && initial is { Known: true, InFlight: 0 },
             "The actual Single CLR bridge did not share one known idle process observer.");
+        var closedScan = first.ReadVerifiedGraph(scan =>
+        {
+            scan.VerifyAdmissionProducer(producer);
+            scan.VerifyFieldReader(first);
+            check(Rejected<UnsupportedSignatureException>(() => scan.VerifyFieldReader(null!)),
+                "A field read used an unrelated Single producer.");
+            check(Task.Run(() => Rejected<UnsupportedSignatureException>(() => scan.VerifyFieldReader(first))).GetAwaiter().GetResult(),
+                "A field read escaped the graph's actual thread.");
+            check(Rejected<UnsupportedSignatureException>(() => scan.VerifyAdmissionProducer(null!)),
+                "A graph accepted an admission without the exact published producer.");
+            check(Rejected<UnsupportedSignatureException>(() => second.ReadVerifiedGraph(nested => 0)),
+                "Two simultaneous reads shared one graph authority.");
+            return scan;
+        });
+        check(Rejected<UnsupportedSignatureException>(() => closedScan.VerifyAdmissionProducer(producer)),
+            "A closed graph still authorized a Tween admission read.");
+        check(Rejected<UnsupportedSignatureException>(() => closedScan.VerifyFieldReader(first)),
+            "A closed graph still authorized a field read.");
         var read = Export<ReadSingleInfoNative>(helper, "RizTweenSingleEventContext_GetInfo");
         ActualSingleProducerInfo Read()
         {

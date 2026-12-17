@@ -29,8 +29,15 @@ RVAS = (0x792240, 0x78F840, 0x78F680, 0x793840, 0x44D630, 0x447AD0, 0x447C30,
         0x447D60, 0x447750, 0x78F5E0, 0x78FC50, 0x5A5260, 0x5DA510)
 MANAGED_NAMES = tuple("RizToolbox." + name + ".dll" for name in ("Sdk", "Core", "Runtime", "Adapter", "Hosting", "Loader"))
 PAYLOAD_PATHS = {"BepInEx/plugins/RizToolbox/" + name for name in MANAGED_NAMES}
-PLAYBACK_PATHS = ("BepInEx/plugins/RizToolbox/profiles/steam-25977441.json",
-                  "BepInEx/plugins/RizToolbox/RizToolbox.SingleReturn.Prototype.dll",
+ASSEMBLIES = {
+    25977441: "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    27110683: "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+}
+STEAM_HEADERS = {
+    "Steam27110683FirstInstall.generated.h": "6584bbf2b5006084e5fd84c03461d9c9e0dcf3d11242eea59ceb2965379451db",
+    "Steam27110683TweenSource.generated.h": "5128b237aa6f9858f0297b156982cd1abb1652b32de529e23af6128441c6e26a",
+}
+PLAYBACK_PATHS = ("BepInEx/plugins/RizToolbox/RizToolbox.SingleReturn.Prototype.dll",
                   "BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll")
 MOD_ROOT = "BepInEx/RizToolbox/mods/"
 MOD_PATHS = {f"{MOD_ROOT}{plugin}/{name}"
@@ -86,6 +93,17 @@ SINGLE_PARTIAL_OBJECTS = {name + ".obj" for name in (
     "JudgeContext", "JudgeEntry", "MidEntry", "ListenerEntry", "ListenerContext", "InitializationContext", "CoroutineContext", "OperationContext",
     "TweenAdmission", "TweenRetirementContext", "TweenSourceContext", "TweenSourceReferences", "TweenSourcePublication", "TweenSourceEntry",
     "TweenSingleEventContext", "TweenSingleEventEntry", "EngineNodeContext", "VoidContext", "MidContext", "BootstrapVoidContext", "RuntimeInvokeContext")}
+
+def transport_target(base, manifest):
+    build_id = base.get("targetSteamBuildId", 25977441)
+    need(type(build_id) is int and build_id in ASSEMBLIES, "Unsupported Steam build in the base manifest")
+    if build_id == 27110683:
+        need(base.get("schemaVersion") == 3 and "packageKind" in base, "Expected a current Steam 27110683 distribution")
+    if build_id == 27110683 or "targetSteamBuildId" in manifest or "targetGameAssemblySha256" in manifest:
+        need((manifest.get("targetSteamBuildId"), manifest.get("targetGameAssemblySha256")) == (build_id, ASSEMBLIES[build_id]),
+             "The transport and base package target different builds")
+    return build_id, f"BepInEx/plugins/RizToolbox/profiles/steam-{build_id}.json"
+
 
 def selected_mod_paths(base):
     if "packageKind" not in base and "basicPlugins" not in base:
@@ -635,24 +653,30 @@ def validate_tween_references(evidence, compiled_sources):
                 productionCoreInputsMatched=len(core), controlledOwnedRoots=True, gameExecuted=False)
 
 
-def validate_single_profile(compiled_sources, profile_proof, game_pe):
+def validate_single_profile(compiled_sources, profile_proof, game_pe, profile, single_rvas, continuation):
     """Independently bind seven source spans to the compiled producer and pinned image."""
     publication = compiled_sources["native/RizToolbox.JudgeContext/TweenSingleEventPublication.inl"].decode("utf-8-sig")
 
     def array(name, count):
-        match = re.search(r"constexpr\s+std::uint32_t\s+" + name + r"\[" + str(count) + r"\]\s*\{([^}]+)\}", publication)
+        source = publication
+        if single_rvas != SINGLE_SPAN_RVAS and name.endswith("Rva"):
+            generated = "S" + name[1:]
+            need(f"constexpr auto& {name} = Profile::{generated};" in publication,
+                 "The archived Single publisher does not consume the generated profile")
+            name, source = generated, profile.decode("utf-8-sig")
+        match = re.search(r"constexpr\s+std::uint32_t\s+" + name + r"\[" + str(count) + r"\]\s*\{([^}]+)\}", source)
         need(match is not None, "The frozen Single producer omits its actual span identity array")
         return tuple(int(value.strip(), 0) for value in match.group(1).split(",") if value.strip())
 
-    need(array("singleSpanRva", 7) == SINGLE_SPAN_RVAS and array("singleSpanWidth", 7) == SINGLE_SPAN_WIDTHS
-         and array("singleReturnRva", 3) == (0xBC110D, 0xBC1162, 0xBC1221)
+    need(array("singleSpanRva", 7) == single_rvas and array("singleSpanWidth", 7) == SINGLE_SPAN_WIDTHS
+         and array("singleReturnRva", 3) == tuple(single_rvas[i] for i in (2, 4, 6))
          and re.search(r"singleAllocationSize\s*=\s*4096\s*;", publication),
          "The archived Single publisher differs from the fixed seven-span/4096-byte contract")
     expected = []
     previous_end = 0
-    for index, (rva, width) in enumerate(zip(SINGLE_SPAN_RVAS, SINGLE_SPAN_WIDTHS)):
+    for index, (rva, width) in enumerate(zip(single_rvas, SINGLE_SPAN_WIDTHS)):
         data = game_pe.get_data(rva, width)
-        need(0xBC106A <= rva < rva + width <= 0xBC1255 and rva >= previous_end and len(data) == width,
+        need(continuation["rva"] <= rva < rva + width <= continuation["endRva"] and rva >= previous_end and len(data) == width,
              "A Single source span is incomplete, overlapping or outside its verified continuation")
         expected.append(dict(index=index, rva=rva, width=width, bytesSha256=digest(data)))
         previous_end = rva + width
@@ -663,7 +687,7 @@ def validate_single_profile(compiled_sources, profile_proof, game_pe):
     return expected
 
 
-def validate_single_publication(item, managed=False):
+def validate_single_publication(item, single_rvas, managed=False):
     """Compare native/CLR observed values, never derive actual writes from expectations."""
     value = item.get("singleEventPublication")
     need(isinstance(value, dict), "The actual V7 proof omits the Single publication section")
@@ -676,7 +700,7 @@ def validate_single_publication(item, managed=False):
          and type(value.get("parentEpoch")) is int and value["parentEpoch"] > 0
          and type(value.get("parentRowEpoch")) is int and value["parentEpoch"] == value["parentRowEpoch"],
          "The Single lane has no actual epoch or matching operation-row-25 parent epoch")
-    for name, expected in (("spanRvas", SINGLE_SPAN_RVAS), ("spanWidths", SINGLE_SPAN_WIDTHS),
+    for name, expected in (("spanRvas", single_rvas), ("spanWidths", SINGLE_SPAN_WIDTHS),
                            ("stubSizes", (21, 21, 21)), ("unwindSizes", (36, 36, 36))):
         observed = value.get(name)
         need(isinstance(observed, list) and all(type(part) is int for part in observed) and tuple(observed) == expected,
@@ -719,7 +743,7 @@ def validate_single_tamper_mode(item):
          "A Single corruption omitted actual restoration/permanent Unknown or confused byte and protection mutations")
 
 
-def validate_single_partial(native_result, build, helper_sha, compiled_sources):
+def validate_single_partial(native_result, build, helper_sha, compiled_sources, build_id):
     """Keep actual linked-object fault evidence distinct from production DLL execution."""
     proof = native_result.get("singlePartialPublication")
     need(isinstance(proof, dict) and proof.get("schemaVersion") == 1
@@ -772,7 +796,11 @@ def validate_single_partial(native_result, build, helper_sha, compiled_sources):
              "A partial-publication EXE linked an object from a different actual helper build")
     helper_rows = [row for row in observed if Path(row["path"]).name == "RizToolbox.JudgeContext.dll"]
     need(helper_rows and all(row["sha256"] == helper_sha for row in helper_rows), "Partial-publication dependency copies differ from this helper")
-    for name, expected in (("GameAssembly.dll", "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79"),
+    if build_id == 27110683:
+        for name, expected in STEAM_HEADERS.items():
+            rows = [row for row in observed if Path(row["path"]).name == name]
+            need(len(rows) == 1 and rows[0]["sha256"] == expected, "Partial publication used a different generated profile")
+    for name, expected in (("GameAssembly.dll", ASSEMBLIES[build_id]),
                            ("dobby.dll", "8015de7d867245a1095d13947a63763878e4cf5fd3d3089b63cc39200b055ded"),
                            ("FirstInstall.cpp", digest(compiled_sources["native/RizToolbox.JudgeContext/FirstInstall.cpp"])),
                            ("FirstInstallUnknownFixture.cpp", digest(compiled_sources["native/RizToolbox.JudgeContext/fixture/FirstInstallUnknownFixture.cpp"]))):
@@ -800,7 +828,66 @@ def validate_single_partial(native_result, build, helper_sha, compiled_sources):
                 actualHelperObjectsLinked=True, productionDLLInvoked=False, boundedCompileTimeSeam=proof["boundedCompileTimeSeam"], gameCodeExecuted=False)
 
 
-def validate_operation_package(package, evidence, managed, game_directory):
+def operation_profiles(build_id, build, compiled, proof):
+    """Keep the actual generated inputs with the independent offline profile proof."""
+    prefix = "native/RizToolbox.JudgeContext/"
+    primary = compiled[prefix + "FirstInstallProfile.h"]
+    sources = compiled[prefix + "TweenSourceProfile.h"]
+    if build_id == 25977441:
+        need(build.get("targetSteamBuildId") in (None, build_id)
+             and build.get("targetGameAssemblySha256") in (None, ASSEMBLIES[build_id])
+             and not proof.get("generatedHeaders")
+             and b'#include "FirstInstallTweenProfile.h"' in primary,
+             "The original helper profile targets another build or lacks its companion")
+        return primary, "FirstInstallTweenProfile.h", compiled[prefix + "FirstInstallTweenProfile.h"], sources
+
+    need(build_id == build.get("targetSteamBuildId") == 27110683 and build.get("profileSource") == "local-image"
+         and build.get("targetGameAssemblySha256") == ASSEMBLIES[build_id],
+         "The operation helper was not checked against this local Steam image")
+    layout = json.loads(compiled[prefix + "Steam27110683.layout.json"].decode("utf-8-sig"))
+    generated = proof.get("generatedHeaders")
+    rows = build.get("generatedProfile")
+    need(layout.get("headers") == STEAM_HEADERS and isinstance(generated, dict) and generated.keys() == STEAM_HEADERS.keys()
+         and isinstance(rows, list) and len(rows) == 2, "The Steam compilation inputs are incomplete")
+    headers = {}
+    for name, wrapper in zip(STEAM_HEADERS, (primary, sources)):
+        need(b"#if defined(RIZ_FIRST_INSTALL_STEAM_27110683)" in wrapper
+             and f"#include <{name}>".encode() in wrapper, "The helper source does not select its generated header")
+        data = generated[name].encode("utf-8")
+        need(digest(data) == STEAM_HEADERS[name]
+             and rows.count(dict(name=name, sha256=digest(data), bytes=len(data))) == 1,
+             "Generated header differs from the pinned input or the native build receipt")
+        headers[name] = data
+    main_name, companion_name = STEAM_HEADERS
+    return headers[main_name], companion_name, headers[companion_name], headers[companion_name]
+
+
+def validate_tested_release(child, managed, helper_sha):
+    """Use the same Release DLLs in both test suites and the optional runtime."""
+    need(child.get("configuration") == "Release"
+         and child.get("transportProfileSha256") == managed["generatedSource"]["sha256"]
+         and all(type(child.get(key)) is int and child[key] > 0
+                 for key in ("coordinatorChecks", "receiverChecks", "audioChecks", "transportChecks")),
+         "The completed Release tests must use the packaged transport profile")
+
+    def filename(item):
+        return item["path"].replace("\\", "/").rsplit("/", 1)[-1]
+
+    helpers = [item["sha256"] for item in child["inputs"] if filename(item) == "RizToolbox.JudgeContext.dll"]
+    need(helpers == [helper_sha], "The tested helper does not match the package")
+    for name in ("Sdk", "Core", "Runtime", "Adapter"):
+        module = "RizToolbox." + name + ".dll"
+        packaged = [item for item in managed["files"] if filename(item) == module]
+        need(len(packaged) == 1, f"Expected exactly one packaged {module}")
+        for project in ("Runtime", "AudioContent"):
+            suffix = f"/checks/{project}/bin/{module}"
+            tested = [item for item in child["artifacts"] if item["path"].replace("\\", "/").endswith(suffix)]
+            need(len(tested) == 1 and tested[0]["sha256"] == packaged[0]["sha256"]
+                 and tested[0]["bytes"] == packaged[0]["bytes"] > 0,
+                 f"The {project} checks did not exercise the packaged {module}")
+
+
+def validate_operation_package(package, evidence, managed, game_directory, build_id):
     """Bind the exclusive V7 helper, compiled sources and actual V7 adoption."""
     build = read_json(evidence / "operation-native-build.json")
     need(build.get("kind") == "judge-context-operation-native-build" and build.get("passed") is True
@@ -850,10 +937,10 @@ def validate_operation_package(package, evidence, managed, game_directory):
     need({name for name in actual_exports if name.startswith("RizTweenSource")} == source_exports
          and source_publication_exports.issubset(actual_exports),
          "The five source exports or three FirstInstall source gates are incomplete or expose a configuration bypass")
-    profile = compiled_sources["native/RizToolbox.JudgeContext/FirstInstallProfile.h"]
-    tween_profile = compiled_sources["native/RizToolbox.JudgeContext/FirstInstallTweenProfile.h"]
-    need('#include "FirstInstallTweenProfile.h"' in profile.decode("utf-8-sig"),
-         "The actual compilation profile does not include its Tween bodies")
+    displacement = 0x130 if build_id == 27110683 else 0
+    single_rvas = tuple(rva + displacement for rva in SINGLE_SPAN_RVAS)
+    profile_proof = read_json(evidence / "operation-profile-verification.json")
+    profile, companion_name, tween_profile, source_header = operation_profiles(build_id, build, compiled_sources, profile_proof)
     producer = compiled_sources["native/RizToolbox.JudgeContext/FirstInstall.cpp"].decode("utf-8-sig")
     header = compiled_sources["native/RizToolbox.JudgeContext/FirstInstall.h"].decode("utf-8-sig")
     need("sizeof(RizFirstInstallInfoV7) == 2528" in header
@@ -875,15 +962,14 @@ def validate_operation_package(package, evidence, managed, game_directory):
          and (export_proof.get("publicationVersion"), export_proof.get("operationCount"), export_proof.get("expectedWrites"),
               export_proof.get("tweenSourceCount")) == (7, 26, 64, 22), "Actual helper PE export evidence differs")
     false_fields(export_proof, ("gameExecuted", "installed"))
-    profile_proof = read_json(evidence / "operation-profile-verification.json")
     need(profile_proof.get("kind") == "latest-first-install-operation-profile-verification" and profile_proof.get("passed") is True
          and (profile_proof.get("operationCount"), profile_proof.get("expectedWrites")) == (26, 64)
          and profile_proof["profile"]["sha256"] == digest(profile)
-         and profile_proof.get("additionalProfiles") == [dict(fileName="FirstInstallTweenProfile.h", sha256=digest(tween_profile))],
+         and profile_proof.get("additionalProfiles") == [dict(fileName=companion_name, sha256=digest(tween_profile))],
          "Independent twenty-six-operation source profile proof differs")
     false_fields(profile_proof, ("gameExecuted", "installed", "productionAdmissionVerified"))
     game = ordinary(game_directory / "GameAssembly.dll").read_bytes()
-    need(digest(game) == profile_proof["gameAssembly"]["sha256"] == "853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79",
+    need(digest(game) == profile_proof["gameAssembly"]["sha256"] == ASSEMBLIES[build_id],
          "The operation profile requires the actual pinned game image")
     game_pe = pefile.PE(data=game, fast_load=True)
     arrays = {name: bytes(int(value.strip(), 0) for value in values.split(",") if value.strip())
@@ -907,15 +993,17 @@ def validate_operation_package(package, evidence, managed, game_directory):
              and digest(body[:operation["bodyBytes"]]) == operation["bodySha256"]
              and game_pe.get_data(operation["unwindRva"], len(unwind)) == unwind
              and digest(unwind) == operation["unwindSha256"], "Actual game body/unwind does not match the archived helper profile")
-    continuation_pattern = r"\{\s*(\d+),\s*(\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*Operation25Continuation(\d+)Bytes,\s*sizeof\(Operation25Continuation\6Bytes\),\s*Operation25Continuation\6Unwind,\s*sizeof\(Operation25Continuation\6Unwind\)\s*\}"
+    continuation_pattern = r"\{\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*(0x[0-9a-fA-F]+),\s*Operation25Continuation(\d+)Bytes,\s*sizeof\(Operation25Continuation\6Bytes\),\s*Operation25Continuation\6Unwind,\s*sizeof\(Operation25Continuation\6Unwind\)\s*\}"
     continuation_rows = [tuple(int(value, 0) for value in match) for match in re.findall(continuation_pattern, profile.decode("utf-8-sig"))]
-    need(continuation_rows == [(25, 0, 0xBC106A, 0xBC1255, 0x1D4E3B4, 0),
-                               (25, 1, 0xBC1255, 0xBC1271, 0x1D4E3D8, 1),
-                               (25, 2, 0xBC1271, 0xBC1277, 0x1D4E3FC, 2)],
+    expected_continuations = [(25, 0, 0xBC106A, 0xBC1255, 0x1D4E3B4, 0),
+                              (25, 1, 0xBC1255, 0xBC1271, 0x1D4E3D8, 1),
+                              (25, 2, 0xBC1271, 0xBC1277, 0x1D4E3FC, 2)]
+    need(continuation_rows == [(op, i, first + displacement, last + displacement, unwind, array)
+                               for op, i, first, last, unwind, array in expected_continuations],
          "The compiled Single event profile omits its three exact continuation RFs")
     continuation_facts = []
-    previous_end = 0xBC106A
-    parent = (0xBC0FF0, 0xBC106A, 0x1D4E3A0)
+    previous_end = 0xBC106A + displacement
+    parent = (0xBC0FF0 + displacement, previous_end, 0x1D4E3A0)
     for operation, index, begin, end, unwind_rva, array_id in continuation_rows:
         body = arrays[f"Operation25Continuation{array_id}Bytes"]
         unwind = arrays[f"Operation25Continuation{array_id}Unwind"]
@@ -934,11 +1022,11 @@ def validate_operation_package(package, evidence, managed, game_directory):
     need(profile_proof.get("operationContinuations") == continuation_facts
          and profile_proof.get("singleEventFunctionBytes") == previous_end - parent[0] == 647,
          "The independent profile proof omits actual compiled Single continuation identities")
-    single_spans = validate_single_profile(compiled_sources, profile_proof, game_pe)
-    source_profile = compiled_sources["native/RizToolbox.JudgeContext/TweenSourceProfile.h"].decode("utf-8-sig")
+    single_spans = validate_single_profile(compiled_sources, profile_proof, game_pe, profile, single_rvas, continuation_facts[0])
+    source_profile = source_header.decode("utf-8-sig")
     source_arrays = {int(index): bytes(int(value.strip(), 0) for value in values.split(",") if value.strip())
                      for index, values in re.findall(r"unsigned char\s+Site(\d+)Bytes\[\]\s*\{([^}]*)\}", source_profile)}
-    source_rows = re.findall(r"\{\s*(\d+),\s*(0x[0-9a-f]+),\s*(0x[0-9a-f]+),\s*(0x[0-9a-f]+),\s*Site(\d+)Bytes,\s*sizeof\(Site(\d+)Bytes\)\s*\}", source_profile)
+    source_rows = re.findall(r"\{\s*(0x[0-9a-fA-F]+|\d+),\s*(0x[0-9a-f]+),\s*(0x[0-9a-f]+),\s*(0x[0-9a-f]+),\s*Site(\d+)Bytes,\s*sizeof\(Site(\d+)Bytes\)\s*\}", source_profile)
     need(len(source_rows) == 22 and set(source_arrays) == set(range(22)), "The compiled source profile omits exact replay spans")
     source_spans = []
     for index, values in enumerate(source_rows):
@@ -955,6 +1043,8 @@ def validate_operation_package(package, evidence, managed, game_directory):
     native_manifest = read_json(evidence / "operation-native-proof.json")
     native_result = read_json(evidence / "operation-native-result.json")
     native_helpers = [item for item in native_manifest["files"] if Path(item["path"]).name == helper.path.name]
+    native_game = [item for item in native_manifest["files"] if Path(item["path"]).name == "GameAssembly.dll"]
+    need(len(native_game) == 1 and native_game[0]["sha256"] == ASSEMBLIES[build_id], "Native publication used a different game image")
     need(native_manifest.get("kind") == "fixed-mapped-image-first-install-publication"
          and native_manifest.get("sourceImagesUnchanged") is True and len(native_helpers) == 1
          and native_helpers[0]["sha256"] == helper_sha and native_result.get("passed") is True
@@ -981,7 +1071,7 @@ def validate_operation_package(package, evidence, managed, game_directory):
          "The Single proof must preserve its exact sampled offsets and distinguish full seal verification from exhaustive fault injection")
     need(native_result.get("allProcessChecks") == sum(item.get("checks", 0) for item in modes), "Mapped source-publication check total differs")
     for item in modes:
-        validate_single_publication(item)
+        validate_single_publication(item, single_rvas)
         validate_single_tamper_mode(item)
         expected_single_continuation = 2 if item["mode"] == "tamper-single-event" else 1 if item["mode"] in single_metadata_modes else -1
         need(item.get("singleEventContinuationsVerified") == 3
@@ -1010,8 +1100,11 @@ def validate_operation_package(package, evidence, managed, game_directory):
             need(item.get("singleEventFullBodyTailTamperVerified") in (False, None)
                  and observed_tween == ((*expected_tween, True) if expected_tween else (-1, 0, False)),
                  "A Tween full-body tamper proof does not identify its exact actual changed byte")
-    partial_publication = validate_single_partial(native_result, build, helper_sha, compiled_sources)
+    partial_publication = validate_single_partial(native_result, build, helper_sha, compiled_sources, build_id)
     adoption = read_json(evidence / "operation-managed-proof.json")
+    if build_id == 27110683:
+        need((adoption.get("targetSteamBuildId"), adoption.get("targetGameAssemblySha256")) == (build_id, ASSEMBLIES[build_id]),
+             "Managed publication used a different game image")
     need(adoption.get("kind") == "mapped-image-managed-preinit-adoption-summary" and adoption.get("passed") is True
          and adoption.get("failures") == 0 and adoption.get("independentProcesses") == 2
          and (adoption.get("publicationVersion"), adoption.get("operationCount"), adoption.get("expectedWrites")) == (7, 26, 64)
@@ -1020,7 +1113,7 @@ def validate_operation_package(package, evidence, managed, game_directory):
     false_fields(adoption, ("gameRuntimeVerified", "firstInstallSafetyVerified", "installed"))
     need(len(adoption["modes"]) == 2 and {item["mode"] for item in adoption["modes"]} == {"happy", "reentry"}, "Both actual CLR adoption modes are required")
     for item in adoption["modes"]:
-        observed_single = validate_single_publication(item, managed=True)
+        observed_single = validate_single_publication(item, single_rvas, managed=True)
         operation = item["operationAdoption"]
         need(item["passed"] is True and item["failures"] == 0 and item["writesStarted"] == 64
              and item["listenerPublicationVersion"] == 7 and operation["ProductionV7Verified"] is True
@@ -1051,6 +1144,8 @@ def validate_operation_package(package, evidence, managed, game_directory):
          and snapshot["sourceArchive"]["sha256"] == row(evidence / "managed-source-snapshot.zip")["sha256"],
          "The compiled managed snapshot source archive differs")
     child = snapshot.get("child", {})
+    if build_id == 27110683:
+        validate_tested_release(child, managed, helper_sha)
     actual_tests = [item for item in child.get("artifacts", [])
                     if item.get("path", "").replace("\\", "/").split("/")[-4:]
                     == ["checks", "Runtime", "bin", "RizToolbox.Runtime.Tests.dll"]]
@@ -1129,7 +1224,11 @@ def validate_package(directory, game_directory):
          "The current package requires the exclusive V7 helper and its complete Single publication")
     base_manifest = read_json(evidence / "base-package-manifest.json")
     mods = selected_mod_paths(base_manifest)
-    expected_payload = PAYLOAD_PATHS | mods
+    build_id, adapter_path = transport_target(base_manifest, manifest)
+    if build_id == 27110683:
+        need(manifest.get("productionAdmissionGranted") is True and manifest.get("executionWindowProved") is True,
+             "Current Steam LOCAL candidates require verified engine admission")
+    expected_payload = PAYLOAD_PATHS | mods | {adapter_path}
     need(len(manifest["files"]) == len(expected_payload) and {x["path"] for x in manifest["files"]} == expected_payload,
          "The relocated V5 runtime and selected plugin payload must match exactly")
     need(len(manifest["evidence"]) == len(EVIDENCE_PATHS) == 31 and {item["path"] for item in manifest["evidence"]} == EVIDENCE_PATHS,
@@ -1153,7 +1252,10 @@ def validate_package(directory, game_directory):
         need(path not in base_rows, "Duplicate base package path")
         base_rows[path] = item["sha256"]
     payload_rows = {item["path"]: item["sha256"] for item in manifest["files"]}
-    for target in sorted(set(PLAYBACK_PATHS) | mods):
+    adapter = read_json(package / adapter_path)
+    need((adapter.get("id"), adapter.get("gameAssemblySha256")) == (f"steam-{build_id}", ASSEMBLIES[build_id]),
+         "The adapter profile targets a different game image")
+    for target in sorted(set(PLAYBACK_PATHS) | mods | {adapter_path}):
         sources = [target]
         if base_version == 3 and "packageKind" not in base and target in MOD_PATHS:
             suffix = target.removeprefix(MOD_ROOT)
@@ -1169,7 +1271,7 @@ def validate_package(directory, game_directory):
             actual_files.add(path.relative_to(root).as_posix())
     need(actual_files == expected_files, "Relocated package omits or adds declared payload/evidence bytes")
     final = read_json(evidence / "final-native-validation.json")
-    operations = validate_operation_package(package, evidence, read_json(evidence / "transport-managed-build.json"), game_directory)
+    operations = validate_operation_package(package, evidence, read_json(evidence / "transport-managed-build.json"), game_directory, build_id)
     need(final.get("passed") is True and final.get("finalGraphComplete") is True and final.get("nativeProfile") == 2
          and final.get("sourceGateClosed") is (not admitted), "Successful final production PE evidence required")
     false_fields(final, ("gameExecuted", "installed", "targetImagesLoaded", "nativePublicationReadyProved"))
@@ -1209,7 +1311,7 @@ def validate_package(directory, game_directory):
              and "static_assert(!Owned||!ProductionFirstInstallAuthorized);" in gate,
              "The archived actual compiled production gate lacks Stage A verification bindings")
     return dict(schemaVersion=1, kind="engine-transport-relocated-package-validation", passed=True,
-                operationPublication=operations,
+                targetSteamBuildId=build_id, targetGameAssemblySha256=ASSEMBLIES[build_id], operationPublication=operations,
                 finalGraphComplete=True, dependencyGraphSha256=digest(payload), publicationVersion=5, nativeProfile=2,
                 productionAdmissionGranted=admitted, targetImagesLoaded=False, gameExecuted=False, installed=False)
 

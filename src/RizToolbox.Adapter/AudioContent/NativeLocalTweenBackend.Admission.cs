@@ -32,12 +32,16 @@ internal sealed partial class NativeLocalTweenBackend
         _sourceClaims.Add(source, lease);
         CacheAdmission(source, lease.Read()); RequireKnown();
     }
-    private void RefreshAdmissions()
+    internal bool HasPendingClaims => _sourceClaims.Values.Any(lease => !lease.Claimed);
+    private void RefreshAdmissions(NativeTweenSingleEventBridge.GraphRead? graph = null)
     {
         if (_admissionAuthority is null) return;
-        RequireKnown();
+        RequireKnown(graph);
         foreach (var (source, lease) in _sourceClaims)
-        { CacheAdmission(source, lease.Read()); RequireKnown(); }
+        {
+            CacheAdmission(source, graph is null ? lease.Read() : lease.ReadInGraph(graph));
+            RequireKnown(graph);
+        }
     }
     private void CacheAdmission(long source, RizToolbox.Runtime.Hooks.NativeTweenAdmissionSnapshot observed)
     {

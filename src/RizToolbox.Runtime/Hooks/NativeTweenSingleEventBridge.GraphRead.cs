@@ -8,8 +8,8 @@ internal sealed partial class NativeTweenSingleEventBridge
 
     // This authority is passed explicitly to the fixed synchronous graph
     // reader. Ordinary callbacks, mutation paths and the next read get their
-    // own full publication audit. Each scan checks all live physical proof on
-    // entry and exit, including when its projection fails.
+    // own verification. Each scan checks its live physical channels on entry
+    // and exit, including when its projection fails.
     internal T ReadVerifiedGraph<T>(Func<GraphRead, T> read)
     {
         ArgumentNullException.ThrowIfNull(read);
@@ -20,7 +20,7 @@ internal sealed partial class NativeTweenSingleEventBridge
             throw new UnsupportedSignatureException("A Single graph scan cannot be reentered or shared between threads.");
         try
         {
-            _verifyPublication();
+            _producer.VerifyTweenObservationChannels();
             scope.Open();
             T result;
             try
@@ -40,22 +40,13 @@ internal sealed partial class NativeTweenSingleEventBridge
         }
         finally { Volatile.Write(ref _graphRead, null); }
 
-        void VerifyExit() { _verifyPublication(); scope.RequireKnown(); }
+        void VerifyExit() { _producer.VerifyTweenObservationChannels(); scope.RequireKnown(); }
     }
 
     internal sealed class GraphRead
     {
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate uint ReadSourceActivity(ref NativeTweenSourceInformation value);
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate uint ReadRetirementActivity(ref RetirementActivity value);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RetirementActivity
-        {
-            internal uint Version, Size, Unknown, ActiveCut;
-            internal ulong Generation, Reservations, Entered, Exited, Cuts, Commits;
-        }
 
         private readonly NativeTweenSingleEventBridge _bridge;
         private readonly NativeFirstInstall _producer;
@@ -63,7 +54,6 @@ internal sealed partial class NativeTweenSingleEventBridge
         private readonly uint _osThread = NativeTweenSourceReferences.CurrentThreadId();
         private readonly Action _verifyLive;
         private ReadSourceActivity _source = null!;
-        private ReadRetirementActivity _retirement = null!;
         private ulong _sourceEpoch;
         private uint? _metadataBound;
 
@@ -76,11 +66,10 @@ internal sealed partial class NativeTweenSingleEventBridge
         internal void Open()
         {
             VerifyOwner(_bridge);
-            if (Marshal.SizeOf<RetirementActivity>() != 64 || Marshal.SizeOf<NativeTweenSourceInformation>() != 96)
+            if (Marshal.SizeOf<NativeTweenSourceInformation>() != 96)
                 throw new UnsupportedSignatureException("The live Tween activity layout differs.");
             _sourceEpoch = _producer.RetainedTweenSourceEpoch;
             _source = Export<ReadSourceActivity>("RizTweenSourceContext_GetInfo");
-            _retirement = Export<ReadRetirementActivity>("RizTweenRetirement_GetInfo");
         }
 
         internal ExactHookBroker.ManagedBoundaryActivity ReadActivity(NativeTweenSingleEventBridge bridge)
@@ -89,10 +78,30 @@ internal sealed partial class NativeTweenSingleEventBridge
             return _bridge.ReadActivity(_verifyLive);
         }
 
+        // Pure field/array reads cannot issue a receipt or cross a native
+        // original. Keep checking the exact active scope and sticky failures
+        // for each field. The enclosing graph reads the actual six channels
+        // before and after the projection, including exceptional exits.
+        internal void VerifyFieldReader(NativeTweenSingleEventBridge bridge)
+        {
+            VerifyOwner(bridge);
+            _producer.RequireKnown();
+            if (Volatile.Read(ref _bridge._unknown) != 0 || _source is null)
+                throw new UnsupportedSignatureException("The active Tween graph lost its Single observer.");
+        }
+
         internal void RequireKnown()
         {
             if (ReadActivity(_bridge) is not { Known: true, InFlight: >= 0 })
                 throw new UnsupportedSignatureException("The actual Single/Tween source activity is unknown during graph observation.");
+        }
+
+        internal void VerifyAdmissionProducer(NativeFirstInstall producer)
+        {
+            VerifyOwner(_bridge);
+            if (!ReferenceEquals(producer, _producer))
+                throw new UnsupportedSignatureException("The Tween admission lease belongs to another graph producer.");
+            RequireKnown();
         }
 
         private void VerifyOwner(NativeTweenSingleEventBridge bridge)
@@ -115,11 +124,7 @@ internal sealed partial class NativeTweenSingleEventBridge
             // The actual FirstInstall producer also raises this native sticky
             // fault when its publication becomes Unknown. No prior activity
             // sample or successful completion is returned by this check.
-            var retirement = new RetirementActivity { Version = 1, Size = 64 };
-            if (_retirement(ref retirement) != 0 || retirement.Version != 1 || retirement.Size != 64
-                || retirement.Unknown != 0 || retirement.ActiveCut != 0
-                || retirement.Entered < retirement.Exited || retirement.Entered - retirement.Exited != retirement.Reservations)
-                throw new UnsupportedSignatureException("The actual Tween source retirement state is unknown or unavailable to this graph scan.");
+            _producer.VerifyTweenRetirementActivity(graph: true);
         }
 
         private T Export<T>(string name) where T : Delegate

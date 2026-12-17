@@ -20,9 +20,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             if (_tweenWork.Unknown) throw new InvalidOperationException("The actual Tween retirement became Unknown; outstanding holders remain retained.");
             return;
         }
-        _tweenWork?.Tick();
-        if (_tweenWork is not null && _reservation is not null && _session is not null
-            && (_activeReturnQueued || _host.Sessions.Read(_session).ReturnRequested))
+        var returning = _activeReturnQueued || _session is not null && _host.Sessions.Read(_session).ReturnRequested;
+        _tweenWork?.Tick(idleWhilePlaying: _phase == NativeLocalRunLaunchPhase.Ready && !returning);
+        if (_tweenWork is not null && _reservation is not null && _session is not null && returning)
         {
             _tweenWork.RequestAdmissionSeal(_reservation.State, this);
             _tweenWork.TrySeal();

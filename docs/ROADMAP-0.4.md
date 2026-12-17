@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | 原版 JsonUtility 独立解析，目录注册、选曲和启停已实测。SDK 可提前查询开局支持。新版五个保护入口在隔离游戏中启用 | 普通包仅能浏览。验证 27110683 的引擎启动条件、本地开局、独立结算和官方成绩隔离 |
-| 6 作者交付 | 作者包内置 61 项能力索引，可离线核对依赖。两种模板、七个示例及 60 条服务查询表达式均已独立编译。可选后台播放和单局报告随作者包提供。上批[主分支构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49766081152) 已通过 | 正式发布前需完成上述实机验收 |
+| 5 本地内容 | LOCAL 试玩包已用《Tide Signal》在隔离副本中走通原版开局、判定、独立结算。窗口回读与 SDK 一致，471 条官方最佳成绩的摘要不变。LocalLibrary 支持按文件夹导入和刷新多个难度 | 普通包仅能浏览。还要核对长谱开销、返回选曲、重试和连续游玩 |
+| 6 作者交付 | 作者包包含 61 项能力索引、两种模板、八个示例项目和 60 条服务查询表达式。文件夹示例已在隔离游戏副本中走通独立结算，安装和恢复 29 项通过。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/49957369516) 通过 | 长谱和上述实机验收 |
 
 ## 怎样判断某项能力能否使用
 
@@ -50,6 +50,59 @@ $r.changes | Format-Table
 | `-Scenario SceneCycles -Cycles 20` | 交替开局《Pastel Lines》和《Gleam》EASY，每轮暂停并返回选曲，停用再启用三个 Basic 模组。检查场景和局次、事件顺序、资源和服务视图 |
 | `-Scenario Title -Cycles 0 -SteadySeconds 20` | 在标题页分别记录两组稳态窗口 |
 | `-Scenario LevelList -Cycles 0 -SteadySeconds 18` | 经原版 Play、暂停与返回进入选曲页。停用两个探针，在同一次选曲页中依次测量空框架和 Basic |
+
+### 给玩家和谱师的曲包示例
+
+2026-12-17，用[本次交付的压缩包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
+
+安装 0.4.0 后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录，启用 `sample.local-library` 和 `tools.local-catalog`。自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
+
+LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一次。比较文件名、字节数和修改时间，保留未变曲目的注册。每首歌独立持有资源和曲目登记。新资源先做校验，损坏的文件不能冒充旧曲，登记失败时尝试恢复旧版本。作用域随替换、删除或停用释放。导入动作不会自动请求游玩。
+
+### Steam 27110683 的 LOCAL 试玩包
+
+普通 Runtime 和 Basic 继续提供本地曲库浏览。引擎候选包单独构建，只认 27110683 的游戏文件、适配表和本次生成的原版方法表。安装时会再次核对。单独添加启动参数不能让普通包支持开局。旧版 25977441 的验证结果不用于新版。
+
+在 Windows x64 的 PowerShell 7 中，准备对应的游戏副本、引擎内核构建目录和同版引擎的两份启动验证记录，运行下列命令。脚本只构建和检查，不会安装或启动游戏。
+
+```powershell
+./scripts/Build-SteamLocalPreview.ps1 -GameDirectory $game -OutputDirectory $freshDirectory `
+  -KernelDirectory $kernel -InteriorClosurePath "$evidence/interior-closure.json" `
+  -ColdTracePath "$evidence/cold-trace.json" -Workers 4
+```
+
+映像测试默认逐项运行，最多四个低优先级进程。中断后可以指定新的输出目录，用 `-EvidenceManifest "$firstOutput/evidence-paths.json" -ResumePartialProof "$firstOutput/partial/fixture-result.json"` 代替上述内核和启动记录参数。续跑保留同一路径和同一批输入，复查每个进程的退出记录、日志和结果。任何输入变更都要重建。全部完成后可单用 `-EvidenceManifest` 重新组包。
+
+升级和回滚测试用已交付的普通 Runtime 解压目录作为起点。打包过程中的 `base` 目录已经包含同一份新加载器，不能验证升级中断后的恢复。`$v3` 仅作为旧版不匹配的反例读取，不加载或安装。
+
+```powershell
+./scripts/Test-EngineTransportCandidateInstall.ps1 -CandidateDirectory "$freshDirectory/candidate" `
+  -GameDirectory $game -BasePackageDirectory "$runtime/artifacts/package" `
+  -BaseManifestPath "$runtime/artifacts/package-manifest.json" -RejectedV3HelperPath $v3 `
+  -OutputDirectory $matrixOutput
+```
+
+本地谱实测只用独立的游戏副本和纯 SDK 曲包。开启 Developer 模式，关闭验证插件。在新的结果目录下运行 `./scripts/diagnostics/Test-LocalCatalog.ps1 -IsolatedGameDirectory $game -KitDirectory $authorKit -Out $testOutput -RunSong -NotifyHiddenWindow`。若已装入同批文件夹示例，可再加 `-UseInstalledFolderDemo`，仅允许选择该模组登记的示例曲。脚本读取同一宿主会话的事件，在游戏退出、模组移出和原启用记录恢复后才生成 `catalog.json`。需要独立窗口的实际文本读回、SDK 结果、保护状态和开局前后的原版最好成绩摘要都匹配。
+
+本轮使用同一份 Release 引擎配置构建六个托管组件。启动和音频专项检查 1,146 项通过。运行时测试另跑 407 项，两组包含部分相同用例，不相加。原生异常路径 997 项、44 个 Tween 独立场景、182 个独立映像进程通过。映像测试不执行游戏逻辑。
+
+隔离副本实测先后发现三处仍在使用旧版方法表的地方，分别是 `UnityEvent.Invoke`、注册监听器和 Tween 初始化。三处现已共用实际游戏指纹对应的表。测试覆盖 14 个事件操作，误传旧版或偏移一个字节都会拒绝。
+
+首次接受《Tide Signal》开局请求后，加载场景时主线程约 164 秒没有更新。改为按通知检查对应的动画入口、返回位置、线程和来源后，进入 Level 场景约需 44 秒。此时初始化协程仍失败，未取得结算。后续 43 秒的线程采样中，约 25 秒用在重复校验整个启动过程。上述数据来自不同的调试构建，不能代表普通玩家包。
+
+后续隔离副本已实际进入《Tide Signal》Easy。单次记录从请求到确认开局约 15.6 秒，之后约 5.1 秒进入 Level，再约 7.4 秒收到原版控制器的开局事件。隐藏窗口触发暂停后，测试模组只在本局控制器就绪时请求一次原版继续，不模拟打击。
+
+2026-12-17，LOCAL 试玩包 SHA-256 前 12 位 `3f91f29615ef`。隔离副本的非批处理窗口接收了一次应用激活通知。未发送按键，也未将游戏切到前台。实际控制器记录了 1 个 Miss，0 分，结束原因 Completed。LOCAL 接管一次 LevelOver，原版结算入口调用增量为 0。独立窗口 `framework.local-result/local-result-1` 的读回值和 SDK 结果相同，471 条官方最佳成绩的序列化摘要相同，游戏退出码 0。本次开局回执耗时 17.99 秒，回执至独立窗口 14.15 秒。测试只有一个音符，不能代替真实手感或复杂谱面验收。
+
+相同日期的复测包 `96f9747c72f8` 通过 16 项组件和 206 项安装文件哈希核对。命令行隔离测试从确认开局到 Level 场景约 1.32 秒，完整请求至回执仍需 18.62 秒。窗口和 SDK 同样记录 1 个 Miss，原版结算入口调用增量为 0，471 条最佳成绩摘要不变。停用测试模组后恢复了原启用记录。退出时 Unity 仍有 JobTempAlloc 提示，来源尚待确认。带采样器的短曲数据不用于认定性能达标。
+
+结算时原版对未激活的 CutOut 对象启动协程，Unity 会记录两次未启动提示。现在同时检查实际对象在调用前后的激活状态、迭代器状态、返回值及引擎记录。确认未启动的对象单独释放，不计作自然完成。遇到已启动却丢失句柄或对象发生变化，仍停止处理并保留责任。
+
+UI 与输入 122 项、存储 21 项、原版回调 216 项、诊断脚本 57 项通过。目录导入回归使用实际 SDK 模组、文件存储、曲库和受控解析器。连续 20 次换包后，作用域、资源和服务计数均未增加。另覆盖同长度修改、错误谱面、跨曲包路径、删除和停用。
+
+当前启动、写入和释放继续执行完整校验。只读动画状态按次检查当前运行时、五个 Tween 入口、Single 入口和原生错误状态。读取引用时还要检查本次通知的来源，进度从原生记录重新读取。校验覆盖 22 处动画入口、错误位置、错误返回地址、错误代次以及重入。
+
+验收脚本还会核对本局的 `LevelOver` 调用次数与 LOCAL 接管次数，确认原版结算调用数没有增加。命令行报告的 `requestToAccepted` 是提交请求到得到回执的时间，`acceptedToWindow` 包含场景加载、游玩和生成结算界面的时间。两者都不等于单帧耗时。
 
 ### 空闲输入和画布刷新
 

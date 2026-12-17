@@ -47,7 +47,12 @@ internal sealed partial class NativeEngineTransportFirstInstall
     }
     private static byte[] ReadMemory(IntPtr address, int bytes, IntPtr module, uint protection)
     {
-        Memory(address, bytes, module, protection); var data = new byte[bytes];
+        Memory(address, bytes, module, protection);
+        return CopyVerifiedRange(address, bytes);
+    }
+    private static byte[] CopyVerifiedRange(IntPtr address, int bytes)
+    {
+        var data = new byte[bytes];
         if (!ReadProcessMemory(GetCurrentProcess(), address, data, (nuint)bytes, out var read) || read != (nuint)bytes)
             throw new UnsupportedSignatureException("Cannot copy the exact native publication memory range.");
         return data;

@@ -62,7 +62,7 @@ internal sealed partial class NativeTweenSource
             // this is the backend's same live native-input handle.
             var entry = roots.ReserveOperationAnchor(identity, NativeTweenSourceObjectKind.Tween,
                 root, frame, watermark.Events, receipt, null, null, _issuer);
-            if (_validate(root, NativeTweenSourceObjectKind.Tween) != identity || root.Target != identity)
+            if (_beginValidation().Read(root, NativeTweenSourceObjectKind.Tween) != identity || root.Target != identity)
                 throw new UnsupportedSignatureException("The operation source root changed its exact Tween identity or class.");
             receipt?.VerifyCurrent(); roots.Owner.VerifyTweenSourceOwner();
             if (Production) ((INativeTweenSourceOperationOwner)roots.Owner).VerifyTweenSourceOperationPromotion(frame, root);
@@ -106,8 +106,9 @@ internal sealed partial class NativeTweenSource
                 throw new UnsupportedSignatureException("Manager source promotion lost its continuous native journal interval.");
             var entry = roots.ReserveOperationAnchor(manager, NativeTweenSourceObjectKind.Manager,
                 managerRoot, frame, watermark.Events, managerReceipt, tweenRoot, tweenReceipt, _issuer);
-            if (_validate(managerRoot, NativeTweenSourceObjectKind.Manager) != manager || managerRoot.Target != manager
-                || _validate(tweenRoot, NativeTweenSourceObjectKind.Tween) != tween || tweenRoot.Target != tween)
+            var batch = _beginValidation();
+            if (batch.Read(managerRoot, NativeTweenSourceObjectKind.Manager) != manager || managerRoot.Target != manager
+                || batch.Read(tweenRoot, NativeTweenSourceObjectKind.Tween) != tween || tweenRoot.Target != tween)
                 throw new UnsupportedSignatureException("The current Manager source receiver or owned argument changed its exact class or identity.");
             managerReceipt?.VerifyCurrent(); tweenReceipt?.VerifyCurrent(); roots.Owner.VerifyTweenSourceOwner();
             if (Production) ((INativeTweenSourceOperationOwner)roots.Owner).VerifyTweenSourceOperationManagerPromotion(frame, managerRoot, tweenRoot);
@@ -242,7 +243,7 @@ internal sealed partial class NativeTweenSource
             // in this notice were already rooted and class-checked by the bridge.
             // Record the real journal watermark now: even a genuine later root
             // must never authorize an older, already-published source row.
-            var watermark = ReadInformation().Events;
+            var watermark = ReadReferenceWatermark(receipt);
             foreach (var set in relevant)
             {
                 set.Owner.VerifyTweenSourceOwner();

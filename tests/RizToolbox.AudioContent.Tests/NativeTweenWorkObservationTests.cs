@@ -23,6 +23,7 @@ internal static partial class NativeTweenWorkObservationTests
         ("Tween a normal Execute followed by absence or source data loss does not seal future admission", AbsenceDoesNotSeal),
         ("Tween wrong native completion identity cannot dispose an owned physical generation", WrongCompletion),
         ("Tween unrelated shared-manager Update frames do not exhaust local work history after its actual slots drain", ForeignUpdateScope),
+        ("Tween idle song is driven by original queue changes and resumes full reads on return", IdleSong),
         ("Tween actual paired graph equality includes fixedStart and all captured effect-value float bits", EffectValueEquality),
         ("Tween production Capture retains both published inputs before its first Target can fail", ProductionInputAdoption),
         ("Tween three native skipped lanes finish only their exact scalar calls without original After or admission", SkippedOriginal),
@@ -138,6 +139,23 @@ internal static partial class NativeTweenWorkObservationTests
         // Managed references remain owned even if the Unity-facing target disappears.
         f.Backend.Graph = Graph() with { Tweens = new[] { Info() with { Target = 0 } } }; f.Owner.Tick();
         Equal(1, f.Owner.Read().Admissions.Count); Check(!f.Owner.TrySeal());
+    }
+    private static void IdleSong()
+    {
+        using var f = new Fixture();
+        var count = f.Backend.RefreshReads;
+        for (var i = 0; i < 240; i++) f.Owner.Tick(idleWhilePlaying: true);
+        Equal(count, f.Backend.RefreshReads);
+        f.Call(NativeTweenOperation.AddTweenToWaitingList, () => f.AppendScheduled(101));
+        f.Owner.Tick(idleWhilePlaying: true);
+        Equal(count + 1, f.Backend.RefreshReads);
+        f.Call(NativeTweenOperation.ExecuteTween, () => f.Backend.Graph = Graph());
+        f.Owner.Tick(idleWhilePlaying: true);
+        Equal(count + 1, f.Backend.RefreshReads);
+        f.Owner.Tick();
+        Equal(count + 2, f.Backend.RefreshReads);
+        var state = f.Owner.Read();
+        Check(!state.Unknown && state.Admissions.Single().ObservedAbsentAfterExecute && state.Pending && !state.AdmissionSealed);
     }
     private static void WrongCompletion()
     {

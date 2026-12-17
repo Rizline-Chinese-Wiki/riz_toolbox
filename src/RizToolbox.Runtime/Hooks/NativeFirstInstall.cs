@@ -61,6 +61,8 @@ internal sealed partial class NativeFirstInstall
     // a TargetReadFaulted Abnormal After(token=0) can occur without Before.
     internal NativeFirstInstallInformationV2 ListenerPublication => _publication;
     internal NativeFirstInstallInformationV7 OperationPublication => _operationPublication;
+    // Late consumers must validate the exact image that published this packet.
+    internal bool HasCompleteOperationPublication => NativeOperationPublication.HasShape(_operationPublication, _imageProfile);
     internal NativeTweenSingleEventPublication SingleEventPublication => _operationPublication.SingleEvent;
 
     internal static NativeFirstInstall RequireReady()
@@ -257,7 +259,7 @@ internal sealed partial class NativeFirstInstall
     }
     private void RememberFailure(string operation, string message)
         => Interlocked.CompareExchange(ref _firstFailure, operation + ": " + (message.Length <= 512 ? message : message[..512]), null);
-    private void RequireKnown()
+    internal void RequireKnown()
     {
         if (Volatile.Read(ref _firstFailure) is { } cause)
             throw new UnsupportedSignatureException("Native first installation identity is permanently unknown. First failure: " + cause);
@@ -393,11 +395,7 @@ internal sealed partial class NativeFirstInstall
         return Path.GetFullPath(text.ToString());
     }
     private static void VerifyExecutable(IntPtr address)
-    {
-        HookTargetValidation.VerifyReadable(address, 1);
-        if (VirtualQuery(address, out var info, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0 || (info.Protect & 0xf0) == 0)
-            throw new UnsupportedSignatureException("The producer retained an original or relay outside executable memory.");
-    }
+        => HookTargetValidation.VerifyExecutableAddress(address);
     [StructLayout(LayoutKind.Sequential)] private struct MemoryInformation
     { internal IntPtr BaseAddress, AllocationBase; internal uint AllocationProtect; internal ushort PartitionId; internal nuint RegionSize; internal uint State, Protect, Type; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);

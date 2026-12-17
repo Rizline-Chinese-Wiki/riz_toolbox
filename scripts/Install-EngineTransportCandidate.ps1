@@ -24,7 +24,11 @@ $lock=Enter-InstallLock $game
 try{
     $dependencies=Get-Content -LiteralPath (Join-Path $repo 'dependencies.lock.json') -Raw|ConvertFrom-Json
     $gameAssembly=Assert-EngineOrdinaryPath (Join-Path $game 'GameAssembly.dll')
-    if((Get-InstallHash $gameAssembly) -ne $dependencies.supportedBuild.gameAssemblySha256){throw 'Unsupported actual game build.'}
+    $gameHash = Get-InstallHash $gameAssembly
+    $buildId = Get-InstallSteamBuildId $gameHash
+    if ($buildId -ne 27110683 -and ($buildId -ne 25977441 -or $gameHash -cne $dependencies.supportedBuild.gameAssemblySha256)) {
+        throw 'Unsupported actual game build.'
+    }
     $manifestPath=Get-InstallTarget $game 'BepInEx\RizToolbox\installation.json'
     $existing=Test-Path -LiteralPath $manifestPath
     if($existing){
@@ -50,10 +54,14 @@ try{
         if((Test-Path -LiteralPath (Join-Path $game $name)) -and -not $owned.ContainsKey($name)){throw "Foreign loader entry refused: $name"}
     }}
     $candidatePath=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CandidateDirectory)
+    if ($buildId -eq 27110683 -and !(Test-Path -LiteralPath (Join-Path $candidatePath 'transport-candidate-package-manifest.json') -PathType Leaf)) {
+        throw 'Specify the matching Steam 27110683 transport candidate.'
+    }
     $candidate=Get-EngineTransportCandidateInstallPlan $candidatePath $game $owned $Python
     if($ValidateOnly){
         $admitted = [bool]$candidate.Package.Manifest.productionAdmissionGranted
         [ordered]@{schemaVersion=1;kind='engine-transport-candidate-install-validation';passed=$true;validateOnly=$true;
+            targetSteamBuildId=$buildId;targetGameAssemblySha256=$gameHash;
             payloadFiles=@($candidate.Plan).Count;publicationVersion=5;nativeProfile=2;gameAssemblyVerified=$true;
             finalGraphComplete=$candidate.Validation.finalGraphComplete;dependencyGraphSha256=$candidate.Validation.dependencyGraphSha256;
             journalRecoveryPerformed=$false;dependenciesPrepared=$false;payloadWritten=$false;nativeExecuted=$false;

@@ -46,6 +46,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
+| 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |
 
 ## 一条命令创建、编译和打包
@@ -64,7 +65,34 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的七个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的八个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+
+## 直接放入自制谱
+
+已安装 0.4.0 后，退出游戏，把 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。已有同名曲包时请保留自己的文件。压缩包内含导入模组、LOCAL 浏览器和一首示例曲，不会修改启用列表。启动游戏后在作者包目录执行以下两条命令，或在模组管理界面启用这两个模组。
+
+```powershell
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId sample.local-library -WaitSeconds 30
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
+```
+
+将 `$game` 设为游戏目录。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
+
+新增曲目时，复制下方的 `tide-signal` 文件夹，改成一个新的英文或数字 ID，再替换其中的文件。标题、曲师、谱师支持中文。也可从作者包的 `samples/LocalLibrary/Charts/` 复制原始示例。
+
+```text
+BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/
+└─ tide-signal/
+   ├─ song.json
+   ├─ song.wav
+   ├─ cover.png
+   └─ chart.json
+```
+
+- `song.json` 填写曲名、曲师、画师、`#RRGGBB` 主题色和 `charts` 数组。每个难度一项，`id` 不重复，`file` 指向同目录的谱面 JSON。难度索引 `difficultyIndex` 为 0、1、2，`maxHit` 和 `maxScore` 使用谱面作者提供的值。
+- 使用 PCM16 WAV、RGBA8 PNG 和 Rizline v0 谱面。每个资源文件最多 16 MiB，每个导入模组同时保留的资源最多 32 项、解码后共 64 MiB。音频和曲绘各算一项，每张谱面再算一项。
+- 重新进入主菜单或选曲页会检查文件名、长度和修改时间，不在打歌中扫描。若复制时保留了原时间且大小不变，可停用再启用导入模组。删除该曲的 `song.json` 即可让它在下次刷新时下架。
+- 更新期间会同时保留新旧资源。若某首歌无法导入，在 `toolbox.log` 中搜索 `LOCAL rejected` 和文件夹名。检查格式或缩小资源后重新进入选曲页。
 
 ## 从游戏日志读取一局结果
 

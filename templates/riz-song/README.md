@@ -1,9 +1,9 @@
 # RizSongProject 本地自制谱曲包
 
-这个模板会把一份谱面、音乐和封面注册进 RizToolbox 的 **LOCAL** 本地曲库，自带一首可直接试玩的原创示例曲《Tide Signal》（第 4 拍有一个 Tap）。
+这个模板会把一份谱面、音乐和封面注册进 RizToolbox 的 **LOCAL** 本地曲库。自带的原创示例曲《Tide Signal》在第 4 拍有一个 Tap。普通包支持浏览和选谱，开局需要另行验证的 LOCAL 引擎包。
 
 - **编译需要**：.NET SDK 8
-- **运行需要**：已安装对应 Steam Windows x64 构建的 RizToolbox 宿主（SDK 1.6）
+- **运行需要**：Steam 27110683，Windows x64，RizToolbox 0.4.0，SDK 1.8.0
 
 ---
 

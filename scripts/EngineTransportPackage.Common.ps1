@@ -4,11 +4,37 @@ Set-StrictMode -Version Latest
 # validated below against transport V5 and the exclusive operation V7 contract.
 . (Join-Path $PSScriptRoot 'EngineProductionPackage.Common.ps1')
 
+# UnityPlayer is unchanged between these builds. The adapter, the operation
+# helper and the installed GameAssembly must still identify one exact build.
+function Get-EngineTransportTarget($Base) {
+    $id = if ($Base -and $Base.Contains('targetSteamBuildId')) { $Base.targetSteamBuildId } else { 25977441 }
+    Assert-EnginePackage (($id -is [long] -or $id -is [int]) -and $id -in @(25977441,27110683)) 'unsupported Steam build in base manifest.'
+    if ($id -eq 27110683) {
+        Assert-EnginePackage ($Base.schemaVersion -eq 3 -and $Base.Contains('packageKind')) 'Steam 27110683 requires a current distribution.'
+        $hash = '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba'
+    } else {
+        $hash = '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79'
+    }
+    return [pscustomobject]@{BuildId=$id;Hash=$hash;Profile="BepInEx/plugins/RizToolbox/profiles/steam-$id.json"}
+}
+function Assert-EngineTransportOperationTarget($Target,$Operation) {
+    if ($Target.BuildId -eq 27110683) {
+        Assert-EnginePackage ($Operation['targetSteamBuildId'] -eq $Target.BuildId -and
+            $Operation['targetGameAssemblySha256'] -ceq $Target.Hash -and $Operation['profileSource'] -ceq 'local-image' -and
+            @($Operation['generatedProfile']).Count -eq 2) 'the current Steam package requires its locally verified operation helper.'
+    } else {
+        Assert-EnginePackage ($Operation['targetSteamBuildId'] -in @($null,25977441) -and
+            $Operation['targetGameAssemblySha256'] -in @($null,$Target.Hash)) 'the operation helper targets another Steam build.'
+    }
+}
 function Get-EngineTransportBasePackagePaths {
     return @(Get-EngineDefaultPackagePaths)
 }
 function Get-EngineTransportPackagePaths($Base) {
-    $fixed = @(Get-EngineCandidatePackagePaths)
+    $target = Get-EngineTransportTarget $Base
+    $fixed = @(Get-EngineCandidatePackagePaths | ForEach-Object {
+        if ($_ -ceq 'BepInEx/plugins/RizToolbox/profiles/steam-25977441.json') { $target.Profile } else { $_ }
+    })
     if (!$Base -or (!$Base.Contains('packageKind') -and !$Base.Contains('basicPlugins'))) { return $fixed }
     Assert-EnginePackage ($Base.schemaVersion -eq 3 -and $Base.packageKind -cin @('Runtime','Author','Validation') -and
         $Base.basicPlugins -is [array] -and $Base.developmentAssetsInstalled -is [bool] -and !$Base.developmentAssetsInstalled -and
@@ -27,7 +53,7 @@ function Get-EngineTransportSchema3InheritedPaths($BaseRows, $Base) {
     $Base ??= @{}
     $modsRoot = 'BepInEx/RizToolbox/mods/'
     $inherited = @(
-        'BepInEx/plugins/RizToolbox/profiles/steam-25977441.json',
+        (Get-EngineTransportTarget $Base).Profile,
         'BepInEx/plugins/RizToolbox/RizToolbox.SingleReturn.Prototype.dll',
         'BepInEx/plugins/RizToolbox/RizToolbox.PlaybackSourcePrototype.dll'
     ) + @(Get-EngineTransportPackagePaths $Base | Where-Object { $_.StartsWith($modsRoot, [StringComparison]::Ordinal) })
@@ -111,8 +137,17 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
     $evidencePaths=@(Get-EngineTransportEvidencePaths)
     $evidence=Assert-EngineTransportRows $manifest.evidence $evidencePaths $evidenceRoot
     $base=Read-EnginePackageJson (Join-Path $evidenceRoot 'base-package-manifest.json')
+    $target = Get-EngineTransportTarget $base
+    if ($target.BuildId -eq 27110683) {
+        Assert-EnginePackage ($manifest.productionAdmissionGranted -is [bool] -and $admitted) 'Steam 27110683 requires verified engine admission.'
+    }
+    if ($target.BuildId -eq 27110683 -or $manifest.Contains('targetSteamBuildId') -or $manifest.Contains('targetGameAssemblySha256')) {
+        Assert-EnginePackage ($manifest['targetSteamBuildId'] -eq $target.BuildId -and $manifest['targetGameAssemblySha256'] -ceq $target.Hash) 'transport and base target differ.'
+    }
     $paths=@(Get-EngineTransportPackagePaths $base)
     $payload=Assert-EngineTransportRows $manifest.files $paths $payloadRoot
+    $profile = Read-EnginePackageJson (Get-EnginePackageFile $payloadRoot $target.Profile)
+    Assert-EnginePackage ($profile.id -ceq "steam-$($target.BuildId)" -and $profile.gameAssemblySha256 -ceq $target.Hash) 'the adapter targets a different game image.'
     Assert-EnginePackageTree $root (@('transport-candidate-package-manifest.json')+@($paths|ForEach-Object{"package/$_"})+@($evidencePaths|ForEach-Object{"evidence/$_"}))
     Assert-EnginePackage ([IO.File]::ReadAllText((Join-Path $payloadRoot '.doorstop_version')) -ceq '4.5.0-riz-engine-transport-candidate.5') 'V5 candidate marker differs.'
     $native=Read-EnginePackageJson (Join-Path $evidenceRoot 'production-native-build.json')
@@ -196,6 +231,7 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
         }
     }
     $operation=Read-EnginePackageJson (Join-Path $evidenceRoot 'operation-native-build.json')
+    Assert-EngineTransportOperationTarget $target $operation
     Assert-EnginePackage ($operation.kind -ceq 'judge-context-operation-native-build' -and $operation.passed -eq $true -and
         $operation.buildExitCode -eq 0 -and $operation.inputHashesUnchanged -eq $true -and $operation.publicationVersion -eq 7 -and
         $operation.operationCount -eq 26 -and $operation.expectedWrites -eq 64 -and $operation.tweenSourceCount -eq 22 -and
@@ -207,6 +243,10 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
         $operation.sourceArchive.sha256 -ceq $evidence['operation-native-sources.zip'] -and
         $operation.actualExportValidation.sha256 -ceq $evidence['operation-export-validation.json']) 'current helper/source/export provenance differs.'
     $adoption=Read-EnginePackageJson (Join-Path $evidenceRoot 'operation-managed-proof.json')
+    if ($target.BuildId -eq 27110683) {
+        Assert-EnginePackage ($adoption['targetSteamBuildId'] -eq $target.BuildId -and
+            $adoption['targetGameAssemblySha256'] -ceq $target.Hash) 'managed adoption used a different game image.'
+    }
     Assert-EnginePackage ($adoption.passed -eq $true -and $adoption.publicationVersion -eq 7 -and $adoption.operationCount -eq 26 -and
         $adoption.expectedWrites -eq 64 -and $adoption.helperSha256 -ceq $helperRows[0].sha256 -and
         $adoption.sourceSnapshot.sha256 -ceq $evidence['managed-source-snapshot.json']) 'actual V7 adoption differs from the payload helper or managed source snapshot.'
@@ -247,7 +287,7 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
         $references.sourceArchive.sha256 -ceq $evidence['tween-references-native-sources.zip'] -and
         $referencesResult.passed -eq $true -and $referencesResult.independentProcesses -eq 9) 'actual reference execution/source proof differs.'
     Assert-EngineFalseFields $references @('gameExecuted','productionHelperExecuted','officialMetadataVerified','actualPublisherReadyVerified')
-    return [pscustomobject]@{Root=$root;PackageRoot=$payloadRoot;Manifest=$manifest;Payload=$payload;FinalNative=$final;ManagedBuild=$managed}
+    return [pscustomobject]@{Root=$root;PackageRoot=$payloadRoot;Manifest=$manifest;Payload=$payload;FinalNative=$final;ManagedBuild=$managed;Target=$target}
 }
 function Test-EngineTransportPackagePe([string]$CandidateDirectory,[string]$GameRoot,[string]$Python='python') {
     $candidate=Get-EngineTransportProductionCandidatePackage $CandidateDirectory
@@ -264,7 +304,7 @@ function Get-EngineTransportCandidateInstallPlan([string]$CandidateDirectory,[st
     # GameAssembly is a read-only supported-build input, never loader-owned
     # payload. Do not broaden Get-InstallTarget's writable root whitelist.
     $gameAssembly=Assert-EngineOrdinaryPath (Join-Path $game 'GameAssembly.dll')
-    Assert-EnginePackage ((Get-EnginePackageHash $gameAssembly) -ceq '853d6530d694079cf1cd596b3362c5bcb647da211541a008d7463999bc5b1b79') 'unsupported actual GameAssembly.dll fingerprint.'
+    Assert-EnginePackage ((Get-EnginePackageHash $gameAssembly) -ceq $package.Target.Hash) 'unsupported actual GameAssembly.dll fingerprint.'
     Assert-EnginePackage ($package.Root -ine $game -and -not $package.Root.StartsWith($game+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -and
         -not $game.StartsWith($package.Root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) 'candidate and installation roots overlap.'
     $validation=Test-EngineTransportPackagePe $package.Root $game $Python
