@@ -36,7 +36,7 @@ internal sealed partial class NativeTweenSingleEventBridge
 
     internal static NativeTweenSingleEventBridge AdoptReady()
     {
-        var producer = NativeFirstInstall.RequireReady(); producer.VerifyReady();
+        var producer = NativeFirstInstall.RequireReady();
         lock (Gate)
         {
             if (_owner is null)

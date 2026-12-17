@@ -40,6 +40,30 @@ internal sealed class AdapterSlowDiagnostics
             $"Slow adapter phase '{phase}' hostTick={hostTickSequence} elapsedMs={elapsedMs:F1} allocatedBytes={allocated} outcome={outcome}."));
     }
 
+    // Opt-in LOCAL transitions only. Do not sample normal play or retain game objects.
+    internal sealed class TransitionTime
+    {
+        private readonly ILogger _log;
+        private long _clock, _allocations, _audits;
+        internal TransitionTime(ILogger log) { _log = log; Reset(); }
+        private void Reset()
+        {
+            _allocations = GC.GetAllocatedBytesForCurrentThread();
+            _audits = RizToolbox.Runtime.Hooks.NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+            _clock = Stopwatch.GetTimestamp();
+        }
+        internal void Step(string phase)
+        {
+            var elapsed = (Stopwatch.GetTimestamp() - _clock) * 1000.0 / Stopwatch.Frequency;
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - _allocations;
+            var audits = RizToolbox.Runtime.Hooks.NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - _audits;
+            if (elapsed >= 10) _log.TryLog(LogLevel.Info, FormattableString.Invariant(
+                $"LOCAL transition stage={phase} elapsedMs={elapsed:F2} allocated={allocated} images={audits}"));
+            Reset();
+        }
+    }
+    internal static TransitionTime? MeasureTransition(ILogger log) => LocalTimingsEnabled ? new(log) : null;
+
     // Opt-in attribution for long charts. Report only work >= 1 ms in a
     // bounded set of host-owned phases/modules. Samples never prove readiness.
     private sealed class Timing

@@ -111,7 +111,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         _busy = true;
         try
         {
+            var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
             var resolution = new NativeControllerPrefabResolver(_api, _main, _profile, _module).Resolve();
+            traceSteps?.Step("resolve-prefab");
             return CompletePrefabPreparation(resolution, prefab => _prefab = prefab, ReleasePreparationSlot);
         }
         catch (Exception error) { Fail(error); throw new NativeLocalRunLaunchException(this, error); }
@@ -186,6 +188,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         try
         {
             RequireIdleHost();
+            var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
             _prefabRoot = _api.Root(_prefab.BorrowPrefabPointer);
             // The later explicit Return command owns this independent manager
             // root even after the Begin caller's borrowed root has gone away.
@@ -193,6 +196,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             // The factory forks CPU leases and independently roots actual resources.
             try { _bundle = new NativeLocalPlayBundleFactory(_api, _main, _profile, _module).CreateBorrowing(request, descriptor, judgeSource); }
             catch (NativeLocalPlayBundleCreationException error) { _bundle = error.Responsibility; throw; }
+            traceSteps?.Step("bundle");
             var bundle = _bundle.Read();
             _session = _host.RegisterPrepared(new(descriptor.LocalId, descriptor.Revision, descriptor.ChartId),
                 _bundle.MetadataIdentity, _bundle, resultObservation);
@@ -202,12 +206,15 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             catch (NativeLocalRunLaunchReservationException error) { _reservation = error.Responsibility; throw; }
             _modification = _trackModification?.Invoke(_reservation.State);
 
+            traceSteps?.Step("reserve");
             _globals = OwnedNativeControllerGlobals.Capture(_api, _main, _profile, _module, gameManager, inLevelControl);
             _window = _awake.BeginCaptureWindow("LOCAL owned launch");
             _prefab.VerifyStillCurrent();
+            traceSteps?.Step("global-owners");
             _reservation.NoteNativeLaunchAttempt();
             try { _controller = new NativeInactiveControllerFactory(_api, _main, _profile, _module).CreateBorrowing(_prefabRoot, _window); }
             catch (NativeInactiveControllerCreationException error) { _controller = error.Responsibility; throw; }
+            traceSteps?.Step("inactive-controller");
             var inactive = _controller.Read();
             _registryController = _controller.RetainController();
             _factoryController = _controller.RetainController();
@@ -218,42 +225,55 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             try { _parameters = NativeInactiveControllerParameterBinding.Bind(_api, _main, _profile, _module,
                 _host.Sessions, _claim, _bundle, _controller); }
             catch (NativeInactiveControllerParameterBindingException error) { _parameters = error.Responsibility; throw; }
+            traceSteps?.Step("parameters");
             _reservation.State.AttachParameterBinding(_parameters);
             if (_parameters.SetterBaseline.Parameters != bundle.ParametersIdentity)
                 throw new InvalidOperationException("The bound setter receipt differs from the prepared native bundle.");
             try { _sceneTransition = NativeLocalRunSceneTransition.Capture(_api, _main, _profile, _module, gameManager, _reservation.State); }
             catch (NativeLocalRunSceneTransitionException error) { _sceneTransition = error.Responsibility; throw; }
+            traceSteps?.Step("scene-transition");
             try { _terminalCoroutines = NativeLocalTerminalCoroutineTracker.Capture(_api, _main, _profile, _module, _broker, _reservation.State); }
             catch (NativeLocalTerminalCoroutineException error) { _terminalCoroutines = error.Responsibility; throw; }
+            traceSteps?.Step("terminal-coroutines");
             _reservation.AttachTerminalCoroutines(_terminalCoroutines);
             // These owners capture the actual clone and its event source before
             // activation can synchronously dispatch work from Awake or a callback.
             try { _cutoutEvents = NativeLocalCutoutEventSource.Capture(_api, _main, _profile, _module, _broker, _reservation.State, _factoryController!); }
             catch (NativeLocalCutoutEventSourceException error) { _cutoutEvents = error.Responsibility; throw; }
+            traceSteps?.Step("cutout-events");
             try { _cutoutCoroutines = NativeLocalCutoutCoroutineTracker.Capture(_api, _main, _profile, _module, _broker, _reservation.State, _cutoutEvents); }
             catch (NativeLocalCutoutCoroutineException error) { _cutoutCoroutines = error.Responsibility; throw; }
+            traceSteps?.Step("cutout-coroutines");
             try { _unityEvents = NativeLocalUnityEventLedger.Capture(_api, _main, _profile, _module, _broker, _reservation.State, _cutoutEvents); }
             catch (NativeLocalUnityEventLedgerException error) { _unityEvents = error.Responsibility; throw; }
+            traceSteps?.Step("unity-events");
             CaptureTweenWork();
+            traceSteps?.Step("tween");
             try { _activeDestruction = NativeLocalActiveDestructionTracker.Capture(_api, _main, _profile, _module, _host, _bridge,
                 _reservation.State, _controller, _terminalCoroutines, _cutoutEvents, _cutoutCoroutines, _unityEvents); }
             catch (NativeLocalActiveDestructionException error) { _activeDestruction = error.Responsibility; throw; }
+            traceSteps?.Step("destruction");
             try { _initialCoroutines = NativeLocalInitializationCoroutineTracker.Capture(_api, _main, _profile, _module, _broker, _reservation.State); }
             catch (NativeLocalInitializationCoroutineException error) { _initialCoroutines = error.Responsibility; throw; }
+            traceSteps?.Step("initial-coroutines");
             try { _coroutineCancellation = NativeCoroutineCancellationObserver.Capture(_api, _main, _profile, _module, _broker,
                 _reservation.State, _initialCoroutines, _terminalCoroutines, _cutoutCoroutines); }
             catch (NativeCoroutineCancellationObserver.CaptureException error) { _coroutineCancellation = error.Responsibility; throw; }
+            traceSteps?.Step("cancel-observers");
             try { _engineCoroutines = NativeEngineCoroutineRuntimeCoordinator.Capture(_api, _main, _reservation.State,
                 _factoryController!, _initialCoroutines, _terminalCoroutines, _cutoutCoroutines, _engineRuntime!,
                 _activeDestruction!, _cutoutEvents!, _coroutineCancellation!); }
             catch (NativeEngineCoroutineRuntimeCoordinator.CaptureException error) { _engineCoroutines = error.Responsibility; throw; }
+            traceSteps?.Step("engine-coordinator");
             try { _menu = NativeLocalMenuLedger.Capture(_api, _main, _profile, _module, _broker, gameManager, _reservation.State, _initialCoroutines); }
             catch (NativeLocalMenuException error) { _menu = error.Responsibility; throw; }
+            traceSteps?.Step("menu");
             _activation = _controller.CreateActivation(_reservation.State, _parameters, _window, _globals);
             _phase = NativeLocalRunLaunchPhase.Activating;
             _menu.BeginLaunchOnce();
             _activation.ActivateOnce();
             _sceneTransition.StartLevelOnce(_activation);
+            traceSteps?.Step("activation");
             _phase = NativeLocalRunLaunchPhase.AwaitingScene;
             // Start is Unity-driven. Do not call it or the getter a second time.
             return _session;

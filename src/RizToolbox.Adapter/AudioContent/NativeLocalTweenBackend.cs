@@ -62,14 +62,12 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             owner.AdoptActualTweenChildEvents(_listeners);
             owner.AdoptTypedEvents(this);
             InitializeSourceJournal(owner);
-            foreach (var row in TweenOperationProfile.All)
-            {
-                var operation = row.Operation; RequireKnown();
-                _bindings.Add(_broker.BindNativeOperationObservation(_targets[operation], row.Kind,
-                    frame => owner.CaptureOperation(operation, frame), owner.CompleteOperation,
-                    (frame, reason) => owner.ObserveFault(operation, frame, reason)));
-                RequireKnown();
-            }
+            RequireKnown();
+            _bindings.AddRange(_broker.BindOperationSet<NativeLocalTweenWorkOwner.OperationContext>(
+                NativeOperationSet.Tween, TweenOperationProfile.All.Select(row => _targets[row.Operation]).ToArray(),
+                (index, frame) => owner.CaptureOperation((NativeTweenOperation)index, frame), owner.CompleteOperation,
+                (index, frame, reason) => owner.ObserveFault((NativeTweenOperation)index, frame, reason)));
+            RequireKnown();
             _ready = true;
         }
         catch { CleanupUnknown = true; throw; }

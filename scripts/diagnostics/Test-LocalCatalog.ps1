@@ -146,7 +146,7 @@ try {
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
-    if ($LongChart) { $launch += '--riztoolbox-local-timings' }
+    if ($LongChart -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     Wait-Observation 120 {

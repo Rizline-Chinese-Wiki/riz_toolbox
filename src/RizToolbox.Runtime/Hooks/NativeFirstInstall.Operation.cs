@@ -7,8 +7,8 @@ internal sealed partial class NativeFirstInstall
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate uint ReadOperationNative(uint kind, uint slot, ref NativeOperationBootstrapInformation info);
 
-    /// <summary>Selects the retained issuer. OperationIdentity must still make
-    /// a full current read inside the broker's installation lock before Attach.</summary>
+    /// <summary>Selects the retained issuer. A single operation or a complete set
+    /// must still make a current audit inside the broker lock before attaching.</summary>
     internal static NativeFirstInstall SelectOperationAdoptionProducer()
     {
         lock (Gate) return GetOrLoadProducer();

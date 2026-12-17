@@ -354,7 +354,7 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         try
         {
             if (Unknown || !_installed || _identities is null || _providers is null
-                || _scheduler?.Read().Pending != false || _wait?.Read().Pending != false) return false;
+                || _scheduler?.HasPendingWork() != false || _wait?.HasPendingWork() != false) return false;
             var current = new List<NativeCoroutineCancellationIdentity>();
             foreach (var provider in _providers)
             {

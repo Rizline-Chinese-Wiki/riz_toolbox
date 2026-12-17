@@ -57,7 +57,8 @@ internal sealed partial class ExactHookBroker
         _ = BorrowedReference(frame, root.Target);
         if (production)
         {
-            var ready = NativeFirstInstall.RequireReady(); ready.VerifyReady();
+            // OperationIdentity performs the full current audit on this issuer.
+            var ready = NativeFirstInstall.SelectOperationAdoptionProducer();
             if (call.Entry.OperationBridge is not NativeBootstrappedOperationBridge bridge
                 || ready.OperationIdentity(call.Entry.Target, frame.Kind) != bridge.Identity)
                 throw new UnsupportedSignatureException("The source root operation is outside the actual FirstInstall publication.");

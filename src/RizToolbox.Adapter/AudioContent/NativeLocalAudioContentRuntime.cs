@@ -84,10 +84,13 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         _initializationAttempted = true;
         try
         {
+            var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
             _broker ??= new(_dobby, _main, _log);
             try { _bridge = NativeLocalRunTerminationBoundaryState.Create(_api, _main, _profile, _module, _broker, _host); }
             catch (NativeLocalRunTerminationBoundaryStateException error) { _bridge = error.Responsibility; throw; }
+            traceSteps?.Step("initial-bridges");
             _awake = NativeControllerAwakeLedger.Bind(_api, _main, _profile, _module, _broker, _bridge.ReadFrameForAwake);
+            traceSteps?.Step("initial-awake");
             _sink = new(_main, _host.Sessions, _ui, new NativeLocalRunResultCommands(_main, _host.Sessions, this), _log);
             _handler = new(_main, _host.Sessions, _bridge, _sink, this);
             _host.InstallHandler(this); _installed = true; Failure = null; return true;

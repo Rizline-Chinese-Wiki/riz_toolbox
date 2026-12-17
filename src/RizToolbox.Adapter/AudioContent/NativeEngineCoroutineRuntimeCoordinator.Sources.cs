@@ -100,11 +100,11 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     private bool GenerationsEnded()
     {
         var identities = _identities!.Read(); var inline = _inline!.Read();
-        var scheduler = _scheduler!.Read(); var wait = _wait!.Read();
+        var schedulerPending = _scheduler!.HasPendingWork(); var waitPending = _wait!.HasPendingWork();
         if (identities.Unknown || identities.Outstanding != 0 || identities.Untracked != 0
             || identities.Nodes.Unknown || identities.Nodes.Outstanding != 0 || identities.Nodes.Untracked != 0
-            || inline.Unknown || inline.Outstanding != 0 || scheduler.Unknown || scheduler.Pending || scheduler.Outstanding != 0
-            || wait.Unknown || wait.Pending || wait.Outstanding != 0 || identities.Nodes.Nodes.Count != identities.Identities.Count)
+            || inline.Unknown || inline.Outstanding != 0 || schedulerPending || waitPending
+            || identities.Nodes.Nodes.Count != identities.Identities.Count)
             return false;
         foreach (var selected in identities.Identities)
         {

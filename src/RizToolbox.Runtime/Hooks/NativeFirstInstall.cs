@@ -65,6 +65,8 @@ internal sealed partial class NativeFirstInstall
     internal bool HasCompleteOperationPublication => NativeOperationPublication.HasShape(_operationPublication, _imageProfile);
     internal NativeTweenSingleEventPublication SingleEventPublication => _operationPublication.SingleEvent;
 
+    // Performs a complete current publication audit. Do not immediately
+    // repeat VerifyReady without an intervening external call or state change.
     internal static NativeFirstInstall RequireReady()
     {
         lock (Gate)

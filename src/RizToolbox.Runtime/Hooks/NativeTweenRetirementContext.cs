@@ -63,7 +63,7 @@ internal sealed class NativeTweenRetirementContext
     internal static NativeTweenRetirementContext BindProduction(INativeTweenRetirementCutOwner owner, Action verifyAccess)
     {
         ArgumentNullException.ThrowIfNull(owner); ArgumentNullException.ThrowIfNull(verifyAccess); verifyAccess();
-        var ready = NativeFirstInstall.RequireReady(); ready.RequireTweenSourceReady().VerifyReady();
+        var ready = NativeFirstInstall.RequireReadyWithTweenSource(out _);
         return new(new LoadedTransport(ready), owner, verifyAccess, ready.VerifyReady, ready.VerifyPlaybackRuntimeChannelOwnership, true);
     }
     internal static NativeTweenRetirementContext CreateControlledForTests(INativeTweenRetirementContextTransport native,

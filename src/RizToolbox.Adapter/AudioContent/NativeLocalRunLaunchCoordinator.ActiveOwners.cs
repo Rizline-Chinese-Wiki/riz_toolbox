@@ -49,10 +49,12 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
 
     private void TickActiveOwnerRetirement()
     {
+        var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
         if (_wholeLaunchRetired) return;
         VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
         VerifyActiveObserverReceiptTable();
         var launch = _reservation!.State;
+        traceSteps?.Step("validate-observers");
         if (!_globals!.IsClosed)
         {
             var verifier = new ActiveGlobalsRetirementVerifier(this, _globals, launch);
@@ -63,6 +65,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
         if (!_menu!.Read().Closed && !_menu.TryReleaseAfterRestored()) return;
         VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
+        traceSteps?.Step("retire-menu-and-globals");
         _window!.Dispose();
         if (_window.CleanupUnknown || _window.RootRecords != 0 || !_window.DisposeRequested) return;
         if (_prefabRoot is not null)
@@ -77,12 +80,14 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         // Registry Close requests asynchronous Unity destruction. Keep pumping
         // its actual resource owner until later independent liveness reads prove
         // destruction; a managed Dispose return does not mean final retirement.
+        traceSteps?.Step("retire-prefab");
         if (!_bundle!.TryCompleteDestroy()) return;
         if (!_handler.HasRetiredActiveConsumers(launch)) return;
         var rows = ReadFinalActiveOwnerTable();
         if (!rows.All(row => row.Completed)) return;
         VerifyActiveObserverReceiptTable();
         VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
+        traceSteps?.Step("validate-retired");
         _activeFinalOwnerEvidence = string.Join("; ", rows.Select(row => row.Name + "=completed"));
         _consumingTerminationReceipt = true;
         try { _handler.ConsumeRetiredActiveLaunch(launch, this); _activeTerminationReceiptConsumed = true; }
