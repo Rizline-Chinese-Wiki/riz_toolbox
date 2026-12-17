@@ -130,10 +130,68 @@ internal static partial class NativeFirstInstallMappedRegression
             check(after.Entered == 0 && after.Exited == 0 && after.InFlight == 0 && after.EnterFaults == 0 && after.ExitFaults == 0,
                 "A read-only mapped adoption unexpectedly called game code or a native original.");
         }
+        if (mode == "happy")
+            CheckOperationSets(broker, peer, publication, check);
         check(before.SequenceEqual(CodeSnapshot(module, producer.ImageProfile)), "Operation CLR adoption modified published instructions.");
         check(engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0, "Production operation adoption attempted a second instruction installation.");
         producer.VerifyReady();
         return new(true, 26, 26, attached, shared, detached, wrongTarget, wrongKind, metadata, true, true, true, false, true, true, true,
             holdStopAttachMilliseconds);
+    }
+
+    // Reuse the real mapped native publication. No IL2CPP call or game input
+    // is made. As above the declaration metadata is a controlled carrier.
+    private static void CheckOperationSets(ExactHookBroker broker, ExactHookBroker peer,
+        NativeFirstInstallInformationV7 publication, Action<bool, string> check)
+    {
+        var interrupted = new ExactHookBroker.OperationDelivery();
+        check(!interrupted.CanDeliver() && Rejected<UnsupportedSignatureException>(interrupted.Publish)
+            && !interrupted.CanDeliver(), "A callback racing partial attachment reached the LOCAL owner.");
+        var published = new ExactHookBroker.OperationDelivery();
+        published.Publish();
+        check(published.CanDeliver() && published.CanDeliver()
+            && Rejected<UnsupportedSignatureException>(published.Publish),
+            "Operation delivery was not a single publication shared by all lanes.");
+        foreach (var (set, offset, count) in new[] {
+            (NativeOperationSet.UnityEvent, 0, 14), (NativeOperationSet.CoroutineStop, 14, 6),
+            (NativeOperationSet.Tween, 20, 5) })
+        {
+            var targets = new VerifiedHookTarget[count];
+            for (var lane = 0; lane < count; ++lane)
+            {
+                var i = checked((uint)(offset + lane));
+                var row = NativeOperationPublication.Row(publication, i);
+                targets[lane] = new("mapped.set." + i, row.Target, new(0x340000 + i * 0x100),
+                    new(0x450000 + i * 0x100), ExactHookBroker.OperationAbi(row.Identity.Kind));
+            }
+            var unexpected = 0;
+            ExactHookBroker.Binding[] Open(ExactHookBroker owner, VerifiedHookTarget[] requested)
+                => owner.BindOperationSet<ObservationContext>(set, requested,
+                    (_, _) => { ++unexpected; return null; }, (_, _, _) => ++unexpected, (_, _, _) => ++unexpected);
+
+            check(Rejected<UnsupportedSignatureException>(() => Open(broker, targets[..^1])),
+                "An incomplete LOCAL operation set was accepted.");
+            check(Task.Run(() => Rejected<InvalidOperationException>(() => Open(broker, targets))).GetAwaiter().GetResult(),
+                "An operation set was attachable from a worker.");
+            var first = Open(broker, targets);
+            var wrong = targets.ToArray();
+            wrong[^1] = wrong[0];
+            check(Rejected<UnsupportedSignatureException>(() => Open(peer, wrong)),
+                "A duplicate final lane was published as an operation set.");
+            wrong[^1] = targets[^1] with { MethodInfo = targets[^1].MethodInfo + 8 };
+            check(Rejected<UnsupportedSignatureException>(() => Open(peer, wrong)),
+                "An operation set shared the last lane with different method metadata.");
+            var second = Open(peer, targets);
+            check(first.Length == count && second.Length == count
+                && first.Concat(second).All(binding => !binding.IsDisposed && binding.ReadActivity() is { Known: true, InFlight: 0 }),
+                "A peer operation set did not acquire every verified channel.");
+            foreach (var binding in first) binding.Dispose();
+            check(first.All(binding => binding.IsDisposed)
+                && second.All(binding => !binding.IsDisposed && binding.ReadActivity() is { Known: true, InFlight: 0 }),
+                "Unsubscribing one LOCAL operation set withdrew a peer or a permanent bridge.");
+            foreach (var binding in second) binding.Dispose();
+            check(unexpected == 0 && second.All(binding => binding.IsDisposed),
+                "Mapping a subscription set raised an operation callback or leaked a subscription.");
+        }
     }
 }

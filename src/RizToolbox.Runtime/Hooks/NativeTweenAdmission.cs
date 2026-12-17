@@ -91,7 +91,7 @@ internal sealed partial class NativeTweenAdmission
     internal static NativeTweenAdmission BindProduction(NativeRuntime runtime, Action verifyAccess)
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(verifyAccess); verifyAccess();
-        var ready = NativeFirstInstall.RequireReady(); ready.VerifyReady();
+        var ready = NativeFirstInstall.RequireReady();
         if (!ready.HasCompleteOperationPublication)
             throw new UnsupportedSignatureException("Tween admission requires the actual complete 26-operation 64-write producer.");
         var metadata = runtime.InspectTweenAdmissionMetadata(ready.Module);

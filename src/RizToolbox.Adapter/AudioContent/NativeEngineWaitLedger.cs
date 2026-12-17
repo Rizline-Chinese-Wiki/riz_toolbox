@@ -487,12 +487,22 @@ internal sealed class NativeEngineWaitLedger
             _reportFailure?.Invoke(failure);
     }
 
-    internal NativeEngineWaitLedgerSnapshot Read()
+    // Retirement needs the current pending state at every boundary, but
+    // never consumes the diagnostic copy of every historical row.
+    internal bool HasPendingWork() => ReadPendingState().Pending;
+
+    private (int Outstanding, bool Unknown, bool Pending) ReadPendingState()
     {
         _main.VerifyAccess();
         var outstanding = _calls.Count(value => !value.Completed || !value.Disposed) + _untracked;
         var unknown = Unknown;
-        return new(_capturedCalls, outstanding, unknown, unknown || outstanding != 0 || _records.Any(value => !value.Retired),
-            false, false, FirstFailure, _records.Select(value => value.Read(unknown)).ToArray());
+        return (outstanding, unknown, unknown || outstanding != 0 || _records.Any(value => !value.Retired));
+    }
+
+    internal NativeEngineWaitLedgerSnapshot Read()
+    {
+        var state = ReadPendingState();
+        return new(_capturedCalls, state.Outstanding, state.Unknown, state.Pending, false, false, FirstFailure,
+            _records.Select(value => value.Read(state.Unknown)).ToArray());
     }
 }

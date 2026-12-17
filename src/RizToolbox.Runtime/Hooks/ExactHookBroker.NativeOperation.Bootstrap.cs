@@ -22,10 +22,15 @@ internal sealed partial class ExactHookBroker
             {
                 // The native slot/observer remains permanently owned. Revoke
                 // this attempt's logical delivery, never peers' cleanup duty.
-                if (Entries.TryGetValue(target.Address, out var entry)) Interlocked.Exchange(ref entry.OperationUnknown, 1);
+                MarkOperationUnknown(target);
                 binding.Dispose(); throw;
             }
         }
+    }
+
+    private static void MarkOperationUnknown(VerifiedHookTarget target)
+    {
+        if (Entries.TryGetValue(target.Address, out var entry)) Interlocked.Exchange(ref entry.OperationUnknown, 1);
     }
 
     // Internal configured-channel reuse is not a FirstInstall authority. The
@@ -46,14 +51,7 @@ internal sealed partial class ExactHookBroker
         {
             if (Entries.TryGetValue(target.Address, out var existing))
             {
-                if (existing.Target.Abi != target.Abi || existing.Target.MethodInfo != target.MethodInfo
-                    || existing.Target.DeclaringClass != target.DeclaringClass || existing.Target.ReturnClass != target.ReturnClass
-                    || existing.OperationBridge is not NativeBootstrappedOperationBridge bridge
-                    || bridge.Identity != identity || !OperationAdoptedIdentities.TryGetValue(existing, out var actual) || actual != identity)
-                    throw new UnsupportedSignatureException("Operation cannot share a different metadata, slot, original, entry or epoch.");
-                if (existing.NativeInstallFailure is not null) throw new InvalidOperationException(existing.NativeInstallFailure);
-                if (!ReadOperationActivity(existing, bridge).Known)
-                    throw new UnsupportedSignatureException("The shared native operation retains unknown physical responsibility.");
+                RequireConfiguredOperation(existing, target, identity);
                 existing.Sinks.Add(sink); PublishOperationObservers(existing); return Binding.Create(existing, sink);
             }
             var entry = new Entry { Target = target, Engine = _engine, NativeMain = _main, NativeLog = _log };
@@ -78,6 +76,18 @@ internal sealed partial class ExactHookBroker
             }
         }
     }
+    private static void RequireConfiguredOperation(Entry existing, VerifiedHookTarget target, NativeOperationChannelIdentity identity)
+    {
+        if (existing.Target.Abi != target.Abi || existing.Target.MethodInfo != target.MethodInfo
+            || existing.Target.DeclaringClass != target.DeclaringClass || existing.Target.ReturnClass != target.ReturnClass
+            || existing.OperationBridge is not NativeBootstrappedOperationBridge bridge
+            || bridge.Identity != identity || !OperationAdoptedIdentities.TryGetValue(existing, out var actual) || actual != identity)
+            throw new UnsupportedSignatureException("Operation cannot share a different metadata, slot, original, entry or epoch.");
+        if (existing.NativeInstallFailure is not null) throw new InvalidOperationException(existing.NativeInstallFailure);
+        if (!ReadOperationActivity(existing, bridge).Known)
+            throw new UnsupportedSignatureException("The shared native operation retains unknown physical responsibility.");
+    }
+
     private void ValidateConfiguredNativeOperationTarget(VerifiedHookTarget target, NativeOperationKind kind)
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(target);

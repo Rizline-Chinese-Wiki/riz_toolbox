@@ -58,6 +58,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     private void TickActiveFactoryRetirement()
     {
         _main.VerifyAccess();
+        var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
         if (_factoryRootsReleased) { TickActiveOwnerRetirement(); return; }
         var current = _host.Sessions.Read(_session!);
         if (current.Phase == LocalRunSessionPhase.CleanupUnknown)
@@ -106,17 +107,21 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         }
         // The native bridge owns independent roots and must withdraw its exact
         // progress/initialization classification before this factory free pass.
+        traceSteps?.Step("retire-graph");
         if (!_bridge.TryRetire(_session!)) return;
         if (!ActiveFactoryRetirementDrained()) return;
         if (!_controller!.TryCompleteActiveDestroy(_reservation!.State, _factoryRetirementSeal!, this)) return;
         _parameters!.Dispose();
         if (!_controller.IsClosed || _controller.CleanupUnknown || !_parameters.IsClosed || _parameters.CleanupUnknown)
             throw new InvalidOperationException("The original active factory or parameter roots did not finish independent cleanup.");
+        traceSteps?.Step("retire-factory");
         if (!TryRetireActiveObserverOwners()) return;
         if (_activeSourceClosure is null
             || !_engineCoroutines!.TryReleaseAfterActiveClose(_reservation.State, _controller, _factoryRetirementSeal!, _activeSourceClosure, this)) return;
         if (!_activeDestruction!.TryReleaseFrozenObservationRootsAfterClose(_reservation.State, _controller, _factoryRetirementSeal!, this)) return;
+        traceSteps?.Step("retire-observers");
         if (!ReleaseActiveReturnObserversAfterClose()) return;
+        traceSteps?.Step("retire-return");
         _factoryRootsReleased = true;
         _phase = NativeLocalRunLaunchPhase.FactoryRootsReleased;
         // Other independently retained owners still prevent process-owner removal.

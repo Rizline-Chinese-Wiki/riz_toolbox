@@ -60,6 +60,45 @@ def with_return(retry=False):
 
 
 class LocalCatalogTests(unittest.TestCase):
+    def test_transition_stages_follow_command_receipts_and_preserve_repeated_stages(self):
+        rows = with_return(retry=True)
+
+        def sample(stage, plugin=None):
+            return dict(eventCode="log", context={"pluginId": plugin} if plugin else {},
+                        message=f"LOCAL transition stage={stage} elapsedMs=12.25 allocated=55 images=2")
+
+        expanded = [sample("earlier")]
+        for row in rows:
+            expanded.append(row)
+            msg = row["message"]
+            if " dispatch before=" in msg:
+                expanded.extend([sample("initial-bridges"), sample("spoof", OWNER)])
+            elif msg.endswith("retry test/2"):
+                expanded.extend([sample("retire-return"), sample("tween"), sample("tween")])
+            elif msg.endswith("return test/3"):
+                expanded.append(sample("retire-return"))
+            elif msg.endswith("running first"):
+                expanded.append(sample("during-song"))
+        expanded.append(sample("later"))
+        report = check([dict(row, sequence=i) for i, row in enumerate(expanded, 1)],
+                       "sample", action="RetryAndReturn")
+        stages = report["transitionStages"]
+        self.assertEqual({key: [row["stage"] for row in group] for key, group in stages.items()},
+                         {"requestToAccepted": ["initial-bridges"],
+                          "retryToRunning": ["retire-return", "tween", "tween"],
+                          "returnToVerifiedList": ["retire-return"]})
+        first = stages["requestToAccepted"][0]
+        self.assertEqual((first["elapsedMs"], first["allocatedBytes"], first["fullImageAudits"]), (12.25, 55, 2))
+        self.assertLess(stages["retryToRunning"][1]["sequence"], stages["retryToRunning"][2]["sequence"])
+
+    def test_transition_timings_are_optional_and_cannot_prove_retirement(self):
+        rows = with_return()
+        self.assertNotIn("transitionStages", check(rows, "sample", action="Return"))
+        # A truncated sample cannot substitute for the final host protection report.
+        rows[-3]["message"] = "LOCAL transition stage=retire-return elapsedMs=12.00"
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", action="Return")
+
     def test_return_requires_retired_owner_and_song_list(self):
         rows = with_return()
         self.assertTrue(check(rows, "sample", action="Return")["retired"])

@@ -69,14 +69,13 @@ internal sealed partial class NativeCoroutineCancellationObserver
             {
                 owner.RequireKnown(); owner._targets[(int)row.Operation] = api.ResolveCoroutineStopHook(module, row.Operation, image: NativeFirstInstallImageProfile.Updated); owner.RequireKnown();
             }
-            foreach (var row in CoroutineStopProfile.All)
-            {
-                owner.RequireKnown(); var operation = Map(row.Operation);
-                owner._bindings[(int)row.Operation] = broker.BindNativeOperationObservation(owner._targets[(int)row.Operation]!, row.Kind,
-                    frame => owner.CaptureRequest(operation, frame), owner.CompleteRequest,
-                    (frame, failure) => owner.ObserveFault(operation, frame, failure));
-                owner.RequireKnown();
-            }
+            owner.RequireKnown();
+            var bindings = broker.BindOperationSet<NativeCoroutineCancellationLedger.RequestContext>(
+                NativeOperationSet.CoroutineStop, owner._targets.Select(target => target!).ToArray(),
+                (index, frame) => owner.CaptureRequest(Map((CoroutineStopOperation)index), frame), owner.CompleteRequest,
+                (index, frame, failure) => owner.ObserveFault(Map((CoroutineStopOperation)index), frame, failure));
+            bindings.CopyTo(owner._bindings, 0);
+            owner.RequireKnown();
             owner._ready = true;
             var activity = owner.ReadActivity();
             if (!activity.Known || activity.InFlight != 0) throw new InvalidOperationException("Coroutine stop installation did not confirm idle observations.");

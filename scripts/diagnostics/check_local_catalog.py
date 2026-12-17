@@ -10,6 +10,26 @@ OWNER = "fixture.local-catalog"
 SONG = {"Namespace": OWNER, "Id": "tide-signal"}
 
 
+def transition_stages(rows, intervals):
+    """Only host samples inside the matching command. No missing sample implies zero cost."""
+    stages = {}
+    for row in rows:
+        if row["eventCode"] != "log" or obj(row.get("context")).get("pluginId"):
+            continue
+        sample = re.fullmatch(r"LOCAL transition stage=([a-z][a-z0-9-]{0,63}) "
+                              r"elapsedMs=([0-9]{1,12}\.[0-9]{2}) allocated=([0-9]{1,19}) images=([0-9]{1,19})",
+                              row["message"])
+        if not sample or float(sample[2]) < 10:
+            continue
+        for command, (begin, end) in intervals.items():
+            if begin < row["sequence"] < end:
+                stages.setdefault(command, []).append(dict(
+                    sequence=row["sequence"], stage=sample[1], elapsedMs=float(sample[2]),
+                    allocatedBytes=int(sample[3]), fullImageAudits=int(sample[4])))
+                break
+    return stages
+
+
 def check(rows, tag, provider=OWNER, action="Observe"):
     require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
     prefix = f"[{OWNER}] {tag} "
@@ -138,6 +158,14 @@ def check(rows, tag, provider=OWNER, action="Observe"):
                 and retired[-1][1].get("HandlerWorkPending") is False,
                 "Return did not retire the LOCAL session and its outstanding work.")
         report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
+    intervals = {"requestToAccepted": (requested, accepted)}
+    if action != "Observe":
+        if count == 2:
+            intervals["retryToRunning"] = (retry, starts[1][0])
+        intervals["returnToVerifiedList"] = (returning, returned)
+    stages = transition_stages(rows, intervals)
+    if stages:
+        report["transitionStages"] = stages
     # These optional timings include the original game and the song itself.
     times = {r["sequence"]: r.get("timestamp") for r in rows}
     try:

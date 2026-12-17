@@ -93,7 +93,7 @@ internal sealed partial class NativeTweenSource
     /// publication owner exists. This never loads, patches or configures a DLL.</summary>
     internal static NativeTweenSource OpenLoadedReadOnly(NativeRuntime runtime, Action verify)
     {
-        verify(); var ready = NativeFirstInstall.RequireReady(); ready.VerifyReady();
+        verify(); var ready = NativeFirstInstall.RequireReady();
         var metadata = runtime.InspectTweenSourcesMetadata(ready.Module);
         var reader = new NativeTweenSource(new LoadedTransport(ready), verify, runtime.Root,
             () => new(runtime, metadata, ready.Module));
@@ -102,7 +102,7 @@ internal sealed partial class NativeTweenSource
     internal static NativeTweenSource BindProduction(NativeRuntime runtime, Action verify)
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(verify); verify();
-        var ready = NativeFirstInstall.RequireReady(); var source = ready.RequireTweenSourceReady();
+        var ready = NativeFirstInstall.RequireReadyWithTweenSource(out var source);
         var metadata = runtime.InspectTweenSourcesMetadata(source.Module);
         var admission = runtime.InspectTweenAdmissionMetadata(source.Module);
         source.BindMetadata(metadata, admission.CachedPointerField.Field);

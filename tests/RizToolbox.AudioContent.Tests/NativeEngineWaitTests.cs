@@ -303,17 +303,18 @@ internal static class NativeEngineWaitTests
             &&Marshal.OffsetOf<NativeEngineWaitFrame>(nameof(NativeEngineWaitFrame.Tuple)).ToInt32()==192
             &&Marshal.OffsetOf<NativeEngineWaitPhaseFrame>(nameof(NativeEngineWaitPhaseFrame.SourceExternalSequence)).ToInt32()==280);}
     private static void Publication()
-    {using var f=new F();f.Publish();var value=f.Ledger.Read();Check(!value.Unknown&&value.Pending&&value.Records.Single() is{Committed:true,ReferenceReturned:false,State:NativeEngineWaitState.Published});
+    {using var f=new F();Check(!f.Ledger.HasPendingWork()); f.Publish();var value=f.Ledger.Read();Check(f.Ledger.HasPendingWork()&&!value.Unknown&&value.Pending&&value.Records.Single() is{Committed:true,ReferenceReturned:false,State:NativeEngineWaitState.Published});
         Check(!f.Ledger.MayRetireNodeGeneration(f.Identities.Read().Identities.Single())&&!value.EngineCancelled&&!value.FutureClosed);}
     private static void PartialPublication()
-    {using var f=new F();f.Publish(missing:true);Check(f.Ledger.Unknown&&f.Ledger.Read().Pending&&f.Ledger.Read().Records.Single().State!=NativeEngineWaitState.Retired);}
+    {using var f=new F();f.Publish(missing:true);Check(f.Ledger.Unknown&&f.Ledger.HasPendingWork()&&f.Ledger.Read().Pending&&f.Ledger.Read().Records.Single().State!=NativeEngineWaitState.Retired);}
     private static void OwnerNullCleanup()
     {using var f=new F();f.Publish();var d=f.Begin(f.Frame(NativeEngineWaitKind.Dispatch));var op=f.Operation();
         f.Phase(d,NativeEngineWaitPhase.DispatchOwnerResult,op,owner:0,stage:NativeEngineWaitStageFlags.OwnerNull);
         f.Phase(d,NativeEngineWaitPhase.DispatchCleanupDecision,op);f.Release(d,op);
         f.Phase(d,NativeEngineWaitPhase.DispatchClearReached,op,stage:NativeEngineWaitStageFlags.CallbackSlotClearReached);
-        Check(!f.Ledger.Unknown&&f.Ledger.Read().Records.Single().State!=NativeEngineWaitState.Retired);f.End(d);
-        Check(!f.Ledger.Unknown&&f.Ledger.Read().Records.Single().State==NativeEngineWaitState.Retired);}
+        Check(f.Ledger.HasPendingWork() && !f.Ledger.Unknown&&f.Ledger.Read().Records.Single().State!=NativeEngineWaitState.Retired);f.End(d);
+        Check(!f.Ledger.HasPendingWork() && !f.Ledger.Read().Pending
+            && !f.Ledger.Unknown&&f.Ledger.Read().Records.Single().State==NativeEngineWaitState.Retired);}
 
     private static void CompletedPhysicalMasks()
     {

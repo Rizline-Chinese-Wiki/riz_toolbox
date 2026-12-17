@@ -484,10 +484,23 @@ internal sealed class NativeEngineSchedulerRowLedger
         }
         return true;
     }
+    // Retirement needs the current pending state at every boundary, but
+    // never consumes the diagnostic copy of every historical row.
+    internal bool HasPendingWork() => ReadPendingState().Pending;
+
+    private (int Outstanding, bool Unknown, bool Pending) ReadPendingState()
+    {
+        _main.VerifyAccess();
+        var outstanding = _untracked + _calls.Count(value => !value.Disposed);
+        var unknown = Unknown;
+        return (outstanding, unknown, unknown || outstanding != 0
+            || _rows.Any(row => row.State != NativeEngineSchedulerRowState.Retired));
+    }
+
     internal NativeEngineSchedulerLedgerSnapshot Read()
     {
-        _main.VerifyAccess();var outstanding=_untracked+_calls.Count(value=>!value.Disposed);var active=_rows.Count(row=>row.State!=NativeEngineSchedulerRowState.Retired);
-        return new(_capturedCalls,outstanding,_rows.Count,Unknown,Unknown||active!=0||outstanding!=0,false,false,_failure,
-            Array.AsReadOnly(_rows.Select(row=>row.Read(Unknown)).ToArray()));
+        var state = ReadPendingState();
+        return new(_capturedCalls, state.Outstanding, _rows.Count, state.Unknown, state.Pending, false, false, _failure,
+            Array.AsReadOnly(_rows.Select(row => row.Read(state.Unknown)).ToArray()));
     }
 }

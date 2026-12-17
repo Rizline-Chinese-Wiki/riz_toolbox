@@ -233,7 +233,7 @@ internal static class NativeEngineSchedulerRowTests
     }
     private static void WorkerAndStale()
     {
-        using(var f=new F()){f.Register();var receipt=f.LastReceipt!;Check(!receipt.IsCurrent);f.Rows.Capture(receipt);Check(f.Rows.Unknown);}
+        using(var f=new F()){f.Register();var receipt=f.LastReceipt!;Check(!receipt.IsCurrent);f.Rows.Capture(receipt);Check(f.Rows.Unknown && f.Rows.HasPendingWork() && f.Rows.Read().Pending);}
         using(var f=new F()){f.Register();var p=f.Pump();var bad=f.Frame(NativeEngineSchedulerKind.Consume);
             Task.Run(()=>{var token=f.Bridges[2].Enter(bad);f.Bridges[2].Exit(bad,token,new(){Version=1,Size=48,
                 Flags=NativeEngineSchedulerExitFlags.Returned|NativeEngineSchedulerExitFlags.RawRaxValid});}).GetAwaiter().GetResult();
@@ -481,11 +481,13 @@ internal static class NativeEngineSchedulerRowTests
     private static void PerGenerationReadiness()
     {
         using var f=new F();var selected=f.Identities.Read().Identities.Single();
-        f.Register();Check(!f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown);
+        Check(!f.Rows.HasPendingWork() && !f.Rows.Read().Pending);
+        f.Register();Check(f.Rows.HasPendingWork() && !f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown);
         var p=f.Pump();var source=f.Consume();var c=f.CallbackCall(source);f.End(c,1);
         Check(!f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown);
-        f.Release();Check(!f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown);
-        f.End(p);Check(f.Rows.Read().Records.Single().State==NativeEngineSchedulerRowState.Retired
+        f.Release();Check(f.Rows.HasPendingWork() && !f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown);
+        f.End(p);Check(!f.Rows.HasPendingWork() && !f.Rows.Read().Pending
+            &&f.Rows.Read().Records.Single().State==NativeEngineSchedulerRowState.Retired
             &&f.Rows.MayRetireNodeGeneration(selected)&&!f.Rows.Unknown
             &&!f.Rows.Read().EngineCancelled&&!f.Rows.Read().FutureClosed);
     }

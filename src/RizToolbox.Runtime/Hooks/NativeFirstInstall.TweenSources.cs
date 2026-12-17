@@ -97,7 +97,7 @@ internal sealed partial class NativeFirstInstall
         internal TweenSourceReady(NativeFirstInstall producer, object issuer)
         {
             if (!ReferenceEquals(issuer, producer._tweenSourceIssuer)) throw new InvalidOperationException("Foreign Tween source publication issuer.");
-            _producer = producer; VerifyReady();
+            _producer = producer; // The issuing method just verified this producer.
         }
         internal IntPtr HelperModule => _producer.HelperModule;
         internal IntPtr Module => _producer.Module;
@@ -198,6 +198,18 @@ internal sealed partial class NativeFirstInstall
                 throw new UnsupportedSignatureException("A Tween source read lost the exact bound image metadata.");
         }
     }
+    // Acquire the two related handles in the same audited read. No metadata
+    // lookup, observer or external call can run between validation and issue.
+    internal static NativeFirstInstall RequireReadyWithTweenSource(out TweenSourceReady source)
+    {
+        lock (Gate)
+        {
+            var owner = GetOrLoadProducer();
+            source = owner.RequireTweenSourceReady();
+            return owner;
+        }
+    }
+
     internal TweenSourceReady RequireTweenSourceReady()
     {
         VerifyReady(); return _tweenSourceReady ??= new(this, _tweenSourceIssuer);

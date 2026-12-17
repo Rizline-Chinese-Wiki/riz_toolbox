@@ -14,16 +14,12 @@ internal sealed partial class NativeLocalUnityEventBackend
         // Resolve the entire finite ABI set before publishing its first entry.
         foreach (var row in UnityEventOperationProfile.All)
             _mutationTargets.Add(row.Operation, Native(() => _api.ResolveUnityEventOperation(_module, row.Operation, image)));
-        foreach (var row in UnityEventOperationProfile.All)
-        {
-            RequireObservationKnown();
-            var operation = row.Operation;
-            var binding = _broker.BindNativeOperationObservation(_mutationTargets[operation], row.Kind,
-                frame => owner.CaptureMutation(operation, frame), owner.CompleteMutation,
-                (frame, failure) => owner.ObserveMutationFault(operation, frame, failure));
-            _mutationBindings.Add(binding);
-            RequireObservationKnown();
-        }
+        RequireObservationKnown();
+        _mutationBindings.AddRange(_broker.BindOperationSet<NativeLocalUnityEventLedger.MutationContext>(
+            NativeOperationSet.UnityEvent, UnityEventOperationProfile.All.Select(row => _mutationTargets[row.Operation]).ToArray(),
+            (index, frame) => owner.CaptureMutation((UnityEventOperation)index, frame), owner.CompleteMutation,
+            (index, frame, failure) => owner.ObserveMutationFault((UnityEventOperation)index, frame, failure)));
+        RequireObservationKnown();
     }
     public NativeUnityEventGraph CaptureMutation(int eventSlot, UnityEventOperation operation, NativeOperationFrame frame)
     {
