@@ -302,10 +302,22 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         try
         {
             PumpTweenWork();
-            if (_session is not null && _host.Sessions.Read(_session).ProtectionRetired)
+            var session = _session is null ? null : _host.Sessions.Read(_session);
+            if (session?.ProtectionRetired == true)
                 throw new InvalidOperationException("Native protection retired before the exact factory death observation was frozen.");
             if (_engineCoroutines is null || _engineCoroutines.Unknown)
                 throw new InvalidOperationException("Engine/tracker observation is unavailable or Unknown.");
+            // While an ordinary song owns only live, idle observers there is
+            // nothing to retire. This path can only retain ownership. It cannot
+            // publish readiness, infer native drain or release a single root.
+            if (_phase == NativeLocalRunLaunchPhase.Ready && !_activeReturnQueued && session is not null
+                && _reservation is not null && _reservation.State.IsCommittedReady && !_host.StopRequested
+                && _unityEvents is { Unknown: false }
+                && _coroutineCancellation is { Unknown: false }
+                && CanDeferRetirement(session, _reservation.State.Read(), _initialCoroutines!.Read(),
+                    _terminalCoroutines!.Read(), _cutoutCoroutines!.Read(), _cutoutEvents!.Read())
+                && !_cutoutEvents.DispatchNeedsRefresh && _engineCoroutines.ObserveLiveSong()
+                && _reservation.State.IsCommittedReady) return;
             var retiring = _phase is NativeLocalRunLaunchPhase.Ready or NativeLocalRunLaunchPhase.AwaitingControllerDestruction
                 or NativeLocalRunLaunchPhase.ControllerDestroyed;
             // This observation also runs before initial readiness: one missing

@@ -293,6 +293,23 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         return true;
     }
 
+    // The five gates, cancellation, engine, event and tween subscriptions all
+    // stay installed. Any queued command, missing receiver or pending observer
+    // work re-enters the full pump before it may move ownership.
+    internal static bool CanDeferRetirement(LocalRunSessionSnapshot session, LocalRunLaunchCommitSnapshot launch,
+        InitializationCoroutineSnapshot initial, TerminalCoroutineSnapshot terminal,
+        NativeLocalCutoutCoroutineSnapshot cutout, NativeLocalCutoutEventSourceSnapshot events)
+        => session is { Phase: LocalRunSessionPhase.Committed, ControllerIdentity: not 0, ReturnRequested: false,
+                ResultCallClaimed: false, ProtectionRetired: false, CleanupAttempted: false, ProviderWithdrawn: false }
+            && launch is { Phase: LocalRunLaunchCommitPhase.CommittedReady, CoroutineCancellationPending: false, EarlyTerminal: false }
+            && launch.Controller == session.ControllerIdentity && launch.Identity == session.Identity
+            && initial is { Closed: true, Unknown: false, Roots: 0 }
+            && terminal is { Unknown: false, LiveRecords: 0, ResultAttempted: false, CutoutNamedReturned: false,
+                CutoutNaturallyEnded: false, Closed: false }
+            && cutout is { Unknown: false, LiveRecords: 0 } && cutout.Created == cutout.RetiredRecords
+            && events is { Unknown: false, InFlight: 0, Source.Alive: true } && events.Entered == events.Exited
+            && events.Session == session.Identity && events.Source.Controller == launch.Controller;
+
     private bool ActiveFactoryRetirementDrained()
     {
         if (_engineCoroutines is null || _coroutineCancellation is null

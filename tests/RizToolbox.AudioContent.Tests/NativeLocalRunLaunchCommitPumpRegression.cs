@@ -4,6 +4,7 @@ using static Assert;
 internal static partial class NativeLocalRunTerminationBoundaryStateRegression
 {
     internal static readonly (string Name, Action Test)[] LaunchCommitPumpCases = {
+        ("Only an idle committed LOCAL song may defer retirement and retain all roots", LaunchSteadyPlay),
         ("Production launch pump waits for real graph adoption and actual native drain before shared commit", LaunchPumpDrain),
         ("Production launch pump rejects a different bridge and worker before activation observation", LaunchPumpAuthority),
         ("Production launch pump rejects an early terminal arriving during activation verification", LaunchPumpTerminalRace),
@@ -15,6 +16,40 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
 
     private static bool Pump(PendingFixture f, Action verify)
         => NativeLocalRunLaunchCoordinator.TryCommitInitialized(f.Main, f.Host, f.Handler, f.Bridge, f.Launch, verify, () => true);
+
+    private static void LaunchSteadyPlay()
+    {
+        using var f = new Fixture();
+        var run = f.Host.Sessions.Read(f.Run.Session);
+        var launch = new LocalRunLaunchCommitSnapshot(run.Identity, LocalRunLaunchCommitPhase.CommittedReady,
+            run.ControllerIdentity, 2, 3, true, true, false, null);
+        var init = new InitializationCoroutineSnapshot(true, false, true, 0, 0, true, true, 0, null);
+        var ending = new TerminalCoroutineSnapshot(0, 0, false, false, false, false, false, 0, null);
+        var cutout = new NativeLocalCutoutCoroutineSnapshot(1, 1, 0, 1, 0, false, null);
+        var source = new NativeCutoutEventObservation(run.ControllerIdentity, 2, 3, 4, 5, 6, true, Array.Empty<NativeCutoutTrigger>());
+        var events = new NativeLocalCutoutEventSourceSnapshot(run.Identity, source, true, true, true, false,
+            Entered: 1, Exited: 1, InFlight: 0, RootRecords: 2, Failure: null);
+        bool Idle(LocalRunSessionSnapshot? current = null, LocalRunLaunchCommitSnapshot? commit = null,
+            InitializationCoroutineSnapshot? initial = null, TerminalCoroutineSnapshot? terminal = null,
+            NativeLocalCutoutCoroutineSnapshot? trigger = null, NativeLocalCutoutEventSourceSnapshot? dispatch = null)
+            => NativeLocalRunLaunchCoordinator.CanDeferRetirement(current ?? run, commit ?? launch, initial ?? init,
+                terminal ?? ending, trigger ?? cutout, dispatch ?? events);
+        Check(Idle());
+        foreach (var phase in Enum.GetValues<LocalRunSessionPhase>().Where(value => value != LocalRunSessionPhase.Committed))
+            Check(!Idle(run with { Phase = phase }));
+        Check(!Idle(run with { ReturnRequested = true })); Check(!Idle(run with { ResultCallClaimed = true }));
+        Check(!Idle(run with { ProviderWithdrawn = true })); Check(!Idle(run with { ProtectionRetired = true }));
+        Check(!Idle(commit: launch with { Controller = launch.Controller + 1 }));
+        Check(!Idle(commit: launch with { CoroutineCancellationPending = true }));
+        Check(!Idle(commit: launch with { Phase = LocalRunLaunchCommitPhase.Unknown }));
+        Check(!Idle(initial: init with { Closed = false })); Check(!Idle(initial: init with { Roots = 1 }));
+        Check(!Idle(terminal: ending with { LiveRecords = 1 })); Check(!Idle(terminal: ending with { ResultAttempted = true }));
+        Check(!Idle(terminal: ending with { CutoutNaturallyEnded = true }));
+        Check(!Idle(trigger: cutout with { Unknown = true })); Check(!Idle(trigger: cutout with { RetiredRecords = 0 }));
+        Check(!Idle(dispatch: events with { Source = source with { Alive = false } }));
+        Check(!Idle(dispatch: events with { Entered = 2 })); Check(!Idle(dispatch: events with { InFlight = 1 }));
+        Check(!Idle(dispatch: events with { Session = run.Identity with { RunGeneration = 2 + run.Identity.RunGeneration } }));
+    }
 
     private static void LaunchPumpDrain()
     {

@@ -41,6 +41,13 @@ internal sealed partial class NativeLocalCutoutEventSource
     private readonly bool _controlled;
     private NativeCutoutEventObservation? _source;
     private long _receiver, _entered, _exited, _inFlight;
+    private long _observedDispatch;
+    // A dispatch only schedules a fresh full source check. A matching count
+    // never proves the listener list closed or authorizes any withdrawal.
+    internal bool DispatchNeedsRefresh
+    {
+        get { _main.VerifyAccess(); return _observedDispatch != Interlocked.Read(ref _entered); }
+    }
     private int _fault, _dispatch;
     private bool _busy, _eventRootsBorrowAttempted;
     private string? _failure;
@@ -198,6 +205,7 @@ internal sealed partial class NativeLocalCutoutEventSource
             if (!activity.Known || activity.InFlight != 0 || Interlocked.Read(ref _inFlight) != 0)
                 throw new InvalidOperationException("Cutout activity changed during source observation.");
             _source = Freeze(next);
+            _observedDispatch = Interlocked.Read(ref _entered);
         }
         catch (Exception error) { Fail(error.Message); }
         finally { _busy = false; }

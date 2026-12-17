@@ -91,9 +91,15 @@ internal static class NativeLocalCutoutEventSourceRegression
         using var f = new Fixture();
         f.Backend.DuringOriginal = () => {
             var value = f.Owner.Read(); Equal(1L, value.InFlight); Check(value.Pending && !value.Unknown);
-            f.Owner.Tick(); Equal(0, f.Backend.Refreshes);
+            f.Owner.Tick(); Equal(0, f.Backend.Refreshes); Check(f.Owner.DispatchNeedsRefresh);
         };
-        f.Backend.Call(20); f.Owner.Tick(); Equal(1, f.Backend.Refreshes); Check(!f.Owner.Read().Unknown);
+        Check(!f.Owner.DispatchNeedsRefresh);
+        f.Backend.Call(20); Check(f.Owner.DispatchNeedsRefresh);
+        f.Owner.Tick(); Equal(1, f.Backend.Refreshes); Check(!f.Owner.Read().Unknown);
+        Check(!f.Owner.DispatchNeedsRefresh);
+        f.Backend.DuringOriginal = null;
+        f.Backend.Call(21); Check(!f.Owner.DispatchNeedsRefresh);
+        f.Backend.Call(20); Check(f.Owner.DispatchNeedsRefresh);
     }
     private static void ChangedClosure()
     {

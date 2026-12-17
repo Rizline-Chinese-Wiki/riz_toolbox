@@ -273,11 +273,27 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         throw new InvalidOperationException(reason is null ? "Engine receiver observation remains Unknown."
             : "Engine receiver observation remains Unknown. " + reason);
     }
-    private ExactHookBroker.ManagedBoundaryActivity RefreshAndReadActivity()
+    private void RefreshReceiversAndIdentities()
     {
         RequireKnown();
         if (!_installed) throw new InvalidOperationException("Engine tracker observation is not installed.");
-        VerifyReceivers(); _identities!.RefreshTrackedIdentities();
+        VerifyReceivers(); _identities!.RefreshTrackedIdentities(); RequireKnown();
+    }
+
+    internal bool ObserveLiveSong()
+    {
+        _main.VerifyAccess(); _observerRetirementReady = false;
+        try
+        {
+            RefreshReceiversAndIdentities();
+            return ReceiversStillLive;
+        }
+        catch (Exception error) { Fault(error.Message); throw; }
+    }
+
+    private ExactHookBroker.ManagedBoundaryActivity RefreshAndReadActivity()
+    {
+        RefreshReceiversAndIdentities();
         var activity = _runtime.ReadActivity();
         RequireKnown();
         if (!activity.Known) throw new InvalidOperationException("Engine/tracker identity refresh is Unknown.");
