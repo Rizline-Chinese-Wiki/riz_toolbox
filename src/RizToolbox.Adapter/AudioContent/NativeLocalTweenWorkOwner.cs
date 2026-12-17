@@ -406,37 +406,49 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
         => a is not null && b is not null && a.Object == b.Object && a.Class == b.Class && a.Generation == b.Generation
             && a.TrackSize == b.TrackSize && a.WorkingCount == b.WorkingCount
             && SamePlaying(a.Playing, b.Playing) && SameContainer(a.Scheduled, b.Scheduled) && SameContainer(a.Ready, b.Ready);
-    internal void Tick(bool idleWhilePlaying = false)
+    internal enum FrameRead { Full, Initializing, Playing }
+
+    // True only after a fresh complete read. An idle observation is never
+    // sufficient for launch, a new claim, a seal or retirement.
+    internal bool Tick(FrameRead mode = FrameRead.Full)
     {
         _main.VerifyAccess();
-        if (!_ready || Unknown || _reading || _top is not null || RetirementStarted) return;
+        if (!_ready || Unknown || _reading || _top is not null || RetirementStarted) return false;
         try
         {
-            // An idle LOCAL song is not a source of Tween updates. The actual
-            // Play/Add/Execute/Update/Awake callbacks still sample both sides
-            // of the original, including an arrival in a shared manager.
-            // Never use the last graph to seal, retire or approve a new claim.
-            if (idleWhilePlaying && !_sealRequested && _current is not null && _activeUpdateManagers.Length == 0
-                && _backend is not NativeLocalTweenBackend { HasPendingClaims: true })
+            var idle = !_sealRequested && _current is not null && _activeUpdateManagers.Length == 0
+                && _backend is not NativeLocalTweenBackend { HasPendingClaims: true };
+            // Waiting for a scene or its initialization coroutines still needs
+            // the live native channels. Active work and teardown always read
+            // the full graph. Actual game calls keep both physical captures.
+            if (mode != FrameRead.Playing || !idle)
             {
-                // This frame neither reads a new graph nor retires anything.
-                // Retain the subscriptions and roots. Only an actual graph
-                // read or a teardown needs the native channel counts.
-                _reading = true;
+                var activity = _backend.ReadActivity(); Known();
+                if (!activity.Known || activity.InFlight < 0)
+                    throw new InvalidOperationException("Tween physical transport became Unknown during host pumping.");
+                if (activity.InFlight != 0) return false;
+            }
+            _reading = true;
+            if (idle && mode is FrameRead.Initializing or FrameRead.Playing)
+            {
                 if (_backend is NativeLocalTweenBackend backend) backend.RequireIdleObservation();
                 VerifyDynamicSourceRoots();
-                return;
+                return false;
             }
-            var activity = _backend.ReadActivity(); Known();
-            if (!activity.Known) throw new InvalidOperationException("Tween physical transport became Unknown during host pumping.");
-            if (activity.InFlight != 0) return;
-            _reading = true;
             _current = Freeze(_backend.Refresh()); Known(); RegisterGraph(_current);
             VerifyDynamicSourceRoots();
             UpdateLocations(_current, 0);
+            return true;
         }
-        catch (Exception error) { Fault(error.Message); }
+        catch (Exception error) { Fault(error.Message); return false; }
         finally { _reading = false; }
+    }
+    internal bool TryConfirmLaunchGraph()
+    {
+        var refreshed = Tick();
+        Known();
+        return refreshed && !_sealRequested && !RetirementStarted
+            && _backend is not NativeLocalTweenBackend { HasPendingClaims: true };
     }
     internal bool TrySeal()
     {

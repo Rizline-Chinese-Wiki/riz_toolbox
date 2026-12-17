@@ -6,7 +6,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from check_local_catalog import check, MissingEvidence, OWNER, SONG
+from check_local_catalog import check, check_folder_commands, MissingEvidence, OWNER, SONG
 from local_soak import extend, summarize, validate_tail
 
 
@@ -60,6 +60,68 @@ def with_return(retry=False):
 
 
 class LocalCatalogTests(unittest.TestCase):
+    @staticmethod
+    def folder_browser(retry=False):
+        rows = with_return(retry=retry)
+        for row in rows:
+            row["message"] = row["message"].replace('"' + OWNER + '"', '"sample.local-library"')
+
+        def browser(label, **data):
+            return dict(eventCode="log", context={"pluginId": "tools.local-catalog"},
+                        message=f"[tools.local-catalog] LocalCatalogProbe {label} {json.dumps(data)}")
+
+        def window(generation):
+            return browser("WINDOW CREATED", _sceneGeneration=generation, scene="LevelList", mount="framework.overlay")
+
+        rows[0:0] = [dict(rows[0], message=f"[{OWNER}] sample waiting for folder import"),
+                     window(0), browser("CATALOG", count=1, displayed=1)]
+        if retry:
+            rows.insert(next(i for i, r in enumerate(rows) if r["message"].endswith("running second")), window(5))
+        rows.insert(-2, window(7))
+        return [dict(r, sequence=n) for n, r in enumerate(rows, 1)]
+
+    def test_folder_activation_requires_the_real_browser_on_both_visits(self):
+        report = check(self.folder_browser(), "sample", "sample.local-library", "Return", folder_activation=True)
+        self.assertEqual(report["folderBrowser"], dict(initialSceneEvent=None, returnedScene=7, displayed=1))
+
+    def test_folder_activation_rejects_missing_foreign_or_stale_windows(self):
+        for index in (0, 1, 2, -3):
+            with self.subTest(index=index), self.assertRaises(MissingEvidence):
+                rows = self.folder_browser()
+                rows[index]["context"] = dict(pluginId="other")
+                check(rows, "sample", "sample.local-library", "Return", folder_activation=True)
+        for index, old, new in ((1, "framework.overlay", "other"), (2, "1", "0"), (-3, "7", "4")):
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                rows = self.folder_browser()
+                rows[index]["message"] = rows[index]["message"].replace(old, new)
+                check(rows, "sample", "sample.local-library", "Return", folder_activation=True)
+
+    def test_retry_folder_window_needs_its_own_scene(self):
+        rows = self.folder_browser(retry=True)
+        report = check(rows, "sample", "sample.local-library", "RetryAndReturn", folder_activation=True)
+        self.assertEqual(report["folderBrowser"]["retryScene"], 5)
+        rows[-3]["message"] = rows[-3]["message"].replace("7", "5")
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", "sample.local-library", "RetryAndReturn", folder_activation=True)
+
+    def test_folder_commands_must_match_live_plugins_receipts_and_session(self):
+        ids = ["sample.local-library", "tools.local-catalog"]
+        final = dict(plugins=[dict(Id=name, State=2, DesiredEnabled=True) for name in ids])
+        batch = [dict(Id=str(i), SessionId="current", PluginId=name, Action="enable", Succeeded=True,
+                      Outcome="succeeded", Receipt=dict(commandId=str(i), sessionId="current", pluginId=name,
+                                                        action="enable", outcome="waiting" if i else "succeeded"))
+                 for i, name in enumerate(ids)]
+        check_folder_commands(batch, final, "current")
+        for bad in (None, batch[:1], batch[::-1], [batch[0], dict(batch[1], Receipt=batch[0]["Receipt"])],
+                    [batch[0], dict(batch[1], Succeeded=False)]):
+            with self.subTest(bad=bad), self.assertRaises(MissingEvidence):
+                check_folder_commands(bad, final, "current")
+        with self.assertRaises(MissingEvidence):
+            check_folder_commands(batch, final, "old")
+        final["plugins"][1]["State"] = 0
+        with self.assertRaises(MissingEvidence):
+            check_folder_commands(batch, final, "current")
+
     def test_transition_stages_follow_command_receipts_and_preserve_repeated_stages(self):
         rows = with_return(retry=True)
 

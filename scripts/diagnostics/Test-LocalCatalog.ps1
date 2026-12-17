@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
-      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$LongChart, [switch]$DenseTail,
+      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
+      [switch]$LongChart, [switch]$DenseTail,
       [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
@@ -10,6 +11,9 @@ if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification req
 if ($DenseTail -and !$LongChart) { throw '-DenseTail requires -LongChart.' }
 if ($LongChart -and (!$RunSong -or $ResultAction -cne 'Return')) {
     throw 'The long-chart performance probe needs -RunSong -ResultAction Return.'
+}
+if ($TestFolderActivation -and (!$UseInstalledFolderDemo -or $LongChart -or $ResultAction -ceq 'Observe')) {
+    throw 'Use -TestFolderActivation with the installed short folder demo and a return to the song list.'
 }
 if ($RunSong) { $ProbeProtection=$true }
 
@@ -58,8 +62,21 @@ if ($UseInstalledFolderDemo) {
             throw "Folder song differs from the author kit: $name."
         }
     }
-    $settings.data=@($settings.data | Where-Object id -cne $provider)+@(
-        [ordered]@{id=$provider;desiredEnabled=$true;explicitlyDisabled=$false})
+    if ($TestFolderActivation) {
+        $browser='tools.local-catalog'
+        if ((Read-Status "$data/mods/$browser/plugin.json").id -cne $browser -or
+            !(Test-Path -LiteralPath "$data/mods/$browser/RizToolbox.Examples.dll" -PathType Leaf)) {
+            throw 'Install the LOCAL catalog browser from the same folder demo ZIP.'
+        }
+        # The probe handles navigation. Only the public command sender may
+        # enable the two player plugins, after the song list has opened.
+        $settings.data=@($settings.data | Where-Object { $_.id -cnotin @($provider,$browser) }) + @(
+            [ordered]@{id=$provider;desiredEnabled=$false;explicitlyDisabled=$true}
+            [ordered]@{id=$browser;desiredEnabled=$false;explicitlyDisabled=$true})
+    } else {
+        $settings.data=@($settings.data | Where-Object id -cne $provider)+@(
+            [ordered]@{id=$provider;desiredEnabled=$true;explicitlyDisabled=$false})
+    }
 }
 $child=$null
 $deployed=$false
@@ -199,6 +216,32 @@ try {
     if ($LongChart -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
+    if ($TestFolderActivation) {
+        Wait-Observation 120 {
+            $current=Read-Status "$data/status.json"
+            $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
+                $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
+                (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag waiting for folder import" -Quiet)
+        } 'the empty folder catalog on the original song list'
+        $before=Read-Status "$data/status.json"
+        $batchSession=$before.diagnostics.SessionId
+        if (!$batchSession -or $child.HasExited -or $before.stopped -or $before.processResources.processId -ne $child.Id -or
+            $before.scene -cne 'LevelList' -or $before.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+            throw 'The isolated host changed before the folder command.'
+        }
+        foreach ($plugin in $provider,$browser) {
+            $rows=@($before.plugins | Where-Object Id -ceq $plugin)
+            if ($rows.Count -ne 1 -or $rows[0].DesiredEnabled -ne $false -or $rows[0].State -eq 2) {
+                throw "Expected a disabled folder plugin before the command: $plugin"
+            }
+        }
+        $batch=@(& $sender -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation)
+        $batch | ConvertTo-Json -AsArray -Depth 6 | Set-Content -LiteralPath "$Out/folder-commands.json" -Encoding utf8
+        if ($LASTEXITCODE -or $batch.Count -ne 2 -or ($batch.PluginId -join ',') -cne "$provider,$browser" -or
+            @($batch | Where-Object { !$_.Succeeded -or $_.Receipt.sessionId -cne $batchSession }).Count) {
+            throw 'Both folder plugins must acknowledge the same activation batch.'
+        }
+    }
     Wait-Observation 120 {
         $s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
@@ -207,6 +250,7 @@ try {
     } 'registered and selected LOCAL fixture'
     $s=Read-Status "$data/status.json"
     $session=$s.diagnostics.SessionId
+    if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
         $notice=@{sent=0}
@@ -321,6 +365,7 @@ try {
         $events=Join-Path "$data/diagnostics" $session
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
+        if ($TestFolderActivation) { $timing+='--test-folder-activation' }
         if ($LongChart) { $timing+='--long-chart' }
         if ($DenseTail) { $timing+='--dense-tail' }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `

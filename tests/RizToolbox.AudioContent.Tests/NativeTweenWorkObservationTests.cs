@@ -24,6 +24,9 @@ internal static partial class NativeTweenWorkObservationTests
         ("Tween wrong native completion identity cannot dispose an owned physical generation", WrongCompletion),
         ("Tween unrelated shared-manager Update frames do not exhaust local work history after its actual slots drain", ForeignUpdateScope),
         ("Tween idle song is driven by original queue changes and resumes full reads on return", IdleSong),
+        ("Tween initialization retains live checks and requires a fresh graph before launch", WaitingForLaunch),
+        ("Tween initialization samples active queues, return and destruction in full", WaitingForQueue),
+        ("Tween initialization cannot confirm a stale graph after an in-flight call or refresh failure", WaitingForBusy),
         ("Tween actual paired graph equality includes fixedStart and all captured effect-value float bits", EffectValueEquality),
         ("Tween production Capture retains both published inputs before its first Target can fail", ProductionInputAdoption),
         ("Tween three native skipped lanes finish only their exact scalar calls without original After or admission", SkippedOriginal),
@@ -140,21 +143,82 @@ internal static partial class NativeTweenWorkObservationTests
         f.Backend.Graph = Graph() with { Tweens = new[] { Info() with { Target = 0 } } }; f.Owner.Tick();
         Equal(1, f.Owner.Read().Admissions.Count); Check(!f.Owner.TrySeal());
     }
+    private static void WaitingForLaunch()
+    {
+        using var f = new Fixture();
+        var idle = NativeLocalTweenWorkOwner.FrameRead.Initializing;
+        var count = f.Backend.RefreshReads;
+        var channels = f.Backend.ActivityReads;
+        for (var i = 0; i < 120; i++)
+        {
+            var phase = i < 60 ? NativeLocalRunLaunchPhase.AwaitingScene : NativeLocalRunLaunchPhase.AwaitingInitialization;
+            var mode = NativeLocalRunLaunchCoordinator.TweenReadMode(phase, false);
+            Equal(idle, mode);
+            Check(!f.Owner.Tick(mode));
+        }
+        Equal(count, f.Backend.RefreshReads);
+        Equal(channels + 120, f.Backend.ActivityReads);
+        f.Backend.Graph = Graph(isOver: false);
+        Check(f.Owner.TryConfirmLaunchGraph());
+        Equal(count + 1, f.Backend.RefreshReads);
+        Check(!f.Owner.Read().Current!.Tweens.Single().IsOver);
+        f.Backend.Graph = Graph();
+        Check(f.Owner.TryConfirmLaunchGraph());
+        Equal(count + 2, f.Backend.RefreshReads);
+        Check(f.Owner.Read().Current!.Tweens.Single().IsOver);
+    }
+    private static void WaitingForQueue()
+    {
+        using var f = new Fixture();
+        foreach (var phase in Enum.GetValues<NativeLocalRunLaunchPhase>())
+        {
+            Equal(NativeLocalTweenWorkOwner.FrameRead.Full, NativeLocalRunLaunchCoordinator.TweenReadMode(phase, true));
+            if (phase is not (NativeLocalRunLaunchPhase.AwaitingScene or NativeLocalRunLaunchPhase.AwaitingInitialization
+                or NativeLocalRunLaunchPhase.Ready))
+                Equal(NativeLocalTweenWorkOwner.FrameRead.Full, NativeLocalRunLaunchCoordinator.TweenReadMode(phase, false));
+        }
+        Equal(NativeLocalTweenWorkOwner.FrameRead.Playing, NativeLocalRunLaunchCoordinator.TweenReadMode(NativeLocalRunLaunchPhase.Ready, false));
+        var count = f.Backend.RefreshReads;
+        f.Call(NativeTweenOperation.AddTweenToWaitingList, () => f.AppendScheduled(101));
+        Check(f.Owner.Tick(NativeLocalTweenWorkOwner.FrameRead.Initializing));
+        Equal(count + 1, f.Backend.RefreshReads);
+        f.Call(NativeTweenOperation.ExecuteTween, () => f.Backend.Graph = Graph());
+        Check(!f.Owner.Tick(NativeLocalTweenWorkOwner.FrameRead.Initializing));
+        Check(f.Owner.Tick(NativeLocalRunLaunchCoordinator.TweenReadMode(NativeLocalRunLaunchPhase.AwaitingScene, true)));
+        Equal(count + 2, f.Backend.RefreshReads);
+        Check(f.Owner.Read().Admissions.Single().ObservedAbsentAfterExecute);
+    }
+    private static void WaitingForBusy()
+    {
+        using var f = new Fixture();
+        var count = f.Backend.RefreshReads;
+        f.Backend.Busy = true;
+        Check(!f.Owner.TryConfirmLaunchGraph());
+        Equal(count, f.Backend.RefreshReads);
+        f.Backend.Busy = false;
+        f.Backend.FailRefresh = true;
+        Throws<InvalidOperationException>(() => f.Owner.TryConfirmLaunchGraph());
+        Equal(count + 1, f.Backend.RefreshReads);
+        Check(f.Owner.Unknown);
+        f.Backend.FailRefresh = false;
+        Throws<InvalidOperationException>(() => f.Owner.TryConfirmLaunchGraph());
+        Equal(count + 1, f.Backend.RefreshReads);
+    }
     private static void IdleSong()
     {
         using var f = new Fixture();
         var count = f.Backend.RefreshReads;
         var channels = f.Backend.ActivityReads;
-        for (var i = 0; i < 240; i++) f.Owner.Tick(idleWhilePlaying: true);
+        for (var i = 0; i < 240; i++) f.Owner.Tick(NativeLocalTweenWorkOwner.FrameRead.Playing);
         Equal(count, f.Backend.RefreshReads);
         Equal(channels, f.Backend.ActivityReads);
         f.Call(NativeTweenOperation.AddTweenToWaitingList, () => f.AppendScheduled(101));
         channels = f.Backend.ActivityReads;
-        f.Owner.Tick(idleWhilePlaying: true);
+        f.Owner.Tick(NativeLocalTweenWorkOwner.FrameRead.Playing);
         Equal(count + 1, f.Backend.RefreshReads);
         Check(f.Backend.ActivityReads > channels);
         f.Call(NativeTweenOperation.ExecuteTween, () => f.Backend.Graph = Graph());
-        f.Owner.Tick(idleWhilePlaying: true);
+        f.Owner.Tick(NativeLocalTweenWorkOwner.FrameRead.Playing);
         Equal(count + 1, f.Backend.RefreshReads);
         channels = f.Backend.ActivityReads;
         f.Owner.Tick();
@@ -322,10 +386,16 @@ internal static partial class NativeTweenWorkObservationTests
             return new("tween-work.fixture." + operation, new(_identity + row.Rva), new(700 + (int)operation),
                 new(900 + (int)operation), ExactHookBroker.OperationAbi(row.Kind));
         }
-        public NativeTweenWorkGraph Refresh() { _main.VerifyAccess(); ++RefreshReads; return Graph; }
+        internal bool FailRefresh, Busy;
+        public NativeTweenWorkGraph Refresh()
+        {
+            _main.VerifyAccess(); ++RefreshReads;
+            if (FailRefresh) throw new InvalidOperationException("Actual graph refresh failed.");
+            return Graph;
+        }
         public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
         {
-            ++ActivityReads;
+            ++ActivityReads; if (Busy) return new(1, true);
             long total = 0; foreach (var binding in _bindings.Values) { var activity = binding.ReadActivity(); if (!activity.Known) return new(total, false); total += activity.InFlight; }
             return new(total, true);
         }
