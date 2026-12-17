@@ -4,6 +4,8 @@
   <ItemGroup>
     <Compile Include="../../scripts/diagnostics/official-play-probe/OfficialPlayProbe.cs" Link="Diagnostics/OfficialPlayProbe.cs" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogBrowserPlugin.cs" Link="Examples/LocalCatalogBrowserPlugin.cs" />
+    <Compile Include="../../templates/author-kit/samples/LocalLibrary/Plugin.cs" Link="Examples/LocalLibrary.cs" />
+    <None Include="../../templates/author-kit/samples/LocalLibrary/song.json" Link="Fixtures/LocalSong/song.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../templates/riz-song/assets/*" Link="Fixtures/LocalSong/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.cs" Link="Examples/LocalCatalogRuntimeProbe.cs" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogValidationProvider.cs" Link="Examples/LocalCatalogValidationProvider.cs" />

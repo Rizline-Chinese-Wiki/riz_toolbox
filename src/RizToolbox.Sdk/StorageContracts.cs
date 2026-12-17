@@ -11,7 +11,12 @@ public static class StorageCapabilityIds
 public enum PluginStorageArea { Configuration, Data, Cache }
 public enum PluginStorageChangeKind { Saved, Deleted, Migrated }
 public sealed record PluginStorageQuota(long UsedBytes, long LimitBytes, int MaximumFileBytes);
-public sealed record PluginStorageEntry(PluginStorageArea Area, string Name, long Bytes);
+public sealed record PluginStorageEntry(PluginStorageArea Area, string Name, long Bytes)
+{
+    /// <summary>Last write time reported by the directory listing, when available.
+    /// A change hint for importers, never a guarantee of content integrity.</summary>
+    public DateTimeOffset? LastWriteTimeUtc { get; init; }
+}
 public sealed record PluginStorageChanged(string PluginId, PluginStorageArea Area, string Name,
     PluginStorageChangeKind Kind, long Revision);
 public sealed record ConfigurationMigration(int FromVersion, int ToVersion, Func<JsonElement, JsonElement> Transform);

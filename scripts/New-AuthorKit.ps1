@@ -38,6 +38,13 @@ foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/sampl
         Copy-Item -LiteralPath "$repo/examples/RizToolbox.BasicPlugins/$source" -Destination $path
     }
 }
+# A ready-to-copy song folder. Share the same original assets as riz-song.
+$demo=Join-Path $kit 'samples/LocalLibrary/Charts/tide-signal'
+$null=New-Item -ItemType Directory -Path $demo
+Copy-Item -LiteralPath "$repo/templates/author-kit/samples/LocalLibrary/song.json" -Destination $demo
+foreach ($asset in 'cover.png','chart.json','song.wav') {
+    Copy-Item -LiteralPath "$repo/templates/riz-song/assets/$asset" -Destination $demo
+}
 $sdk=Get-Content -LiteralPath "$kit/sdk/sdk-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
 if ($sdk.sdkContractVersion -cne '1.8.0' -or (Get-DistributionHash "$kit/sdk/$($sdk.package)") -cne $sdk.sha256) { throw 'SDK mismatch.' }
 & "$PSScriptRoot/Export-SdkContracts.ps1" -SdkDirectory "$kit/sdk"

@@ -1,7 +1,10 @@
 #requires -Version 7.2
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
-      [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong)
+      [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
+      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo)
+if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
+if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
 if ($RunSong) { $ProbeProtection=$true }
 
 $ErrorActionPreference='Stop'
@@ -36,8 +39,25 @@ $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
 if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'Unexpected activation history for this test ID.'}
 foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
 $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
+if ($UseInstalledFolderDemo) {
+    $provider='sample.local-library'
+    $folder="$data/plugin-storage/storage/plugin-$provider/data/Charts/tide-signal"
+    if ((Read-Status "$data/mods/$provider/plugin.json").id -cne $provider -or
+        !(Test-Path -LiteralPath "$data/mods/$provider/LocalLibrary.dll" -PathType Leaf)) {
+        throw 'Install the LOCAL folders demo ZIP into this isolated copy first.'
+    }
+    foreach ($name in 'song.json','cover.png','song.wav','chart.json') {
+        if ((Get-FileHash -LiteralPath "$folder/$name").Hash -cne
+            (Get-FileHash -LiteralPath "$kit/samples/LocalLibrary/Charts/tide-signal/$name").Hash) {
+            throw "Folder song differs from the author kit: $name."
+        }
+    }
+    $settings.data=@($settings.data | Where-Object id -cne $provider)+@(
+        [ordered]@{id=$provider;desiredEnabled=$true;explicitlyDisabled=$false})
+}
 $child=$null
 $deployed=$false
+$verifyResult=$false
 $tag=[guid]::NewGuid().ToString('N')
 function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
     # Status is replaced atomically. Retry only a missing read, never a command.
@@ -66,8 +86,8 @@ try {
     $manifest.requiredCapabilities += 'riz.content.local.selection'
     $extra='AudioContentCapabilityIds.LocalCatalogSelection'
     if ($RunSong) {
-        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores')
-        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores'
+        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores','riz.window.background-play','riz.gameplay.controls')
+        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores, BackgroundPlayCapability.Id, GameplayCapabilityIds.Controls'
         Copy-Item -LiteralPath "$PSScriptRoot/local-song-probe/LocalSongProbe.cs" -Destination $project
     }
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
@@ -91,6 +111,18 @@ try {
     $source=$source.Replace("`r`n","`n")
     $source=$source.Replace('AudioContentCapabilityIds.LocalCatalog' + [char]10, 'AudioContentCapabilityIds.LocalCatalog, ' + $extra + [char]10)
     $source=$source.Replace('        context.Log.Log(', $check.Replace('TAG',$tag) + [char]10 + '        context.Log.Log(')
+    if ($UseInstalledFolderDemo) {
+        # The observer does not register a song or resources of its own.
+        $source=$source.Substring(0,$source.IndexOf('    public void Enable(')) + @"
+    public void Enable(IPluginContext context)
+        => _ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, "$tag");
+    public void Disable() { }
+}
+"@
+        $source=$source.Replace('            AudioContentCapabilityIds.LocalContentBatch,' + [char]10, '')
+        $manifest.requiredCapabilities=@($manifest.requiredCapabilities | Where-Object { $_ -cne 'riz.content.local.batch' })
+        $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
+    }
     $source | Set-Content -LiteralPath "$project/Plugin.cs"
     $installed=& $make -Project $project -GameDirectory $game
     $deployed=$true
@@ -114,16 +146,26 @@ try {
     $session=$s.diagnostics.SessionId
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
+        $notice=@{sent=$false}
         Wait-Observation 130 {
-            (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag finished " -Quiet) -or
-            (Get-Content -LiteralPath "$data/toolbox.log" -Tail 30 | Select-String 'LocalRunComposition .*"unknown":true' -Quiet)
+            if ($NotifyHiddenWindow -and !$notice.sent -and
+                (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag running " -Quiet)) {
+                $current=Read-Status "$data/status.json"
+                if (!$current) {return $false}
+                if ($child.HasExited -or $child.Path -ine [IO.Path]::GetFullPath("$game/Rizline.exe") -or
+                    $current.processResources.processId -ne $child.Id -or $current.diagnostics.SessionId -cne $session -or
+                    $current.stopped -or ![RizControlProbeWindow]::NotifyTestActivation([uint32]$child.Id)) {
+                    throw 'Cannot notify the original isolated Unity window.'
+                }
+                $notice.sent=$true
+                @{pid=$child.Id;session=$session;tag=$tag;requested=$true} | ConvertTo-Json |
+                    Set-Content -LiteralPath "$Out/window-notification.json"
+            }
+            Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag finished " -Quiet
         } 'LOCAL request and result'
-        $rows=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line)
-        $rows | Tee-Object -FilePath "$Out/song.log"
-        if (@($rows -match ' dispatch before=').Count -ne 1 -or @($rows -match ' accepted ').Count -ne 1 -or
-            @($rows -match ' captured ').Count -ne 1 -or @($rows -match ' finished matched ').Count -ne 1) {
-            throw 'No exact LOCAL result with unchanged score snapshot.'
-        }
+        Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line |
+            Tee-Object -FilePath "$Out/song.log"
+        $verifyResult=$true
         return
     }
     function Test-CatalogState($snapshot,[bool]$enabled) {
@@ -153,10 +195,12 @@ try {
 } finally {
     if ($child) {
         Get-Content -LiteralPath "$data/toolbox.log" -Tail 350 -ErrorAction SilentlyContinue |
-            Select-String "LocalRun|LOCAL|$tag|fixture.local|local-run-protection" | ForEach-Object Line |
+            Select-String "LocalRun|LocalResultDisplayed|LOCAL|$tag|fixture.local|local-run-protection" | ForEach-Object Line |
             Set-Content -LiteralPath "$Out/trace.log" -ErrorAction SilentlyContinue
         Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/latest.json" -ErrorAction SilentlyContinue
-        Close-IsolatedGame $child $game $Out
+        # A Unity scene load can delay processing a normal close request.
+        # Give cleanup time to restore the fixture even if observation timed out.
+        Close-IsolatedGame $child $game $Out -ExitWaitSeconds 120
     }
     if (!$child -or $child.HasExited) {
         if ($deployed) {
@@ -168,5 +212,14 @@ try {
         if ($child -or !(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
             [IO.File]::WriteAllBytes($activation,$original)
         }
+    }
+    if ($verifyResult) {
+        if ((Get-FileHash -LiteralPath $activation).Hash -cne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash -or
+            (Test-Path -LiteralPath $target)) {throw 'Isolated LOCAL fixture was not restored.'}
+        $events=Join-Path "$data/diagnostics" $session
+        $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
+        & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `
+            --pid $child.Id --tag $tag --out $Out
+        if ($LASTEXITCODE) {throw 'LOCAL playback, result display or score isolation was not verified.'}
     }
 }

@@ -13,8 +13,13 @@ public static class RizControlProbeWindow
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 
-    public static bool RequestClose(uint pid)
+    public static bool RequestClose(uint pid) => Notify(pid, false);
+    // Only the isolated song fixture uses this opt-in notification. Unity
+    // sees application activation without taking desktop or keyboard focus.
+    public static bool NotifyTestActivation(uint pid) => Notify(pid, true);
+    private static bool Notify(uint pid, bool activate)
     {
         bool sent = false;
         EnumWindows((window, context) =>
@@ -24,7 +29,9 @@ public static class RizControlProbeWindow
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
             if (name.ToString() != "UnityWndClass") return true;
-            sent = PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
+            sent = activate
+                ? GetForegroundWindow() == window || PostMessage(window, 0x1c, new IntPtr(1), IntPtr.Zero)
+                : PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
             return false;
         }, IntPtr.Zero);
         return sent;
@@ -57,12 +64,12 @@ function Wait-Observation([int]$seconds, [scriptblock]$predicate, [string]$label
     } while ($elapsed.Elapsed.TotalSeconds -lt $seconds)
     throw "No current observation for $label after $seconds seconds."
 }
-function Close-IsolatedGame($child,[string]$game,[string]$Out) {
+function Close-IsolatedGame($child,[string]$game,[string]$Out,[ValidateRange(1,180)][int]$ExitWaitSeconds=20) {
     if (!$child.HasExited) {
         $owned = Get-Process -Id $child.Id -ErrorAction SilentlyContinue
         $exe = (Resolve-Path -LiteralPath "$game/Rizline.exe").Path
-        if ($owned -and $owned.Path -ieq $exe -and [RizControlProbeWindow]::RequestClose([uint32]$child.Id)) {
-            $null = $child.WaitForExit(20000)
+        if ($owned -and $owned.Path -ieq $exe -and !$child.HasExited -and [RizControlProbeWindow]::RequestClose([uint32]$child.Id)) {
+            $null = $child.WaitForExit(1000 * $ExitWaitSeconds)
         }
     }
     [pscustomobject]@{

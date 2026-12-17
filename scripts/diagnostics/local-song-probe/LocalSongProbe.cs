@@ -9,7 +9,8 @@ namespace RizToolbox.Diagnostics;
 internal sealed class LocalSongProbe
 {
     private readonly IPluginContext _context;
-    private readonly ILocalCatalogSelection _selection;
+    private ILocalCatalogSelection? _selection;
+    private readonly string _chartId;
     private readonly IGameLifecycleService _lifecycle;
     private readonly IGameNavigationService _navigation;
     private readonly IScoreService _scores;
@@ -17,15 +18,17 @@ internal sealed class LocalSongProbe
     private ILocalRunResultHandle? _result;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
-    private bool _continued, _opened, _sent, _done;
+    private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
-    internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection selection, string tag)
+    internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag)
     {
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-local-fixture=" + tag))
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
         _tag = tag;
         _context = context;
         _selection = selection;
+        var provider = selection is null ? "sample.local-library" : context.PluginId;
+        _chartId = $"riztoolbox.local/{provider}/tide-signal/chart/easy";
         _lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         _navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
         _scores = context.GetService<IScoreService>(CapabilityIds.Scores).Service!;
@@ -34,6 +37,15 @@ internal sealed class LocalSongProbe
         if (!supported.Success)
         {
             context.Log.Log(LogLevel.Info, tag + " finished refused " + supported.Error?.Message);
+            return;
+        }
+        // The isolated game runs in a hidden window. Reuse the ordinary
+        // scope-bound service, without changing focus or simulating any hits.
+        var lookup = context.GetService<IBackgroundPlayService>(BackgroundPlayCapability.Id);
+        var background = lookup.Service?.EnableForScope();
+        if (background is not { Success: true })
+        {
+            Finish("background unavailable " + (lookup.Error?.Message ?? background?.Error?.Message));
             return;
         }
         context.Own(context.Events.Subscribe<FrameUpdate>(Update));
@@ -69,8 +81,19 @@ internal sealed class LocalSongProbe
             if (_lifecycle.GetSnapshot().Value is not { ScenesAvailable: true } state) return;
             _session ??= state.SessionId;
             if (_session != state.SessionId) { Finish("session changed"); return; }
-            if (_sent) { CheckResult(frame.ElapsedSeconds); return; }
-            if (!_selection.IsCurrent) { Finish("selection expired"); return; }
+            if (_sent)
+            {
+                if (!_running && _result is not null && state.Scene == "Level" && state.RunId is { } id
+                    && state.ChartId == _chartId)
+                {
+                    _running = true;
+                    Report("running " + id);
+                }
+                CheckResult(frame.ElapsedSeconds);
+                if (!_done && _result is not null && _received == 0) ResumeIfPaused(state);
+                return;
+            }
+            if (_selection is { IsCurrent: false }) { Finish("selection expired"); return; }
             if (state.Scene == "GameStart" && !_continued)
             {
                 _continued = _navigation.Navigate("game.title.continue").Success;
@@ -84,6 +107,22 @@ internal sealed class LocalSongProbe
                 return;
             }
             if (state.Scene != "LevelList" || !state.RunsAvailable || state.RunId is not null) return;
+            if (_selection is null)
+            {
+                // This variant owns no content. Resolve only the separately
+                // installed folder provider's demo, never a similarly named song.
+                var catalog = _context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service!;
+                var song = catalog.Read().Value?.Songs.SingleOrDefault(x =>
+                    x.Song == new LocalContentId("sample.local-library", "tide-signal"));
+                if (song is null) { Report("waiting for folder import"); return; }
+                var service = _context.GetService<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection).Service!;
+                var selected = service.SelectRevision(song, "easy");
+                if (!selected.Success || selected.Value is null) { Finish("selection refused " + selected.Error?.Message); return; }
+                _selection = _context.Own(selected.Value);
+                if (!_selection.IsCurrent || _selection.Snapshot.Song.Revision != song.Revision)
+                { Finish("wrong folder revision"); return; }
+                Report("selected");
+            }
             if (_ready == 0) _ready = frame.ElapsedSeconds + 3;
             if (frame.ElapsedSeconds < _ready) return;
             _before = ScoreDigest();
@@ -104,6 +143,35 @@ internal sealed class LocalSongProbe
         catch (Exception error) { Finish(error.GetType().Name + " " + error.Message); }
     }
 
+    private void ResumeIfPaused(GameLifecycleSnapshot state)
+    {
+        // A hidden window can be unfocused even before the first Level frame.
+        // Resume only our own chart, at most once, through the stock action.
+        if (_resumeRequested || state.Scene != "Level" || state.RunId is not { } id || state.Paused != true
+            || state.ChartId != _chartId) return;
+        var service = _context.GetService<IGameplayControlService>(GameplayCapabilityIds.Controls);
+        if (service.Service is not { } controls) { Finish("controls unavailable " + service.Error?.Message); return; }
+        var sample = controls.GetState();
+        if (sample.Value is not { Paused: true, LevelOver: false } run || run.ObservedRunId != id) return;
+        var ready = run.Operations.SingleOrDefault(x => x.Action == GameplayControlAction.Resume);
+        if (ready is not { Supported: true, StateReadiness.Success: true })
+        {
+            Report("resume waiting " + (ready?.StateReadiness?.Error?.Message ?? ready?.Error?.Message));
+            return;
+        }
+        _resumeRequested = true;
+        var acquired = controls.Acquire(allowExperimental: true);
+        if (acquired.Value is not { } lease) { Finish("resume lease refused " + acquired.Error?.Message); return; }
+        using (lease)
+        {
+            if (lease.ControllerGeneration != run.ControllerGeneration || lease.ObservedRunId != id)
+            { Finish("resume controller changed"); return; }
+            var response = lease.Execute(new GameplayControlRequest(GameplayControlAction.Resume, run.ControllerGeneration, id));
+            if (!response.Success) { Finish("resume refused " + response.Error?.Message); return; }
+            Report("resume requested");
+        }
+    }
+
     private void CheckResult(double seconds)
     {
         if (_result is null) return;
@@ -114,7 +182,7 @@ internal sealed class LocalSongProbe
                 Finish("unobserved " + sample.Error?.Code + " " + sample.Error?.Message);
             return;
         }
-        var expected = _selection.Snapshot;
+        var expected = _selection!.Snapshot;
         if (actual.Song != expected.Song.Song || actual.SongRevision != expected.Song.Revision
             || actual.ChartId != expected.Chart.Id || string.IsNullOrEmpty(actual.LocalSessionId) || actual.RunGeneration <= 0)
         { Finish("unexpected result identity"); return; }
@@ -122,7 +190,11 @@ internal sealed class LocalSongProbe
         {
             _received = seconds;
             var r = actual.Result;
-            Report($"captured {actual.LocalSessionId} {actual.RunGeneration} {r.Score} {r.MaxPerfect}/{r.Perfect}/{r.Bad}/{r.Miss}");
+            Report("captured " + JsonSerializer.Serialize(new {
+                localSessionId = actual.LocalSessionId, actual.Song, actual.SongRevision, actual.ChartId, actual.RunGeneration,
+                r.Score, r.RawCompletion, r.Perfect, r.MaxPerfect, r.Bad, r.Miss, r.Crashed, r.Skipped,
+                endReason = r.EndReason.ToString()
+            }));
             return;
         }
         if (seconds - _received < 2) return;
