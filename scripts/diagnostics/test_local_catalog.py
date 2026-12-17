@@ -153,6 +153,25 @@ class LocalCatalogTests(unittest.TestCase):
         with self.assertRaises(MissingEvidence):
             check(rows, "sample")
 
+    def test_packed_dual_difficulty_requires_exact_provider_song_and_chart(self):
+        rows = with_return()
+        provider = "sample.local-library"
+        for row in rows:
+            if "RunGeneration" in row["message"]:
+                row["message"] = row["message"].replace('"' + OWNER + '"', '"' + provider + '"').replace(
+                    '"tide-signal"', '"tide-signal-long"')
+        report = check(rows, "sample", provider, "Return", packed=True)
+        self.assertEqual(report["result"]["ChartId"], "easy")
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", provider, "Return", packed=True, dense=True)
+        for row in rows:
+            row["message"] = row["message"].replace('"easy"', '"hard"')
+        report = check(rows, "sample", provider, "Return", packed=True, dense=True)
+        self.assertEqual(report["result"]["ChartId"], "hard")
+        for name, packed, dense in [(OWNER, True, True), (provider, False, False), (provider, True, False)]:
+            with self.subTest(name=name, packed=packed), self.assertRaises(MissingEvidence):
+                check(rows, "sample", name, "Return", packed=packed, dense=dense)
+
     def test_exact_readback_with_zero_score(self):
         report = check(example(), "sample")
         self.assertEqual(report["officialScores"]["count"], 78)
@@ -289,6 +308,25 @@ class LocalGameplayEvidence(unittest.TestCase):
                      collector="unique", sceneId=4, dropped=0, capacity=2048, phase="Playing", paused=False,
                      chart="riztoolbox.local/fixture.local-catalog/tide-signal/chart/easy", frames=i * 64 + 1,
                      stalls=4, window=2048, p95=.4, p99=1.5, peak=5) for i in range(0, 60, 2)]
+
+    def test_external_folder_chart_identity(self):
+        root = Path(__file__).resolve().parents[2] / "templates/riz-song"
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "CatalogCheck"
+            shutil.copytree(root / "assets", project / "assets")
+            shutil.copyfile(root / "Plugin.cs", project / "Plugin.cs")
+            extend(project, both=True)
+            for name, count in (("chart", 14), ("hard", 112)):
+                data = json.loads((project / f"assets/{name}.json").read_text("utf-8"))
+                self.assertEqual(len(data["lines"][0]["notes"]), count)
+        for dense, difficulty in ((False, "easy"), (True, "hard")):
+            chart = f"riztoolbox.local/sample.local-library/tide-signal-long/chart/{difficulty}"
+            rows = [dict(row, chart=chart) for row in self.samples()]
+            self.assertTrue(summarize(rows, 20, "local", "one", packed=True, dense=dense)["withinBudget"])
+            with self.assertRaises(MissingEvidence):
+                summarize(rows, 20, "local", "one", packed=True, dense=not dense)
+            with self.assertRaises(MissingEvidence):
+                summarize(rows, 20, "local", "one")
 
     def test_warmup_and_complete_windows(self):
         rows = self.samples()

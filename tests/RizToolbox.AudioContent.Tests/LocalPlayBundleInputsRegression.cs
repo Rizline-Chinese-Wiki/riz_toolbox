@@ -8,7 +8,7 @@ using RizToolbox.Runtime;
 using RizToolbox.Sdk;
 using static Assert;
 
-internal static class LocalPlayBundleInputsRegression
+internal static partial class LocalPlayBundleInputsRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("LOCAL CPU bundle inputs fork an exact real catalog revision and estimate only declared upload bytes", RealCatalogCapture),
@@ -23,6 +23,10 @@ internal static class LocalPlayBundleInputsRegression
         ("LOCAL CPU bundle input wrong-thread capture read and disposal preserve main-thread responsibility", WrongThread),
         ("LOCAL CPU bundle inputs dispose only their own fork and never shared leases or chart templates", Ownership),
         ("LOCAL CPU bundle input process reservations reject overflow before retaining another request", ProcessQuota),
+        ("LOCAL indexed audio pins one file across withdrawal and retries then releases the last fork", IndexedLifetime),
+        ("LOCAL indexed audio rejects an equal-size edit or removal before creating a request", IndexedReplacement),
+        ("LOCAL stereo blocks use frame offsets, an exact tail and recover cleanly after a rejected block", IndexedBlocks),
+        ("LOCAL indexed WAV accepts larger songs only under explicit file and upload limits", IndexedLimits),
         // Last: intentionally preserves one failed process slot without retry/reset.
         ("LOCAL CPU bundle input capture failure retains unknown fork cleanup once in bounded process responsibility", UnknownCleanup)
     };
@@ -241,25 +245,30 @@ internal static class LocalPlayBundleInputsRegression
         internal readonly ILocalCatalogSelection Selection;
         internal readonly LocalPlayRequest Request;
         internal readonly LocalNativeMetadataDescriptor Descriptor;
-        internal readonly PcmAudio Audio;
+        private readonly bool _indexed;
+        internal string AudioPath => Path.Combine(_f.Directory, "tone.wav");
+        private readonly object _payload;
+        internal PcmAudio Audio => (PcmAudio)_payload;
         internal readonly PngDecoder.Image Cover;
         internal readonly FakeParsedChart Template;
-        internal RealCatalog()
+        internal RealCatalog(byte[]? indexed = null)
         {
-            File.WriteAllBytes(Path.Combine(_f.Directory, "tone.wav"), Wav());
+            _indexed = indexed is not null;
+            File.WriteAllBytes(AudioPath, indexed ?? Wav());
             File.WriteAllBytes(Path.Combine(_f.Directory, "cover.png"), Png());
             Catalog = new(Main, Content, new Logger()); Provider = _f.Context("provider"); Consumer = _f.Context("consumer");
             RegisterResources(); Song = Need(Catalog.ForPlugin(Provider).RegisterSong(SongRequest));
             Selection = Need(Catalog.SelectionForPlugin(Consumer).Select(Song.Snapshot.Song, "easy"));
             Request = Need(Catalog.Prepare(Selection)); Descriptor = LocalPlayBundleInputsRegression.Descriptor(Request.Selection);
-            Audio = (PcmAudio)Request.Resources.Single(x => ReferenceEquals(x.Snapshot, Request.Selection.Song.Audio)).Payload;
+            _payload = Request.Resources.Single(x => ReferenceEquals(x.Snapshot, Request.Selection.Song.Audio)).Payload;
             Cover = (PngDecoder.Image)Request.Resources.Single(x => ReferenceEquals(x.Snapshot, Request.Selection.Song.Cover)).Payload;
             Template = LastTemplate;
         }
         internal void RegisterResources()
         {
             Batch = Need(Content.BatchForPlugin(Provider).RegisterBatch(new[] {
-                new LocalContentRequest("audio", LocalContentKind.Audio, "wav.pcm16", 1, new(ContentFileArea.Package, "tone.wav")),
+                new LocalContentRequest("audio", LocalContentKind.Audio, "wav.pcm16", _indexed ? 2 : 1,
+                    new(ContentFileArea.Package, "tone.wav") { MaximumBytes = _indexed ? LocalContentFormat.MaximumWaveBytes : LocalContentFormat.MaximumFileBytes }),
                 new LocalContentRequest("cover", LocalContentKind.Cover, "png.rgba8", 1, new(ContentFileArea.Package, "cover.png")),
                 new LocalContentRequest("chart", LocalContentKind.Chart, "rizline.chart.json", 0, new(ContentFileArea.Package, "chart.json")) }));
             SongRequest = new("song", "Same title", "Artist", new("provider", "audio"), new("provider", "cover"),

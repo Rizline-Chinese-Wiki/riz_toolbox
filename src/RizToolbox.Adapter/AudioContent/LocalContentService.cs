@@ -6,8 +6,8 @@ namespace RizToolbox.Adapter.AudioContent;
 /// <summary>A CPU content store, intentionally distinct from the unadapted game chart resolver.</summary>
 internal sealed partial class LocalContentService:IDisposable
 {
-    internal const int MaximumOwnerItems=32,MaximumItems=128;
-    internal const long MaximumOwnerBytes=64L*1024*1024,MaximumBytes=128L*1024*1024;
+    internal const int MaximumOwnerItems=LocalContentFormat.MaximumOwnerItems,MaximumItems=128;
+    internal const long MaximumOwnerBytes=LocalContentFormat.MaximumOwnerBytes,MaximumBytes=128L*1024*1024;
     private readonly IMainThreadDispatcher _main;private readonly ContentFileAccess _files;
     private Dictionary<LocalContentId,Entry> _published=new();private HashSet<Entry> _retained=new();
     private long _revision;private bool _disposed,_busy;

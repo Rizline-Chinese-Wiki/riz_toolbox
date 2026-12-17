@@ -10,7 +10,7 @@ internal sealed class LocalSongProbe
 {
     private readonly IPluginContext _context;
     private ILocalCatalogSelection? _selection;
-    private readonly string _chartId;
+    private readonly string _chartId, _song, _difficulty;
     private readonly IGameLifecycleService _lifecycle;
     private readonly IGameNavigationService _navigation;
     private readonly IScoreService _scores;
@@ -28,7 +28,8 @@ internal sealed class LocalSongProbe
     private int _resumeAttempts;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
-    internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag)
+    internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag,
+        bool packedFolder = false, bool denseTail = false)
     {
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-local-fixture=" + tag))
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
@@ -40,7 +41,11 @@ internal sealed class LocalSongProbe
         _context = context;
         _selection = selection;
         var provider = selection is null ? "sample.local-library" : context.PluginId;
-        _chartId = $"riztoolbox.local/{provider}/tide-signal/chart/easy";
+        if (packedFolder && selection is not null || denseTail && !packedFolder)
+            throw new InvalidOperationException("A packed difficulty needs its independent folder provider.");
+        _song = packedFolder ? "tide-signal-long" : "tide-signal";
+        _difficulty = denseTail ? "hard" : "easy";
+        _chartId = $"riztoolbox.local/{provider}/{_song}/chart/{_difficulty}";
         _lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         _navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
         _scores = context.GetService<IScoreService>(CapabilityIds.Scores).Service!;
@@ -149,13 +154,20 @@ internal sealed class LocalSongProbe
                 // installed folder provider's demo, never a similarly named song.
                 var catalog = _context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service!;
                 var song = catalog.Read().Value?.Songs.SingleOrDefault(x =>
-                    x.Song == new LocalContentId("sample.local-library", "tide-signal"));
+                    x.Song == new LocalContentId("sample.local-library", _song));
                 if (song is null) { Report("waiting for folder import"); return; }
                 var service = _context.GetService<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection).Service!;
-                var selected = service.SelectRevision(song, "easy");
+                if (_song == "tide-signal-long" && (song.Charts.Count != 2
+                    || !song.Charts.Any(c => c.Id == "easy" && c.HasPlaybackContent
+                        && c.Playback is { DifficultyIndex: 0, MaxHit: 14 })
+                    || !song.Charts.Any(c => c.Id == "hard" && c.HasPlaybackContent
+                        && c.Playback is { DifficultyIndex: 1, MaxHit: 112 })))
+                { Finish("wrong packed difficulties"); return; }
+                var selected = service.SelectRevision(song, _difficulty);
                 if (!selected.Success || selected.Value is null) { Finish("selection refused " + selected.Error?.Message); return; }
                 _selection = _context.Own(selected.Value);
-                if (!_selection.IsCurrent || _selection.Snapshot.Song.Revision != song.Revision)
+                if (!_selection.IsCurrent || _selection.Snapshot.Song.Revision != song.Revision
+                    || _selection.Snapshot.Song.Song != song.Song || _selection.Snapshot.Chart.Id != _difficulty)
                 { Finish("wrong folder revision"); return; }
                 Report("selected");
             }

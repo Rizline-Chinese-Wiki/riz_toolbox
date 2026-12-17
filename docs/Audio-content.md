@@ -34,7 +34,7 @@ if (!playing.Success) throw new InvalidOperationException(playing.Error?.Message
 // 返回资源已归属当前 scope；需要提前结束时调用 playing.Value.Stop()。
 ```
 
-WAV 仅 PCM16、单/双声道、8–192 kHz，编码上限 16 MiB、解码上限 32 MiB。读取和解码为同步有界操作，取消在读块/解码边界检查，不是流式或后台 Unity 上传。路径必须位于真实已加载包根或该插件批准的 Data 根，绝对路径、越界和链接逃逸被拒绝。
+直接调用 `LoadWav` 时支持 8–192 kHz 单声道或双声道 PCM16 WAV，编码上限 16 MiB、解码上限 32 MiB。读取和解码为同步有界操作，取消在读块/解码边界检查，不是流式或后台 Unity 上传。路径必须位于真实已加载包根或该插件批准的 Data 根，绝对路径、越界和链接逃逸被拒绝。
 
 最多 32 个自有播放源，单提供者 16 项/48 MiB、全局 64 项/128 MiB 音频预算。NativeRuntime 只创建精确的 System.Single[]；使用导出元数据和空数组大小验证动态数组头，并 pin 后上传，不猜固定头偏移。上传后的样本、声道、频率会读回核对。
 
@@ -48,7 +48,7 @@ WAV 仅 PCM16、单/双声道、8–192 kHz，编码上限 16 MiB、解码上限
 
 若填写 `chartDelayMs`，请用有符号 32 位整数，单位为毫秒。长按的 `otherInformations` 需要三个有限数值。r17 之后的源码会在登记内容时指出这两种字段的格式错误。带音符的行缺少第二个点时，作者仍可浏览该谱，开局请求会返回 `ContentInvalid` 并指出行号。实验性的 Workshop 替换也会检查该问题。
 
-内容 ID 的 Namespace 固定为调用插件 ID。音频格式是 `wav.pcm16` v1，封面是严格 PNG 的 `png.rgba8` v1；已知图解析模块准备好后才接受 `rizline.chart.json` v0。坏格式、依赖缺失或取消时整个条目不发布。格式版本 0 的依赖须显式声明 `MinimumFormatVersion: 0`；不同类型的格式版本不是全局版本序列。
+内容 ID 的 Namespace 固定为调用插件 ID。音频支持 `wav.pcm16` v1 和 v2，封面使用 `png.rgba8` v1。图解析模块准备好后才能登记 `rizline.chart.json` v0。坏格式、依赖缺失或取消时整个条目不发布。格式版本 0 的依赖须显式声明 `MinimumFormatVersion: 0`；不同类型的格式版本不是全局版本序列。
 
 下面是主线程方法体的操作顺序，`workshopId` 必须来自当前安装里真实存在的目标，不能使用虚构 ID：
 
@@ -70,7 +70,18 @@ if (!binding.Success) throw new InvalidOperationException(binding.Error?.Message
 
 ## 一起登记谱面、音乐和封面
 
-从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/README.md#制作-local-自制谱曲包)
+只制作文件夹曲包时，直接使用作者包的 [New-RizSong.ps1](../templates/author-kit/README.md#检查和打包自己的曲目)。需要编写自己的曲库模组时，可按下面的表选择音频登记方式。
+
+| 音频登记方式 | 登记时保留什么 | 源文件要求 |
+| --- | --- | --- |
+| `wav.pcm16` v1 | 完整的浮点采样，计入模组的资源配额 | PCM16 WAV 最多 16 MiB，解码后最多 32 MiB |
+| `wav.pcm16` v2 | 文件信息、格式和 SHA-256，音频索引按 2 KiB 计入配额 | 默认 16 MiB，可把 `ContentFile.MaximumBytes` 显式提高到 32 MiB |
+
+v2 登记时完整读取一次文件以计算摘要，随后关闭文件。请求开局时会重新检查路径、格式和摘要。若文件已变更或找不到，返回 `ContentInvalid`，请重新登记资源和曲目。重试使用第一次开局时打开的文件，最后一个使用者释放后关闭。请在游戏关闭后修改文件。
+
+开局仍需创建完整的 Unity 音频剪辑。框架每次最多转换 262,144 个浮点采样值，以采样帧为单位调用 `AudioClip.SetData`。播放期间不从磁盘流式解码。每局音频与曲绘的上传预算为 64 MiB，估算值为 PCM16 数据字节数的两倍加曲绘像素数的四倍，再加 1,024 字节。大曲绘会压缩可用的音频空间。
+
+从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/README.md#直接放入自制谱)
 
 在插件 manifest 声明 `AudioContentCapabilityIds.LocalContentBatch`；若需要读取发布列表，同时声明 `LocalContent`。登记本地谱面时会校验版本、谱线及音符，再交给原版解析器。下面先列谱面，再列它依赖的音频/封面，允许组内前向引用：
 
@@ -82,8 +93,8 @@ var registered = batch.Service.RegisterBatch(new[] {
         new(ContentFileArea.Package, "assets/chart.json"), new[] {
             new LocalContentDependency(new(context.PluginId, "music")),
             new LocalContentDependency(new(context.PluginId, "cover")) }),
-    new LocalContentRequest("music", LocalContentKind.Audio, "wav.pcm16", 1,
-        new(ContentFileArea.Package, "assets/music.wav")),
+    new LocalContentRequest("music", LocalContentKind.Audio, "wav.pcm16", 2,
+        new(ContentFileArea.Package, "assets/music.wav") { MaximumBytes = 32 * 1024 * 1024 }),
     new LocalContentRequest("cover", LocalContentKind.Cover, "png.rgba8", 1,
         new(ContentFileArea.Package, "assets/cover.png"))
 });

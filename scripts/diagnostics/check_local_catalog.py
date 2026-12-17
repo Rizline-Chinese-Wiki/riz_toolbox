@@ -30,7 +30,12 @@ def transition_stages(rows, intervals):
     return stages
 
 
-def check(rows, tag, provider=OWNER, action="Observe"):
+def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False):
+    require(not packed or provider == "sample.local-library" and action == "Return",
+            "A packed LOCAL run needs the external provider and an independent return.")
+    require(not dense or packed, "The Hard chart belongs to the packed fixture.")
+    expected_song = dict(SONG, Namespace=provider, Id="tide-signal-long" if packed else SONG["Id"])
+    expected_chart = "hard" if dense else "easy"
     require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
@@ -86,7 +91,7 @@ def check(rows, tag, provider=OWNER, action="Observe"):
         window_id = window.pop("windowId", None)
         generation = sdk.get("RunGeneration")
         require(accepted < captured < finished and accepted < shown < finished
-                and integer(generation) and sdk.get("Song") == dict(SONG, Namespace=provider) and sdk.get("ChartId") == "easy"
+                and integer(generation) and sdk.get("Song") == expected_song and sdk.get("ChartId") == expected_chart
                 and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
                 and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
                 and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
@@ -211,18 +216,21 @@ def main():
                 and obj(last.get("diagnostics")).get("SessionId") == args.session, "Unconfirmed process closure or session.")
         require(load(args.events / "session.json", "diagnostic session").get("sessionId") == args.session,
                 "The host session has no matching diagnostics directory.")
-        report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action)
+        packed = args.long_chart and args.provider == "sample.local-library"
+        report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action,
+                       packed=packed, dense=packed and args.dense_tail)
         report.update(session=args.session, pid=args.pid)
         require(not args.dense_tail or args.long_chart, "A dense tail requires the long chart.")
         if args.long_chart:
             from local_soak import summarize, validate_tail
             report["testChart"] = validate_tail(report["result"], args.dense_tail)
-            require(args.provider == OWNER and args.result_action == "Return", "Unexpected long LOCAL fixture.")
+            require(args.result_action == "Return", "Unexpected long LOCAL fixture.")
             path = args.out / "gameplay.ndjson"
             require(path.is_file(), "No gameplay samples from the LOCAL probe.")
             samples = path.read_text("utf-8-sig").splitlines()
             report["gameplay"] = summarize((record(row, "gameplay sample") for row in samples),
-                                           args.pid, args.session, report["runIds"][0])
+                                           args.pid, args.session, report["runIds"][0],
+                                           packed=packed, dense=packed and args.dense_tail)
         data = json.dumps(report, ensure_ascii=False, indent=2)
         (args.out / "catalog.json").write_text(data + "\n", encoding="utf-8")
         print(data)

@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | LocalLibrary 可从文件夹导入多个难度。LOCAL 试玩包已走通开局、正常结束、失败、独立结算、[重试和返回选曲](validation/steam-27110683-local-actions-20261217/)。[同一交付包四局复测](validation/steam-27110683-local-transitions-20261217/)后 471 条官方最佳成绩没有变化。两张长谱采样 212.99 秒，框架稳态最慢窗口 P95 / P99 为 0.43 / 0.81 毫秒，未见 50 毫秒阻塞 | 普通包仅供浏览。文件夹示例首次受理约 12 秒，重试到开局约 19 秒，返回验证约 14 秒。切场景仍有明显长帧以及 CutOut、EventSystem 提示 |
-| 6 作者交付 | 作者包包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。安装与恢复 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
+| 5 本地内容 | 文件夹曲包按需加载所选 WAV，支持多难度，重试复用文件引用。[同一试玩包实测四局](validation/steam-27110683-local-song-pack-20261217/)覆盖正常结束、失败、独立结算、重试和返回。两张长谱采样 213.02 秒，框架稳态最慢窗口 P95 / P99 为 0.48 / 0.91 毫秒，未见 50 毫秒阻塞。471 条官方最佳成绩未变 | 普通包仅供浏览。批量索引仍同步。首次受理约 12 秒，重试约 19 秒，返回验证约 14 秒。切场景仍有明显长帧以及 CutOut、EventSystem 提示 |
+| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署文件夹曲目。另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。安装与恢复 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
 
 ## 怎样判断某项能力能否使用
 
@@ -53,7 +53,7 @@ $r.changes | Format-Table
 
 ### 给玩家和谱师的曲包示例
 
-2026-12-17 的[最新实测](validation/steam-27110683-local-transitions-20261217/)覆盖两份长谱、一次文件夹曲包重试和返回选曲。下面保留首包记录作对照。
+[本次曲包实测](validation/steam-27110683-local-song-pack-20261217/)使用同一份 120.25 秒双声道 WAV 部署 Easy 和 Hard，另用短曲核对重试与返回。两首 90 秒音频在独立测试中的登记留存从约 60.6 MiB 降到约 1 KiB，仅统计音频的托管堆增量。[之前的切场景测试](validation/steam-27110683-local-transitions-20261217/)和首包记录保留作对照。
 
 2026-12-17，用[首个可独立结算的交付包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
@@ -62,6 +62,16 @@ $r.changes | Format-Table
 关闭游戏后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录。进入主菜单后，启用 `sample.local-library` 和 `tools.local-catalog`。在选曲页的 LOCAL Catalog 里选择《Tide Signal》Easy，点击 Request play。显示 Preparing... 时请等待。独立结算后可点 Retry 重试或 Return 返回。
 
 自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
+
+只做曲包时无需编译模组。在作者包根目录运行以下命令。第一条生成可编辑的文件夹，替换其中的文件后再检查和打包。已有合规的 PCM16 `song.wav` 时会原样复制，只有显式指定 `-Audio` 才调用 FFmpeg。
+
+```powershell
+./New-RizSong.ps1 ./samples/LocalLibrary/Charts/tide-signal -Folder ./my-song
+./New-RizSong.ps1 ./my-song
+./New-RizSong.ps1 ./my-song -ArchivePath ./my-song.zip
+```
+
+文件夹曲库登记时会读完整音频计算摘要，每首只保留索引，不常驻整首采样。开局时核对所选文件，分块填入 Unity 的完整 AudioClip。重试复用原文件读取句柄，最后一个使用者退出后关闭。更换同名文件后请刷新曲库。单个 WAV 最多 32 MiB，上传时整首音频和曲绘合计最多 64 MiB。音频预算、可选转码和直接部署见[制作曲包](../templates/author-kit/README.md#检查和打包自己的曲目)。
 
 LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一次。比较文件名、字节数和修改时间，保留未变曲目的注册。每首歌独立持有资源和曲目登记。新资源先做校验，损坏的文件不能冒充旧曲，登记失败时尝试恢复旧版本。作用域随替换、删除或停用释放。导入动作不会自动请求游玩。
 
@@ -102,8 +112,9 @@ LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一
 | --- | --- |
 | `-ResultAction Return` | 等待独立结算窗口，调用结果句柄的 `RequestReturn()`，核对选曲场景、待清理局数和后台任务。 |
 | `-ResultAction RetryAndReturn` | 从首次结算调用 `RequestRetry()`。新句柄须得到新一局的结果，再请求返回。两局要使用同一份谱面，分别核对窗口和 SDK 读数。 |
-| `-LongChart -ResultAction Return` | 仅用于独立模板。在临时工程中把示例音频扩展到约 120 秒，14 个 Tap 从第 105 秒开始。无需模拟输入，适合测量谱面播放时的基础开销。 |
+| `-LongChart -ResultAction Return` | 默认在临时工程中把示例音频扩展到约 120 秒，14 个 Tap 从第 105 秒开始。无需模拟输入，适合测量谱面播放时的基础开销。 |
 | `-LongChart -DenseTail -ResultAction Return` | 保持相同音频和首个 Tap 的时间，末段改为 112 个 Tap，每秒 8 个。对照原版失败、LOCAL 独立结算和返回选曲。原版可能提前结束，脚本分别保存编排数量与实际结算计数。 |
+| `-UseInstalledFolderDemo -LongChart -ResultAction Return` | 需要 FFmpeg。用作者包生成双声道 44.1 kHz、120.25 秒的示例曲包，安装时核对五个文件的摘要。默认选 Easy，加 `-DenseTail` 选 Hard。退出后把生成的曲包移回本轮结果目录，保留原示例。 |
 
 `-LongChart` 或 `-ResultAction RetryAndReturn` 会自动开启耗时诊断。正常启动默认关闭。每 1024 个宿主更新汇总一次耗时达到 1 毫秒的模块和阶段。模块可能包含在阶段内，两组统计不能相加。
 

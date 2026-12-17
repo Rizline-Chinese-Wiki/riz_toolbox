@@ -1,8 +1,10 @@
-using RizToolbox.Runtime;
+using System.Runtime.InteropServices;
 using System.Buffers.Binary;
 using System.IO.Compression;
 
 namespace RizToolbox.Adapter;
+
+[StructLayout(LayoutKind.Sequential)] internal readonly record struct Rgba(float R,float G,float B,float Alpha);
 
 /// <summary>Bounded PNG subset for test/UI icons; RGB/RGBA 8-bit, noninterlaced, max 64x64. Other formats fail explicitly.</summary>
 internal static class PngDecoder

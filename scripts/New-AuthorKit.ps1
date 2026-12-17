@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $dest) {throw 'Select a new output directory.'}
 $kit=Join-Path $dest 'kit'
 $null=[IO.Directory]::CreateDirectory($dest)
 Copy-Item -LiteralPath "$root/package/author" -Destination $kit -Recurse
-foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1') {
+foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1','New-RizSong.ps1') {
     Copy-Item -LiteralPath "$repo/templates/author-kit/$file" -Destination $kit
 }
 Copy-Item -LiteralPath "$repo/LICENSE","$PSScriptRoot/Send-HostCommand.ps1","$PSScriptRoot/Get-RizCapabilities.ps1" -Destination $kit
@@ -37,6 +37,15 @@ foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/sampl
     foreach ($source in $basicSources[$sample.Name]) {
         Copy-Item -LiteralPath "$repo/examples/RizToolbox.BasicPlugins/$source" -Destination $path
     }
+}
+Copy-Item -LiteralPath "$repo/templates/author-kit/samples/LocalLibrary/SongManifest.cs" -Destination "$kit/samples/LocalLibrary"
+# Publish only the offline CPU checker, with no host or private game libraries.
+$packer=Join-Path $kit 'tools/song-pack'
+& dotnet publish "$repo/tools/RizToolbox.SongPack/RizToolbox.SongPack.csproj" --configuration Release --no-self-contained --output "$packer" --nologo | Out-Host
+if ($LASTEXITCODE -ne 0) { throw 'The offline song packer failed to build.' }
+$payload=@('RizToolbox.SongPack.dll','RizToolbox.SongPack.deps.json','RizToolbox.SongPack.runtimeconfig.json')
+if (Compare-Object $payload @(Get-ChildItem -LiteralPath $packer -Force | ForEach-Object Name) -CaseSensitive) {
+    throw 'Unexpected offline song tool payload.'
 }
 # A ready-to-copy song folder. Share the same original assets as riz-song.
 $demo=Join-Path $kit 'samples/LocalLibrary/Charts/tide-signal'
