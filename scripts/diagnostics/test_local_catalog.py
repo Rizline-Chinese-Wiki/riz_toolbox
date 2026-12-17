@@ -337,6 +337,31 @@ class LocalGameplayEvidence(unittest.TestCase):
         rows[-1]["stalls"] = 5
         self.assertFalse(summarize(rows, 20, "local", "one")["withinBudget"])
 
+    def test_opening_uses_observed_interval_and_separates_cumulative_counts(self):
+        rows = self.samples()
+        del rows[4]  # no sample at eight seconds, so the baseline is at ten
+        rows[0]["peak"] = 13000  # menu/launch work still in the rolling window
+        for row in rows[1:]:
+            row["stalls"] += 3
+        for row in rows[4:]:
+            row["stalls"] += 2
+        result = summarize(iter(rows), 20, "local", "one")
+        self.assertEqual(result["opening"], {"seconds": 10, "frames": 640, "stallsAtLeast50Ms": 5})
+        self.assertEqual(result["stallsAtLeast50Ms"], 0)
+        self.assertTrue(result["withinBudget"])
+        rows[-1]["stalls"] += 1
+        late = summarize(rows, 20, "local", "one")
+        self.assertEqual(late["opening"], result["opening"])
+        self.assertEqual(late["stallsAtLeast50Ms"], 1)
+        self.assertFalse(late["withinBudget"])
+
+    def test_opening_rejects_impossible_stall_count(self):
+        rows = self.samples()
+        for row in rows[1:]:
+            row["stalls"] += 129  # only 128 new frames
+        with self.assertRaises(MissingEvidence):
+            summarize(rows, 20, "local", "one")
+
     def test_no_cross_run_or_partial_performance(self):
         for field, value in (("run", "two"), ("collector", "other"), ("sceneId", 5), ("pid", 21), ("paused", True),
                              ("window", 2047), ("dropped", 1), ("frames", 1), ("p99", float("nan"))):

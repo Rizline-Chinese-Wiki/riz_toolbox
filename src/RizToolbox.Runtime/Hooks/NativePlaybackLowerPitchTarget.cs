@@ -142,6 +142,25 @@ internal sealed partial class NativePlaybackLowerPitchTarget
         throw new UnsupportedSignatureException("No closed owned two-image profile identifies this exact pair.");
     }
 
+    // Both child constructors synchronously inspect the same pinned image.
+    // Share only V5's full file audits. Each constructor still compares the
+    // complete mapped image before and after its own body and metadata reads.
+    internal (EnginePitchPreflight Engine, LowerTimePreflight? Time) PrepareGroupMembers()
+    {
+        if (_enginePitchPair is not null)
+            throw new UnsupportedSignatureException("Playback preflight cannot reuse an installed pitch pair.");
+        EnginePitchPreflight? engine = null;
+        LowerTimePreflight? time = null;
+        _image.VerifyPreflightImageRead(() =>
+        {
+            engine = PrepareEnginePitch();
+            if (_stock is not null || OwnedLowerTimeProfile) time = PrepareLowerTime();
+        });
+        if (engine is null || _enginePitchPair is not null)
+            throw new UnsupportedSignatureException("Playback preflight lost its original uninstalled target.");
+        return (engine, time);
+    }
+
     internal void VerifyCurrent()
         => VerifyCurrent(null);
     internal void VerifyCurrent(PlaybackSourceGroupTargets.TargetFamilyVerification? family)

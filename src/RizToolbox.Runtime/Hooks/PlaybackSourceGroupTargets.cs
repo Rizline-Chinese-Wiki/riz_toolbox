@@ -157,7 +157,7 @@ internal sealed class PlaybackSourceGroupTargets
         }
         if (LowerPitch is { } lower)
         {
-            EnginePitch = lower.PrepareEnginePitch();
+            (EnginePitch, LowerTime) = lower.PrepareGroupMembers();
             _sources.Add(NativePlaybackSourceRole.LowerSetPitch, lower.DetourIdentity);
             _pins.Add(NativePlaybackSourceRole.LowerSetPitch, (lower.BodyLength, lower.BodySha256));
             _sources.Add(NativePlaybackSourceRole.EngineSetPitch, EnginePitch.DetourIdentity);
@@ -166,8 +166,7 @@ internal sealed class PlaybackSourceGroupTargets
             // profile. Only the separate exact owned issuer may add it to a fixture.
             if (stock is not null || lowerTimeFixture)
             {
-                LowerTime = lower.PrepareLowerTime();
-                if (fixture && !lower.OwnedLowerTimeProfile || LowerTime.WrapperAddress != SetTime.Address
+                if (LowerTime is null || fixture && !lower.OwnedLowerTimeProfile || LowerTime.WrapperAddress != SetTime.Address
                     || !ReferenceEquals(LowerTime.Parent, lower) || LowerTime.Module != lower.Module
                     || SourceBodyLength(NativePlaybackSourceRole.SetTime) != 80)
                     throw new UnsupportedSignatureException("The lower-time group requires its exact metadata wrapper and native third-member issuer.");

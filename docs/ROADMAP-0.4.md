@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | 文件夹曲库在后台检查 WAV 和谱面，选曲后才加载音频。支持多难度与重试。[同批测量和四局实测](validation/steam-27110683-local-import-20261217/)覆盖正常结束、失败、独立结算、重试和返回。登记 10 份 WAV 的主线程累计用时中位数从 365.89 降至 4.45 毫秒。两张长谱稳态共 213.09 秒，框架最慢窗口 P95 / P99 为 0.54 / 0.99 毫秒，未新增 50 毫秒阻塞。471 条官方最佳成绩未变 | 普通包仅供浏览。首次受理约 13 秒，重试约 19 秒，返回验证约 14 秒。开局前 8 秒仍有 16–17 次长帧。需减少重复绑定和动画初始化耗时，并排查 CutOut、EventSystem 提示 |
-| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署文件夹曲目。另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。[同批安装与恢复](validation/steam-27110683-local-import-20261217/#安装与恢复) 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
+| 5 本地内容 | 文件夹曲库支持[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载、重试和独立结算。[同机四局实测](validation/steam-27110683-local-preflight-20261217/)中，首次开局受理中位数由 13.03 降至 10.30 秒。两张长谱稳态共 214.85 秒，框架最慢窗口 P95 / P99 为 0.40 / 0.89 毫秒，未新增 50 毫秒阻塞。471 条官方最佳成绩未变 | 普通包仅供浏览。两张长谱开局约 8 秒内分别新增 19、21 次长帧。短谱重试仍需 17.46 秒，返回验证中位数约 12 秒。继续排查开局时重复读取动画对象、重试清理和 CutOut、Event System 提示 |
+| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署文件夹曲目。另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。[同批安装与恢复](validation/steam-27110683-local-preflight-20261217/#安装与恢复) 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
 
 ## 怎样判断某项能力能否使用
 
@@ -123,11 +123,14 @@ LocalLibrary 只引用公开 SDK。每次进入主菜单或选曲页时，[后�
 ```powershell
 $report = Get-Content "$testOutput/catalog.json" -Raw | ConvertFrom-Json
 $report.observedLatencyMs
+$report.gameplay.opening  # 长谱开局的实际采样秒数、帧数和新增长帧数
 $report.transitionStages.retryToRunning | Sort-Object elapsedMs -Descending |
   Format-Table stage, elapsedMs, allocatedBytes, fullImageAudits
 ```
 
-长谱测试排除开局前 8 秒，然后收集同一局至少 45 秒的宿主数据。只统计完全落在测量区间内的 2048 帧窗口。`gameplay.ndjson` 保存原始计数，`catalog.json` 中的 `gameplay.withinBudget` 单独标出运行开销是否达标。密集末段只检查编排、原版超时判定、失败和返回。原版可提前终止，最终计数不能当作逐音符回调次数。两组都没有实际打击，无法评估手感。
+长谱报告把开局和稳态分开。`gameplay.opening` 从首次采到 Playing 算起，到相隔至少 8 秒的第一条样本为止。用两次累计计数之差报告这段时间的帧数和耗时至少 50 毫秒的帧数。实际秒数取决于采样间隔。首条样本之前的请求和加载耗时可查 `observedLatencyMs` 与 `transitionStages`。
+
+稳态数据从开局区间结束时起算，至少 45 秒。分位数只统计完全落在稳态区间内的 2048 帧窗口。`gameplay.ndjson` 保存原始计数，`catalog.json` 中的 `gameplay.withinBudget` 只反映框架稳态开销。密集末段只检查编排、原版超时判定、失败和返回。原版可提前终止，最终计数不能当作逐音符回调次数。两组都没有实际打击，无法评估手感。
 
 ### 空闲输入和画布刷新
 

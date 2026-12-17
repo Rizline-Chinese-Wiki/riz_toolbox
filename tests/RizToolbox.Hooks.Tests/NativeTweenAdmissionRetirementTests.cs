@@ -54,6 +54,38 @@ internal static partial class NativeTweenAdmissionTests
         Check(h.F.FreeRoots == 1 && h.Native.Commits == 1 && h.F.Native.Unregisters == 0);
     }
 
+    private static void RetirementCommitRead()
+    {
+        var h = new RetirementHarness(shared: false);
+        Check(h.Context.WithCut(h.Withdrawal, cut => {
+            Throws<InvalidOperationException>(() => cut.UnregisterBatch(h.Batch));
+            var reads = h.F.Native.Reads;
+            var attempts = 0;
+            h.F.Native.OnRead = () => {
+                ++attempts;
+                h.F.Native.OnRead = null;
+                Throws<InvalidOperationException>(() => h.Batch.CommitNative(cut));
+                Throws<InvalidOperationException>(() => cut.UnregisterBatch(h.Batch));
+                Check(h.Native.Commits == 0 && h.F.FreeRoots == 0);
+            };
+            h.Batch.CommitNative(cut);
+            Check(h.F.Native.Reads == reads + 1 && attempts == 1 && h.Native.Commits == 1);
+            h.Batch.ReleaseRoots(cut);
+        }));
+        Check(!h.Context.Unknown && h.F.FreeRoots == 1 && h.Native.Releases == 1);
+    }
+
+    private static void RetirementCommitChanged()
+    {
+        var h = new RetirementHarness(shared: false);
+        Throws<InvalidOperationException>(() => h.Context.WithCut(h.Withdrawal, cut => {
+            h.F.Native.Current.ActiveEntries = 1;
+            h.Batch.CommitNative(cut);
+        }));
+        Check(h.Context.Unknown && h.Batch.Unknown && !h.Lease.NativeRetired && h.Native.Commits == 0
+            && h.F.FreeRoots == 0 && h.Native.Releases == 1);
+    }
+
     private static void RetirementShared()
     {
         var h = new RetirementHarness(shared: true); var peer = new RetirementHarness(shared: false);

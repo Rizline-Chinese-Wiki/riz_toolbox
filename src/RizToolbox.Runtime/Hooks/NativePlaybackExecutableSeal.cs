@@ -150,6 +150,19 @@ internal sealed partial class NativePlaybackExecutableSeal
         if (!ReferenceEquals(_group, group))
             throw new UnsupportedSignatureException("Playback transport sharing requires this exact retained group image.");
         group.VerifySealIssuer(_module);
+        VerifyImageRead(read);
+    }
+    // The lower target resolves its children on the original, uninstalled
+    // seal. No installed group or patch pair may borrow this preflight.
+    internal void VerifyPreflightImageRead(Action read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (_group is not null || _pitchPair is not null)
+            throw new UnsupportedSignatureException("Preflight requires an independent, uninstalled playback image.");
+        VerifyImageRead(read);
+    }
+    private void VerifyImageRead(Action read)
+    {
         if (_transport is null) read();
         else _transport.VerifyPlaybackImageRead(_module, FileSha256, read);
     }
