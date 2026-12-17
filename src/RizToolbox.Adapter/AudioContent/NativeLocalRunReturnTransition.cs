@@ -169,12 +169,26 @@ internal sealed class NativeLocalRunReturnTransition
         if (!Tick() || _receipt is null) throw new InvalidOperationException("The native return transition or original Level unloading is still pending.");
         return _receipt;
     }
-    internal NativeLocalRunReturnTransitionReceipt VerifyMenuSource(NativeLocalRunSceneTransition initial,
+    private void RequireMenuOwner(NativeLocalRunSceneTransition initial,
         LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session)
     {
         _main.VerifyAccess();
         if (!ReferenceEquals(_launchTransition, initial) || !ReferenceEquals(_registry, registry) || !ReferenceEquals(_session, session))
             throw new InvalidOperationException("Menu restoration requires this exact production launch/registry/session return owner.");
+    }
+    internal void VerifyMenuCameraRequest(NativeLocalRunSceneTransition initial,
+        LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session)
+    {
+        RequireMenuOwner(initial, registry, session);
+        Guard();
+        if (!_attempted || _operation == 0 || _receipt is not null || _backend.RetainedOperation != _operation)
+            throw new InvalidOperationException("A camera handoff requires the retained native return request.");
+        _authority.VerifyReturning(_launch);
+    }
+    internal NativeLocalRunReturnTransitionReceipt VerifyMenuSource(NativeLocalRunSceneTransition initial,
+        LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session)
+    {
+        RequireMenuOwner(initial, registry, session);
         return RequireCompleted();
     }
     internal NativeLocalRunReturnTransitionSnapshot Read()

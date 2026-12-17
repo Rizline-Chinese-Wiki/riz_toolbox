@@ -68,6 +68,11 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             try { _activeReturnOperation = existing ?? NativeLocalRunReturnTransition.Begin(_api, _main, _profile, _module,
                 _activeReturnManager, _host.Sessions, _session, _sceneTransition); }
             catch (NativeLocalRunReturnTransitionException error) { _activeReturnOperation = error.Responsibility; throw; }
+            // The new menu resolves its existing blur source during scene load.
+            // After the real manager has accepted this return, make only the
+            // retained menu camera available before Unity awakens the list.
+            if (current.Result is not null && existing is null)
+                _menu.RestoreCameraDuringReturn(_activeReturnOperation);
         }
         if (_activeReturnOperation is null || !_activeReturnOperation.Tick()) return;
         if (!_activeReturnMenuRestored)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.AudioContent;
@@ -67,6 +68,8 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
     private sealed record RetirementGuard(long Controller, long ResultScene);
     private RetirementGuard? _retirementGuard;
     private NativeLocalAudioContentRuntime? _composition;
+    private readonly TickTimings? _timings = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-timings")
+        ? new TickTimings() : null;
     internal LocalRunSessionRegistry Sessions { get; }
     internal static int RetainedProcessHostCount { get { lock (Gate) return ProcessOwners.Count; } }
     private LocalRunProtectionHost(IMainThreadDispatcher main, ILogger log)
@@ -289,6 +292,7 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
         _ticking = true;
         try
         {
+            var start = _timings is null ? 0 : Stopwatch.GetTimestamp();
             if (_handler is not null && !_handlerFaulted)
             {
                 try { _handler.Tick(); _handlerWorkPending = _handler.HasPendingWork; }
@@ -297,12 +301,37 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
                     FailHandler(error);
                 }
             }
+            var handler = _timings is null ? 0 : Stopwatch.GetTimestamp();
             NativeNeverActivatedRetirement.TickForHost(this);
             NativeLocalRunTerminationBoundaryState.TickForHost(this);
+            var boundary = _timings is null ? 0 : Stopwatch.GetTimestamp();
             NativeLocalRunLaunchCoordinator.TickForHost(this);
+            if (_timings is not null && _composition?.Installed == true)
+                _timings.Record(_log, start, handler, boundary, Stopwatch.GetTimestamp());
             TryCompleteStop();
         }
         finally { _ticking = false; }
+    }
+
+    // Optional CLI attribution only. No per-frame messages or retained samples.
+    private sealed class TickTimings
+    {
+        private const int Window = 1024;
+        private long _handler, _boundary, _launch;
+        private int _count;
+        internal void Record(ILogger log, long start, long handler, long boundary, long launch)
+        {
+            _handler += handler - start; _boundary += boundary - handler; _launch += launch - boundary;
+            if (++_count < Window) return;
+            var factor = 1000000.0 / (Window * Stopwatch.Frequency);
+            try
+            {
+                log.Log(LogLevel.Info, FormattableString.Invariant(
+                    $"LOCAL timing average (us) frames={Window} handler={_handler * factor:F2} boundary={_boundary * factor:F2} launch={_launch * factor:F2}"));
+            }
+            catch { /* Diagnostic output must not change LOCAL ownership. */ }
+            _handler = _boundary = _launch = _count = 0;
+        }
     }
     private void FailHandler(Exception error)
     {

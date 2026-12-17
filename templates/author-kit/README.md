@@ -109,6 +109,17 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 
 默认检查最近一次启动中最后开局的官方谱。尚未结算或中途退出时会报错，可传入同一会话中已结束的局次 ID。需要保留从启动到结算的日志。工具会同时查看当前文件和三份轮转文件。
 
+使用 LOCAL 试玩包时，可以读取最近一次启动以来已确认显示的所有本地结算。保留 Info 日志即可，无需启用上述三个模组。
+
+```powershell
+./Get-RizRunReport.ps1 -GameDirectory $game -Local |
+    Format-Table RunGeneration, @{n='Song';e={$_.Song.Id}}, ChartId, Score, Perfect, Bad, Miss, endReason
+```
+
+每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算窗口的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
+
+官方谱报告中的字段含义如下。
+
 - `completed` 取自原版结算，`paired` 是配对的 GetJudge 调用次数，`timed` 是可用的时间差数量。Miss 不会补成 0 ms。
 - `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。
 - `-RequireClear` 同时要求原版通关和有效时间差。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。

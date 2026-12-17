@@ -435,6 +435,13 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             throw new InvalidOperationException("The current Tween graph scan lost its retained observation sinks.");
         if (withdrawn) VerifyTweenCompletionBindingsWithdrawn(_owner!);
     }
+    internal void RequireIdleObservation()
+    {
+        RequireGraphObservationSinks();
+        if (_bindings.Count != TweenOperationProfile.All.Count)
+            throw new InvalidOperationException("An idle Tween observer lost its retained channel set.");
+    }
+
     public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
     {
         _main.VerifyAccess(); RequireRetirementRootsReadable(); if (!Known || _bindings.Count != TweenOperationProfile.All.Count) return new(0, false);

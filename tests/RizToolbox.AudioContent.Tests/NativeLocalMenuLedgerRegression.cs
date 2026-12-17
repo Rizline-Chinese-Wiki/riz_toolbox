@@ -8,6 +8,8 @@ internal static class NativeLocalMenuLedgerRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Menu ledger owns one normal and back credit, releases across actual staged handoffs", Lifecycle),
+        ("Menu return exposes only its owned camera while the selection scene loads", CameraHandoff),
+        ("Menu camera handoff preserves inactive, revoked and replaced targets", CameraHandoffOwnership),
         ("Menu ledger leaves preexisting foreign lock credits and initially inactive objects intact", ForeignBaseline),
         ("Menu SetActive ABA revokes restoration even when activeSelf is unchanged", ObjectAba),
         ("Menu lock unlock and relock ABA never releases a later caller credit", LockAba),
@@ -31,6 +33,33 @@ internal static class NativeLocalMenuLedgerRegression
         f.Return(); Check(f.Owner.Read().Restored); Equal(0, f.Backend.State.Normal.Count); Equal(0, f.Backend.State.Back.Count);
         Check(f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf); Check(f.Owner.TryReleaseAfterRestored()); Equal(0, f.Backend.RootRecords);
         Equal(f.Owner.Read().Entered, f.Owner.Read().Exited);
+    }
+    private static void CameraHandoff()
+    {
+        using var f = new Fixture();
+        f.Owner.BeginLaunchOnce(); f.Initial();
+        Throws<InvalidOperationException>(() => f.Owner.RestoreCameraControlled());
+        f.Owner.BeginReturnOnce(); f.Owner.RestoreCameraControlled();
+        Check(f.Backend.State.Camera.ActiveSelf && !f.Backend.State.Particle.ActiveSelf);
+        Check(f.Owner.Read() is { NormalCreditHeld: true, BackCreditHeld: true, Restored: false });
+        var calls = f.Backend.Invocations; f.Owner.RestoreCameraControlled(); Equal(calls, f.Backend.Invocations);
+        f.Backend.Raw(LocalMenuOperation.SetActive, 0, 0);
+        f.CompleteReturn(); Check(!f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf);
+        Equal(0, f.Backend.State.Normal.Count); Equal(0, f.Backend.State.Back.Count);
+        Throws<InvalidOperationException>(() => f.Owner.RestoreCameraControlled());
+    }
+    private static void CameraHandoffOwnership()
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            using var f = new Fixture(b => { if (i == 0) b.State = b.State with { Camera = b.State.Camera with { ActiveSelf = false } }; });
+            f.Owner.BeginLaunchOnce(); f.Initial(); f.Owner.BeginReturnOnce();
+            if (i == 1) f.Backend.Raw(LocalMenuOperation.SetActive, 0, 0);
+            if (i == 2) f.Backend.State = f.Backend.State with { Camera = f.Backend.State.Camera with { Current = false } };
+            if (i == 3) f.Backend.State = f.Backend.State with { Camera = f.Backend.State.Camera with { Alive = false } };
+            var calls = f.Backend.Invocations; f.Owner.RestoreCameraControlled(); Equal(calls, f.Backend.Invocations);
+            f.CompleteReturn(); Check(!f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf);
+        }
     }
     private static void ForeignBaseline()
     {
@@ -150,7 +179,8 @@ internal static class NativeLocalMenuLedgerRegression
             _returned = new(identity, 101, 501, 701, _initial.Destination, new(30, "LevelList", true, true), _initial.Origin);
         }
         internal void Initial() => Owner.CompleteInitialControlled(_initial);
-        internal void Return() { Owner.BeginReturnOnce(); Owner.RestoreControlled(_returned); }
+        internal void CompleteReturn() => Owner.RestoreControlled(_returned);
+        internal void Return() { Owner.BeginReturnOnce(); CompleteReturn(); }
         public void Dispose()
         {
             try {

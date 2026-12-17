@@ -144,15 +144,21 @@ internal static partial class NativeTweenWorkObservationTests
     {
         using var f = new Fixture();
         var count = f.Backend.RefreshReads;
+        var channels = f.Backend.ActivityReads;
         for (var i = 0; i < 240; i++) f.Owner.Tick(idleWhilePlaying: true);
         Equal(count, f.Backend.RefreshReads);
+        Equal(channels, f.Backend.ActivityReads);
         f.Call(NativeTweenOperation.AddTweenToWaitingList, () => f.AppendScheduled(101));
+        channels = f.Backend.ActivityReads;
         f.Owner.Tick(idleWhilePlaying: true);
         Equal(count + 1, f.Backend.RefreshReads);
+        Check(f.Backend.ActivityReads > channels);
         f.Call(NativeTweenOperation.ExecuteTween, () => f.Backend.Graph = Graph());
         f.Owner.Tick(idleWhilePlaying: true);
         Equal(count + 1, f.Backend.RefreshReads);
+        channels = f.Backend.ActivityReads;
         f.Owner.Tick();
+        Check(f.Backend.ActivityReads > channels);
         Equal(count + 2, f.Backend.RefreshReads);
         var state = f.Owner.Read();
         Check(!state.Unknown && state.Admissions.Single().ObservedAbsentAfterExecute && state.Pending && !state.AdmissionSealed);
@@ -278,7 +284,7 @@ internal static partial class NativeTweenWorkObservationTests
         internal NativeTweenWorkGraph Graph = NativeTweenWorkObservationTests.Graph();
         internal bool FailBefore, FailAfter;
         internal readonly HashSet<NativeTweenOperation> Skip = new();
-        internal int BeforeReads, AfterReads, SharedManagerReads, RefreshReads, Originals;
+        internal int BeforeReads, AfterReads, SharedManagerReads, RefreshReads, ActivityReads, Originals;
         public bool CleanupUnknown => false;
         public int RootRecords { get; private set; } = 8;
         public IntPtr PlayMethodInfo => new(700);
@@ -319,6 +325,7 @@ internal static partial class NativeTweenWorkObservationTests
         public NativeTweenWorkGraph Refresh() { _main.VerifyAccess(); ++RefreshReads; return Graph; }
         public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
         {
+            ++ActivityReads;
             long total = 0; foreach (var binding in _bindings.Values) { var activity = binding.ReadActivity(); if (!activity.Known) return new(total, false); total += activity.InFlight; }
             return new(total, true);
         }
