@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | LocalLibrary 可按文件夹导入多个难度。LOCAL 试玩包在 Steam 27110683 隔离副本走通原版开局、正常结束、失败、独立结算、[重试和返回选曲](validation/steam-27110683-local-actions-20261217/)。长谱与密集末段共 212.96 秒，最慢窗口 P95 / P99 为 0.60 / 1.13 毫秒，未见稳态 50 毫秒阻塞。四局均未改变 471 条官方最佳成绩 | 普通包仅能浏览。首次请求至受理约 15～18 秒，重试至新局开始约 25 秒。切场景仍有明显长帧及 CutOut、EventSystem 提示 |
-| 6 作者交付 | 作者包包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。安装与恢复 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/50000312507) 产出 9 份构件 | 玩家实际操作和长时间游玩体验 |
+| 5 本地内容 | LocalLibrary 可从文件夹导入多个难度。LOCAL 试玩包已走通开局、正常结束、失败、独立结算、[重试和返回选曲](validation/steam-27110683-local-actions-20261217/)。[同一交付包四局复测](validation/steam-27110683-local-transitions-20261217/)后 471 条官方最佳成绩没有变化。两张长谱采样 212.99 秒，框架稳态最慢窗口 P95 / P99 为 0.43 / 0.81 毫秒，未见 50 毫秒阻塞 | 普通包仅供浏览。文件夹示例首次受理约 12 秒，重试到开局约 19 秒，返回验证约 14 秒。切场景仍有明显长帧以及 CutOut、EventSystem 提示 |
+| 6 作者交付 | 作者包包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次独立结算，与 SDK 和窗口逐项一致。安装与恢复 29 项通过。隔离副本卸载后 1076 个原版文件的摘要全部吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 玩家实际操作和长时间游玩体验 |
 
 ## 怎样判断某项能力能否使用
 
@@ -53,11 +53,15 @@ $r.changes | Format-Table
 
 ### 给玩家和谱师的曲包示例
 
-2026-12-17 的[最新实测](validation/steam-27110683-local-actions-20261217/)覆盖每秒 1 个和每秒 8 个 Tap 的两份长谱及一次文件夹曲包重试。以下首包记录保留作对照。
+2026-12-17 的[最新实测](validation/steam-27110683-local-transitions-20261217/)覆盖两份长谱、一次文件夹曲包重试和返回选曲。下面保留首包记录作对照。
 
 2026-12-17，用[首个可独立结算的交付包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
-安装 0.4.0 后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录，启用 `sample.local-library` 和 `tools.local-catalog`。自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
+要实际游玩自制谱，按 LOCAL 包内的《安装说明》单独安装该包，并在 Steam 启动选项中加入 `--riztoolbox-local-play`。普通 Runtime 或 Basic 可用于浏览曲包。切换包时请勿直接叠加文件。
+
+关闭游戏后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录。进入主菜单后，启用 `sample.local-library` 和 `tools.local-catalog`。在选曲页的 LOCAL Catalog 里选择《Tide Signal》Easy，点击 Request play。显示 Preparing... 时请等待。独立结算后可点 Retry 重试或 Return 返回。
+
+自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
 
 LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一次。比较文件名、字节数和修改时间，保留未变曲目的注册。每首歌独立持有资源和曲目登记。新资源先做校验，损坏的文件不能冒充旧曲，登记失败时尝试恢复旧版本。作用域随替换、删除或停用释放。导入动作不会自动请求游玩。
 
@@ -101,7 +105,16 @@ LocalLibrary 只引用公开 SDK。主菜单和选曲页每次进入只扫描一
 | `-LongChart -ResultAction Return` | 仅用于独立模板。在临时工程中把示例音频扩展到约 120 秒，14 个 Tap 从第 105 秒开始。无需模拟输入，适合测量谱面播放时的基础开销。 |
 | `-LongChart -DenseTail -ResultAction Return` | 保持相同音频和首个 Tap 的时间，末段改为 112 个 Tap，每秒 8 个。对照原版失败、LOCAL 独立结算和返回选曲。原版可能提前结束，脚本分别保存编排数量与实际结算计数。 |
 
-`-LongChart` 同时开启 CLI 耗时诊断。按 1024 个宿主更新汇总耗时达到 1 毫秒的模块和阶段，阶段可能包含模块，不能把两者相加。正常启动默认关闭。
+`-LongChart` 或 `-ResultAction RetryAndReturn` 会自动开启耗时诊断。正常启动默认关闭。每 1024 个宿主更新汇总一次耗时达到 1 毫秒的模块和阶段。模块可能包含在阶段内，两组统计不能相加。
+
+定位切换卡顿时先看 `catalog.json` 的 `observedLatencyMs`，再看 `transitionStages`。后者按本次启动中各条命令的起止事件分组，同名阶段多次出现会逐条保留。每条包含耗时、当前线程的托管分配字节数和完整映像检查次数。只记录达到 10 毫秒的阶段，缺项不能按零计算。返回验证包含至少 3 秒选曲页停留。
+
+```powershell
+$report = Get-Content "$testOutput/catalog.json" -Raw | ConvertFrom-Json
+$report.observedLatencyMs
+$report.transitionStages.retryToRunning | Sort-Object elapsedMs -Descending |
+  Format-Table stage, elapsedMs, allocatedBytes, fullImageAudits
+```
 
 长谱测试排除开局前 8 秒，然后收集同一局至少 45 秒的宿主数据。只统计完全落在测量区间内的 2048 帧窗口。`gameplay.ndjson` 保存原始计数，`catalog.json` 中的 `gameplay.withinBudget` 单独标出运行开销是否达标。密集末段只检查编排、原版超时判定、失败和返回。原版可提前终止，最终计数不能当作逐音符回调次数。两组都没有实际打击，无法评估手感。
 
