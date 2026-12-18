@@ -18,7 +18,14 @@ internal sealed class PreparedSong
     internal static PreparedSong Read(string source, string? audioPath = null, bool mono = false, bool estimateOnly = false)
     {
         SongOutput.CheckPath(source);
-        var raw = ReadFile(Path.Combine(source, "song.json"), SongManifest.MaxBytes);
+        return ReadAssets((name, limit) => ReadFile(Path.Combine(source, name), limit),
+            estimateOnly ? Path.Combine(source, "song.wav") : null, audioPath, mono);
+    }
+
+    internal static PreparedSong ReadAssets(Func<string, int, byte[]> read, string? estimateWave = null,
+        string? audioPath = null, bool mono = false)
+    {
+        var raw = read("song.json", SongManifest.MaxBytes);
         var pack = Inspect("song.json", () => SongManifest.Read(raw, out _));
         var result = new PreparedSong { Manifest = pack };
         result.Files.Add("song.json", raw);
@@ -28,7 +35,7 @@ internal sealed class PreparedSong
             {
                 if (result.Files.Keys.Contains(chart.File, StringComparer.OrdinalIgnoreCase))
                     throw new InvalidDataException($"Use one spelling for chart file {chart.File}.");
-                bytes = ReadFile(Path.Combine(source, chart.File), ChartJsonValidator.MaximumBytes);
+                bytes = read(chart.File, ChartJsonValidator.MaximumBytes);
                 result.Files.Add(chart.File, bytes);
             }
             var parsed = Inspect(chart.File, () => ChartJsonValidator.Validate(bytes));
@@ -40,20 +47,19 @@ internal sealed class PreparedSong
             result.Reserve(LocalContentFormat.ChartBytes(bytes.Length), chart.File);
         }
 
-        var cover = ReadFile(Path.Combine(source, "cover.png"), LocalContentFormat.MaximumFileBytes);
+        var cover = read("cover.png", LocalContentFormat.MaximumFileBytes);
         var image = Inspect("cover.png", () => LocalContentFormat.DecodeCover(cover));
         result.Cover = new { width = image.Width, height = image.Height };
         result.Files.Add("cover.png", cover);
         result.Reserve(LocalContentFormat.CoverBytes(image), "cover.png");
 
-        var wavePath = Path.Combine(source, "song.wav");
         WaveLayout pcm;
         long length;
-        if (estimateOnly)
+        if (estimateWave != null)
         {
             // The deployment quota check never copies a neighbouring song.
-            SongOutput.CheckPath(wavePath);
-            using var existing = File.OpenRead(wavePath);
+            SongOutput.CheckPath(estimateWave);
+            using var existing = File.OpenRead(estimateWave);
             pcm = Inspect("song.wav", () => WavDecoder.Inspect(existing, LocalContentFormat.MaximumWaveBytes));
             length = existing.Length;
         }
@@ -62,7 +68,7 @@ internal sealed class PreparedSong
             byte[] wav;
             if (audioPath is null)
             {
-                wav = ReadFile(wavePath, LocalContentFormat.MaximumWaveBytes);
+                wav = read("song.wav", LocalContentFormat.MaximumWaveBytes);
                 using var buffer = new MemoryStream(wav, writable: false);
                 pcm = Inspect("song.wav", () => WavDecoder.Inspect(buffer, LocalContentFormat.MaximumWaveBytes));
             }

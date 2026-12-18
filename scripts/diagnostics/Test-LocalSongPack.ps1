@@ -73,12 +73,15 @@ Assert-SongRejection { & $tool $source -ArchivePath $zipPath } 'Already exists'
 if ((Get-FileHash -LiteralPath $zipPath).Hash -cne $zipHash) { throw 'Existing ZIP was overwritten.' }
 $game="$out/isolated target"
 Assert-SongRejection { & $tool $source -GameDirectory $game } 'Install the framework'
-foreach ($name in 'plugins/RizToolbox/RizToolbox.Loader.dll','RizToolbox/mods/sample.local-library/LocalLibrary.dll',
-         'RizToolbox/mods/sample.local-library/plugin.json') {
-    $file="$game/BepInEx/$name"
-    $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $file))
-    [IO.File]::WriteAllText($file,'test marker')
+function Initialize-SongTarget([string]$game) {
+    foreach ($name in 'plugins/RizToolbox/RizToolbox.Loader.dll','RizToolbox/mods/sample.local-library/LocalLibrary.dll',
+             'RizToolbox/mods/sample.local-library/plugin.json') {
+        $file="$game/BepInEx/$name"
+        $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $file))
+        [IO.File]::WriteAllText($file,'test marker')
+    }
 }
+Initialize-SongTarget $game
 $deployed=& $tool $source -GameDirectory $game
 if ($deployed.action -cne 'deploy' -or $deployed.id -cne 'custom-song' -or
     (Compare-Object @($valid | Where-Object {$_ -notlike 'ignored.txt *'}) (Get-SongHashes "$game/$folder"))) {
@@ -145,6 +148,118 @@ foreach ($bad in 'name','counter','duplicate','missing','notes','segment','cover
 }
 if (Test-Path -LiteralPath "$out/no.zip") { throw 'A rejected song left a partial archive.' }
 Write-Output 'PASS LOCAL offline folder, metadata, chart, PNG/WAV, two difficulties, ZIP, deploy and collision handling'
+
+# Re-open the exact output of the author tool, even if someone renamed the
+# download. Validate before publishing and do not touch the old song.
+$game="$out/archive target"
+Initialize-SongTarget $game
+$null=& $tool $source -GameDirectory $game
+$imported=& $tool $zipPath -Json | ConvertFrom-Json
+if ($imported.action -cne 'check' -or $imported.id -cne 'custom-song' -or
+    $imported.title -cne $song.title -or $imported.charts.Count -ne 2 -or
+    $imported.retainedBytes -ne $published.retainedBytes -or $imported.audio.converted) {
+    throw 'The game-relative ZIP failed the same check as its source.'
+}
+$unpacked=& $tool $zipPath -Folder "$out/round-trip"
+if ($unpacked.id -cne 'round-trip' -or (Compare-Object (Get-SongHashes "$game/$folder") (Get-SongHashes $unpacked.destination))) {
+    throw 'A ZIP round trip changed the song.'
+}
+Assert-SongRejection { & $tool $zipPath -GameDirectory $game } 'already contains'
+Assert-SongRejection { & $tool $zipPath -Audio "$sample/song.wav" } 'Use -Folder'
+Assert-SongRejection { & $tool $zipPath -Id '../escape' -GameDirectory $game } 'Use -Id'
+$originalFiles=Get-SongHashes "$game/$folder"
+$both=& $tool $zipPath -GameDirectory $game -KeepBoth
+if ($both.id -cne 'custom-song-2' -or $both.action -cne 'deploy' -or
+    (Compare-Object $originalFiles (Get-SongHashes $both.destination)) -or
+    (Compare-Object $originalFiles (Get-SongHashes "$game/$folder"))) {
+    throw 'A second ZIP deployment must preserve both copies.'
+}
+$library=Split-Path -Parent "$game/$folder"
+# This test deliberately creates a file in the way of a numbered directory.
+[IO.File]::WriteAllText("$library/custom-song-3",'retained')
+$other=& $tool $source -GameDirectory $game -Id 'CUSTOM-SONG' -KeepBoth
+if ($other.id -cne 'CUSTOM-SONG-4' -or (Compare-Object $originalFiles (Get-SongHashes $other.destination)) -or
+    [IO.File]::ReadAllText("$library/custom-song-3") -cne 'retained') { throw 'A file or case-only collision was overlooked.' }
+$longId='z'*64
+$null=& $tool $sample -GameDirectory $game -Id $longId
+$truncated=& $tool $sample -GameDirectory $game -Id $longId -KeepBoth
+if ($truncated.id -cne (('z'*62)+'-2') -or (Compare-Object $before (Get-SongHashes $truncated.destination))) {
+    throw 'Numbered song IDs must stay within 64 characters.'
+}
+if ((Get-FileHash -LiteralPath $zipPath).Hash -cne $zipHash) { throw 'The source ZIP was changed.' }
+Write-Output 'PASS LOCAL ZIP check, folder, import, two difficulties, preserved bytes and numbered ID collisions'
+
+function New-TestSongArchive([string]$Kind) {
+    $file="$out/$Kind.zip"
+    $zip=[IO.Compression.ZipFile]::Open($file,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $prefix=switch ($Kind) {
+            'flat' { '' }
+            'deep' { 'one/two/' }
+            'parent' { '../' }
+            'reserved' { 'nul/' }
+            'slash' { 'song\' }
+            default { 'one/' }
+        }
+        if ($Kind -eq 'single') { $null=$zip.CreateEntry('one/') }
+        foreach ($name in 'song.json','chart.json','cover.png','song.wav') {
+            if ($Kind -eq 'missing' -and $name -eq 'song.wav') { continue }
+            $storedName=if ($Kind -eq 'case' -and $name -eq 'chart.json') { 'Chart.json' } else { $name }
+            $item=$zip.CreateEntry($prefix+$storedName,[IO.Compression.CompressionLevel]::NoCompression)
+            if ($Kind -eq 'link' -and $name -eq 'song.wav') { $item.ExternalAttributes=0xa1ff0000 }
+            $writer=$item.Open()
+            try {
+                if ($Kind -eq 'huge' -and $name -eq 'song.json') {
+                    $writer.Write([byte[]]::new(65537))
+                } else {
+                    $writer.Write([IO.File]::ReadAllBytes("$sample/$name"))
+                }
+            } finally { $writer.Dispose() }
+        }
+        switch ($Kind) {
+            'duplicate' { $null=$zip.CreateEntry('one/SONG.JSON') }
+            'many' { foreach ($i in 1..32) { $null=$zip.CreateEntry("one/chart$i.json") } }
+            'two' { $null=$zip.CreateEntry('two/song.json') }
+            'escape' { $null=$zip.CreateEntry('one/../escape.json') }
+            'extra' { $null=$zip.CreateEntry('one/extra.json') }
+            'dll' { $null=$zip.CreateEntry('one/payload.dll') }
+            'otherdir' { $null=$zip.CreateEntry('two/') }
+        }
+    } finally { $zip.Dispose() }
+    if ($Kind -eq 'damage') {
+        # Change a sample in a stored WAV. Its layout is valid but the ZIP CRC is stale.
+        $bytes=[IO.File]::ReadAllBytes($file)
+        $i=[Text.Encoding]::ASCII.GetString($bytes).LastIndexOf('RIFF',[StringComparison]::Ordinal)
+        if ($i -lt 0) { throw 'Expected a stored WAV in the ZIP.' }
+        $bytes[$i+100]=$bytes[$i+100] -bxor 1
+        [IO.File]::WriteAllBytes($file,$bytes)
+    }
+    return $file
+}
+foreach ($shape in 'flat','single') {
+    $inputArchive=New-TestSongArchive $shape
+    $data=& $tool $inputArchive
+    $expectedId=if ($shape -eq 'flat') { 'flat' } else { 'one' }
+    if ($data.id -cne $expectedId -or $data.files -ne 4) { throw 'Single-folder or flat ZIP not recognized.' }
+}
+$reject=@{
+    'duplicate'='Duplicate name'; 'two'='one song'; 'deep'='plain song folder'; 'parent'='plain song folder'
+    'slash'='relative files'; 'reserved'='plain song folder'; 'escape'='one song'; 'link'='relative files'
+    'missing'='Missing song ZIP'; 'extra'='not referenced'; 'dll'='one song'; 'otherdir'='same ZIP folder'
+    'huge'='song.json must be'; 'damage'='checksum|CRC|corrupt'
+    'case'='Missing song ZIP file: chart.json'; 'many'='Too many entries'
+}
+$oldChildren=@(Get-ChildItem -LiteralPath $library -Force -Name)
+foreach ($item in $reject.GetEnumerator()) {
+    $inputArchive=New-TestSongArchive $item.Key
+    Assert-SongRejection { & $tool $inputArchive -GameDirectory $game -Id 'refused' -KeepBoth } $item.Value
+}
+if ((Compare-Object $oldChildren @(Get-ChildItem -LiteralPath $library -Force -Name)) -or
+    (Compare-Object $originalFiles (Get-SongHashes "$game/$folder"))) {
+    throw 'An invalid ZIP changed an installed song or left a partial directory.'
+}
+Write-Output "PASS LOCAL flat and single-folder ZIPs, $($reject.Count) malformed archive refusals without a deployment"
+
 if ($WithFFmpeg) {
     $audio="$out/stereo 120s.wav"
     & ffmpeg -nostdin -v error -n -stream_loop -1 -i "$sample/song.wav" -t 120 -ac 2 -ar 44100 -c:a pcm_s16le -bitexact "$audio"
@@ -162,6 +277,15 @@ if ($WithFFmpeg) {
         $raw.uploadBytes -gt 64MB -or (Get-FileHash -LiteralPath "$out/copy/song.wav").Hash -cne $original) {
         throw 'The unconverted long WAV or its indexed memory estimate changed.'
     }
+    $shared=& $tool "$out/raw" -ArchivePath "$out/shared stereo.zip"
+    $installed=& $tool $shared.destination -GameDirectory $game
+    if ($installed.id -cne 'raw' -or $installed.audio.converted -or $installed.audio.seconds -ne 120 -or
+        $installed.uploadBytes -ne $raw.uploadBytes -or $installed.retainedBytes -ne $raw.retainedBytes -or
+        (Compare-Object (Get-SongHashes "$out/raw") (Get-SongHashes $installed.destination)) -or
+        (Get-FileHash -LiteralPath "$($installed.destination)/song.wav").Hash -cne $original) {
+        throw 'A ZIP round trip changed the long stereo track or its budgets.'
+    }
+    Write-Output 'PASS unchanged 120s stereo ZIP import and deployment, including SHA-256 of every file'
     $long="$out/210s.wav"
     & ffmpeg -nostdin -v error -n -stream_loop -1 -i "$sample/song.wav" -t 210 -ac 2 -ar 44100 -c:a pcm_s16le -bitexact $long
     if ($LASTEXITCODE -ne 0 -or (Get-Item -LiteralPath $long).Length -le 32MB) { throw 'Missing over-budget fixture.' }

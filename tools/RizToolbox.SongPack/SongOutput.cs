@@ -6,7 +6,7 @@ namespace RizToolbox.SongPack;
 
 internal static class SongOutput
 {
-    private const string Library = "BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts";
+    internal const string Library = "BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts";
 
     // Walk from the root both for existing input files and for destinations
     // whose last directories do not exist yet.
@@ -100,7 +100,7 @@ internal static class SongOutput
         }
     }
 
-    internal static string Deploy(PreparedSong song, string game, string id)
+    internal static (string Id, string Path) Deploy(PreparedSong song, string game, string id, bool keepBoth)
     {
         game = Path.GetFullPath(game);
         foreach (var relative in new[] { "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
@@ -115,14 +115,16 @@ internal static class SongOutput
         CheckPath(library);
         var bytes = song.RetainedBytes;
         var items = song.Items;
+        var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(library))
         {
-            foreach (var sibling in Directory.EnumerateDirectories(library))
+            foreach (var sibling in Directory.EnumerateFileSystemEntries(library))
             {
                 var name = Path.GetFileName(sibling);
-                if (name.Equals(id, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException($"The library already contains {name}. Use another -Id.");
-                if (!SongManifest.ValidName(name)) continue;
+                occupied.Add(name);
+                if (!keepBoth && name.Equals(id, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException($"The library already contains {name}. Use another -Id or -KeepBoth.");
+                if (!SongManifest.ValidName(name) || !Directory.Exists(sibling)) continue;
                 CheckPath(sibling);
                 if (!File.Exists(Path.Combine(sibling, "song.json"))) continue;
                 PreparedSong existing;
@@ -143,6 +145,15 @@ internal static class SongOutput
             throw new InvalidDataException($"This library would need {items} assets and {bytes} retained bytes. "
                 + $"The provider permits {LocalContentFormat.MaximumOwnerItems} assets and {LocalContentFormat.MaximumOwnerBytes} bytes. "
                 + "Use -ArchivePath to save this song separately.");
-        return Folder(song, Path.Combine(library, id), id);
+        // Reserve nothing on disk until the complete song has passed validation.
+        // Folder still refuses to overwrite if a second writer wins the race.
+        var chosen = id;
+        for (long index = 2; keepBoth && occupied.Contains(chosen); index++)
+        {
+            var suffix = "-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            chosen = id[..Math.Min(id.Length, 64 - suffix.Length)] + suffix;
+        }
+        if (!SongManifest.ValidName(chosen)) throw new InvalidDataException("Invalid LOCAL song ID.");
+        return (chosen, Folder(song, Path.Combine(library, chosen), chosen));
     }
 }

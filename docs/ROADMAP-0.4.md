@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | 文件夹曲库支持[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载、重试和独立结算。[同机开局对比](validation/steam-27110683-local-activity-20261218/)中，两张长谱前约 8 秒的框架长帧从 5、6 次降至各 2 次。稳态 212.83 秒，最慢窗口 P95 / P99 为 0.44 / 0.74 毫秒，无新增 50 毫秒阻塞。四局的 471 条官方最佳成绩摘要均未变 | 普通包仅供浏览。首次受理中位数 11.12 秒，短谱重试 15.58 秒，返回验证中位数 12.17 秒。继续减少引擎检查，排查 CutOut、Event System 提示及隔离窗口暂停 |
-| 6 作者交付 | 作者包提供 `New-RizSong.ps1` 检查、打包、可选转码和部署曲目，另包含 61 项能力、77 个接口、两种模板、八个示例和 60 条服务查询表达式。独立编译和打包通过。用 `Get-RizRunReport.ps1 -GameDirectory $game -Local` 读取四次结算，与 SDK 和窗口一致。[同批安装与恢复](validation/steam-27110683-local-activity-20261218/#构建与恢复) 29 项通过，卸载后 1,076 个原版文件摘要均吻合。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包和验证结果，LOCAL 试玩包需单独构建 | 已验证同时启用曲库和浏览器、显示一首歌及进入游玩。额外测试在隐藏窗口自动暂停，需复验双模组重试、返回和玩家实际操作 |
+| 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载和同名保留。[六局实测](validation/steam-27110683-local-archive-20261218/)覆盖完成、失败、重试、独立结算及双模组返回后重建。471 条官方最佳成绩摘要不变。两张长谱稳态 212.64 秒，最慢窗口 P95 / P99 为 0.44 / 0.67 毫秒，无新增 50 毫秒阻塞 | 开局仍有长帧。首次受理中位数 10.33 秒，短谱重试 14.33 秒，返回验证中位数 11.25 秒。继续减少首次绑定耗时，排查 CutOut 和 Event System 提示 |
+| 6 作者交付 | `New-RizSong.ps1` 检查、打包、可选转码和部署单曲，`-KeepBoth` 自动给新副本编号。独立作者包包含 61 项能力、77 个接口、两种模板、八个示例和 60 条查询表达式。六局报告与 SDK 和窗口一致。[安装与恢复](validation/steam-27110683-local-archive-20261218/#构建与恢复)通过 29 项，卸载后核对 1,076 个原版文件。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 试玩包仍需单独构建。待实测玩家手动选曲、真实打击和长时间使用 |
 
 ## 怎样判断某项能力能否使用
 
@@ -77,6 +77,8 @@ $r.changes | Format-Table
 ./New-RizSong.ps1 ./my-song -ArchivePath ./my-song.zip
 ```
 
+收到单曲 ZIP 时，在作者包里运行 `./New-RizSong.ps1 ./my-song.zip` 检查。关掉游戏后加 `-GameDirectory $game` 导入。同名默认停止，想保留两份再加 `-KeepBoth`。重名曲目在列表、开局提示和独立结算中都有标记。详见[单曲 ZIP 导入与验证](validation/steam-27110683-local-archive-20261218/)。
+
 文件夹曲库登记时会读完整音频计算摘要，每首只保留索引，不常驻整首采样。开局时核对所选文件，分块填入 Unity 的完整 AudioClip。重试复用原文件读取句柄，最后一个使用者退出后关闭。更换同名文件后请刷新曲库。单个 WAV 最多 32 MiB，上传时整首音频和曲绘合计最多 64 MiB。音频预算、可选转码和直接部署见[制作曲包](../templates/author-kit/README.md#检查和打包自己的曲目)。
 
 LocalLibrary 只引用公开 SDK。每次进入主菜单或选曲页时，[后台导入](Audio-content.md#后台导入文件夹)比较文件名、字节数和修改时间，保留未变曲目的注册。新增或有变化的歌曲逐首读取和校验，原版谱面解析与发布仍在主线程执行。切换场景、开局或停用模组会取消尚未完成的导入。每首歌独立持有资源和曲目登记。新资源先做校验，损坏的文件不能冒充旧曲，登记失败时尝试恢复旧版本。作用域随替换、删除或停用释放。导入动作不会自动请求游玩。
@@ -104,7 +106,7 @@ LocalLibrary 只引用公开 SDK。每次进入主菜单或选曲页时，[后�
   -OutputDirectory $matrixOutput
 ```
 
-本地谱实测只用独立的游戏副本和纯 SDK 曲包。开启 Developer 模式，关闭验证插件。在新的结果目录下运行 `./scripts/diagnostics/Test-LocalCatalog.ps1 -IsolatedGameDirectory $game -KitDirectory $authorKit -Out $testOutput -RunSong -NotifyHiddenWindow`。若已装入同批文件夹示例，可再加 `-UseInstalledFolderDemo`，仅允许选择该模组登记的示例曲。脚本读取同一宿主会话的事件，在游戏退出、模组移出和原启用记录恢复后才生成 `catalog.json`。需要独立窗口的实际文本读回、SDK 结果、保护状态和开局前后的原版最好成绩摘要都匹配。
+本地谱实测只用独立的游戏副本和纯 SDK 曲包。开启 Developer 模式，关闭验证插件。在新的结果目录下运行 `./scripts/diagnostics/Test-LocalCatalog.ps1 -IsolatedGameDirectory $game -KitDirectory $authorKit -Out $testOutput -RunSong -IsolatedDesktop`。该选项为测试进程分配独立的 Windows 桌面，无需切换用户桌面或发送激活消息。无法创建时会报错并停止。若已装入同批文件夹示例，可再加 `-UseInstalledFolderDemo`，仅允许选择该模组登记的示例曲。脚本读取同一宿主会话的事件，在游戏退出、模组移出和原启用记录恢复后才生成 `catalog.json`。需要独立窗口的实际文本读回、SDK 结果、保护状态和开局前后的原版最好成绩摘要都匹配。
 
 首次适配、加载和首局结算的记录见[初次验证](validation/steam-27110683-local-20261217/)。后续[重试和返回验证](validation/steam-27110683-local-actions-20261217/)按每次实测的压缩包分别记录。切换到另一份压缩包后需要重新核对文件指纹。
 

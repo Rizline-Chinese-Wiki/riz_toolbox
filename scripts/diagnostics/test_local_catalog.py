@@ -6,7 +6,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from check_local_catalog import check, check_folder_commands, MissingEvidence, OWNER, SONG
+from check_local_catalog import check, check_folder_commands, focus_samples, MissingEvidence, OWNER, SONG
 from local_soak import extend, summarize, validate_tail
 
 
@@ -280,6 +280,29 @@ class LocalCatalogTests(unittest.TestCase):
             rows[i]["message"] = rows[i]["message"].replace(old, new)
             with self.subTest(old=old), self.assertRaises(MissingEvidence):
                 check(rows, "sample")
+
+    def test_focus_attribution_survives_failure_without_confirming_playback(self):
+        rows = example()[:4]
+        def add(message, plugin=None):
+            rows.append(dict(sequence=len(rows) + 1, eventCode="log", context={"pluginId": plugin}, message=message))
+        actual = 'LOCAL focus kind=Paused run=one revision=17 {"application.isFocused":"false","eventSystem.isFocused":"true"}'
+        add(actual.replace("Paused", "RunStarted"))
+        add(f"[{OWNER}] sample running one", OWNER)
+        add(actual, "unrelated")
+        add(actual.replace("run=one", "run=two"))
+        add(actual)
+        add(actual.replace("Paused", "Resumed").replace('"false"', '"unsupported"'))
+        add("LOCAL focus kind=Paused run=one revision=18 unavailable")
+        add(f"[{OWNER}] sample finished paused again after two stock resumes", OWNER)
+        add(actual)
+        samples = focus_samples(rows, "sample")
+        self.assertEqual([row["kind"] for row in samples], ["RunStarted", "Paused", "Resumed"])
+        self.assertIs(samples[1]["applicationFocused"], False)
+        self.assertIs(samples[1]["uiFocused"], True)
+        self.assertIsNone(samples[-1]["applicationFocused"])
+        self.assertFalse(focus_samples(rows, "different"))
+        with self.assertRaisesRegex(MissingEvidence, "paused again"):
+            check(rows, "sample")
 
     def test_report_original_refusal(self):
         rows = example()[:3]

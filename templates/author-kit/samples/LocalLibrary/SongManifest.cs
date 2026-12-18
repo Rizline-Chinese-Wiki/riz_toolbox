@@ -9,6 +9,7 @@ namespace LocalLibrary;
 internal sealed record SongManifest(string Title, string Artist, string ThemeColor, SongChart[] Charts, string Illustrator = "")
 {
     internal const int MaxBytes = 65536;
+    internal const int MaxCharts = 16;
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, MaxDepth = 8 };
 
     internal static bool ValidName(string? name) => name is { Length: > 0 and <= 64 }
@@ -21,7 +22,7 @@ internal sealed record SongManifest(string Title, string Artist, string ThemeCol
         if (bytes.Length is < 1 or > MaxBytes) throw new InvalidDataException("song.json must be 1..65536 bytes.");
         if (bytes.StartsWith(new byte[] { 0xef, 0xbb, 0xbf })) bytes = bytes[3..];
         var pack = JsonSerializer.Deserialize<SongManifest>(bytes, Json);
-        if (pack?.Charts is not { Length: >= 1 and <= 16 })
+        if (pack?.Charts is not { Length: >= 1 and <= MaxCharts })
             throw new InvalidDataException("song.json needs 1..16 charts.");
         if (!Text(pack.Title) || !Text(pack.Artist) || !Text(pack.Illustrator, empty: true))
             throw new InvalidDataException("Provide a title and artist. Credits must be at most 256 characters without controls.");

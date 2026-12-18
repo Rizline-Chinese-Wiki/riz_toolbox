@@ -10,6 +10,37 @@ OWNER = "fixture.local-catalog"
 SONG = {"Namespace": OWNER, "Id": "tide-signal"}
 
 
+def focus_samples(rows, tag):
+    """Keep the two sampled flags separate. Neither establishes a pause cause."""
+    prefix = f"[{OWNER}] {tag} "
+    events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
+              if row["eventCode"] == "log" and obj(row.get("context")).get("pluginId") == OWNER
+              and row["message"].startswith(prefix)]
+    dispatched = [seq for seq, message in events if message.startswith("dispatch ")]
+    if len(dispatched) != 1:
+        return []
+    finished = next((seq for seq, msg in events if msg.startswith("finished ")), float("inf"))
+    runs = {msg[8:] for seq, msg in events if dispatched[0] < seq < finished and msg.startswith("running ")}
+    output = []
+    for row in rows:
+        if not dispatched[0] < row["sequence"] < finished or row["eventCode"] != "log" or obj(row.get("context")).get("pluginId"):
+            continue
+        marker = re.fullmatch(r"LOCAL focus kind=(RunStarted|Paused|Resumed) run=([^ ]+) revision=([0-9]{1,19}) (.+)",
+                              row["message"])
+        if not marker or marker[2] not in runs:
+            continue
+        try:
+            sample = record(marker[4], "LOCAL focus")
+        except MissingEvidence:
+            continue
+        def flag(name):
+            value = sample.get(name)
+            return value == "true" if value in ("true", "false") else None
+        output.append(dict(sequence=row["sequence"], kind=marker[1], runId=marker[2], revision=int(marker[3]),
+                           applicationFocused=flag("application.isFocused"), uiFocused=flag("eventSystem.isFocused")))
+    return output
+
+
 def transition_stages(rows, intervals):
     """Only host samples inside the matching command. No missing sample implies zero cost."""
     stages = {}
@@ -279,8 +310,15 @@ def main():
         require(load(args.events / "session.json", "diagnostic session").get("sessionId") == args.session,
                 "The host session has no matching diagnostics directory.")
         packed = args.long_chart and args.provider == "sample.local-library"
-        report = check(host_rows(args.events, args.session), args.tag, args.provider, args.result_action,
+        rows = host_rows(args.events, args.session)
+        samples = focus_samples(rows, args.tag)
+        if samples:
+            # Retain observations on a failed playthrough without writing a success report.
+            (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
+        report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation)
+        if samples:
+            report["focusSamples"] = samples
         if args.test_folder_activation:
             try:
                 batch = json.loads((args.out / "folder-commands.json").read_bytes())

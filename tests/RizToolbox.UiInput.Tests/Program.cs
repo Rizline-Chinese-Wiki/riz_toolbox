@@ -724,6 +724,8 @@ checks = checks.Concat(OfficialChartSelectionRegression.Cases).Concat(OfficialPl
     .Concat(OfficialResultBackRegression.Cases).ToArray();
 checks = checks.Append(("LOCAL catalog follows the selected chart from menu to song list and dispatches only current requests", LocalCatalogScreenRegression.Run)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser plays an author song only after a click", LocalCatalogScreenRegression.RunStandardBrowser)).ToArray();
+checks = checks.Append(("Same-title LOCAL copies stay distinct from favorites to results", LocalCatalogScreenRegression.DistinguishCopies)).ToArray();
+checks = checks.Append(("Long LOCAL IDs retain suffixes and distinguish matching endings", LocalCatalogScreenRegression.LongCopyLabels)).ToArray();
 checks = checks.Append(("A pending LOCAL play is cancelled on selection, scene, revision or scope change", LocalCatalogScreenRegression.QueuedBrowserPlay)).ToArray();
 checks = checks.Append(("LOCAL folders publish multiple charts and refresh only on menu entry, including equal-byte edits", LocalCatalogScreenRegression.FolderChanges)).ToArray();
 checks = checks.Append(("Malformed LOCAL folders are isolated and invalid updates preserve the previous song", LocalCatalogScreenRegression.FolderFailures)).ToArray();

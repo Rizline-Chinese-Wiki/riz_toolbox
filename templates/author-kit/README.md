@@ -99,6 +99,27 @@ ZIP 从 `BepInEx/` 开始，只含这一首歌的清单、曲绘、音频和引�
 
 部署前会估算整个文件夹曲库的资源数和登记占用。格式不合法的其他曲目列入 `warnings`。此估算不含其他模组和上一局仍然持有的资源。工具不会改动启用列表，也不会覆盖已有曲目或压缩包。
 
+### 直接导入单曲 ZIP
+
+作者包的 `New-RizSong.ps1` 也可以直接读取收到的曲包。先检查，再退出游戏并指定已安装 LOCAL 文件夹模组的游戏目录。无需把收到的 ZIP 解压到游戏目录。
+
+```powershell
+./New-RizSong.ps1 ./my-song.zip
+./New-RizSong.ps1 ./my-song.zip -GameDirectory $game
+```
+
+如果已有同名曲目，默认保留旧曲目并停止。希望安装两份时，使用下面的命令。第一次重名会尝试 `my-song-2`，已占用则继续顺延。返回值的 `id` 和 `destination` 给出实际 ID 和安装位置。目录名按大小写不敏感处理，最长 64 个字符。也可以用 `-Id my-remix` 明确指定新 ID。
+
+```powershell
+./New-RizSong.ps1 ./my-song.zip -GameDirectory $game -KeepBoth
+```
+
+同名曲目在 LOCAL 列表中会带上方括号标记，例如 `[my-song]` 和 `[my-song-2]`。收藏按曲目分别保存，筛选后仍能看到标记，开局提示和独立结算也会标明选中的是哪一份。
+
+支持本工具生成的单曲 ZIP、只有一个曲目文件夹的 ZIP，以及直接把 `song.json` 和资源放在压缩包根目录的 ZIP。后两种分别用文件夹名和 ZIP 文件名（不含扩展名）作为默认 ID。根目录形式的 ZIP 如果文件名含中文，可加 `-Id` 指定英文或数字开头的 ID。曲名和作者仍可用中文。
+
+单个 ZIP 最大 64 MiB。只接受曲目清单、曲绘、WAV 和清单引用的谱面。曲库模组安装包、多首歌、额外文件、重复文件名、链接和损坏的内容会被拒绝。需要改动曲包时，先用 `-Folder ./my-remix` 生成一份独立副本，再对该目录使用 `-Audio` 等选项。
+
 ### 转换长音频
 
 若已有合规的 `song.wav`，默认原样复制，无需 FFmpeg。指定 `-Audio` 时，需在 PATH 中提供 `ffmpeg` 和 `ffprobe`，支持本地 WAV、FLAC、MP3、OGG。

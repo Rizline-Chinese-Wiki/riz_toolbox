@@ -13,7 +13,7 @@ internal static class NativeUiInputDiagnostics
 
     /// <summary>Call only from the already verified Unity thread. Unsupported getters remain independent observations.
     /// Even a diagnostic/runtime/root cleanup failure is contained; this helper cannot change an input operation's result.</summary>
-    internal static string Capture(NativeRuntime api)
+    internal static string Capture(NativeRuntime api, bool focusOnly = false)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var roots = new List<NativeRuntime.RootHandle>();
@@ -24,9 +24,12 @@ internal static class NativeUiInputDiagnostics
             // Record the two observations independently, even if the UI is absent.
             Scalar(api, values, "application.isFocused", () => Static(api, "UnityEngine.CoreModule.dll",
                 "UnityEngine", "Application", "get_isFocused", "System.Boolean"), ReadBool);
-            CaptureUiModule(api, values, roots);
-            CaptureCurrentDevice(api, "Keyboard", values, roots);
-            CaptureCurrentDevice(api, "Mouse", values, roots);
+            CaptureUiModule(api, values, roots, focusOnly);
+            if (!focusOnly)
+            {
+                CaptureCurrentDevice(api, "Keyboard", values, roots);
+                CaptureCurrentDevice(api, "Mouse", values, roots);
+            }
         }
         catch (Exception ex) { values["diagnostic"] = Unsupported(ex); }
         finally
@@ -41,7 +44,7 @@ internal static class NativeUiInputDiagnostics
         catch { return "{\"diagnostic\":\"unsupported[serialization]\"}"; }
     }
 
-    private static void CaptureUiModule(NativeRuntime api, IDictionary<string, string> values, List<NativeRuntime.RootHandle> roots)
+    private static void CaptureUiModule(NativeRuntime api, IDictionary<string, string> values, List<NativeRuntime.RootHandle> roots, bool focusOnly)
     {
         var events = Reference(api, values, roots, "eventSystem.current", () => Static(api,
             "UnityEngine.UI.dll", "UnityEngine.EventSystems", "EventSystem", "get_current", "UnityEngine.EventSystems.EventSystem"));
@@ -51,6 +54,7 @@ internal static class NativeUiInputDiagnostics
             return;
         }
         Scalar(api, values, "eventSystem.isFocused", () => Instance(api, events, "UnityEngine.UI.dll", "UnityEngine.EventSystems", "EventSystem", "get_isFocused", "System.Boolean"), ReadBool);
+        if (focusOnly) return;
         var module = Reference(api, values, roots, "eventSystem.currentInputModule", () => Instance(api, events,
             "UnityEngine.UI.dll", "UnityEngine.EventSystems", "EventSystem", "get_currentInputModule", "UnityEngine.EventSystems.BaseInputModule"));
         if (module is null)
