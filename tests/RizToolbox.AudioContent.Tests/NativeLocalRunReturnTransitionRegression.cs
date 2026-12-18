@@ -10,6 +10,10 @@ internal static class NativeLocalRunReturnTransitionRegression
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Return derives its exact destination from the actual completed launch owner", Completion),
         ("Return waits for the original Level to unload after the target is active", WaitForUnload),
+        ("Retry observes the real unload without entering the song list or taking the menu manager slot", RetryUnload),
+        ("Retry rejects a foreign manager, reused scene, missing unload or competing scene change", RetryReject),
+        ("Retry carries the original menu through the temporary scene and waits for its unload", RetryOrigin),
+        ("A paused stop requires zero outstanding terminal work and no result or Cutout", PausedStop),
         ("Return refuses an incomplete launch and consumes one authorization across observer release", SourceOnce),
         ("Return rejects busy or foreign source state before issuing a request", SourceAdmission),
         ("Return retains partial capture and unknown native request or root outcomes without retry", UnknownRequests),
@@ -40,6 +44,81 @@ internal static class NativeLocalRunReturnTransitionRegression
         f.Owner.ReleaseAfterCompleted(); Equal(1, f.Backend.Releases); Equal(0, f.Owner.RootRecords);
         Check(f.Owner.Read().Closed); Equal(1, f.Backend.Requests);
     }
+    private static void RetryUnload()
+    {
+        using var f = new Fixture();
+        var cuts = 0;
+        var owner = f.Owner = NativeLocalRunReturnTransition.BeginBackend(f.Main, f.Backend, f.Authority,
+            f.Source, retry: true, stopPaused: () => cuts++);
+        Equal(1, cuts); Equal(1, f.Backend.Unloads); Equal(0, f.Backend.Requests);
+        Check(!f.Backend.State.Locked && f.Backend.State.AsyncOperation == 0);
+        Check(!owner.Tick());
+        f.Backend.Done = true; f.Backend.OldLevel = f.Source.CompletedReceipt.Destination;
+        Check(!owner.Tick());
+        f.Backend.OldLevel = new(20, "", false, false);
+        var receipt = owner.RequireCompleted();
+        Check(receipt.Retry);
+        Equal(702L, receipt.AsyncOperation); Equal(f.Source.CompletedReceipt.Origin, receipt.OriginalMenu);
+        Equal(new NativeLocalRunScene(25, NativeLocalRunReturnTransition.RetryScene, true, true), receipt.ReturnedScene);
+        owner.ReleaseAfterCompleted();
+        Equal(receipt, owner.CompletedReceipt); Equal(1, cuts); Equal(1, f.Backend.Unloads);
+        Throws<InvalidOperationException>(() => f.Begin());
+    }
+
+    private static void RetryReject()
+    {
+        foreach (var fault in new[] { "no-operation", "menu", "level", "other-manager" })
+        {
+            using var f = new Fixture();
+            f.Backend.Fault = fault;
+            Throws<NativeLocalRunReturnTransitionException>(() =>
+                NativeLocalRunReturnTransition.BeginBackend(f.Main, f.Backend, f.Authority, f.Source, true));
+            Equal(1, f.Authority.Unknowns);
+            Equal(0, f.Backend.Requests); Equal(1, f.Backend.Unloads);
+        }
+        using var g = new Fixture();
+        g.Owner = NativeLocalRunReturnTransition.BeginBackend(g.Main, g.Backend, g.Authority, g.Source, true);
+        g.Backend.State = g.Backend.State with { Locked = true, AsyncOperation = 702 };
+        g.TickUnknown();
+        Equal(1, g.Backend.Unloads);
+    }
+
+    private static void RetryOrigin()
+    {
+        using var f = new Fixture();
+        f.Owner = NativeLocalRunReturnTransition.BeginBackend(f.Main, f.Backend, f.Authority, f.Source, true);
+        f.Backend.Done = true;
+        var handoff = f.Owner.RequireCompleted();
+        f.Owner.ReleaseAfterCompleted();
+        var id = handoff.Session with { RunGeneration = handoff.Session.RunGeneration + 1 };
+        Check(NativeLocalRunSceneTransition.ValidRetryOrigin(handoff, id));
+        foreach (var wrong in new[] { handoff.Session, id with { RunGeneration = 0 }, id with { SessionId = "other" },
+            id with { ChartId = "other" }, id with { SongRevision = id.SongRevision + 1 } })
+            Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff, wrong));
+        foreach (var menu in new[] { handoff.OriginalMenu with { Valid = false }, handoff.OriginalMenu with { Loaded = false },
+            handoff.ReturnedScene, handoff.OriginLevel })
+            Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff with { OriginalMenu = menu }, id));
+        using var next = new Fixture(retryFrom: handoff);
+        Check(next.Source.CompletedReceipt.Origin == handoff.ReturnedScene);
+        Equal(handoff.OriginalMenu, next.Source.CompletedReceipt.OriginalMenu);
+        next.Begin(); next.Backend.Complete();
+        var back = next.Owner!.RequireCompleted();
+        Check(!back.Retry); Equal("LevelList", back.ReturnedScene.Name);
+        Equal(handoff.OriginalMenu, back.OriginalMenu);
+        next.Owner.ReleaseAfterCompleted();
+    }
+
+    private static void PausedStop()
+    {
+        var idle = new TerminalCoroutineSnapshot(0, 0, false, false, false, false, false, 0, null);
+        Check(NativeLocalActiveDestructionTracker.CanStopWithoutResult(idle));
+        foreach (var value in new[] { idle with { ResultAttempted = true }, idle with { ResultReturned = true },
+            idle with { CutoutNamedReturned = true }, idle with { CutoutNaturallyEnded = true },
+            idle with { LiveRecords = 1 }, idle with { Created = 1 }, idle with { Unknown = true },
+            idle with { Closed = true }, idle with { Roots = 1 } })
+            Check(!NativeLocalActiveDestructionTracker.CanStopWithoutResult(value));
+    }
+
     private static void WaitForUnload()
     {
         using var f = new Fixture(); f.Begin();
@@ -214,15 +293,27 @@ internal static class NativeLocalRunReturnTransitionRegression
         internal readonly ReturnAuthority Authority = new();
         internal readonly NativeLocalRunSceneTransition Source;
         internal NativeLocalRunReturnTransition? Owner;
-        internal Fixture(bool completeLaunch = true)
+        internal Fixture(bool completeLaunch = true, NativeLocalRunReturnTransitionReceipt? retryFrom = null)
         {
-            Source = NativeLocalRunSceneTransition.CaptureBackend(Main, LaunchBackend, LaunchAuthority);
+            if (retryFrom is not null)
+            {
+                LaunchBackend.State = LaunchBackend.State with { ActiveScene = retryFrom.ReturnedScene };
+                LaunchAuthority.Identity = Authority.Identity = ControlledIdentity with { RunGeneration = 2 };
+            }
+            Source = NativeLocalRunSceneTransition.CaptureBackend(Main, LaunchBackend, LaunchAuthority, retryFrom);
             if (!completeLaunch) return;
             var activation = new NativeInactiveControllerActivationReceipt(LaunchAuthority.Identity, 101, 201,
-                new(101, 102, 103, 104, 105, true, false, false, true, true, 0, 201, 0, 30, 10, true, true),
+                new(101, 102, 103, 104, 105, true, false, false, true, true, 0, 201, 0, 30, LaunchBackend.State.ActiveScene.Handle, true, true),
                 new("controlled", 101, true, true, 1, 1, 0, 0, 1, 1, 1, 1, 0, Array.Empty<ControllerAwakeLedgerRow>(), Array.Empty<string>()),
                 new(501, true, true, new long[] { 1, 2, 3, 4, 5, 6 }));
-            Source.StartControlled(() => activation); LaunchBackend.Complete(); Source.RequireCompleted(); Source.ReleaseAfterCompleted();
+            Source.StartControlled(() => activation); LaunchBackend.Complete();
+            if (retryFrom is not null)
+            {
+                LaunchBackend.OldLevel = retryFrom.ReturnedScene;
+                Check(!Source.Tick());
+                LaunchBackend.OldLevel = new(retryFrom.ReturnedScene.Handle, "", false, false);
+            }
+            Source.RequireCompleted(); Source.ReleaseAfterCompleted();
         }
         internal void Begin() => Owner = NativeLocalRunReturnTransition.BeginBackend(Main, Backend, Authority, Source);
         internal void BeginUnknown()
@@ -244,7 +335,7 @@ internal static class NativeLocalRunReturnTransitionRegression
             finally { Main.Dispose(); }
         }
     }
-    private sealed class Backend : ILocalRunSceneTransitionBackend
+    private sealed class Backend : ILocalRunSceneTransitionBackend, ILocalRetrySceneBackend
     {
         private readonly bool _launch;
         internal NativeLocalRunSceneTransitionObservation State;
@@ -260,7 +351,18 @@ internal static class NativeLocalRunReturnTransitionRegression
         public void Capture()
         { Captures++; RootRecords = 2; if (Fault == "capture") throw new IOException("Controlled partial capture"); }
         public NativeLocalRunSceneTransitionObservation ReadState() { Reads++; return State; }
-        public NativeLocalRunScene ReadScene(int handle) { SceneReads++; Equal(20, handle); DuringSceneRead?.Invoke(); return OldLevel; }
+        public NativeLocalRunScene ReadScene(int handle) { SceneReads++; Equal(_launch ? 25 : 20, handle); DuringSceneRead?.Invoke(); return OldLevel; }
+        internal int Unloads;
+        public NativeLocalRunScene BeginRetryUnload(NativeLocalRunScene level, Action? stopPaused)
+        {
+            Equal(State.ActiveScene, level); Unloads++;
+            var temporary = new NativeLocalRunScene(Fault == "level" ? level.Handle : 25,
+                Fault == "menu" ? "LevelList" : NativeLocalRunReturnTransition.RetryScene, true, true);
+            State = State with { ActiveScene = temporary, CurrentManager = Fault != "other-manager" };
+            stopPaused?.Invoke();
+            if (Fault != "no-operation") RetainOperation(702);
+            return temporary;
+        }
         public void RequestOnce()
         {
             Requests++; DuringRequest?.Invoke(); if (Fault == "void-only") return;
@@ -281,7 +383,7 @@ internal static class NativeLocalRunReturnTransitionRegression
     private static readonly LocalRunSessionIdentity ControlledIdentity = new("controlled-return", new("return.fixture", "song"), 1, "chart", 1);
     private sealed class LaunchAuthority : ILocalRunSceneTransitionAuthority
     {
-        public LocalRunSessionIdentity Identity => ControlledIdentity;
+        public LocalRunSessionIdentity Identity { get; set; } = ControlledIdentity;
         public long Controller => 101;
         public void VerifyBeforeCapture() { }
         public void VerifyActivated(NativeInactiveControllerActivationReceipt activation)
@@ -292,7 +394,7 @@ internal static class NativeLocalRunReturnTransitionRegression
     private sealed class ReturnAuthority : ILocalRunReturnTransitionAuthority
     {
         internal bool Revoked; internal int Unknowns;
-        public LocalRunSessionIdentity Identity => ControlledIdentity;
+        public LocalRunSessionIdentity Identity { get; set; } = ControlledIdentity;
         public long Controller => 101;
         public void VerifyReturning(NativeLocalRunSceneTransitionReceipt launch)
         { if (Revoked || Unknowns != 0 || launch.Session != Identity || launch.Controller != Controller) throw new InvalidOperationException("Controlled return authority revoked"); }

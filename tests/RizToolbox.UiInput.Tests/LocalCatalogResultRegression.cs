@@ -106,6 +106,36 @@ internal static partial class LocalCatalogScreenRegression
         Verify(browser.Play.Attempts == 0 && browser.PreparedRequests == 0, "disabling the browser cancels pending play");
     });
 
+    internal static void RunStandardBrowserPlayerRetries() => WithResultBrowser(browser =>
+    {
+        using var song = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
+        browser.Visit("LevelList");
+        browser.Click("song-0");
+        browser.PlayAfterFrame();
+        browser.Visit("Level");
+        var original = browser.Play.Observation;
+        browser.Play.Capture(new RunFinished(null, null, 111, 1, 10, 0, 0, 0, false, false));
+        browser.Play.PlayerRetry();
+        browser.Visit("RizToolbox.LocalRetry");
+        Verify(browser.LiveWindows == 0 && original.Read().Error?.Code == ErrorCode.ScopeExpired,
+            "follow a result-menu retry without displaying the catalog or keeping the previous handle");
+        browser.Visit("Level");
+        var interrupted = browser.Play.Observation;
+        browser.Play.PlayerRetry();
+        // The screen need not have sampled the temporary scene between levels.
+        browser.Poll();
+        Verify(interrupted.Read().Error?.Code == ErrorCode.ScopeExpired && browser.LiveWindows == 0,
+            "release a cancelled pause attempt without waiting for another result");
+        var final = new RunFinished(null, null, 555, 0.75, 41, 0, 1, 6, false, false)
+            { EndReason = RunEndReason.Completed };
+        browser.Play.Capture(final);
+        browser.Play.Retire();
+        browser.Visit("LevelList");
+        VerifyResultFields(browser.ResultText, final);
+        Verify(browser.Play.Attempts == 1 && browser.Play.Observation.Read().Error?.Code == ErrorCode.ScopeExpired,
+            "the browser never requests an additional launch when following a player retry");
+    });
+
     internal static void RunStandardBrowserResultCleanup() => WithResultBrowser(browser =>
     {
         using var song = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
@@ -343,6 +373,20 @@ internal static partial class LocalCatalogScreenRegression
             _sessions.Commit(commit);
             Accepted++;
             return Result.Ok();
+        }
+
+        internal void PlayerRetry()
+        {
+            var prior = _sessions.Read(_active!).Identity;
+            var retry = Observation.StartPlayerRetry() ?? throw new InvalidOperationException("Missing player retry.");
+            Retire();
+            _metadataIdentity += 4;
+            _observation = retry;
+            _active = _sessions.RegisterPrepared(new(prior.Song, prior.SongRevision, prior.ChartId),
+                _metadataIdentity, new FixtureRoot(), retry);
+            var commit = _sessions.BeginCommit(_active);
+            _sessions.BindPendingController(commit, _metadataIdentity + 1, new FixtureRoot());
+            _sessions.Commit(commit);
         }
 
         internal void Capture(RunFinished result)

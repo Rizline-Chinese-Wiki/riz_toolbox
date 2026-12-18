@@ -18,6 +18,11 @@ internal sealed class LocalSongProbe
     private ILocalRunResultHandle? _result;
     private readonly string _action;
     private readonly bool _allowResume;
+    private readonly bool _testPauseRetry;
+    private int _menuStep;
+    private long _menuDue, _resumeStart, _lastResumeFrame;
+    private int _resumeFrames, _slowResumeFrames;
+    private double _longestResumeGap, _resumeGapAt, _resumeWindowMs;
     private LocalRunResultSnapshot? _first;
     private string? _runId;
     private long _runScene;
@@ -36,6 +41,7 @@ internal sealed class LocalSongProbe
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
         _tag = tag;
         _allowResume = allowResume;
+        _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
         if (_action is not ("Observe" or "Return" or "RetryAndReturn"))
@@ -93,6 +99,20 @@ internal sealed class LocalSongProbe
 
     private void Update(FrameUpdate frame)
     {
+        if (_testPauseRetry && _menuStep == 2 && _resumeWindowMs < 3600)
+        {
+            // Leave the original three-second countdown and its first playable
+            // frames alone. Querying controller readiness here stalls the frame
+            // we're measuring. This is host tick spacing, not GPU frame time.
+            var tick = System.Diagnostics.Stopwatch.GetTimestamp();
+            var gap = (tick - _lastResumeFrame) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+            _resumeWindowMs = (tick - _resumeStart) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+            if (gap > _longestResumeGap) { _longestResumeGap = gap; _resumeGapAt = _resumeWindowMs; }
+            _resumeFrames++;
+            if (gap >= 50) _slowResumeFrames++;
+            _lastResumeFrame = tick;
+            return;
+        }
         if (_done || frame.ElapsedSeconds < _next) return;
         _next = frame.ElapsedSeconds + .25;
         try
@@ -117,7 +137,9 @@ internal sealed class LocalSongProbe
                     if (_returnSamples == 0 || now - _lastListSample > 1000)
                     { _returned = now; _returnSamples = 0; }
                     _lastListSample = now;
-                    if (++_returnSamples < 13 || now - _returned < 3000) return;
+                    // Leave a full second for the periodic retirement snapshot after
+                    // the last slow cleanup frame. The verifier still requires it.
+                    if (++_returnSamples < 17 || now - _returned < 4000) return;
                     var scores = ScoreDigest();
                     if (scores is null) return;
                     Report("returned LevelList " + state.SceneGeneration);
@@ -130,7 +152,12 @@ internal sealed class LocalSongProbe
                     _running = true;
                     _runId = id;
                     _runScene = state.SceneGeneration;
-                    Report("running " + id);
+                    Report((_testPauseRetry && _first is not null && _menuStep < 4 ? "interrupted " : "running ") + id);
+                }
+                if (_testPauseRetry && _first is not null && _menuStep < 5)
+                {
+                    if (_running && _result is not null) ExercisePauseMenu(state);
+                    return;
                 }
                 CheckResult(frame.ElapsedSeconds);
                 if (!_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
@@ -191,6 +218,72 @@ internal sealed class LocalSongProbe
             Report("accepted");
         }
         catch (Exception error) { Finish(error.GetType().Name + " " + error.Message); }
+    }
+
+    // Exercise the original pause entry, resume countdown and Retry through
+    // the public SDK. No note input and no calls into the native adapter.
+    private void ExercisePauseMenu(GameLifecycleSnapshot state)
+    {
+        var now = Environment.TickCount64;
+        if (_menuDue == 0) { _menuDue = now + 1300; return; }
+        if (now < _menuDue) return;
+        if (_menuStep == 4)
+        {
+            if (state.Scene == "Level" && state.RunId is { } fresh && fresh != _runId
+                && state.SceneGeneration > _runScene && state.ChartId == _chartId)
+            {
+                if (_result!.Read().Error?.Code != ErrorCode.TargetExpired)
+                { Finish("interrupted attempt retained result control"); return; }
+                var followed = _result.ObservePlayerRetry();
+                if (!followed.Success || followed.Value is null)
+                { Finish("retry observer refused " + followed.Error?.Message); return; }
+                _result.Dispose();
+                _result = _context.Own(followed.Value);
+                _runId = fresh;
+                _runScene = state.SceneGeneration;
+                _menuStep++;
+                Report("running " + fresh);
+                return;
+            }
+            if (now - _menuDue > 60000) Finish("no new LOCAL run after the pause retry");
+            return;
+        }
+
+        if (now - _menuDue > 12000) { Finish("pause menu readiness timeout " + _menuStep); return; }
+        if (state.RunId is not { } id || id != _runId || state.Scene != "Level"
+            || state.SceneGeneration != _runScene || state.ChartId != _chartId) return;
+        var action = _menuStep switch
+        {
+            0 or 2 => GameplayControlAction.Pause,
+            1 => GameplayControlAction.Resume,
+            _ => GameplayControlAction.Retry
+        };
+        if (_context.GetService<IGameplayControlService>(GameplayCapabilityIds.Controls).Service is not { } controls)
+        { Finish("pause controls unavailable"); return; }
+        var lookup = System.Diagnostics.Stopwatch.GetTimestamp();
+        var sample = controls.GetState();
+        if (sample.Value is not { LevelOver: false } run || run.ObservedRunId != id) return;
+        if (run.Operations.SingleOrDefault(x => x.Action == action)
+            is not { Supported: true, StateReadiness.Success: true }) return;
+        var acquired = controls.Acquire(allowExperimental: true);
+        if (acquired.Value is not { } lease) { Finish("menu lease refused " + acquired.Error?.Message); return; }
+        using (lease)
+        {
+            if (lease.ControllerGeneration != run.ControllerGeneration || lease.ObservedRunId != id)
+            { Finish("menu controller changed"); return; }
+            var sent = System.Diagnostics.Stopwatch.GetTimestamp();
+            var response = lease.Execute(new GameplayControlRequest(action, run.ControllerGeneration, id));
+            var returned = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (!response.Success) { Finish("menu command refused " + response.Error?.Message); return; }
+            Report("menu " + JsonSerializer.Serialize(new { step = _menuStep, action = action.ToString(), run = id,
+                prepareMs = (sent - lookup) * 1000d / System.Diagnostics.Stopwatch.Frequency,
+                dispatchMs = (returned - sent) * 1000d / System.Diagnostics.Stopwatch.Frequency,
+                maxGapMs = _longestResumeGap, gapAtMs = _resumeGapAt, windowMs = _resumeWindowMs,
+                ticks = _resumeFrames, gapsOver50Ms = _slowResumeFrames }));
+            _menuDue = Environment.TickCount64 + (_menuStep == 1 ? 3600 : 1250);
+            if (_menuStep == 1) _resumeStart = _lastResumeFrame = System.Diagnostics.Stopwatch.GetTimestamp();
+            _menuStep++;
+        }
     }
 
     private void ResumeIfPaused(GameLifecycleSnapshot state)

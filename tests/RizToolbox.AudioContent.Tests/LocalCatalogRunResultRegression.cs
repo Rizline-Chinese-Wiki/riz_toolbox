@@ -10,6 +10,9 @@ internal static partial class LocalCatalogRegression
         ("LOCAL result observes exact capture, ignores official results and survives verified retirement", ResultAfterRetirement),
         ("LOCAL receipts keep distinct request identities across a new revision and a different plugin", ResultAcrossRequests),
         ("A LOCAL host retry cannot rebind the original request's pending receipt", ResultRetryDoesNotRebind),
+        ("Player retry has one scoped observer and cannot trigger an additional launch", PlayerRetryObservation),
+        ("Player retry can be followed after expiry without changing the interrupted attempt", PlayerRetryAfterStop),
+        ("Following player retries preserves quota and hands off the exact next attempt", PlayerRetryBudget),
         ("LOCAL result distinguishes a pending request from return without capture and capture failure", ResultTerminalFailures),
         ("LOCAL result Retry gets a fresh observation and Return cannot act on another run", ResultCommands),
         ("LOCAL result actions refuse reentry and release retry slots on rejection", ResultCommandRefusal),
@@ -202,6 +205,79 @@ internal static partial class LocalCatalogRegression
         Equal(ErrorCode.TargetExpired, requested.Read().Error!.Code);
         f.Play.Capture(retry, 444);
         Equal(ErrorCode.TargetExpired, requested.Read().Error!.Code);
+    }
+
+    private static void PlayerRetryObservation()
+    {
+        using var f = new RunResultFixture();
+        using var selected = f.Select("result.reader");
+        using var original = Need(selected.RequestPlayWithResult());
+        var start = f.Play.Last;
+        Equal(ErrorCode.NotReady, original.ObservePlayerRetry().Error!.Code);
+        Equal(ErrorCode.WrongThread, Task.Run(original.ObservePlayerRetry).GetAwaiter().GetResult().Error!.Code);
+        var next = f.Play.Retry(start);
+        using var retry = Need(original.ObservePlayerRetry());
+        CheckPending(retry);
+        Equal(ErrorCode.Conflict, original.ObservePlayerRetry().Error!.Code);
+        Equal(0, f.Play.Commands);
+        f.Play.Return(start);
+        original.Dispose();
+        Equal(ErrorCode.ScopeExpired, original.ObservePlayerRetry().Error!.Code);
+        f.Play.Capture(next, 456);
+        Equal(456L, Need(retry.Read()).Result.Score);
+        Need(retry.RequestReturn());
+        Equal(1, f.Play.Commands);
+    }
+
+    private static void PlayerRetryBudget()
+    {
+        using var f = new RunResultFixture();
+        using var selected = f.Select("result.budget");
+        var handles = new List<ILocalRunResultHandle>();
+        try
+        {
+            for (var i = 0; i < 31; ++i)
+            {
+                handles.Add(Need(selected.RequestPlayWithResult()));
+                f.Play.Return(f.Play.Last);
+            }
+            using var first = Need(selected.RequestPlayWithResult());
+            var run = f.Play.Last;
+            var second = f.Play.Retry(run);
+            f.Play.Return(run);
+            Equal(ErrorCode.QuotaExceeded, first.ObservePlayerRetry().Error!.Code);
+            handles[0].Dispose();
+            using var followed = Need(first.ObservePlayerRetry());
+            first.Dispose();
+            var third = f.Play.Retry(second);
+            f.Play.Return(second);
+            using var last = Need(followed.ObservePlayerRetry());
+            f.Play.Capture(third, 1234);
+            Equal(1234L, Need(last.Read()).Result.Score);
+            Equal(ErrorCode.TargetExpired, followed.Read().Error!.Code);
+            Equal(0, f.Play.Commands);
+        }
+        finally { foreach (var handle in handles) handle.Dispose(); }
+    }
+
+    private static void PlayerRetryAfterStop()
+    {
+        using var f = new RunResultFixture();
+        using var selected = f.Select("result.reader");
+        using var original = Need(selected.RequestPlayWithResult());
+        var start = f.Play.Last;
+        var repeated = f.Play.Retry(start);
+        f.Play.Return(start);
+        Equal(ErrorCode.TargetExpired, original.Read().Error!.Code);
+        using var retry = Need(original.ObservePlayerRetry());
+        f.Play.Capture(repeated, 987);
+        Equal(987L, Need(retry.Read()).Result.Score);
+        Equal(ErrorCode.TargetExpired, original.Read().Error!.Code);
+        Equal(ErrorCode.TargetExpired, original.RequestReturn().Error!.Code);
+        Equal(0, f.Play.Commands);
+        using var sdkRetry = Need(retry.RequestRetry());
+        Equal(ErrorCode.Conflict, retry.ObservePlayerRetry().Error!.Code);
+        CheckPending(sdkRetry);
     }
 
     private static void ResultTerminalFailures()
@@ -530,7 +606,7 @@ internal static partial class LocalCatalogRegression
                     backend.Source.Metadata, prepared, observation);
             }
             catch { prepared.Dispose(); throw; }
-            var run = new FixtureRun(prepared, backend, session);
+            var run = new FixtureRun(prepared, backend, session, observation);
             _runs.Add(run);
             var commit = Host.Sessions.BeginCommit(session);
             Host.Sessions.BindPendingController(commit, backend.Source.Controller, new FixtureLease());
@@ -546,7 +622,7 @@ internal static partial class LocalCatalogRegression
             Equal(run.Backend.Source.Controller, receiver);
             if (boundary == LocalBoundaryKind.ControllerRetry)
             {
-                Need(Dispatch(run.Prepared));
+                Need(Dispatch(run.Prepared, run.Observation?.StartPlayerRetry()));
                 return;
             }
             Equal(LocalBoundaryKind.ControllerLevelOver, boundary);
@@ -596,7 +672,7 @@ internal static partial class LocalCatalogRegression
     }
 
     private sealed record FixtureRun(LocalPlayRequest Prepared, NativeLocalResultCaptureRegression.Backend Backend,
-        LocalRunSessionRegistry.SessionHandle Session)
+        LocalRunSessionRegistry.SessionHandle Session, LocalRunResultObservation? Observation)
     {
         internal NativeLocalResultCapture? Capture;
     }

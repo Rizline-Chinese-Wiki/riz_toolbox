@@ -51,6 +51,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     // All handoff storage and the process owner exist before the first native operation.
     private OwnedNativeLocalPlayBundle? _bundle;
     private OwnedNativeControllerPrefab? _prefab;
+    private NativeLocalRunReturnTransitionReceipt? _retryFrom;
     private NativeRuntime.RootHandle? _prefabRoot, _registryController, _factoryController;
     private OwnedNativeControllerGlobals? _globals;
     private NativeControllerAwakeLedger.CaptureWindow? _window;
@@ -94,10 +95,11 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     }
 
     // Complete discovery before registering a session or allocating the play bundle.
-    internal Result PreparePrefab()
+    internal Result PreparePrefab(CompletedCommandReceipt? prior = null, NativeRuntime.RootHandle? retryPrefab = null)
     {
         _main.VerifyAccess();
-        if (_busy || _begun || _prefab is not null || _phase != NativeLocalRunLaunchPhase.Preparing)
+        if (_busy || _begun || _prefab is not null || _prefabRoot is not null || _phase != NativeLocalRunLaunchPhase.Preparing
+            || (prior is null) != (retryPrefab is null))
             throw new InvalidOperationException("A launch coordinator requires an unused preparation.");
         RequireIdleHost();
         if (!NativeEngineRuntimeCoordinator.TryAcquire(_log, out _engineRuntime, out var engineStatus, out var engineReason))
@@ -112,6 +114,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         try
         {
             var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
+            if (prior is not null)
+            {
+                _retryFrom = prior.RetrySource(retryPrefab!);
+                _prefabRoot = _api.Root(retryPrefab!.Target);
+                _ = VerifiedRetryPrefab();
+                return Result.Ok();
+            }
             var resolution = new NativeControllerPrefabResolver(_api, _main, _profile, _module).Resolve();
             traceSteps?.Step("resolve-prefab");
             return CompletePrefabPreparation(resolution, prefab => _prefab = prefab, ReleasePreparationSlot);
@@ -139,12 +148,15 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     internal void ReleasePreparedPrefab()
     {
         _main.VerifyAccess();
-        if (_busy || _begun || _prefab is null || _phase != NativeLocalRunLaunchPhase.Preparing)
+        if (_busy || _begun || _prefab is null && _prefabRoot is null || _phase != NativeLocalRunLaunchPhase.Preparing)
             throw new InvalidOperationException("Only an unused prefab preparation can be released.");
         _busy = true;
         try
         {
-            _prefab.Dispose();
+            _prefabRoot?.Dispose();
+            _prefabRoot = null;
+            _retryFrom = null;
+            _prefab?.Dispose();
             _prefab = null;
             ReleasePreparationSlot();
         }
@@ -182,14 +194,17 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(judgeSource); ArgumentNullException.ThrowIfNull(gameManager);
         ArgumentNullException.ThrowIfNull(inLevelControl);
-        if (_busy || _begun || _prefab is null || _engineRuntime is null || _phase != NativeLocalRunLaunchPhase.Preparing)
+        if (_busy || _begun || _prefab is null && _prefabRoot is null || _engineRuntime is null || _phase != NativeLocalRunLaunchPhase.Preparing)
             throw new InvalidOperationException("A launch coordinator requires its exact prepared prefab and accepts one launch.");
         _begun = true; _busy = true;
         try
         {
             RequireIdleHost();
             var traceSteps = AdapterSlowDiagnostics.MeasureTransition(_log);
-            _prefabRoot = _api.Root(_prefab.BorrowPrefabPointer);
+            if (_retryFrom is null) _prefabRoot = _api.Root(_prefab!.BorrowPrefabPointer);
+            else if (_retryFrom.Session.Song != descriptor.LocalId || _retryFrom.Session.SongRevision != descriptor.Revision
+                || _retryFrom.Session.ChartId != descriptor.ChartId)
+                throw new InvalidOperationException("A retained retry cannot change the selected song, revision or difficulty.");
             // The later explicit Return command owns this independent manager
             // root even after the Begin caller's borrowed root has gone away.
             _activeReturnManager = _api.Root(gameManager.Target);
@@ -209,10 +224,11 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             traceSteps?.Step("reserve");
             _globals = OwnedNativeControllerGlobals.Capture(_api, _main, _profile, _module, gameManager, inLevelControl);
             _window = _awake.BeginCaptureWindow("LOCAL owned launch");
-            _prefab.VerifyStillCurrent();
+            if (_retryFrom is null) _prefab!.VerifyStillCurrent();
+            else _ = VerifiedRetryPrefab();
             traceSteps?.Step("global-owners");
             _reservation.NoteNativeLaunchAttempt();
-            try { _controller = new NativeInactiveControllerFactory(_api, _main, _profile, _module).CreateBorrowing(_prefabRoot, _window); }
+            try { _controller = new NativeInactiveControllerFactory(_api, _main, _profile, _module).CreateBorrowing(_prefabRoot!, _window); }
             catch (NativeInactiveControllerCreationException error) { _controller = error.Responsibility; throw; }
             traceSteps?.Step("inactive-controller");
             var inactive = _controller.Read();
@@ -229,7 +245,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             _reservation.State.AttachParameterBinding(_parameters);
             if (_parameters.SetterBaseline.Parameters != bundle.ParametersIdentity)
                 throw new InvalidOperationException("The bound setter receipt differs from the prepared native bundle.");
-            try { _sceneTransition = NativeLocalRunSceneTransition.Capture(_api, _main, _profile, _module, gameManager, _reservation.State); }
+            try { _sceneTransition = NativeLocalRunSceneTransition.Capture(_api, _main, _profile, _module, gameManager, _reservation.State, _retryFrom); }
             catch (NativeLocalRunSceneTransitionException error) { _sceneTransition = error.Responsibility; throw; }
             traceSteps?.Step("scene-transition");
             try { _terminalCoroutines = NativeLocalTerminalCoroutineTracker.Capture(_api, _main, _profile, _module, _broker, _reservation.State); }

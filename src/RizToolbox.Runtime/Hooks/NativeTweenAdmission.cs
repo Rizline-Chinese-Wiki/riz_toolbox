@@ -187,6 +187,10 @@ internal sealed partial class NativeTweenAdmission
 
     internal NativeTweenAdmissionSnapshot Observe(NativeTweenAdmissionLease lease, bool seal,
         NativeTweenSingleEventBridge.GraphRead? graph = null, bool initializing = false)
+        => ObserveCore(lease, seal, graph, initializing, retiring: false);
+
+    private NativeTweenAdmissionSnapshot ObserveCore(NativeTweenAdmissionLease lease, bool seal,
+        NativeTweenSingleEventBridge.GraphRead? graph, bool initializing, bool retiring)
     {
         _verifyAccess(); VerifyLease(lease);
         try
@@ -197,8 +201,12 @@ internal sealed partial class NativeTweenAdmission
             // Before the Single listener is attached the initial graph cannot borrow
             // a graph scope. A claimed open source may still use the live Tween
             // lanes for one read. Busy claims and mutations keep both full audits.
-            var readChannels = initializing && graph is null && !seal && lease.Claimed
-                && lease.Phase == NativeTweenAdmissionPhase.Open;
+            // Only RetirementBatch can request this private read, bracketed
+            // by full producer audits. Always re-read the individual root,
+            // admission epoch, live channels and native receipt on both paths.
+            var readChannels = graph is null && !seal && lease.Claimed
+                && (initializing && lease.Phase == NativeTweenAdmissionPhase.Open
+                    || retiring && lease.Phase == NativeTweenAdmissionPhase.Sealed);
             lease.Owner.VerifyTweenAdmissionOwner(); RequireKnown(); VerifyInformation(graph, readChannels);
             if (_verifyReceiver(lease.Root!) != lease.Object)
                 throw new TargetExpiredException("The retained Tween admission root changed its actual identity.");

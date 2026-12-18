@@ -3,6 +3,24 @@ using RizToolbox.Runtime.Hooks;
 
 internal static partial class NativeTweenAdmissionTests
 {
+    private static void RetirementReadBoundary()
+    {
+        int full = 0, channels = 0;
+        using var f = new Fixture(verifyProducer: () => ++full, verifyObservation: () => ++channels);
+        using var input = f.Borrow();
+        var lease = f.Admission.Claim(input, f.Owner);
+        lease.Seal(); f.Native.Current.CachedNative = IntPtr.Zero;
+        full = channels = 0;
+        var reads = f.Native.Reads;
+        var batch = f.Admission.PrepareRetirement(f.Owner);
+        Check(full == 2 && channels == 2 && f.Native.Reads == reads + 1);
+        batch.VerifyPrepared();
+        Check(full == 4 && channels == 4 && f.Native.Reads == reads + 2);
+        f.Native.Current.ActiveEntries = 1;
+        Throws<InvalidOperationException>(batch.VerifyPrepared);
+        Check(f.Native.Reads == reads + 3 && f.Native.Unregisters == 0 && !lease.NativeRetired);
+    }
+
     private static void RetirementEnrollment()
     {
         using var f = new Fixture(); using var input = f.Borrow();

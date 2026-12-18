@@ -18,6 +18,8 @@ internal sealed class NativeLocalActiveObserverRetirementContext
     internal LocalRunLaunchCommitState Launch { get; }
     internal LocalRunSessionIdentity Session => Launch.Identity;
     internal bool Production => _authority is not null;
+    internal bool ProvesPausedStop(NativeLocalTerminalCoroutineTracker tracker)
+        => Production && _death.ProvesPausedStop(tracker);
     internal NativeLocalActiveObserverRetirementContext(LocalRunLaunchCommitState launch,
         OwnedNativeInactiveController factory, NativeLocalActiveDestructionTracker.FactoryRetirementSeal death,
         NativeLocalActiveSourceClosureSeal sources, NativeLocalRunLaunchCoordinator authority)

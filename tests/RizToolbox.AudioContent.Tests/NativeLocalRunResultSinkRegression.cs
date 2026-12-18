@@ -32,6 +32,8 @@ internal static partial class NativeLocalRunResultSinkRegression
         f.Present();
         Equal(1, f.Ui.Creates); Check(f.Sink.HasPendingPresentations && !f.Sink.HasUnknownCleanup);
         var text = f.Ui.Window!.Controls[0].Text;
+        Check(text.Contains($"{f.Result.Session.Song.Namespace}:{f.Result.Session.Song.Id}")
+            && !text.Contains("LocalContentId {") && f.Ui.Status.Contains("Retry this chart"));
         Check(text.Contains("Score: 123456789") && text.Contains("Raw completion: " + f.Result.Copy.RawCompletion.ToString("R", CultureInfo.InvariantCulture)));
         Check(text.Contains("Perfect: 12") && text.Contains("MaxPerfect: 34") && text.Contains("Bad: 5") && text.Contains("Miss: 6"));
         Check(text.Contains("Crashed: True") && text.Contains("Skipped: False"));
@@ -125,7 +127,7 @@ internal static partial class NativeLocalRunResultSinkRegression
         Equal(ErrorCode.OperationUnsupported, f.Sink.ReadFailure(f.Session)!.Code);
         Check(!f.Sink.HasUnknownCleanup && !f.Presentation!.ConsumersEnded);
         f.Ui.Click("return"); f.Ui.Click("return"); f.Ui.Click("retry");
-        Equal("Retry,Return", string.Join(",", calls)); Check(f.Ui.Status.Contains("request accepted"));
+        Equal("Retry,Return", string.Join(",", calls)); Equal("Returning to song select...", f.Ui.Status);
         Equal(LocalRunSessionPhase.ResultReady, f.Registry.Read(f.Session).Phase);
     }
     private static void CallbackDrain()

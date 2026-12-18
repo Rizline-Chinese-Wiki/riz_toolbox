@@ -59,26 +59,30 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             _activeReturnBegun = true; // Unknown native outcomes cannot be retried.
             if (_activeReturnManager is null) throw new InvalidOperationException("The active return has no independently retained original manager.");
             _menu.BeginReturnOnce();
-            // LevelList can invoke InLevelControl.ControllerOver as soon as
-            // the scene loads. A LOCAL result has already run it once and its
-            // Cutout can have destroyed that controller before the next Tick.
-            if (current.Result is not null)
-                _globals.RestoreBeforeSceneReturn(_reservation.State);
+            // LevelList can call ControllerOver during load. Detach this
+            // controller before any transition, including an interrupted run.
+            _globals.RestoreBeforeSceneReturn(_reservation.State);
+            var retry = _retryQueued && !_host.StopRequested;
+            void StopPaused()
+            {
+                _activeDestruction!.StopPausedController(_reservation.State);
+                _modification?.ObservePausedStop();
+            }
             var existing = _sceneTransition.OwnedReturnFor(_reservation.State);
             try { _activeReturnOperation = existing ?? NativeLocalRunReturnTransition.Begin(_api, _main, _profile, _module,
-                _activeReturnManager, _host.Sessions, _session, _sceneTransition); }
+                _activeReturnManager, _host.Sessions, _session, _sceneTransition, retry,
+                _pausedStopQueued ? StopPaused : null); }
             catch (NativeLocalRunReturnTransitionException error) { _activeReturnOperation = error.Responsibility; throw; }
             // The new menu resolves its existing blur source during scene load.
             // After the real manager has accepted this return, make only the
             // retained menu camera available before Unity awakens the list.
-            if (current.Result is not null && existing is null)
+            if (!retry && existing is null)
                 _menu.RestoreCameraDuringReturn(_activeReturnOperation);
         }
         if (_activeReturnOperation is null || !_activeReturnOperation.Tick()) return;
         if (!_activeReturnMenuRestored)
         {
             _menu.RestoreAfterReturn(_activeReturnOperation);
-            if (current.Result is null) _ = _globals.RestoreIfOwned();
             _activeReturnMenuRestored = true;
         }
         _handler.TryWithdrawOwnedPresentation(_reservation.State);

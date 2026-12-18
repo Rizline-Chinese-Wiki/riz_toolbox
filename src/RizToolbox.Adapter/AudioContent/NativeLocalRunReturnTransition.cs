@@ -5,7 +5,7 @@ namespace RizToolbox.Adapter.AudioContent;
 
 internal sealed record NativeLocalRunReturnTransitionReceipt(LocalRunSessionIdentity Session, long Controller,
     long Manager, long AsyncOperation, NativeLocalRunScene OriginLevel, NativeLocalRunScene ReturnedScene,
-    NativeLocalRunScene OriginalMenu);
+    NativeLocalRunScene OriginalMenu, bool Retry = false);
 internal sealed record NativeLocalRunReturnTransitionSnapshot(bool Attempted, bool Completed, bool Closed,
     bool CleanupUnknown, NativeLocalRunScene OriginLevel, NativeLocalRunScene OriginalMenu,
     long AsyncOperation, NativeLocalRunScene? ReturnedScene, string? Failure);
@@ -25,7 +25,17 @@ internal interface ILocalRunReturnTransitionAuthority
 /// close a session, retire a controller, restore globals or release run resources.</summary>
 internal sealed class NativeLocalRunReturnTransition
 {
+    internal const string RetryScene = "RizToolbox.LocalRetry";
     private const int MaximumOwners = 32;
+    private bool _retry;
+    internal NativeLocalRunReturnTransitionReceipt CompletedReceipt
+    {
+        get
+        {
+            _main.VerifyAccess();
+            return Completed ? _receipt! : throw new InvalidOperationException("There is no verified return scene.");
+        }
+    }
     private static readonly object Gate = new();
     private static readonly HashSet<NativeLocalRunReturnTransition> ProcessOwners = new();
     private readonly IMainThreadDispatcher _main;
@@ -59,7 +69,7 @@ internal sealed class NativeLocalRunReturnTransition
     internal static NativeLocalRunReturnTransition Begin(NativeRuntime api, IMainThreadDispatcher main,
         AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle currentGameManagerRoot,
         LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session,
-        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner)
+        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner, bool retry = false, Action? stopPaused = null)
     {
         ArgumentNullException.ThrowIfNull(main); main.VerifyAccess(); ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(profile); ArgumentNullException.ThrowIfNull(currentGameManagerRoot);
@@ -68,32 +78,35 @@ internal sealed class NativeLocalRunReturnTransition
         var launch = actualCompletedLaunchTransitionOwner.VerifyReturnSource(registry, session);
         ValidateLaunch(launch);
         return BeginCore(main, new NativeLocalRunSceneTransitionBackend(api, main, profile, module,
-            currentGameManagerRoot, launch.Origin.Name), new Authority(registry, session),
-            actualCompletedLaunchTransitionOwner, launch, registry, session, false);
+            currentGameManagerRoot, retry ? RetryScene : launch.OriginalMenu.Name), new Authority(registry, session),
+            actualCompletedLaunchTransitionOwner, launch, registry, session, false, retry, stopPaused);
     }
 
     /// <summary>Controlled backend/authority only. The origin still comes from an
     /// actual completed controlled launch owner; a constructed receipt is refused.</summary>
     internal static NativeLocalRunReturnTransition BeginBackend(IMainThreadDispatcher main,
         ILocalRunSceneTransitionBackend backend, ILocalRunReturnTransitionAuthority authority,
-        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner)
+        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner, bool retry = false, Action? stopPaused = null)
     {
         ArgumentNullException.ThrowIfNull(main); main.VerifyAccess();
         ArgumentNullException.ThrowIfNull(actualCompletedLaunchTransitionOwner);
         if (backend is NativeLocalRunSceneTransitionBackend)
             throw new InvalidOperationException("Controlled return cannot adopt a production native backend.");
         var launch = actualCompletedLaunchTransitionOwner.CompletedReceipt; ValidateLaunch(launch);
-        return BeginCore(main, backend, authority, actualCompletedLaunchTransitionOwner, launch, null, null, true);
+        return BeginCore(main, backend, authority, actualCompletedLaunchTransitionOwner, launch, null, null, true, retry, stopPaused);
     }
 
     private static NativeLocalRunReturnTransition BeginCore(IMainThreadDispatcher main,
         ILocalRunSceneTransitionBackend backend, ILocalRunReturnTransitionAuthority authority,
         NativeLocalRunSceneTransition launchTransition, NativeLocalRunSceneTransitionReceipt launch,
-        LocalRunSessionRegistry? registry, LocalRunSessionRegistry.SessionHandle? session, bool controlled)
+        LocalRunSessionRegistry? registry, LocalRunSessionRegistry.SessionHandle? session, bool controlled, bool retry, Action? stopPaused)
     {
         ArgumentNullException.ThrowIfNull(backend); ArgumentNullException.ThrowIfNull(authority);
         authority.VerifyReturning(launch);
-        var owner = new NativeLocalRunReturnTransition(main, backend, authority, launchTransition, launch, registry, session);
+        if (retry && backend is not ILocalRetrySceneBackend)
+            throw new InvalidOperationException("The scene backend cannot perform an in-level retry.");
+        var owner = new NativeLocalRunReturnTransition(main, backend, authority, launchTransition, launch, registry, session)
+            { _retry = retry };
         lock (Gate)
         {
             if (ProcessOwners.Count >= MaximumOwners || ProcessOwners.Any(held => ReferenceEquals(held._launchTransition, launchTransition)
@@ -108,12 +121,28 @@ internal sealed class NativeLocalRunReturnTransition
         {
             backend.Capture(); owner.RequireIdleLevel(backend.ReadState()); authority.VerifyReturning(launch);
             owner._attempted = true; // Even a throwing/rejected native request has an unknown once-only outcome.
-            backend.RequestOnce();
-            var state = backend.ReadState(); owner.RequireManager(state);
-            if (!state.Locked || state.AsyncOperation == 0)
-                throw new InvalidOperationException("Return void result did not publish a new locked native AsyncOperation.");
-            owner.ObserveScene(state.ActiveScene);
-            owner._operation = state.AsyncOperation; backend.RetainOperation(owner._operation);
+            if (retry)
+            {
+                // Stock Retry uses Unity's direct UnloadSceneAsync, never the
+                // menu manager's _async. Observe those two owners separately.
+                owner._returnedScene = ((ILocalRetrySceneBackend)backend).BeginRetryUnload(launch.Destination, stopPaused);
+                var state = backend.ReadState(); owner.RequireManager(state);
+                if (state.Locked || state.AsyncOperation != 0 || state.ActiveScene != owner._returnedScene)
+                    throw new InvalidOperationException("Another transition interrupted the LOCAL retry.");
+                owner.ObserveScene(state.ActiveScene);
+                owner._operation = backend.RetainedOperation;
+                if (owner._operation == 0) throw new InvalidOperationException("Retry did not retain its own unload operation.");
+            }
+            else
+            {
+                stopPaused?.Invoke();
+                backend.RequestOnce();
+                var state = backend.ReadState(); owner.RequireManager(state);
+                if (!state.Locked || state.AsyncOperation == 0)
+                    throw new InvalidOperationException("Return void result did not publish a new locked native AsyncOperation.");
+                owner.ObserveScene(state.ActiveScene);
+                owner._operation = state.AsyncOperation; backend.RetainOperation(owner._operation);
+            }
             if (backend.RetainedOperation != owner._operation)
                 throw new InvalidOperationException("The return operation root differs from the actual native publication.");
             authority.VerifyReturning(launch); return owner;
@@ -132,7 +161,10 @@ internal sealed class NativeLocalRunReturnTransition
             if (!_attempted || _operation == 0 || _backend.RetainedOperation != _operation
                 || state.AsyncOperation != 0 && state.AsyncOperation != _operation)
                 throw new InvalidOperationException("A foreign/unretained operation replaced this exact return.");
+            if (_retry && (state.Locked || state.AsyncOperation != 0))
+                throw new InvalidOperationException("A manager transition raced the LOCAL unload.");
             var done = _backend.OperationDone();
+            if (_retry && !done) return false;
             if (state.AsyncOperation != 0)
             {
                 if (!state.Locked) throw new InvalidOperationException("Return async publication outlived its scene-manager lock.");
@@ -155,7 +187,7 @@ internal sealed class NativeLocalRunReturnTransition
             _authority.VerifyReturning(_launch);
             if (level.Loaded) return false;
             _receipt ??= new(_authority.Identity, _authority.Controller, state.Manager, _operation,
-                _launch.Destination, _returnedScene, _launch.Origin);
+                _launch.Destination, _returnedScene, _launch.OriginalMenu, _retry);
             if (_receipt.ReturnedScene != _returnedScene)
                 throw new InvalidOperationException("The completed return target changed its scene handle.");
             return true;
@@ -194,7 +226,7 @@ internal sealed class NativeLocalRunReturnTransition
     internal NativeLocalRunReturnTransitionSnapshot Read()
     {
         _main.VerifyAccess(); return new(_attempted, _receipt is not null && !CleanupUnknown, _closed, CleanupUnknown,
-            _launch.Destination, _launch.Origin, _operation, _returnedScene, Failure);
+            _launch.Destination, _launch.OriginalMenu, _operation, _returnedScene, Failure);
     }
 
     /// <summary>Only independently rooted scene observers are released. No registry
@@ -214,7 +246,9 @@ internal sealed class NativeLocalRunReturnTransition
             || !launch.Origin.Valid || !launch.Origin.Loaded || string.IsNullOrWhiteSpace(launch.Origin.Name)
             || launch.Origin.Name.Length > 256 || launch.Origin.Name.Any(char.IsControl) || launch.Origin.Name == "Level"
             || !launch.Destination.Valid || !launch.Destination.Loaded || launch.Destination.Name != "Level"
-            || launch.Origin.Handle == launch.Destination.Handle)
+            || launch.Origin.Handle == launch.Destination.Handle || !launch.OriginalMenu.Valid || !launch.OriginalMenu.Loaded
+            || string.IsNullOrWhiteSpace(launch.OriginalMenu.Name) || launch.OriginalMenu.Name is RetryScene or "Level"
+            || launch.OriginalMenu.Name.Length > 256 || launch.OriginalMenu.Name.Any(char.IsControl))
             throw new InvalidOperationException("Return requires an actual completed launch from a bounded non-Level origin to a different loaded Level.");
     }
     private void RequireIdleLevel(NativeLocalRunSceneTransitionObservation state)
@@ -235,7 +269,7 @@ internal sealed class NativeLocalRunReturnTransition
             if (_returnedScene is not null) throw new InvalidOperationException("The active scene returned to Level after the target was already observed.");
             return;
         }
-        if (!scene.Valid || !scene.Loaded || scene.Handle == _launch.Destination.Handle || scene.Name != _launch.Origin.Name)
+        if (!scene.Valid || !scene.Loaded || scene.Handle == _launch.Destination.Handle || scene.Name != (_retry ? RetryScene : _launch.OriginalMenu.Name))
             throw new InvalidOperationException("The return observed a foreign or same-handle target scene.");
         if (_returnedScene is not null && _returnedScene != scene)
             throw new InvalidOperationException("The returned scene name appeared with a changed native handle.");

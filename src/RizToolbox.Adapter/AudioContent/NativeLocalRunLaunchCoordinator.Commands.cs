@@ -1,3 +1,5 @@
+using RizToolbox.Runtime;
+
 namespace RizToolbox.Adapter.AudioContent;
 
 internal sealed partial class NativeLocalRunLaunchCoordinator
@@ -19,19 +21,19 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
 
     // The host UI has no stock ResultScene receiver. Its authority is this
     // exact retained launch and actual cached result, never receiver==0 alone.
-    internal void QueueOwnedResultReturn(LocalRunSessionRegistry registry,
-        LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result)
+    internal NativeRuntime.RootHandle? QueueOwnedResultReturn(LocalRunSessionRegistry registry,
+        LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result, bool retry)
     {
         RequireCommandOwner(registry, session);
         var current = registry.Read(session);
         if (current.Phase != LocalRunSessionPhase.ResultReady || current.ReturnRequested
             || current.Identity != result.Session || !ReferenceEquals(current.Result, result))
             throw new InvalidOperationException("Only this launch's exact current cached result may queue a host return.");
-        _activeReturnQueued = true;
+        return QueueReturn(retry, paused: false);
     }
 
-    internal void QueueOwnedBoundaryReturn(LocalRunSessionRegistry registry,
-        LocalRunSessionRegistry.SessionHandle session, LocalBoundaryKind boundary, long receiver)
+    internal NativeRuntime.RootHandle? QueueOwnedBoundaryReturn(LocalRunSessionRegistry registry,
+        LocalRunSessionRegistry.SessionHandle session, LocalBoundaryKind boundary, long receiver, bool retry)
     {
         RequireCommandOwner(registry, session);
         var current = registry.Read(session);
@@ -40,7 +42,42 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             || (boundary == LocalBoundaryKind.ControllerRetry ? current.Phase != LocalRunSessionPhase.Committed
                 : current.Phase != LocalRunSessionPhase.ResultReady))
             throw new InvalidOperationException("The queued command is not this actual protected controller/result boundary.");
+        return QueueReturn(retry, boundary == LocalBoundaryKind.ControllerRetry);
+    }
+
+    private bool _retryQueued, _pausedStopQueued;
+    private long _retryPrefabIdentity;
+    private NativeRuntime.RootHandle? QueueReturn(bool retry, bool paused)
+    {
+        if (_activeReturnQueued || _activeReturnBegun)
+            throw new InvalidOperationException("This run already has an owned return.");
+        // Retain the prefab selected from the original loaded card before
+        // retiring this attempt. There are no level cards in the retry scene.
+        NativeRuntime.RootHandle? retained = null;
+        if (retry)
+        {
+            var pointer = VerifiedRetryPrefab();
+            _retryPrefabIdentity = pointer.ToInt64();
+            retained = _api.Root(pointer);
+        }
+        _retryQueued = retry;
+        _pausedStopQueued = paused;
         _activeReturnQueued = true;
+        return retained;
+    }
+
+    private IntPtr VerifiedRetryPrefab()
+    {
+        var value = _prefabRoot?.Target ?? IntPtr.Zero;
+        var unityObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
+        var alive = _api.InspectDeclaredStaticMethod(unityObject, "op_Implicit",
+            new[] { "UnityEngine.Object" }, "System.Boolean", _module);
+        if (alive.Entry?.Rva != 0x1540AE0 || alive.GenericMethod || alive.InflatedMethod || (alive.Flags & 0x410) != 0x10)
+            throw new UnsupportedSignatureException("LOCAL retry prefab liveness metadata changed.");
+        if (value == IntPtr.Zero || _api.ObjectClass(value) != _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController")
+            || !_api.InvokeValueWithPublication<bool>(alive.MethodInfo, IntPtr.Zero, NativeRuntime.Arg.Ref(value)))
+            throw new InvalidOperationException("The retained normal-mode controller prefab expired before retry.");
+        return value;
     }
 
     private void RequireCommandOwner(LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session)
@@ -74,6 +111,16 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         private readonly LocalRunSessionRegistry.SessionHandle _session;
         internal CompletedCommandReceipt(NativeLocalRunLaunchCoordinator owner, object issuer,
             LocalRunSessionRegistry.SessionHandle session) => (_owner, _issuer, _session) = (owner, issuer, session);
+        internal NativeLocalRunReturnTransitionReceipt RetrySource(NativeRuntime.RootHandle retained)
+        {
+            ValidateFor(_owner, _owner._host.Sessions, _session);
+            var receipt = _owner._activeReturnOperation!.CompletedReceipt;
+            if (!_owner._retryQueued || !receipt.Retry || receipt.Session != _owner._reservation!.State.Identity
+                || _owner._retryPrefabIdentity == 0 || retained.Target.ToInt64() != _owner._retryPrefabIdentity)
+                throw new InvalidOperationException("Retry requires the exact prior prefab and observed temporary scene.");
+            return receipt;
+        }
+
         internal void ValidateFor(NativeLocalRunLaunchCoordinator owner, LocalRunSessionRegistry registry,
             LocalRunSessionRegistry.SessionHandle session)
         {

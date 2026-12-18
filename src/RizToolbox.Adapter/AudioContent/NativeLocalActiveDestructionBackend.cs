@@ -125,6 +125,58 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
             || Value<bool>(_activeSelf, staging) || Value<bool>(_activeHierarchy, staging) || Value<bool>(_activeHierarchy, go))
             throw new InvalidOperationException("The complete five-object factory graph is not this exact inactive clone under its empty staging root.");
     }
+    private bool _pauseStopAttempted;
+
+    // Pause Retry never runs ControllerOver. Match the stock disposal path on
+    // the owned clone and LevelInformation only. An accepted Destroy is still
+    // just a request. The tracker independently waits for all five objects.
+    internal void StopPausedController(LocalRunLaunchCommitState launch)
+    {
+        Check();
+        var run = launch.Read();
+        var entry = launch.Registry.Read(launch.Session);
+        if (_pauseStopAttempted || !ReferenceEquals(launch, _launch)
+            || entry.Identity != run.Identity || entry.ControllerIdentity != run.Controller || run.Controller != _identities[0]
+            || entry.Phase != LocalRunSessionPhase.Returning || !entry.ProviderWithdrawn || !entry.ReturnRequested
+            || entry.CleanupAttempted || entry.ProtectionRetired || entry.ResultCallClaimed || entry.Result is not null
+            || run.Information == 0 || run.EarlyTerminal)
+            throw new InvalidOperationException("A paused controller may only be stopped once for its exact returning run.");
+        _pauseStopAttempted = true;
+        Observe(() =>
+        {
+            var setActive = Method(_goClass, "SetActive", new[] { "System.Boolean" }, "System.Void", false, 0x1538BE0);
+            var controller = Pointer(0);
+            var clone = Pointer(1);
+            if (!Value<bool>(_alive, IntPtr.Zero, A.Ref(controller)) || Reference(_componentGameObject, controller) != clone
+                || !Value<bool>(_activeSelf, clone))
+                throw new InvalidOperationException("The paused LOCAL clone changed before its stop.");
+            var information = _api.ReadWithPublication<IntPtr>(controller, "LevelInformation");
+            var pause = _api.ReadWithPublication<IntPtr>(controller, "pauseUIControl");
+            if (information.ToInt64() != run.Information || pause == IntPtr.Zero
+                || !Value<bool>(_alive, IntPtr.Zero, A.Ref(information)) || !Value<bool>(_alive, IntPtr.Zero, A.Ref(pause))
+                || !_api.ReadWithPublication<bool>(pause, "_pausing"))
+                throw new InvalidOperationException("The LOCAL retry no longer owns the live paused information.");
+            using var infoRoot = _api.Root(information);
+            using var go = _api.Root(Reference(_componentGameObject, infoRoot.Target));
+            if (_api.ObjectClass(go.Target) != _goClass || !Value<bool>(_activeSelf, go.Target)
+                || go.Target == clone || go.Target == Pointer(3))
+                throw new InvalidOperationException("The paused LevelInformation lost its distinct, active GameObject.");
+            InvokeOnce(_destroy, IntPtr.Zero, A.Ref(clone));
+            InvokeOnce(setActive, go.Target, A.Value(false));
+            if (Value<bool>(_activeSelf, go.Target) || Reference(_componentGameObject, infoRoot.Target) != go.Target
+                || _api.ReadWithPublication<IntPtr>(controller, "LevelInformation") != infoRoot.Target)
+                throw new InvalidOperationException("The paused LevelInformation did not become inactive.");
+            return true;
+        });
+    }
+    private void InvokeOnce(IntPtr method, IntPtr receiver, params A[] arguments)
+    {
+        _arguments.Begin(arguments);
+        try { RequireObservationKnown(); _api.InvokeVoidWithPublication(method, receiver, arguments); }
+        catch { _arguments.Fail(); CleanupUnknown = true; throw; }
+        _arguments.Complete(); RequireObservationKnown();
+    }
+
     public void VerifyStagingCanDestroy()
     {
         Check(); Observe(() => {
@@ -145,10 +197,7 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
         // Revalidate immediately before mutation. Never call inactive-owner cleanup:
         // that path would also destroy the active controller and its original roots.
         VerifyStagingCanDestroy(); RequireObservationKnown(); _destroyAttempted = true;
-        var arguments = new[] { A.Ref(Pointer(3)) }; _arguments.Begin(arguments);
-        try { RequireObservationKnown(); _api.InvokeVoidWithPublication(_destroy, IntPtr.Zero, arguments); }
-        catch { _arguments.Fail(); CleanupUnknown = true; throw; }
-        _arguments.Complete(); RequireObservationKnown();
+        InvokeOnce(_destroy, IntPtr.Zero, A.Ref(Pointer(3)));
     }
     public void ReleaseObservationRoots(Func<bool> mayFreeNext)
     {

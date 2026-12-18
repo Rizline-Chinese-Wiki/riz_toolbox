@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
-      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback,
+      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
       [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
@@ -18,6 +18,10 @@ if ($TestFolderActivation -and (!$UseInstalledFolderDemo -or $LongChart -or $Res
 if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $TestFolderActivation -or
     !$RunSong -or $LongChart -or $ResultAction -cne 'Return')) {
     throw 'Late playback needs a single short folder run on the isolated desktop with -ResultAction Return.'
+}
+if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $TestLatePlayback -or
+    $ResultAction -cne 'RetryAndReturn')) {
+    throw 'Use -TestPauseRetry on an isolated desktop with a short -RunSong -ResultAction RetryAndReturn.'
 }
 if ($RunSong) { $ProbeProtection=$true }
 
@@ -263,6 +267,7 @@ try {
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
     if ($LongChart -or $TestLatePlayback -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
+    if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($IsolatedDesktop) {
         $testDesktop=[RizControlProbeWindow]::new()
         $child=$testDesktop.StartLocalTest($game,[string[]]$launch)
@@ -365,6 +370,21 @@ try {
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
         $verifyResult=$true
+        if ($TestPauseRetry) {
+            # Retire the test plugin's scoped window observer on the host
+            # thread before requesting normal closure of the isolated player.
+            $history=@(Read-LocalFixtureEvents $data $session $tag)
+            if ($history.Count -and $history[-1].Line -cmatch 'finished matched after=') {
+                Send-Checked disable
+                Wait-Observation 20 {
+                    $status=Read-Status "$data/status.json"
+                    $status -and $status.processResources.processId -eq $child.Id -and
+                        $status.diagnostics.SessionId -ceq $session -and $status.scene -ceq 'LevelList' -and
+                        @($status.plugins | Where-Object { $_.Id -ceq $id -and $_.State -ne 2 -and
+                            $_.DesiredEnabled -eq $false }).Count -eq 1
+                } 'retirement of the pause probe and its background activation subscription'
+            }
+        }
         if ($TestLatePlayback) {
             $history=@(Read-LocalFixtureEvents $data $session $tag)
             if (!$history.Count -or !($history[-1].Line -cmatch 'finished matched after=') -or
@@ -461,6 +481,7 @@ try {
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
+        if ($TestPauseRetry) { $timing+='--test-pause-retry' }
         if ($LongChart) { $timing+='--long-chart' }
         if ($DenseTail) { $timing+='--dense-tail' }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `

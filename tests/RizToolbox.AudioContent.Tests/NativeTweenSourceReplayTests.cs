@@ -19,10 +19,12 @@ internal static partial class NativeTweenWorkObservationTests
         ("Tween skipped source calls close empty scalar operations without erasing existing work or inventing instant effects", SourceSkippedCalls),
         ("Tween shared manager foreign Execute retains only exact pre-rooted native scalar child history and rejects another parent", SourceForeignExecute),
         ("Tween shared manager drains empty native pops for more than a full history without losing the next owned call", SourceIdleManager),
+        ("Tween foreign executes compact all three playing loops past the retained history limit", SourceForeignPlayingLoops),
         ("Tween foreign-only manager verifies scalar execution and refuses a missing source exit", SourceForeignOnlyManager),
         ("Tween manager capture promotes a new owned slot and ignores an unanchored foreign manager", SourceManagerOwnership),
         ("Tween activity on a second manager does not make the first manager's queue local", SourceTwoManagers),
-        ("Tween shared manager keeps a foreign queue transfer and updates its full graph on return", SourceSharedTransfer),
+        ("Tween shared manager replays foreign transfers from both queue reads without scanning LOCAL effects", SourceSharedTransfer),
+        ("Tween keeps a bounded recent history across thousands of verified foreign queue transfers", SourceSharedTransferHistory),
         ("Tween shared manager replays ordinary Ready and nested Scheduled appends without local admission", SourceSharedAdds),
         ("Tween shared manager ordinary Add verifies full-capacity growth and respects skipped calls", SourceSharedAddGrowth),
         ("Tween shared manager reports the first slot or version difference at the actual Add or Update boundary", SourceSharedGraphDifference),
@@ -272,6 +274,33 @@ internal static partial class NativeTweenWorkObservationTests
         Check(play.Observation > 1050 && f.Owner.ReadSourceReplay().Operations.Single().Committed);
     }
 
+    private static void SourceForeignPlayingLoops()
+    {
+        using var f = new SourceFixture(SourceGraph(playing: new long[] { 111, 0, 0, 0 }, working: 1));
+        var sites = new[] { NativeTweenSourceSite.PlayingExecuteFront, NativeTweenSourceSite.PlayingExecuteExisting,
+            NativeTweenSourceSite.PlayingExecuteAppend };
+        for (var i = 0; i < 1800; i++)
+        {
+            var update = f.Begin(NativeTweenOperation.Update);
+            f.Pair(f.Before(update, sites[i % sites.Length], 201, 303, source: 0, tween: 111));
+            f.End(update);
+        }
+        var replay = f.Owner.ReadSourceReplay();
+        Check(!replay.Unknown && replay.LastSequence == 3600 && replay.Operations.Count == 0
+            && replay.ForeignOperations!.Count == 0 && replay.Occurrences.Single().Tween == 111);
+        Equal((3600, 0, 0), f.BoundaryReads);
+        var play = f.Begin(NativeTweenOperation.Play);
+        f.End(play);
+        Check(play.Observation > 1800 && f.Owner.ReadSourceReplay().Operations.Single().Committed);
+
+        // A real Before without its After must remain visible to the fault path.
+        var pending = f.Begin(NativeTweenOperation.Update);
+        f.PublishBefore(f.Before(pending, NativeTweenSourceSite.PlayingExecuteFront, 201, 303, source: 0, tween: 111));
+        f.End(pending);
+        Check(f.Owner.Unknown && f.Owner.ReadSourceReplay().Operations.Last() is { Failed: true, PendingPairs: 1 }
+            && f.FreedRoots == 0);
+    }
+
     private static void SourceForeignOnlyManager()
     {
         using (var f = new SourceFixture(SourceGraph(playing: new long[] { 111, 0, 0, 0 }, working: 1)))
@@ -377,7 +406,50 @@ internal static partial class NativeTweenWorkObservationTests
         Check(!replay.Unknown && replay.Operations.Single().Committed && replay.Operations.Single().Steps.Count == 2);
         Check(replay.Occurrences.Single().Locations.Single().Kind == NativeTweenLocationKind.Playing
             && manager.Ready!.Count == 0 && manager.Playing!.CapacityItems[0] == 111);
-        Equal((2, 0, 1), f.BoundaryReads);
+        Equal((2, 0, 0), f.BoundaryReads);
+        // A changed manager alone must never authorize an unjournalled
+        // transfer. Preserve the old projection if the native replay fails.
+        using var bad = new SourceFixture(SourceGraph(ready: new long[] { 111, 0, 0, 0 }, readyCount: 1));
+        var moved = bad.Begin(NativeTweenOperation.Update);
+        bad.SetGraph(playing: new long[] { 111, 0, 0, 0 }, working: 1, ready: new long[4], readyCount: 0, readyVersion: 2);
+        bad.End(moved);
+        Check(bad.Owner.Unknown && bad.FreedRoots == 0 && bad.Owner.Read().Current!.Managers.Single().Ready!.Count == 1);
+        Equal((2, 0, 0), bad.BoundaryReads);
+    }
+
+    private static void SourceSharedTransferHistory()
+    {
+        using var f = new SourceFixture(SourceGraph());
+        f.DispatchEmptyUpdate();
+        for (var i = 0; i < 1100; i++)
+        {
+            var version = 2 + i * 2;
+            f.CallOrdinaryAdd(() => f.SetGraph(ready: new long[] { 111, 0, 0, 0 }, readyCount: 1, readyVersion: version));
+            var update = f.Begin(NativeTweenOperation.Update);
+            var pop = f.Before(update, NativeTweenSourceSite.ReadyPopAppend, 302, 402, source: 0,
+                tween: 111, count: 1, version: version);
+            f.Pair(pop, countAfter: 0, versionAfter: version + 1, raw: 1, flags: NativeTweenSourceFlags.PopSucceeded);
+            f.Pair(f.Before(update, NativeTweenSourceSite.PlayingInsertAppend, 303, 303, destination: 0, tween: 111,
+                count: 4, version: 0, occurrence: pop.Transaction));
+            f.Pair(f.Before(update, NativeTweenSourceSite.PlayingExecuteAppend, 201, 303, source: 0, tween: 111));
+            f.Pair(f.Before(update, NativeTweenSourceSite.PlayingTailClear, 303, 303, source: 0, prior: 111,
+                tween: 111, count: 4, version: 0));
+            f.SetGraph(ready: new long[4], readyCount: 0, readyVersion: version + 1);
+            f.End(update);
+            if (f.Owner.Unknown) throw new InvalidOperationException($"Foreign cycle {i}: {f.Owner.Read().Failure}");
+        }
+        var replay = f.Owner.ReadSourceReplay();
+        Check(!replay.Unknown && replay.Operations.Count is > 0 and <= 64
+            && replay.Operations.All(row => row.Committed && row.Steps.Count == 4)
+            && replay.Operations.Count == f.Owner.Read().Operations.Count);
+        Check(replay.Occurrences.Count == 1100 && replay.Occurrences.All(row => row.QueueExited
+            && row.Admission is null && row.Locations.Count == 0));
+        Equal(2201, f.Owner.Read().Current!.Managers.Single().Ready!.Version);
+        // The recorded queue version remains authoritative after compaction.
+        var next = f.Begin(NativeTweenOperation.Update);
+        f.SetGraph(readyVersion: 2202);
+        f.End(next);
+        Check(f.Owner.Unknown && f.FreedRoots == 0 && f.Owner.Read().Current!.Managers.Single().Ready!.Version == 2201);
     }
 
     private static void SourceSharedAdds()
@@ -681,12 +753,16 @@ internal static partial class NativeTweenWorkObservationTests
     private sealed class SourceTransport : INativeTweenSourceTransport
     {
         private NativeTweenSourceInformation _info = new() { Version = 1, Size = 96, Configured = 1, MetadataBound = 1,
-            BindingCount = 43, JournalCapacity = 8192, Epoch = 7 };
+            BindingCount = 43, JournalCapacity = NativeTweenSource.JournalCapacity, Epoch = 7 };
         private readonly Dictionary<ulong, NativeTweenSourceRecord> _records = new();
         private readonly HashSet<ulong> _open = new();
         internal void Add(NativeTweenSourceRecord record)
         {
-            record.EventSequence = ++_info.Events; _records.Add(record.EventSequence, record); _info.RetainedRecords = _info.Events;
+            record.EventSequence = ++_info.Events;
+            _records.Add(record.EventSequence, record);
+            // Match the transport's ring while the reader advances across wraps.
+            if (_info.Events > _info.JournalCapacity) _records.Remove(_info.Events - _info.JournalCapacity);
+            _info.RetainedRecords = (ulong)_records.Count;
             _info.Transactions = Math.Max(_info.Transactions, record.Transaction);
             if (record.Stage == NativeTweenSourceStage.Before) _open.Add(record.Transaction);
             else if (record.Stage == NativeTweenSourceStage.After) { _open.Remove(record.Transaction); ++_info.CompletedTransactions; }

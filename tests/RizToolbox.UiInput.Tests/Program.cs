@@ -730,6 +730,7 @@ checks = checks.Append(("A pending LOCAL play is cancelled on selection, scene, 
 checks = checks.Append(("LOCAL folders publish multiple charts and refresh only on menu entry, including equal-byte edits", LocalCatalogScreenRegression.FolderChanges)).ToArray();
 checks = checks.Append(("Malformed LOCAL folders are isolated and invalid updates preserve the previous song", LocalCatalogScreenRegression.FolderFailures)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser shows only the accepted launch result through scene and selection changes", LocalCatalogScreenRegression.RunStandardBrowserResultLifecycle)).ToArray();
+checks = checks.Append(("The LOCAL browser follows player retries without a catalog remount or a second launch request", LocalCatalogScreenRegression.RunStandardBrowserPlayerRetries)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser releases replaced and abandoned result observations", LocalCatalogScreenRegression.RunStandardBrowserResultCleanup)).ToArray();
 var failures = 0;
 foreach (var check in checks) try { check.Run(); Console.WriteLine("PASS " + check.Name); } catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + ": " + ex); }

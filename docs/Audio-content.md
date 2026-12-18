@@ -255,6 +255,24 @@ private Result ChooseResultAction(bool retry)
 
 回执只说明宿主受理了请求。返回后，请等生命周期服务报告选曲页就绪且没有活动局次。重试会继续使用原曲目的同一修订版。读取新句柄时，`LocalSessionId` 保持不变，`RunGeneration` 递增。旧句柄只能读取上一局的结果。若保留旧句柄用于对比，用完后分别释放。
 
+如果玩家自己在暂停菜单或 LOCAL 结算页点了重试，模组可通过旧句柄的 `ObservePlayerRetry()` 接手下一局。这个调用只取得句柄，不会发起重试。暂停中断的上一局没有结算，不能靠等待旧结果来发现重试。即使选曲面板已经隐藏，也要继续观察。可参考[本地谱浏览器](../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.cs)按秒检查。
+
+```csharp
+private Result FollowPlayerRetry()
+{
+    if (_localResult is not { } previous)
+        return Result.Fail(new(ErrorCode.NotReady, "尚未取得本局结果句柄"));
+
+    var next = previous.ObservePlayerRetry();
+    if (!next.Success) return Result.Fail(next.Error!);
+    _localResult = next.Value!;
+    previous.Dispose();
+    return Result.Ok();
+}
+```
+
+玩家还没重试时会返回 `NotReady`。每次重试只能接手一次，重复领取返回 `Conflict`，下一局已失效时返回 `TargetExpired`。遇到 `QuotaExceeded` 时可释放其他闲置句柄后再试。如果模组主动调用了 `RequestRetry()`，请直接用该调用返回的新句柄。
+
 结算窗口尚未就绪时可收到 `NotReady`。已受理的动作不能重复提交，旧局结束或选曲服务撤回后也不能再发操作。此时捕获的结果仍可按上面的规则读取。仅浏览的宿主不会接受开局请求。
 
 ## 为什么 Workshop 替换选择这个解析入口

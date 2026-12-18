@@ -62,6 +62,12 @@ public interface ILocalRunResultHandle : IDisposable
     /// the request only. This handle stays readable after returning to the song list.</summary>
     Result RequestReturn() => Result.Fail(new(ErrorCode.OperationUnsupported,
         "This host cannot dispatch LOCAL result actions.", AudioContentCapabilityIds.LocalCatalogSelection));
+    /// <summary>Follow a retry already requested in the pause or LOCAL result menu.
+    /// Does not start a run. The old handle stays bound to its original attempt.
+    /// Call once after the player's action, before the successor retires. Returns
+    /// NotReady before a retry, Conflict after claiming it, or TargetExpired if gone.</summary>
+    Result<ILocalRunResultHandle> ObservePlayerRetry() => Result<ILocalRunResultHandle>.Fail(new(ErrorCode.OperationUnsupported,
+        "This host cannot observe player-initiated retries.", AudioContentCapabilityIds.LocalCatalogSelection));
     /// <summary>Queue Retry on this exact result and observe the next attempt separately.
     /// Only one action may be accepted per window. Dispose the new handle when done.
     /// Neither action can control a later run, an official result, or another request.</summary>

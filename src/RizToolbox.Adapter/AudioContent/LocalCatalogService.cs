@@ -353,6 +353,20 @@ internal sealed class LocalCatalogService : IDisposable
             return _observation.Read();
         }
         public Result RequestReturn() => Dispatch(LocalRunHostResultAction.Return, out _);
+        public Result<ILocalRunResultHandle> ObservePlayerRetry()
+        {
+            if (!_main.IsMainThread) return Result<ILocalRunResultHandle>.Fail(new(ErrorCode.WrongThread,
+                "Observing a LOCAL retry requires the main thread.", AudioContentCapabilityIds.LocalCatalogSelection));
+            if (_gate is not { Active: true } gate || !_commands.TryGetTarget(out var selector) || !selector.IsActive)
+                return Result<ILocalRunResultHandle>.Fail(new(ErrorCode.ScopeExpired,
+                    "The requesting LOCAL selector is no longer active.", AudioContentCapabilityIds.LocalCatalogSelection));
+            if (_accepted) return Result<ILocalRunResultHandle>.Fail(new(ErrorCode.Conflict,
+                "This attempt already accepted an SDK action.", AudioContentCapabilityIds.LocalCatalogSelection));
+            var result = _observation.ClaimPlayerRetry(gate.TryOwnResult);
+            if (!result.Success) return Result<ILocalRunResultHandle>.Fail(result.Error!);
+            _accepted = true;
+            return Result<ILocalRunResultHandle>.Ok(new RunResultHandle(_main, selector, result.Value!));
+        }
         public Result<ILocalRunResultHandle> RequestRetry()
         {
             var response = Dispatch(LocalRunHostResultAction.Retry, out var retry);

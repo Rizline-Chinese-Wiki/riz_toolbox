@@ -163,6 +163,15 @@ internal sealed partial class NativeEngineTransportFirstInstall
         if (local < 0) throw new UnsupportedSignatureException("A fixed source window has no exact static runtime function.");
         return first + local;
     }
+    // Fixed index order only. Live window ownership/RVA/length and function
+    // bytes are checked at every boundary. Never use an observed row to
+    // decide whether a required index can be left out of the audit.
+    private static readonly int[][] FunctionWindows = Enumerable.Range(0, 13)
+        .Select(i => Enumerable.Range(0, 23).Where(s => NativeEngineTransportFixedFacts.SiteFunction(s) == i)
+            .Select(s => 13 + s).Prepend(i)
+            .OrderBy(w => w < 13 ? NativeEngineTransportFixedFacts.Function(w).Begin
+                : NativeEngineTransportFixedFacts.Site(w - 13).Physical).ToArray()).ToArray();
+
     private void VerifyTypedAndCoverage()
     {
         var targetRegion = new HookTargetValidation.ExecutableRegion();
@@ -197,7 +206,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             var slot = checked((ulong)(checked((long)row.Original + fact.PrefixBytes + 7) + BinaryPrimitives.ReadInt32LittleEndian(tail.Slice(3))));
             Require(slot % 8 == 0 && BinaryPrimitives.ReadUInt64LittleEndian(slotRegion.Read(Pointer(slot), 8, _modules[0].Handle, 0)) == row.Continuation,
                 "The original's actual private continuation slot changed.");
-            var windows = Enumerable.Range(0, 36).Where(w => _wire.Windows[w].TypedIndex == i).OrderBy(w => _wire.Windows[w].PhysicalRva).ToArray();
+            var windows = FunctionWindows[i];
             // One current, fully checked read per function. Compare each
             // physical window and the complete overlay against the same bytes.
             var target = Pointer(row.Target);
@@ -216,11 +225,11 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 window.PatchBytes.AsSpan(0, length).CopyTo(body.AsSpan(offset));
                 previousEnd = checked(window.PhysicalRva + window.PhysicalBytes);
             }
-            Require(windows.Length == 1 + Enumerable.Range(0, 23).Count(s => NativeEngineTransportFixedFacts.SiteFunction(s) == i)
-                && actualBody.AsSpan().SequenceEqual(body),
+            Require(actualBody.AsSpan().SequenceEqual(body),
                 "V5 actual full function differs outside the complete nonoverlapping 36-window patch overlay.");
         }
-        Require(sourceFirst == 27, "V5 must retain all 27 source runtime functions.");
+        Require(sourceFirst == 27 && FunctionWindows.Sum(group => group.Length) == 36,
+            "V5 must retain all 27 source runtime functions and 36 windows.");
     }
     private void VerifyWindow(int index, ReadOnlySpan<byte> actualWindow)
     {

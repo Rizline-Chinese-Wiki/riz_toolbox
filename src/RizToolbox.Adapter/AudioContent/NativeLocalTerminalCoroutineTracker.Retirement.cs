@@ -13,7 +13,10 @@ internal sealed partial class NativeLocalTerminalCoroutineTracker : INativeLocal
         {
             if (Unknown || CoroutineCancellationPending || _recycling || _result.Active || _currentNamed is not null
                 || _records.Any(record => record.Reserved || record.Factory.Active || record.Start.Active || record.Move.Active)
-                || _backend.RootRecords != 0 || _count != 0 || !_resultReturned || !_cutoutNamedReturned || !_cutoutNaturallyEnded)
+                || _backend.RootRecords != 0 || _count != 0
+                || (context.ProvesPausedStop(this)
+                    ? _cutoutNamedAttempted || !NativeLocalActiveDestructionTracker.CanStopWithoutResult(Read())
+                    : !_resultAttempted || !_resultReturned || !_cutoutNamedReturned || !_cutoutNaturallyEnded))
                 throw new InvalidOperationException("Terminal generation roots must complete their actual per-record engine retirement before owner closure.");
         }
         return _activeObserverRetirement.TryComplete(context, backend, Facts,

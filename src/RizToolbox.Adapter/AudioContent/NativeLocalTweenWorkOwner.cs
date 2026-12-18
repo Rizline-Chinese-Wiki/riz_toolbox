@@ -180,7 +180,7 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
         internal readonly NativeOperationFrame Frame;
         internal readonly OperationContext? Parent;
         internal bool Captured, Completed, NativeReturned, Disposed, Skipped;
-        internal bool ForeignMask;
+        internal bool ForeignMask, ReplayedSharedChange;
         internal uint ExitFlags;
         internal NativeLocalUnityEventLedger.TweenPlaySource? Source;
         internal NativeLocalUnityEventLedger.TweenDynamicSource? DynamicSource;
@@ -217,7 +217,11 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
             ? ObservedSourceManager(frame.Self.ToInt64()) : null;
         if (!matches && !sharedUpdate && ordinaryAdd is null && dynamicSource is null) return CaptureForeignTweenMask(operation, frame);
         if (!_ready || _operations.Count >= MaximumOperations)
-        { Fault("Tween entry has no initialized observation or exhausted its retained operation history."); throw new InvalidOperationException(_failure); }
+        {
+            Fault(!_ready ? "Tween entry preceded observation initialization."
+                : $"Tween retained operation history reached {MaximumOperations} entries before {operation}.");
+            throw new InvalidOperationException(_failure);
+        }
         var context = new OperationContext(this, operation, frame, checked(++_operationRevision));
         context.DynamicSource = dynamicSource;
         _operations.Add(context); _top = context;
@@ -292,10 +296,26 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
                     CompleteSourceOperation(context);
                     return;
                 }
-                if (_operationRevision == context.Observation && SameManager(context.SharedManagerBefore, context.SharedManagerAfter))
+                if (_operationRevision == context.Observation)
                 {
-                    CompleteSourceOperation(context);
-                    return;
+                    if (SameManager(context.SharedManagerBefore, context.SharedManagerAfter))
+                    {
+                        CompleteSourceOperation(context);
+                        return;
+                    }
+                    // The stock pause countdown continuously moves UI tweens
+                    // between the shared queues. A top-level Update with no
+                    // LOCAL slot at either boundary and no nested operation
+                    // needs only its exact, journal-verified manager. A new
+                    // source, pending admission or teardown takes the full path.
+                    if (CanReplaySharedUpdate(context))
+                    {
+                        CompleteSourceOperation(context);
+                        Known();
+                        ReplaceCurrentManager(context.SharedManagerAfter);
+                        context.ReplayedSharedChange = true;
+                        return;
+                    }
                 }
             }
             context.After = Freeze(_backend.Capture(context.Operation, frame, true)); Known();
@@ -313,6 +333,18 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
         }
         catch (Exception error) { Fault(error.Message); }
         finally { _reading = false; }
+    }
+    private bool CanReplaySharedUpdate(OperationContext context)
+    {
+        var before = context.SharedManagerBefore!;
+        var after = context.SharedManagerAfter!;
+        return context.Operation == NativeTweenOperation.Update && context.Parent is null
+            && !_sealRequested && !_admissionSealed && _typedEventTop is null
+            && _sourceJournal is not null && _sourceOperations.ContainsKey(context)
+            && _backend is not NativeLocalTweenBackend { HasPendingClaims: true }
+            && before.Object == after.Object && before.Generation == after.Generation && before.Class == after.Class
+            && _current?.Managers.SingleOrDefault(row => row.Object == before.Object) is { } current
+            && SameManager(current, before) && !HasOwnedQueueEntry(before) && !HasOwnedQueueEntry(after);
     }
     private void DisposeContext(OperationContext context)
     {

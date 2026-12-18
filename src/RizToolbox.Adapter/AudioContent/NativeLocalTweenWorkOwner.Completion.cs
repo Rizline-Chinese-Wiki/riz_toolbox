@@ -444,11 +444,15 @@ internal sealed partial class NativeLocalTweenWorkOwner
                     || !new[] { row.Playing, row.Scheduled, row.Ready }.Any(value => value?.Object == old.Identity || value?.Array == old.Array))) == true);
     }
     private bool HasActualOccurrenceExit(SourceOccurrence occurrence)
-        => HasDetachedOccurrenceAliases(occurrence) || _sourceOperations.Values.Any(operation => operation.Committed
-            && operation.Steps.Any(step => step.Occurrence == occurrence.Id && step.AfterSequence > step.BeforeSequence
-                && (step.Site is NativeTweenSourceSite.PlayingTailClear or NativeTweenSourceSite.PlayingMoveClear
-                    or NativeTweenSourceSite.ScheduledRemoveAdvance or NativeTweenSourceSite.ScheduledRemoveTail or NativeTweenSourceSite.ScheduledRemoveCurrent
-                    || step.Redirected && step.Site is NativeTweenSourceSite.ReadyPopFront or NativeTweenSourceSite.ReadyPopAppend)));
+        => HasDetachedOccurrenceAliases(occurrence)
+            || occurrence.CompactedExit is { } exit && IsOccurrenceExit(exit, occurrence.Id)
+            || _sourceOperations.Values.Any(operation => operation.Committed
+                && operation.Steps.Any(step => IsOccurrenceExit(step, occurrence.Id)));
+    private static bool IsOccurrenceExit(NativeTweenSourceStepSnapshot step, long id)
+        => step.Occurrence == id && step.AfterSequence > step.BeforeSequence
+            && (step.Site is NativeTweenSourceSite.PlayingTailClear or NativeTweenSourceSite.PlayingMoveClear
+                or NativeTweenSourceSite.ScheduledRemoveAdvance or NativeTweenSourceSite.ScheduledRemoveTail or NativeTweenSourceSite.ScheduledRemoveCurrent
+                || step.Redirected && step.Site is NativeTweenSourceSite.ReadyPopFront or NativeTweenSourceSite.ReadyPopAppend);
     private bool HasDetachedOccurrenceAliases(SourceOccurrence occurrence)
         => occurrence.Locations.Count != 0 && occurrence.Locations.All(location => _sourceManagers.TryGetValue((location.Manager, location.Generation), out var manager)
             && HasDetachedManagerAlias(manager));
