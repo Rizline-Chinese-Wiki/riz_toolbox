@@ -190,10 +190,11 @@ internal sealed partial class NativeFirstInstall
         // The running player cannot replace the declarations within a bound
         // IL2CPP image. Revalidate the live owner and epoch for each delivery.
         // No GC target, field value or journal entry is cached here.
-        internal void RequireBoundMetadata(NativeTweenSourceMetadata metadata)
+        internal void RequireBoundMetadata(NativeTweenSourceMetadata metadata, IntPtr? cachedPointerField = null)
         {
             _producer.VerifyRuntimeChannelOwnership();
             if (_boundMetadata is null || _boundMetadata != metadata || _boundCachedPointer == IntPtr.Zero
+                || cachedPointerField.HasValue && cachedPointerField.Value != _boundCachedPointer
                 || _boundEpoch == 0 || _boundEpoch != _producer.RetainedTweenSourceEpoch)
                 throw new UnsupportedSignatureException("A Tween source read lost the exact bound image metadata.");
         }

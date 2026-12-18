@@ -6,6 +6,9 @@ internal static partial class NativeTweenAdmissionTests
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Tween admission wire matches the actual private V1 native layout", Wire),
+        ("Tween initial binding brackets each live receipt and keeps full checks on normal reads and seals", InitialBinding),
+        ("Tween initial binding keeps full verification during a pending physical claim", PendingBinding),
+        ("Tween initial binding rejects changed observation lanes or policy and retains the original roots", BindingFault),
         ("Tween admission claims independently rooted actual inputs before native entry", ClaimOrder),
         ("Tween admission physical busy retries the same rooted lease without claiming or sealing a DTO", Pending),
         ("Tween admission rejected duplicate unknown and throwing claims retain independent process roots", ClaimFailure),
@@ -45,6 +48,60 @@ internal static partial class NativeTweenAdmissionTests
         Check(nativeSawIndependent && lease.Claimed && !lease.ClaimPending && lease.Slot == 3 && lease.Epoch == 41
             && lease.Root!.Target == f.Object && f.Admission.RootRecords == 1 && f.NewRoots == 2 && f.FreeRoots == 0);
         borrowed.Dispose(); Check(f.ActiveRoots == 1 && lease.Root!.Target == f.Object);
+    }
+    private static void InitialBinding()
+    {
+        int full = 0, channels = 0;
+        using var f = new Fixture(verifyProducer: () => ++full, verifyObservation: () => ++channels);
+        using var borrowed = f.Borrow();
+        var lease = f.Admission.Claim(borrowed, f.Owner);
+        Check(full == 4 && channels == 0);
+        f.Native.OnRead = () => Check(channels == f.Native.Reads * 2 - 1);
+        var first = lease.ReadDuringBinding();
+        ++f.Native.Current.AdmittedIssuers;
+        var second = lease.ReadDuringBinding();
+        Check(second.AdmittedIssuers == first.AdmittedIssuers + 1 && f.Native.Reads == 2
+            && full == 4 && channels == 4 && f.Native.Claims == 1 && f.Native.Seals == 0);
+        f.Native.OnRead = null;
+        lease.Read();
+        Check(full == 6 && channels == 4);
+        Check(lease.Seal().IsSealed && full == 8 && channels == 4);
+        Check(lease.ReadDuringBinding().IsSealed && full == 10 && channels == 4);
+    }
+    private static void PendingBinding()
+    {
+        int full = 0, channels = 0;
+        using var f = new Fixture(verifyProducer: () => ++full, verifyObservation: () => ++channels);
+        using var borrowed = f.Borrow();
+        f.Native.ClaimStatus = 6;
+        var lease = f.Admission.Claim(borrowed, f.Owner);
+        Check(lease.ReadDuringBinding().Phase == NativeTweenAdmissionPhase.Empty
+            && f.Native.Reads == 0 && f.Native.Claims == 2 && full == 6 && channels == 0);
+        f.Native.ClaimStatus = 0;
+        Check(lease.ReadDuringBinding().Phase == NativeTweenAdmissionPhase.Open
+            && f.Native.Reads == 1 && f.Native.Claims == 3 && full == 9 && channels == 0);
+        Check(lease.ReadDuringBinding().Known && f.Native.Reads == 2 && full == 9 && channels == 2);
+    }
+    private static void BindingFault()
+    {
+        foreach (var failAt in new[] { "entry", "exit", "policy", "receipt" })
+        {
+            int calls = 0;
+            using var f = new Fixture(verifyObservation: () =>
+            {
+                ++calls;
+                if (failAt == "entry" && calls == 1 || failAt == "exit" && calls == 2)
+                    throw new UnsupportedSignatureException("Changed Tween publication.");
+            });
+            using var borrowed = f.Borrow();
+            var lease = f.Admission.Claim(borrowed, f.Owner);
+            if (failAt == "policy") f.Native.OnRead = () => ++f.Native.Information.ConfigurationEpoch;
+            if (failAt == "receipt") ++f.Native.Current.Epoch;
+            Throws<UnsupportedSignatureException>(() => lease.ReadDuringBinding());
+            Check(lease.Unknown && f.Admission.Unknown && f.ActiveRoots == 2 && f.FreeRoots == 0
+                && f.Native.Reads == (failAt == "entry" ? 0 : 1) && f.Native.Claims == 1);
+            Throws<InvalidOperationException>(() => lease.ReadDuringBinding());
+        }
     }
     private static void Pending()
     {
@@ -207,7 +264,7 @@ internal static partial class NativeTweenAdmissionTests
         internal readonly NativeTweenAdmission Admission;
         internal NativeTweenAdmissionConfiguration Configuration => new() { Version = 1, Size = 32, ExactTweenClass = Class, CachedPointerField = Field, CachedPointerOffset = 16 };
         internal int NewRoots, FreeRoots, TargetReads; internal bool FailFree; internal int ActiveRoots => _roots.Count;
-        internal Fixture(Transport? shared = null)
+        internal Fixture(Transport? shared = null, Action? verifyProducer = null, Action? verifyObservation = null)
         {
             _thread.BindCurrentThread(); Owner = new(_thread.Verify); Native = shared ?? new();
             if (shared is null)
@@ -216,7 +273,8 @@ internal static partial class NativeTweenAdmissionTests
                 Native.Current = new() { Version = 1, Size = 96, Slot = 3, Epoch = 41, Phase = NativeTweenAdmissionPhase.Open,
                     Object = Object, ActualClass = Class, CachedNative = new(0x4444), AdmittedIssuers = 1 };
             }
-            Admission = NativeTweenAdmission.CreateControlledForTests(Native, Configuration, _thread.Verify, Adopt, root => root.Target);
+            Admission = NativeTweenAdmission.CreateControlledForTests(Native, Configuration, _thread.Verify, Adopt, root => root.Target,
+                verifyProducer, verifyObservation);
         }
         internal NativeRuntime.RootHandle Borrow() => Adopt(Object);
         internal NativeRuntime.RootHandle Adopt(IntPtr value)
