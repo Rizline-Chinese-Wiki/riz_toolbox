@@ -167,15 +167,17 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 _source.RequireExactImportBoundary(owner); _destination.RequireExactImportBoundary(owner);
                 // The full destination directory/EAT/name/ordinal/ASCII group
                 // is read by the same current boundary; only its held parsing
-                // is retained. Every imported target also retains a live RX VQ.
+                // is retained. Validate every imported target against a live RX region.
                 _destination.VerifyHeldExports(_destination._heldExports
                     ?? throw new UnsupportedSignatureException("The held destination export parsing disappeared."));
+                var targets = new HookTargetValidation.ExecutableRegion();
                 foreach (var edge in _edges)
-                    Memory(Pointer(checked(Address(_destination.Handle) + edge.Export)), 1, _destination.Handle, 0x20);
+                    targets.Verify(Pointer(checked(Address(_destination.Handle) + edge.Export)), _destination.Handle, 1, 0x20);
+                var records = new ImageRegion();
                 foreach (var block in _blocks)
                 {
                     var address = Pointer(checked(Address(_source.Handle) + block.Rva));
-                    Memory(address, block.Expected.Length, _source.Handle, 0x02);
+                    records.Verify(address, block.Expected.Length, _source.Handle, 0x02);
                     if (!ReadProcessMemory(GetCurrentProcess(), address, block.Scratch, (nuint)block.Scratch.Length, out var read)
                         || read != (nuint)block.Scratch.Length || !block.Scratch.AsSpan().SequenceEqual(block.Expected))
                         throw new UnsupportedSignatureException("The actual complete descriptor/DLL/ILT/hint-name/IAT import group changed.");

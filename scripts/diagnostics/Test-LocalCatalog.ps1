@@ -19,6 +19,7 @@ if ($RunSong) { $ProbeProtection=$true }
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
+. (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
 $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
@@ -97,6 +98,7 @@ function Confirm-PackedFixture {
     }
 }
 $verifyResult=$false
+$session=$null
 $tag=[guid]::NewGuid().ToString('N')
 function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
     # Status is replaced atomically. Retry only a missing read, never a command.
@@ -216,14 +218,17 @@ try {
     if ($LongChart -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
     $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
+    # Keep the snapshot that passed each wait. A second open can observe a
+    # transient sharing violation while the host replaces status.json.
+    $observed=@{}
     if ($TestFolderActivation) {
         Wait-Observation 120 {
-            $current=Read-Status "$data/status.json"
+            $observed.before=$current=Read-Status "$data/status.json"
             $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
                 $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
-                (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag waiting for folder import" -Quiet)
+                (Read-LocalFixtureEvents $data $current.diagnostics.SessionId $tag | Where-Object Kind -ceq 'waiting')
         } 'the empty folder catalog on the original song list'
-        $before=Read-Status "$data/status.json"
+        $before=$observed.before
         $batchSession=$before.diagnostics.SessionId
         if (!$batchSession -or $child.HasExited -or $before.stopped -or $before.processResources.processId -ne $child.Id -or
             $before.scene -cne 'LevelList' -or $before.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
@@ -243,12 +248,12 @@ try {
         }
     }
     Wait-Observation 120 {
-        $s=Read-Status "$data/status.json"
+        $observed.selected=$s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
-            (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag selected" -Quiet)
+            (Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag | Where-Object Kind -ceq 'selected')
     } 'registered and selected LOCAL fixture'
-    $s=Read-Status "$data/status.json"
+    $s=$observed.selected
     $session=$s.diagnostics.SessionId
     if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
@@ -287,8 +292,9 @@ try {
                     } | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/gameplay.ndjson"
                 }
             }
+            $observations = @(Read-LocalFixtureEvents $data $session $tag)
             $markers = if ($NotifyHiddenWindow) {
-                @(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch -CaseSensitive -Pattern "$tag running ","$tag resume requested ").Count
+                @($observations | Where-Object Kind -cin 'running','resume').Count
             } else { 0 }
             if ($markers -gt $notice.sent) {
                 if ($markers -gt 6) { throw 'Unexpected number of LOCAL runs or resume requests.' }
@@ -303,9 +309,9 @@ try {
                 @{pid=$child.Id;session=$session;tag=$tag;requested=$true;markers=$markers} | ConvertTo-Json |
                     Set-Content -LiteralPath "$Out/window-notification.json"
             }
-            Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag finished " -Quiet
+            [bool]($observations | Where-Object Kind -ceq 'finished')
         } 'LOCAL request and result'
-        Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $tag | ForEach-Object Line |
+        Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
         $verifyResult=$true
         return
@@ -331,14 +337,11 @@ try {
     Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/disabled.json"
     Send-Checked enable
     Wait-Observation 50 {Test-CatalogState (Read-Status "$data/status.json") $true} 'restored catalog'
-    Wait-Observation 15 { @(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag selected").Count -eq 2 } 'two distinct enable callbacks'
+    Wait-Observation 15 { @(Read-LocalFixtureEvents $data $session $tag | Where-Object Kind -ceq 'selected').Count -eq 2 } 'two distinct enable callbacks'
     [ordered]@{session=$session;pid=$child.Id;activations=2;protection=$ProbeProtection.IsPresent;launched=$false} |
         ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/catalog.json"
 } finally {
     if ($child) {
-        Get-Content -LiteralPath "$data/toolbox.log" -Tail 350 -ErrorAction SilentlyContinue |
-            Select-String "LocalRun|LocalResultDisplayed|LOCAL|$tag|fixture.local|local-run-protection" | ForEach-Object Line |
-            Set-Content -LiteralPath "$Out/trace.log" -ErrorAction SilentlyContinue
         Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/latest.json" -ErrorAction SilentlyContinue
         # A Unity scene load can delay processing a normal close request.
         # Give cleanup time to restore the fixture even if observation timed out.
@@ -358,6 +361,10 @@ try {
                 [IO.Directory]::Move($packed, "$Out/installed-song")
             }
         }
+    }
+    if ($session -and $child -and $child.HasExited) {
+        try { Export-LocalSessionLog $data $session $Out }
+        catch { Write-Warning "Cannot export the LOCAL trace: $($_.Exception.Message)" }
     }
     if ($verifyResult) {
         if ((Get-FileHash -LiteralPath $activation).Hash -cne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash -or

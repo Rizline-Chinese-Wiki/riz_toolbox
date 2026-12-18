@@ -13,11 +13,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
     // There is no caller delegate, logger, await, AsyncLocal or permission DTO.
     // The monitor and explicit thread check keep nested bridge verification
     // inside this one read; no successful result is reused by the next call.
-    // Performance follow-up is deferred while functional wiring is completed.
-    // The owned r7 fixture measured about 6.6 ms and 188 KB per aggregate read;
-    // this is not a verified per-frame budget or a production-game benchmark.
-    // Avoid multiplying aggregate reads in new callers. Any later optimization
-    // must retain live byte/protection/RF/graph/Kernel checks and sticky Unknown.
+    // Each boundary owns its region cursors and rereads all covered bytes.
+    // Keep separate live byte/protection/RF/graph/Kernel checks and sticky Unknown.
     internal ExactHookBroker.ManagedBoundaryActivity ReadVerifiedActivity(NativeEngineRuntimeCoordinator coordinator)
     {
         ArgumentNullException.ThrowIfNull(coordinator);

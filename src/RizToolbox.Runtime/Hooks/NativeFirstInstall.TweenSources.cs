@@ -269,7 +269,7 @@ internal sealed partial class NativeFirstInstall
             || (site == 13 ? row.PostRelay != IntPtr.Zero || row.PostReturnPc != IntPtr.Zero : !InBlock(row.PostRelay) || !InBlock(row.PostReturnPc))
             || !NativeListenerPublication.ExecutableProtection(row.Protection))
             throw new UnsupportedSignatureException("A Tween source row differs from its fixed actual declaration.");
-        HookTargetValidation.VerifyReadable(row.SourcePc, row.Width); VerifyProtection(row.SourcePc, row.Protection);
+        HookTargetValidation.VerifyExecutableRange(row.SourcePc, Module, row.Width, row.Protection);
         if (!RelativeBranch(row.SourcePc, 0xe9, row.PreRelay))
             throw new UnsupportedSignatureException("A Tween source does not reach its actual permanent relay.");
         for (uint offset = 5; offset < row.Width; ++offset)

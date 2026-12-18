@@ -166,6 +166,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
     private void VerifyTypedAndCoverage()
     {
         var targetRegion = new HookTargetValidation.ExecutableRegion();
+        var originalRegion = new ImageRegion();
+        var slotRegion = new ImageRegion();
         var sourceFirst = 0; var source = _modules[2]; var originals = new HashSet<ulong>(); var entries = new HashSet<ulong>();
         for (var i = 0; i < 13; ++i)
         {
@@ -186,14 +188,14 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 && row.BodySha256.AsSpan().SequenceEqual(Convert.FromHexString(fact.BodySha256)), "The held fixed function body hash differs.");
             var originalRva = checked((uint)(row.Original - Address(_modules[0].Handle)));
             var code = _modules[0].Disk(originalRva, checked((int)row.OriginalBytes));
-            Require(ReadMemory(Pointer(row.Original), code.Length, _modules[0].Handle, 0x20).AsSpan().SequenceEqual(code)
+            Require(originalRegion.Read(Pointer(row.Original), code.Length, _modules[0].Handle, 0x20).AsSpan().SequenceEqual(code)
                 && code.AsSpan(0, checked((int)fact.PrefixBytes)).SequenceEqual(body.AsSpan(0, checked((int)fact.PrefixBytes)))
                 && row.OriginalCodeSha256.AsSpan().SequenceEqual(SHA256.HashData(code)), "The actual fixed original code differs from held prefix/tail bytes.");
             var tail = code.AsSpan(checked((int)fact.PrefixBytes), 10); var scratch = i == 9 ? (byte)0x15 : (byte)0x1d;
             Require(tail[0] == 0x4c && tail[1] == 0x8b && tail[2] == scratch && tail[7] == 0x41 && tail[8] == 0xff
                 && tail[9] == (i == 9 ? 0xe2 : 0xe3), "A V5 original uses a different scratch register or epilog-shaped transfer.");
             var slot = checked((ulong)(checked((long)row.Original + fact.PrefixBytes + 7) + BinaryPrimitives.ReadInt32LittleEndian(tail.Slice(3))));
-            Require(slot % 8 == 0 && BinaryPrimitives.ReadUInt64LittleEndian(ReadMemory(Pointer(slot), 8, _modules[0].Handle, 0)) == row.Continuation,
+            Require(slot % 8 == 0 && BinaryPrimitives.ReadUInt64LittleEndian(slotRegion.Read(Pointer(slot), 8, _modules[0].Handle, 0)) == row.Continuation,
                 "The original's actual private continuation slot changed.");
             var windows = Enumerable.Range(0, 36).Where(w => _wire.Windows[w].TypedIndex == i).OrderBy(w => _wire.Windows[w].PhysicalRva).ToArray();
             // One current, fully checked read per function. Compare each
@@ -334,11 +336,14 @@ internal sealed partial class NativeEngineTransportFirstInstall
             Require(window.RelayBytes is > 6 and <= 160 && site.RelayReturnPc >= site.Relay + 6 && site.RelayReturnPc < site.Relay + window.RelayBytes
                 && window.LiteralAddress == site.Relay + 160 && site.Relay + 256 <= resource.AllocationBase + resource.AllocationBytes,
                 "V5 actual CALL return PC/literal escapes its exact relay runtime function.");
-            var code = ReadPrivate(site.Relay, checked((int)window.RelayBytes), resource.AllocationBase);
+            // The declared code, CALL and literal are contained in the same
+            // 256-byte slot. Compare all three against one fresh bounded copy.
+            var block = ReadPrivate(site.Relay, 160 + 8, resource.AllocationBase);
+            var code = block.AsSpan(0, checked((int)window.RelayBytes));
             Require(window.RelayCodeSha256.AsSpan().SequenceEqual(SHA256.HashData(code)), "V5 actual relay code hash differs from the verified immutable publication.");
-            var call = ReadPrivate(site.RelayReturnPc - 6, 6, resource.AllocationBase);
-            Require(call[0] == 0xff && call[1] == 0x15 && RelativeTarget(site.RelayReturnPc, call.AsSpan(2)) == window.LiteralAddress
-                && BinaryPrimitives.ReadUInt64LittleEndian(ReadPrivate(window.LiteralAddress, 8, resource.AllocationBase)) == site.ProbeEntry,
+            var call = code.Slice(checked((int)(site.RelayReturnPc - site.Relay)) - 6, 6);
+            Require(call[0] == 0xff && call[1] == 0x15 && RelativeTarget(site.RelayReturnPc, call.Slice(2)) == window.LiteralAddress
+                && BinaryPrimitives.ReadUInt64LittleEndian(block.AsSpan(160)) == site.ProbeEntry,
                 "V5 probe CALL/literal differs from its exact loaded Kernel entry.");
             var expectedEntry = fact.Family == 0 ? _inlineEntry() : fact.Family == 1 ? _rowEntry() : _phaseEntry();
             Require(site.ProbeEntry == Address(expectedEntry), "V5 relay probe is not the actual loaded Kernel family entry.");
@@ -348,10 +353,20 @@ internal sealed partial class NativeEngineTransportFirstInstall
     private void VerifyRuntimeFunctions()
     {
         var functions = _wire.RuntimeFunctions; var sourceIndex = 0;
+        // The OS tables and the held unwind bodies are often in two separate
+        // read-only sections. Recheck the module on the source/original switch.
+        var entries = new ImageRegion();
+        var metadata = new ImageRegion();
         for (var i = 0; i < 13; ++i)
-            foreach (var function in _sourceFunctions[i]) { VerifyStaticRf(functions[sourceIndex], function, sourceIndex, 0, 2); ++sourceIndex; }
-        for (var i = 0; i < 13; ++i) VerifyStaticRf(functions[27 + i], _originalFunctions[i], 27 + i, 1, 0);
+            foreach (var function in _sourceFunctions[i])
+            {
+                VerifyStaticRf(functions[sourceIndex], function, sourceIndex, 0, 2, ref entries, ref metadata);
+                ++sourceIndex;
+            }
+        for (var i = 0; i < 13; ++i)
+            VerifyStaticRf(functions[27 + i], _originalFunctions[i], 27 + i, 1, 0, ref entries, ref metadata);
         var resource = _wire.Resources[0];
+        var table = ReadPrivate(resource.TableAddress, 23 * 12, resource.AllocationBase);
         for (var i = 0; i < 23; ++i)
         {
             var row = functions[40 + i]; var site = _wire.Sites[i]; var window = _wire.Windows[13 + i]; var synthetic = i is >= 17 and <= 20;
@@ -362,8 +377,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 && row.UnwindRva == site.Relay - TargetModule + 176 && row.UnwindBytes == 16 && row.UnwindFlags == 4
                 && row.PrologBytes == 0 && row.CodeSlots == 0 && row.FrameRegisterAndOffset == 0
                 && row.ParentIndex == (synthetic ? checked((uint)(63 + i - 17)) : site.SourceRfIndex), "V5 relay RF/chain identity changed.");
-            var actual = ReadPrivate(row.RuntimeFunctionAddress, 12, resource.AllocationBase);
-            Require(TripleMatches(actual, row.BeginRva, row.EndRva, row.UnwindRva), "Actual registered relay table tuple changed.");
+            Require(TripleMatches(table.AsSpan(i * 12, 12), row.BeginRva, row.EndRva, row.UnwindRva), "Actual registered relay table tuple changed.");
             var unwind = ReadPrivate(TargetModule + row.UnwindRva, 16, resource.AllocationBase); var parent = functions[checked((int)row.ParentIndex)];
             Require(unwind.AsSpan(0, 4).SequenceEqual(new byte[] { 0x21, 0, 0, 0 })
                 && TripleMatches(unwind.AsSpan(4), parent.BeginRva, parent.EndRva, parent.UnwindRva)
@@ -389,7 +403,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
     private static bool TripleMatches(ReadOnlySpan<byte> bytes, uint begin, uint end, uint unwind)
         => bytes.Length >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(bytes) == begin
             && BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4)) == end && BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(8)) == unwind;
-    private void VerifyStaticRf(NativeEngineTransportRuntimeFunctionV5 row, Function expected, int index, uint kind, int moduleIndex)
+    private void VerifyStaticRf(NativeEngineTransportRuntimeFunctionV5 row, Function expected, int index, uint kind, int moduleIndex,
+        ref ImageRegion entries, ref ImageRegion metadata)
     {
         var module = _modules[moduleIndex]; var unwind = module.Unwind(expected); var flags = checked((uint)(unwind[0] >> 3));
         var frame = checked((uint)((unwind[3] & 15) | ((unwind[3] >> 4) * 16 << 8)));
@@ -401,7 +416,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             && row.UnwindBytes == unwind.Length && row.UnwindFlags == flags && row.PrologBytes == unwind[1] && row.CodeSlots == unwind[2]
             && row.FrameRegisterAndOffset == frame && row.UnwindSha256.AsSpan().SequenceEqual(SHA256.HashData(unwind)),
             "V5 source/original RF differs from its independently held complete unwind metadata.");
-        module.VerifyUnwind(expected);
+        module.VerifyUnwind(expected, ref entries, ref metadata);
         var actual = RtlLookupFunctionEntry(Address(module.Handle) + expected.Begin, out var imageBase, IntPtr.Zero);
         Require(Address(actual) == row.RuntimeFunctionAddress && imageBase == Address(module.Handle), "The retained actual static RF pointer changed.");
         if ((flags & 4) != 0)

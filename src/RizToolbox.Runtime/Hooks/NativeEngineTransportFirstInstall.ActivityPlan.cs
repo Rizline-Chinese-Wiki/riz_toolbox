@@ -50,10 +50,11 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 _activityBoundaryOwner.RequireActivityThread();
                 if (_activityExportsVerified) return;
             }
+            var records = new ImageRegion();
             foreach (var block in exports.Blocks)
             {
                 var address = Pointer(checked(Address(Handle) + block.Rva));
-                Memory(address, block.Expected.Length, Handle, 0x02);
+                records.Verify(address, block.Expected.Length, Handle, 0x02);
                 if (!ReadProcessMemory(GetCurrentProcess(), address, block.Scratch, (nuint)block.Scratch.Length, out var read)
                     || read != (nuint)block.Scratch.Length || !block.Scratch.AsSpan().SequenceEqual(block.Expected))
                     throw new UnsupportedSignatureException("The complete actual export directory/EAT/name/ordinal/ASCII group changed.");
