@@ -128,7 +128,10 @@ internal sealed partial class NativeTweenSourceReferences
         ArgumentNullException.ThrowIfNull(verify); ArgumentNullException.ThrowIfNull(consume); verify(); ready.VerifyReady();
         var metadata = runtime.InspectTweenSourcesMetadata(ready.Module);
         var admission = runtime.InspectTweenAdmissionMetadata(ready.Module);
-        ready.BindMetadata(metadata, admission.CachedPointerField.Field);
+        // The journal that owns this hub already bound the two classes and the
+        // cached pointer. Recheck their identities on this producer; only the
+        // journal may bind them. GetSourceEpoch and Attach audit the live owner.
+        ready.RequireBoundMetadata(metadata, admission.CachedPointerField.Field);
         var owner = new NativeTweenSourceReferences(new LoadedTransport(ready), ready.GetSourceEpoch(), verify,
             runtime.Root, () => new(runtime, metadata, ready),
             consume, runtime.Diagnostics, ready);

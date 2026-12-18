@@ -183,8 +183,9 @@ internal sealed partial class NativeTweenSource
 
     private void AttachProductionReferences(NativeRuntime runtime, NativeFirstInstall.TweenSourceReady ready)
     {
-        _verify(); ready.VerifyReady();
-        var key = (ready.HelperModule, ready.Module, ready.GetSourceEpoch());
+        _verify();
+        var epoch = ready.GetSourceEpoch(); // Verifies this producer before issuing the key.
+        var key = (ready.HelperModule, ready.Module, epoch);
         if (key.Item3 != _epoch) throw new UnsupportedSignatureException("Source journal and synchronous references have different actual epochs.");
         SourceReferenceHub hub;
         lock (ProcessOwners)

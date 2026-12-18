@@ -23,7 +23,8 @@ internal sealed partial class NativeFirstInstall
         /// A copied source packet has no way to reach this owner method.</summary>
         internal void AttachReferences(ref NativeTweenSourceReferencesObserver observer)
         {
-            VerifyReady(); NativeTweenSourceReferences.ValidateLayout(); var epoch = GetSourceEpoch();
+            NativeTweenSourceReferences.ValidateLayout();
+            var epoch = GetSourceEpoch(); // Includes a full VerifyReady before inspecting the callback.
             if (observer.Version != 1 || observer.Size != 24 || observer.Notify == IntPtr.Zero)
                 throw new UnsupportedSignatureException("The actual source observer has no complete callback shape.");
             var address = NativeLibrary.GetExport(HelperModule, "RizFirstInstall_AttachTweenSourceReferencesV1");

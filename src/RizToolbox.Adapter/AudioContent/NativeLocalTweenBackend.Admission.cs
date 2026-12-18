@@ -30,7 +30,7 @@ internal sealed partial class NativeLocalTweenBackend
         // A rejected/unknown Claim stays in that authority's process registry.
         var lease = _admissionAuthority.Claim(Root(source), owner);
         _sourceClaims.Add(source, lease);
-        CacheAdmission(source, lease.Read()); RequireKnown();
+        CacheAdmission(source, lease.ReadDuringBinding()); RequireKnown();
     }
     internal bool HasPendingClaims => _sourceClaims.Values.Any(lease => !lease.Claimed);
     private void RefreshAdmissions(NativeTweenSingleEventBridge.GraphRead? graph = null)
@@ -39,7 +39,9 @@ internal sealed partial class NativeLocalTweenBackend
         RequireKnown(graph);
         foreach (var (source, lease) in _sourceClaims)
         {
-            CacheAdmission(source, graph is null ? lease.Read() : lease.ReadInGraph(graph));
+            var snapshot = graph is not null ? lease.ReadInGraph(graph)
+                : _ready ? lease.Read() : lease.ReadDuringBinding();
+            CacheAdmission(source, snapshot);
             RequireKnown(graph);
         }
     }
