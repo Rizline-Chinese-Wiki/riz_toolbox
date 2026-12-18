@@ -18,13 +18,15 @@ internal sealed class VerifiedRunCancellationQueue
         if (_pending.Count >= 8) return false;
         _pending.Enqueue((token, evidence, reason)); return true;
     }
-    internal int Drain()
+    internal int Drain(Action<ObservedRunCancellationToken>? afterApplied = null)
     {
         var applied = 0; var count = Math.Min(8, _pending.Count);
         for (var i = 0; i < count; i++)
         {
             var pending = _pending.Dequeue();
-            if (_state.EndFromVerifiedCallback(pending.Token, pending.Reason, pending.Evidence)) applied++;
+            if (!_state.EndFromVerifiedCallback(pending.Token, pending.Reason, pending.Evidence)) continue;
+            applied++;
+            afterApplied?.Invoke(pending.Token);
         }
         return applied;
     }

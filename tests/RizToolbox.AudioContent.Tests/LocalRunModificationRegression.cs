@@ -8,6 +8,7 @@ using static Assert;
 internal static partial class NativeLocalRunTerminationBoundaryStateRegression
 {
     internal static readonly (string Name, Action Test)[] RunModificationCases = {
+        ("Only an applied Back for this exact observed run authorizes direct list return", ModificationBack),
         ("LOCAL modification needs committed content and exact observed controller and information", ModificationNeedsObservedGraph),
         ("LOCAL discovery reuse needs the observed run and ends at provider withdrawal", ModificationReuse),
         ("A classified LevelOver ends LOCAL discovery reuse before result capture", ModificationTerminalClaim),
@@ -23,6 +24,40 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         fixture.Launch.NoteActivationAttempt();
         fixture.Bridge.AttachInitializingGraph(fixture.Launch, fixture.Information);
         fixture.Backend.PendingControllerInitialized = true;
+    }
+
+    private static void ModificationBack()
+    {
+        using var fixture = new PendingFixture();
+        using var audit = new ModificationFixture(fixture.Main);
+        var local = audit.Track(fixture);
+        InitializeForModification(fixture);
+        Check(Pump(fixture, () => { }));
+        var info = fixture.Information.Target.ToInt64();
+        audit.State.Scene("Level");
+        _ = audit.State.Controller(info, true, false, "chart", fixture.Controller);
+        local.Observe();
+        var queue = new VerifiedRunCancellationQueue(audit.State);
+        var stale = audit.State.CaptureCancellationToken(info)!;
+        Check(queue.Enqueue(stale, "test stale Back"));
+        audit.State.ObservePause(true);
+        Equal(0, queue.Drain(local.ObserveConfirmedBack));
+        Check(!local.HasConfirmedBack(fixture.Session));
+
+        var accepted = audit.State.CaptureCancellationToken(info)!;
+        Check(queue.Enqueue(accepted, "verified native Back"));
+        fixture.Handler.ObserveControllerTerminalClaim(fixture.Session, fixture.Controller);
+        Equal(1, queue.Drain(token => {
+            local.ObserveConfirmedBack(token with { RunId = "other" });
+            local.ObserveConfirmedBack(token with { Information = info + 1 });
+            local.ObserveConfirmedBack(token with { SceneGeneration = token.SceneGeneration + 1 });
+            local.ObserveConfirmedBack(stale);
+            Check(!local.HasConfirmedBack(fixture.Session));
+            local.ObserveConfirmedBack(token);
+        }));
+        Check(local.HasConfirmedBack(fixture.Session));
+        audit.State.Scene("LevelList");
+        Check(!local.HasConfirmedBack(fixture.Session));
     }
 
     private static void ModificationReuse()

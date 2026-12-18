@@ -41,6 +41,10 @@ internal interface ILocalRunTerminationResultSink
 }
 internal interface ILocalRunTerminationCommands
 {
+    // Only the owner of a confirmed stock PauseUIControl.Back may consume
+    // that request. A skipped result on its own still gets normal result UI.
+    bool TryReturnFromBack(LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result) => false;
+
     // Implement the explicit host ResultStart/Retry/Back transactions. Returning normally
     // is the host command's responsibility; this layer never supplies a default success.
     void Execute(LocalBoundaryKind boundary, LocalRunSessionRegistry.SessionHandle session, long exactReceiver);
@@ -353,6 +357,10 @@ internal sealed class LocalRunTerminationHandler : ILocalRunBoundaryHandler, INa
                     var cached = _registry.Read(entry.Session).Result;
                     if (entry.Result.Session != entry.Identity || !ReferenceEquals(entry.Result, cached))
                         throw new InvalidOperationException("Actual result cache is not the exact queued session's result.");
+                    // Keep the real ControllerOver capture and all its cleanup
+                    // obligations. No view or callbacks exist on this route.
+                    if (entry.Result.Copy is { Skipped: true, Crashed: false, EndReason: RunEndReason.Skipped }
+                        && _commands?.TryReturnFromBack(entry.Session, entry.Result) == true) continue;
                     entry.PresentAttempted = true;
                     var publishing = true;
                     try

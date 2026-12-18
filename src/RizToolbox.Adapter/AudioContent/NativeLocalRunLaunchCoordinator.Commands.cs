@@ -19,6 +19,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         }
     }
 
+    internal bool HasConfirmedBack(LocalRunSessionRegistry.SessionHandle session)
+        => ReferenceEquals(_session, session) && _modification?.HasConfirmedBack(session) == true;
+
     // The host UI has no stock ResultScene receiver. Its authority is this
     // exact retained launch and actual cached result, never receiver==0 alone.
     internal NativeRuntime.RootHandle? QueueOwnedResultReturn(LocalRunSessionRegistry registry,

@@ -184,7 +184,16 @@ internal sealed class ExactBackCancellationModule : IAdapterModule
     }
     public void Register(ModuleRegistration registration) => registration.RegisterScoped<IGameLifecycleService>(Capability, _state.ForPlugin);
     public ModuleProbe Tick() { _main.VerifyAccess(); _requests.Prune(); return Installed ? ModuleProbe.Available : ModuleProbe.Waiting("Back observers are detached."); }
-    internal void FlushAccepted() { _main.VerifyAccess(); if (Installed) _accepted.Drain(); }
+    internal void FlushAccepted()
+    {
+        _main.VerifyAccess();
+        // The same native skip bit is also used by Skip. Only a Back request
+        // followed by its terminal Update and a successful lifecycle close
+        // carries the player's intent to return directly to the list.
+        if (Installed && _accepted.Count != 0) _accepted.Drain(ConfirmBack);
+    }
+    private void ConfirmBack(ObservedRunCancellationToken token)
+        => _state.ObservedLocalRun?.ObserveConfirmedBack(token);
     public void Release()
     {
         _main.VerifyAccess(); var back = _back; var update = _update; var lifecycle = _lifecycle;
