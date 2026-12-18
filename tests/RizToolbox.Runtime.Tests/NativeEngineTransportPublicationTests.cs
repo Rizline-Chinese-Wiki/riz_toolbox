@@ -15,6 +15,7 @@ internal static class NativeEngineTransportPublicationTests
         ("V5 production remains unavailable even with complete candidate identity data", ProfileCannotGrantAdmission),
         ("V5 bridge factories require the sealed owner rather than a lifetime or mutable DTO", FactoriesRequireOwner),
         ("V5 fixed source windows preserve all thirteen functions and the three expanded blocks", FixedCoverage),
+        ("V5 ascending reads preserve all wire indices and canonical source RF ordinals", FixedReadOrder),
         ("Playback image composition requires the concrete retained V5 owner", PlaybackImageRequiresOwner),
         ("V5 production admission enforces hashes, cold static attach, exclusivity digests, thread identity, and keeps V4 closed", ProductionAdmissionRefusalCounterTests)
     };
@@ -103,6 +104,22 @@ internal static class NativeEngineTransportPublicationTests
             && NativeEngineTransportFixedFacts.Site(14).Physical == 0x792522 && NativeEngineTransportFixedFacts.Site(14).PhysicalBytes == 12,
             "A covered-tail block regressed to an unsafe logical-only patch window.");
     }
+    private static void FixedReadOrder()
+    {
+        var order = NativeEngineTransportFirstInstall.FunctionReadOrder.ToArray();
+        Check(order.Select(row => row.Index).OrderBy(i => i).SequenceEqual(Enumerable.Range(0, 13)),
+            "The live check must read each fixed function exactly once.");
+        uint previousEnd = 0;
+        foreach (var (index, sourceFirst) in order)
+        {
+            var fact = NativeEngineTransportFixedFacts.Function(index);
+            Check(previousEnd <= fact.Begin && fact.Begin < fact.End, "Function reads moved back or overlapped.");
+            previousEnd = fact.End;
+            Check(sourceFirst == Enumerable.Range(0, index).Sum(i => (long)NativeEngineTransportFixedFacts.Function(i).RfCount),
+                "Address ordering changed the canonical source RF identity.");
+        }
+    }
+
     private static void PlaybackImageRequiresOwner()
     {
         Check(!NativeEngineTransportFirstInstall.ProductionStartupAdmissionKnown,
