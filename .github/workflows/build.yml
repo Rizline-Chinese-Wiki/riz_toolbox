@@ -51,9 +51,11 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-InstallCompatibility.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'install-compatibility')
 
-      - name: Check retained-file SHA and Windows file-sharing behavior
+      - name: Check native image names, retained-file SHA and Windows file sharing
         shell: pwsh
-        run: ./scripts/Test-EngineTransportSha256.ps1
+        run: |
+          ./scripts/Test-EngineTransportImageNames.ps1
+          ./scripts/Test-EngineTransportSha256.ps1
 
       - name: Check probe mailbox and first-ready Pause
         run: dotnet run --project tests/RizToolbox.ProbeControl.Tests -c Release
