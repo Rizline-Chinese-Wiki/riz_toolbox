@@ -23,6 +23,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private PendingResult? _pendingResult;
     private string _resultText = "No LOCAL result yet.";
     private LocalSongSnapshot[] _songs = Array.Empty<LocalSongSnapshot>();
+    private readonly Dictionary<LocalContentId, string> _titlePrefixes = new();
     private Preferences _preferences = new();
     private string _catalogStatus = "Waiting for the LOCAL catalog capability.";
     private string _notice = "Select a song and chart.";
@@ -183,6 +184,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             (catalog.Songs.Count > MaximumVisibleSongs ? $"; showing first {MaximumVisibleSongs}" : "");
         if (_lastCatalogRevision != catalog.Revision || _lastPublishedCount != catalog.Songs.Count)
         {
+            RefreshTitlePrefixes();
             Log("CATALOG", new { catalog.Revision, count = catalog.Songs.Count, displayed = _songs.Length });
             _lastCatalogRevision = catalog.Revision; _lastPublishedCount = catalog.Songs.Count;
         }
@@ -202,6 +204,35 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             }
         }
     }
+
+    // Group once per catalog revision, across all pages and before favorites
+    // filtering. Even the shortest title shown on a play request must identify
+    // the selected copy. Keep the suffix added by the song packer.
+    private void RefreshTitlePrefixes()
+    {
+        _titlePrefixes.Clear();
+        foreach (var group in _songs.GroupBy(song => Limit(song.Title, 30), StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() < 2) continue;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordinal = 0;
+            foreach (var song in group)
+            {
+                ++ordinal;
+                var id = song.Song.Id;
+                var label = id.Length <= 16 ? id : "..." + id[^13..];
+                // Different providers can use the same ID. Long IDs can also
+                // share a suffix. The catalog has stable namespace/ID order.
+                if (!used.Add(label)) label = $"#{ordinal} {label}";
+                _titlePrefixes.Add(song.Song, $"[{label}] ");
+            }
+        }
+    }
+
+    private string SongTitle(LocalSongSnapshot song, int length)
+        => _titlePrefixes.TryGetValue(song.Song, out var prefix)
+            ? prefix + Limit(song.Title, length - prefix.Length)
+            : Limit(song.Title, length);
 
     private LocalSongSnapshot[] Visible() => _favoritesOnly ? _songs.Where(x => _favorites.Contains(x.Song)).ToArray() : _songs;
     private int PageCount() => Math.Max(1, (Visible().Length + _pageSize - 1) / _pageSize);
@@ -267,7 +298,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         {
             _queuedPlay = selection;
             _waitForFrame = true;
-            SetNotice($"Preparing {Limit(snapshot.Song.Title, 30)} / {Limit(snapshot.Chart.Name, 18)}. First launch may take a while.");
+            SetNotice($"Preparing {SongTitle(snapshot.Song, 30)} / {Limit(snapshot.Chart.Name, 18)}. First launch may take a while.");
             Text(_play, "Preparing...");
             return;
         }
@@ -298,7 +329,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         }
 
         var previous = _pendingResult;
-        var title = $"{Limit(snapshot.Song.Title, 34)} / {Limit(snapshot.Chart.Name, 22)}";
+        var title = $"{SongTitle(snapshot.Song, 34)} / {Limit(snapshot.Chart.Name, 22)}";
         _pendingResult = new(request.Value, snapshot.Song.Song, snapshot.Song.Revision, snapshot.Chart.Id, title);
         _resultText = $"{title}\nWaiting for this LOCAL result.";
         ReleaseResult(previous?.Handle);
@@ -406,12 +437,12 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             var index = _page * _pageSize + i;
             Text(_rows[i], index >= visible.Length ? "-" :
                 (selected?.Song.Song == visible[index].Song ? "> " : "") + (_favorites.Contains(visible[index].Song) ? "[*] " : "") +
-                Limit(visible[index].Title, 44) + " / " + Limit(visible[index].Artist, 24));
+                SongTitle(visible[index], 44) + " / " + Limit(visible[index].Artist, 24));
         }
         Text(_filter, _favoritesOnly ? "Favorites only" : "All songs");
         Text(_pageLabel, visible.Length == 0 ? (_favoritesOnly ? "No published favorites." : "No complete LOCAL songs are registered.") : $"Page {_page + 1}/{PageCount()} | {visible.Length} song(s)");
         Text(_details, selected is null ? "No selection. LOCAL IDs are independent of Steam Workshop IDs." :
-            $"{Limit(selected.Song.Title, 40)} / {Limit(selected.Song.Artist, 20)}\n" +
+            $"{SongTitle(selected.Song, 40)} / {Limit(selected.Song.Artist, 20)}\n" +
             $"{Limit(selected.Song.Song.Namespace, 24)}:{Limit(selected.Song.Song.Id, 28)} | revision {selected.Song.Revision}\n" +
             $"Audio {selected.Song.Audio.Format} v{selected.Song.Audio.FormatVersion}; cover {selected.Song.Cover.Format} v{selected.Song.Cover.FormatVersion}");
         Text(_chart, selected is null ? "Chart: none" : "Chart: " + Limit(selected.Chart.Name, 36));
@@ -478,7 +509,13 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         try { _context.Log.Log(LogLevel.Info, "LocalCatalogProbe " + label + " " + Limit(JsonSerializer.Serialize(value), 1800)); } catch { }
     }
     private static string Describe(OperationError? error) => error is null ? "Operation unavailable." : error.KnownCode + ": " + Limit(error.Message, 190);
-    private static string Limit(string? value, int length) => value is null ? "" : value.Length <= length ? value : value[..length] + "...";
+    private static string Limit(string? value, int length)
+    {
+        if (value is null) return "";
+        if (value.Length <= length) return value;
+        if (length > 0 && char.IsHighSurrogate(value[length - 1])) --length;
+        return value[..length] + "...";
+    }
     private static T Need<T>(Result<T> result) => result.Success && result.Value is not null ? result.Value : throw new InvalidOperationException(Describe(result.Error));
     private sealed record PendingResult(ILocalRunResultHandle Handle, LocalContentId Song, long SongRevision, string ChartId, string Title);
     private sealed record ProbeSettings(bool Enabled = false, bool PublishValidationFixture = false);

@@ -44,6 +44,21 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
             events.Publish(change);
             var message = $"Observed lifecycle {change.Kind}: session={change.Snapshot.SessionId}; revision={change.Snapshot.Revision}; sceneGeneration={change.Snapshot.SceneGeneration}; phase={change.Snapshot.Phase}; run={change.RelatedRunId ?? "<unassociated>"}; evidence={change.Observation.Evidence}";
             LogObservation("game.lifecycle", message, change.RelatedRunId, change.Snapshot.SceneGeneration);
+            // The periodic input sample can be minutes away from a pause.
+            // Only the opt-in LOCAL timings probe needs fresh focus values.
+            // Never turn a focus observation into a trigger or a resume.
+            if (AdapterSlowDiagnostics.LocalTimingsEnabled &&
+                (change.Kind is GameLifecycleChangeKind.RunStarted or GameLifecycleChangeKind.Paused or GameLifecycleChangeKind.Resumed) &&
+                change.Snapshot.ChartId?.StartsWith("riztoolbox.local/", StringComparison.Ordinal) == true &&
+                change.RelatedRunId is { } run)
+            {
+                try
+                {
+                    var focus = UiInput.NativeUiInputDiagnostics.Capture(_api, focusOnly: true);
+                    _log.TryLog(LogLevel.Info, $"LOCAL focus kind={change.Kind} run={run} revision={change.Snapshot.Revision} {focus}");
+                }
+                catch { /* Diagnostics must not affect lifecycle dispatch. */ }
+            }
         });
         IntPtr C(string key) { var type = profile.Types[key]; return api.Class(type.Assembly, type.Namespace, type.Name); }
         void Register<T>(ExtensionPoint<T> point, string description)

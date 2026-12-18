@@ -1,15 +1,19 @@
 #requires -Version 7.2
 <#
 .SYNOPSIS
-Check a LOCAL folder, prepare a new song folder, make a game-root ZIP or install a new song.
+Check or import one LOCAL folder or song ZIP, prepare a new folder or make a game-root ZIP.
 .DESCRIPTION
-The source folder contains song.json, cover.png and the referenced chart files.
+A ZIP may hold a flat song, a single song folder or the game-relative output of this tool.
+A folder contains song.json, cover.png and the referenced chart files. Use -KeepBoth
+during deployment to choose a new numbered ID instead of rejecting an existing name.
 By default song.wav is read without changes. Pass -Audio to convert a local file
 with FFmpeg. Nothing is written to the source. No destination means check only.
 .EXAMPLE
 ./New-RizSong.ps1 -Source ./samples/LocalLibrary/Charts/tide-signal -Folder ./my-song
 .EXAMPLE
 ./New-RizSong.ps1 ./my-song -Audio ./music.flac -ArchivePath ./my-song.zip
+.EXAMPLE
+./New-RizSong.ps1 ./my-song.zip -GameDirectory $game -KeepBoth
 #>
 [CmdletBinding(DefaultParameterSetName='Check')]
 param(
@@ -20,6 +24,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Folder')][ValidateNotNullOrEmpty()][string]$Folder,
     [Parameter(Mandatory,ParameterSetName='Zip')][ValidateNotNullOrEmpty()][string]$ArchivePath,
     [Parameter(Mandatory,ParameterSetName='Deploy')][ValidateNotNullOrEmpty()][string]$GameDirectory,
+    [Parameter(ParameterSetName='Deploy')][switch]$KeepBoth,
     [switch]$Json
 )
 Set-StrictMode -Version Latest
@@ -36,6 +41,7 @@ if ($Mono) { $arguments+=@('--mono','true') }
 if ($Folder) { $arguments+=@('--folder',(Get-SongFilePath $Folder)) }
 if ($ArchivePath) { $arguments+=@('--archive',(Get-SongFilePath $ArchivePath)) }
 if ($GameDirectory) { $arguments+=@('--game',(Get-SongFilePath $GameDirectory)) }
+if ($KeepBoth) { $arguments+=@('--keep-both','true') }
 $PSNativeCommandUseErrorActionPreference=$false
 $result=& dotnet @arguments 2>&1
 if ($LASTEXITCODE) { throw ($result -join [Environment]::NewLine) }

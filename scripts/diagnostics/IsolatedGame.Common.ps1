@@ -1,43 +1,7 @@
 #requires -Version 7.2
-# Shared by the two isolated process probes. Restrict close to the owned Unity window.
+# Shared by isolated game probes. Close only their own Unity window.
 if (!('RizControlProbeWindow' -as [type])) {
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-
-public static class RizControlProbeWindow
-{
-    private delegate bool VisitWindow(IntPtr window, IntPtr context);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(VisitWindow visit, IntPtr context);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int max);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-
-    public static bool RequestClose(uint pid) => Notify(pid, false);
-    // Only the isolated song fixture uses this opt-in notification. Unity
-    // sees application activation without taking desktop or keyboard focus.
-    public static bool NotifyTestActivation(uint pid) => Notify(pid, true);
-    private static bool Notify(uint pid, bool activate)
-    {
-        bool sent = false;
-        EnumWindows((window, context) =>
-        {
-            GetWindowThreadProcessId(window, out var owner);
-            if (owner != pid) return true;
-            var name = new StringBuilder(128);
-            GetClassName(window, name, name.Capacity);
-            if (name.ToString() != "UnityWndClass") return true;
-            sent = activate
-                ? GetForegroundWindow() == window || PostMessage(window, 0x1c, new IntPtr(1), IntPtr.Zero)
-                : PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
-            return false;
-        }, IntPtr.Zero);
-        return sent;
-    }
-}
-'@
+    Add-Type -Path (Join-Path $PSScriptRoot 'RizControlProbeWindow.cs')
 }
 function Read-Status($path) {
     # Release the file before decoding. The host may replace even a large
@@ -64,11 +28,12 @@ function Wait-Observation([int]$seconds, [scriptblock]$predicate, [string]$label
     } while ($elapsed.Elapsed.TotalSeconds -lt $seconds)
     throw "No current observation for $label after $seconds seconds."
 }
-function Close-IsolatedGame($child,[string]$game,[string]$Out,[ValidateRange(1,180)][int]$ExitWaitSeconds=20) {
+function Close-IsolatedGame($child,[string]$game,[string]$Out,[ValidateRange(1,180)][int]$ExitWaitSeconds=20,
+    [RizControlProbeWindow]$TestDesktop=$null) {
     if (!$child.HasExited) {
         $owned = Get-Process -Id $child.Id -ErrorAction SilentlyContinue
         $exe = (Resolve-Path -LiteralPath "$game/Rizline.exe").Path
-        if ($owned -and $owned.Path -ieq $exe -and !$child.HasExited -and [RizControlProbeWindow]::RequestClose([uint32]$child.Id)) {
+        if ($owned -and $owned.Path -ieq $exe -and !$child.HasExited -and [RizControlProbeWindow]::RequestClose([uint32]$child.Id,$TestDesktop)) {
             $null = $child.WaitForExit(1000 * $ExitWaitSeconds)
         }
     }

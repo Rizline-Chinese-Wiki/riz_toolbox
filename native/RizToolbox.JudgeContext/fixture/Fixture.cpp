@@ -254,8 +254,11 @@ DWORD WINAPI ThreadWorker(void*) {
 }
 }
 
+#include "OperationFunctionChecks.h"
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2 && argc != 3) { std::fprintf(stderr,"Usage: JudgeContext.Fixture.exe absolute-helper-path [pinned-dobby-path]\n"); return 2; }
+    CheckOperationFunctionRows();
     library=LoadLibraryW(argv[1]);
     CHECK(library != nullptr);
     if (!library) return 2;

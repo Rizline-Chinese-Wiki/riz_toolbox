@@ -2,12 +2,12 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
-      [switch]$NotifyHiddenWindow, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
+      [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$LongChart, [switch]$DenseTail,
       [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
-if ($NotifyHiddenWindow -and !$RunSong) { throw 'The activation notification requires -RunSong.' }
+if ($IsolatedDesktop -and (!$RunSong -or !$IsWindows)) { throw 'An isolated desktop requires Windows and -RunSong.' }
 if ($DenseTail -and !$LongChart) { throw '-DenseTail requires -LongChart.' }
 if ($LongChart -and (!$RunSong -or $ResultAction -cne 'Return')) {
     throw 'The long-chart performance probe needs -RunSong -ResultAction Return.'
@@ -97,6 +97,7 @@ function Confirm-PackedFixture {
         }
     }
 }
+$testDesktop=$null
 $verifyResult=$false
 $session=$null
 $tag=[guid]::NewGuid().ToString('N')
@@ -146,11 +147,26 @@ try {
             foreach ($name in 'song.json','cover.png','song.wav','chart.json','hard.json') {
                 $packedHashes[$name]=(Get-FileHash -LiteralPath "$demo/$name").Hash
             }
-            $summary=& "$kit/New-RizSong.ps1" $demo -GameDirectory $game
+            # Cross the same ZIP boundary as a song shared with another player.
+            # Rename the file to prove the internal ID, not the download name, wins.
+            $archive="$Out/shared song.zip"
+            $created=& "$kit/New-RizSong.ps1" $demo -ArchivePath $archive
+            if ($created.action -cne 'archive' -or $created.id -cne 'tide-signal-long' -or
+                $created.destination -ine [IO.Path]::GetFullPath($archive) -or $created.files -ne 5) {
+                throw 'Unexpected archive output.'
+            }
+            $created | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath "$Out/archive.json" -Encoding utf8
+            $archiveDigest=(Get-FileHash -LiteralPath $archive).Hash
+            $summary=& "$kit/New-RizSong.ps1" $archive -GameDirectory $game
             $expected=[IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $folder) 'tide-signal-long'))
             if ($summary.action -cne 'deploy' -or $summary.destination -ine $expected) { throw 'Unexpected output folder.' }
             $packed=$expected
             Confirm-PackedFixture
+            if ($summary.id -cne $created.id -or $summary.files -ne $created.files -or
+                $summary.retainedBytes -ne $created.retainedBytes -or $summary.uploadBytes -ne $created.uploadBytes -or
+                (Get-FileHash -LiteralPath $archive).Hash -cne $archiveDigest) {
+                throw 'The song or registration budget changed while importing the ZIP.'
+            }
             $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath "$Out/pack.json" -Encoding utf8
             if ($summary.audio.converted -or $summary.audio.channels -ne 2 -or $summary.audio.sampleRate -ne 44100 -or
                 $summary.audio.seconds -ne 120.25 -or $summary.audio.bytes -le 16MB -or $summary.registeredItems -ne 4 -or
@@ -216,7 +232,12 @@ try {
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
     if ($LongChart -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
-    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
+    if ($IsolatedDesktop) {
+        $testDesktop=[RizControlProbeWindow]::new()
+        $child=$testDesktop.StartLocalTest($game,[string[]]$launch)
+    } else {
+        $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
+    }
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     # Keep the snapshot that passed each wait. A second open can observe a
     # transient sharing violation while the host replaces status.json.
@@ -258,7 +279,7 @@ try {
     if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
-        $notice=@{sent=0}
+        $notice=@{checked=0}
         if ($session -cnotmatch '^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}$') {throw 'Unexpected diagnostic session ID.'}
         $sessionLogs=Join-Path "$data/diagnostics" $session
         $fatalMessages=@('LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed')
@@ -293,21 +314,20 @@ try {
                 }
             }
             $observations = @(Read-LocalFixtureEvents $data $session $tag)
-            $markers = if ($NotifyHiddenWindow) {
-                @($observations | Where-Object Kind -cin 'running','resume').Count
-            } else { 0 }
-            if ($markers -gt $notice.sent) {
-                if ($markers -gt 6) { throw 'Unexpected number of LOCAL runs or resume requests.' }
-                $current=Read-Status "$data/status.json"
-                if (!$current) {return $false}
-                if ($child.HasExited -or $child.Path -ine [IO.Path]::GetFullPath("$game/Rizline.exe") -or
-                    $current.processResources.processId -ne $child.Id -or $current.diagnostics.SessionId -cne $session -or
-                    $current.stopped -or ![RizControlProbeWindow]::NotifyTestActivation([uint32]$child.Id)) {
-                    throw 'Cannot notify the original isolated Unity window.'
+            if ($testDesktop) {
+                $runs=@($observations | Where-Object Kind -ceq 'running').Count
+                if ($runs -gt $notice.checked) {
+                    $current=Read-Status "$data/status.json"
+                    if (!$current) {return $false}
+                    if ($child.HasExited -or $child.Path -ine [IO.Path]::GetFullPath("$game/Rizline.exe") -or
+                        $current.processResources.processId -ne $child.Id -or $current.diagnostics.SessionId -cne $session -or
+                        $current.stopped -or !$testDesktop.HasPlayer([uint32]$child.Id)) {
+                        throw 'The isolated desktop does not own this Unity player.'
+                    }
+                    $notice.checked=$runs
+                    @{pid=$child.Id;session=$session;tag=$tag;runs=$runs} | ConvertTo-Json |
+                        Set-Content -LiteralPath "$Out/test-desktop.json"
                 }
-                $notice.sent=$markers
-                @{pid=$child.Id;session=$session;tag=$tag;requested=$true;markers=$markers} | ConvertTo-Json |
-                    Set-Content -LiteralPath "$Out/window-notification.json"
             }
             [bool]($observations | Where-Object Kind -ceq 'finished')
         } 'LOCAL request and result'
@@ -345,8 +365,9 @@ try {
         Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/latest.json" -ErrorAction SilentlyContinue
         # A Unity scene load can delay processing a normal close request.
         # Give cleanup time to restore the fixture even if observation timed out.
-        Close-IsolatedGame $child $game $Out -ExitWaitSeconds 120
-    }
+        try { Close-IsolatedGame $child $game $Out -ExitWaitSeconds 120 -TestDesktop $testDesktop }
+        finally { if ($testDesktop) { $testDesktop.Dispose() } }
+    } elseif ($testDesktop) { $testDesktop.Dispose() }
     if (!$child -or $child.HasExited) {
         if ($deployed) {
             $actual=Get-Item -LiteralPath $target

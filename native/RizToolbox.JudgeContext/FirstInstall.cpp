@@ -11,6 +11,7 @@
 #include "FirstInstall.h"
 #include "FirstInstallPlaybackAttestation.h"
 #include "FirstInstallProfile.h"
+#include "OperationFunctionRows.h"
 #include "BootstrapVoidContext.h"
 #include "RuntimeInvokeContext.h"
 #include "ListenerContext.h"
@@ -270,6 +271,13 @@ bool ImageHeaders(HMODULE module, DWORD expectedSize, DWORD expectedTimestamp, b
     return nt->FileHeader.TimeDateStamp == expectedTimestamp && nt->FileHeader.NumberOfSections == 7
         && nt->OptionalHeader.SizeOfHeaders == 0x400 && directory.VirtualAddress == Profile::PdataRva && directory.Size == Profile::PdataSize;
 }
+bool LookupFunctionIdentity(const unsigned char* base, std::uint32_t begin, std::uint32_t end, std::uint32_t unwind)
+{
+    DWORD64 lookupBase{};
+    const auto* actual = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(base + begin), &lookupBase, nullptr);
+    return actual && lookupBase == reinterpret_cast<DWORD64>(base)
+        && actual->BeginAddress == begin && actual->EndAddress == end && actual->UnwindData == unwind;
+}
 bool FunctionIdentity(const unsigned char* base, std::uint32_t begin, std::uint32_t end, std::uint32_t unwind)
 {
     if (!ReadableRange(base + Profile::PdataRva, Profile::PdataSize, base)) return false;
@@ -283,10 +291,7 @@ bool FunctionIdentity(const unsigned char* base, std::uint32_t begin, std::uint3
             if (entry.BeginAddress != begin || entry.EndAddress != end || entry.UnwindData != unwind) return false;
         }
     }
-    DWORD64 lookupBase{};
-    const auto* actual = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(base + begin), &lookupBase, nullptr);
-    return matches == 1 && actual && lookupBase == reinterpret_cast<DWORD64>(base)
-        && actual->BeginAddress == begin && actual->EndAddress == end && actual->UnwindData == unwind;
+    return matches == 1 && LookupFunctionIdentity(base, begin, end, unwind);
 }
 bool FixedGame(HMODULE module, const void* originalInit)
 {
@@ -650,8 +655,40 @@ template<std::size_t Size> bool CommitDetour(CommitFn commit, unsigned char* tar
         && std::memcmp(target + 32, prefix + 32, Size - 32) == 0
         && PlaybackAttestation::AfterWrite(target, target, 32);
 }
-bool OperationContinuationIdentity(const unsigned char* base)
+constexpr auto OperationRanges()
 {
+    std::array<RizFunctionTable::Range, Profile::OperationCount + Profile::OperationContinuationCount> rows{};
+    std::size_t i = 0;
+    for (const auto& row : Profile::Operations) rows[i++] = {row.rva, row.endRva, 0};
+    for (const auto& row : Profile::OperationContinuations) rows[i++] = {row.rva, row.endRva, 0};
+    return RizFunctionTable::Ordered(rows);
+}
+
+constexpr auto operationRanges = OperationRanges();
+static_assert(RizFunctionTable::Disjoint(operationRanges));
+static_assert(Profile::PdataSize % sizeof(RUNTIME_FUNCTION) == 0);
+
+// One stack-owned scan per verification. Keep the live byte comparisons and
+// OS lookup for each declaration, in the original order. Nothing is retained
+// across a native write, a callback or the next read of the publication.
+using OperationRows = std::array<const RUNTIME_FUNCTION*, operationRanges.size()>;
+OperationRows ReadOperationRows(const unsigned char* base)
+{
+    if (!ReadableRange(base + Profile::PdataRva, Profile::PdataSize, base)) return {};
+    const auto* entries = reinterpret_cast<const RUNTIME_FUNCTION*>(base + Profile::PdataRva);
+    return RizFunctionTable::UniqueOverlaps(entries, Profile::PdataSize / sizeof(RUNTIME_FUNCTION), operationRanges);
+}
+bool OperationFunctionIdentity(const unsigned char* base, const RUNTIME_FUNCTION* entry,
+    std::uint32_t begin, std::uint32_t end, std::uint32_t unwind)
+{
+    if (!entry || entry->BeginAddress != begin || entry->EndAddress != end || entry->UnwindData != unwind)
+        return false;
+    return LookupFunctionIdentity(base, begin, end, unwind);
+}
+
+bool OperationContinuationIdentity(const unsigned char* base, const OperationRows* rows = nullptr)
+{
+    std::size_t ordinal = Profile::OperationCount;
     // The Single event entry has three additional CHAININFO runtime functions.
     // They do not receive detours, but the execution and unwind identities must
     // remain sealed for as long as the entry's publication is considered Ready.
@@ -667,20 +704,25 @@ bool OperationContinuationIdentity(const unsigned char* base)
             || (sealed.operationBaseline && protection != sealed.operationContinuationProtection[row.index])) return false;
         // Compare raw unwind and pdata before invoking the OS lookup. In
         // particular, a corrupt CHAININFO parent must never reach the unwinder.
-        if (!FunctionIdentity(base, row.rva, row.endRva, row.unwindRva)) return false;
+        const bool valid = rows
+            ? OperationFunctionIdentity(base, (*rows)[ordinal++], row.rva, row.endRva, row.unwindRva)
+            : FunctionIdentity(base, row.rva, row.endRva, row.unwindRva);
+        if (!valid) return false;
     }
     return true;
 }
 bool OperationOriginalIdentity(const unsigned char* base)
 {
+    const auto rows = ReadOperationRows(base);
+    std::size_t ordinal = 0;
     for (const auto& row : Profile::Operations) {
         if (!ReadableRange(base + row.rva, row.originalSize, base, true)
             || !ReadableRange(base + row.unwindRva, row.unwindSize, base)
             || std::memcmp(base + row.rva, row.original, row.originalSize) != 0
             || std::memcmp(base + row.unwindRva, row.unwind, row.unwindSize) != 0
-            || !FunctionIdentity(base, row.rva, row.endRva, row.unwindRva)) return false;
+            || !OperationFunctionIdentity(base, rows[ordinal++], row.rva, row.endRva, row.unwindRva)) return false;
     }
-    return OperationContinuationIdentity(base);
+    return OperationContinuationIdentity(base, &rows);
 }
 bool PreflightOperations(RizFirstInstallInfoV7& info)
 {
@@ -783,6 +825,8 @@ std::uint64_t OperationPublishedFailure(const RizFirstInstallInfoV7& info)
     if (!sealed.operationBaseline || !sealed.operationsPublished || info.operationCapabilityVersion != 4
         || info.operationCount != Profile::OperationCount || info.expectedWrites != Profile::ExpectedWrites || info.reserved != 0
         || info.configuredMask != all || info.publishedMask != all) return Failure(RizFirstInstallFailurePublishedOperation);
+    const auto rows = ReadOperationRows(base);
+    std::size_t ordinal = 0;
     for (const auto& row : Profile::Operations) {
         const auto& actual = info.operations[row.id]; DWORD protection{};
         if (actual.id != row.id || actual.kind != row.kind || actual.slot != row.slot || actual.reserved != 0
@@ -799,10 +843,10 @@ std::uint64_t OperationPublishedFailure(const RizFirstInstallInfoV7& info)
         // Validate raw pdata identity before handing this source to the OS
         // lookup; corrupted metadata must fail closed, never become an input
         // for arbitrary unwind interpretation in a receipt query.
-        if (!FunctionIdentity(base, row.rva, row.endRva, row.unwindRva))
+        if (!OperationFunctionIdentity(base, rows[ordinal++], row.rva, row.endRva, row.unwindRva))
             return Failure(RizFirstInstallFailurePublishedOperation, row.id + 1);
     }
-    return OperationContinuationIdentity(base) ? 0u
+    return OperationContinuationIdentity(base, &rows) ? 0u
         : Failure(RizFirstInstallFailurePublishedOperation, Profile::OperationCount + 1);
 }
 bool RuntimeInvokeIdentity(const RizFirstInstallInfoV1& expected)

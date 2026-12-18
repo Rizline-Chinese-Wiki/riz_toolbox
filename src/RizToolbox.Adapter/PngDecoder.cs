@@ -51,5 +51,6 @@ internal static class PngDecoder
         return new(width,height,colors);
     }
     private static int Paeth(int a,int b,int c){var p=a+b-c;var pa=Math.Abs(p-a);var pb=Math.Abs(p-b);var pc=Math.Abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
-    private static uint Crc32(ReadOnlySpan<byte> bytes){var crc=uint.MaxValue;foreach(var b in bytes){crc^=b;for(var i=0;i<8;i++)crc=(crc>>1)^((crc&1)!=0?0xedb88320u:0);}return ~crc;}
+    // The standalone song packer links this reader. PNG and ZIP use the same IEEE CRC-32.
+    internal static uint Crc32(ReadOnlySpan<byte> bytes){var crc=uint.MaxValue;foreach(var b in bytes){crc^=b;for(var i=0;i<8;i++)crc=(crc>>1)^((crc&1)!=0?0xedb88320u:0);}return ~crc;}
 }

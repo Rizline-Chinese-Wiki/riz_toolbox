@@ -161,13 +161,63 @@ internal static partial class LocalCatalogScreenRegression
         Field("Skipped", result.Skipped.ToString());
     }
 
-    private static void WithResultBrowser(Action<ResultBrowser> test)
+    internal static void DistinguishCopies() => WithResultBrowser(browser =>
+    {
+        using var song = browser.Publish("signal", "Signal", "easy", "Easy");
+        using var copy = browser.Publish("signal-2", "Signal", "easy", "Easy");
+        using var other = browser.Publish("single", "Another song", "easy", "Easy");
+        browser.Visit("LevelList");
+        Verify(browser.Control("song-0").Text.StartsWith("[signal] Signal / ", StringComparison.Ordinal)
+            && browser.Control("song-1").Text.StartsWith("[signal-2] Signal / ", StringComparison.Ordinal)
+            && browser.Control("song-2").Text.StartsWith("Another song / ", StringComparison.Ordinal),
+            "unchanged song titles stay compact while copies show their IDs");
+        browser.Click("song-1");
+        browser.Click("favorite");
+        browser.Click("favorites-filter");
+        Verify(browser.Control("song-0").Text.Contains("[*] [signal-2] Signal", StringComparison.Ordinal)
+            && browser.Control("song-1").Text == "-", "only the chosen copy was favorited and its label survived filtering");
+        browser.Click("play");
+        browser.Poll();
+        Verify(browser.Control("notice").Text.Contains("[signal-2]", StringComparison.Ordinal),
+            "preparation identifies the copy");
+        browser.Poll();
+        var observed = browser.Play.Observation;
+        browser.Visit("Level");
+        song.Dispose();
+        browser.Play.Capture(new RunFinished(null, null, 812, 0.8, 1, 2, 3, 4, false, false)
+            { EndReason = RunEndReason.Completed });
+        browser.Play.Retire();
+        Verify(observed.Read().Value?.Song == copy.Snapshot.Song, "dispatch and result belong to the copy");
+        browser.Visit("LevelList");
+        Verify(browser.ResultText.Contains("[signal-2] Signal", StringComparison.Ordinal)
+            && !browser.Control("song-0").Text.Contains("[signal-2]", StringComparison.Ordinal),
+            "the captured result keeps its ID while the remaining row drops the obsolete label");
+    }, storage: true);
+
+    internal static void LongCopyLabels() => WithResultBrowser(browser =>
+    {
+        const string tail = "a-very-long-common-ending";
+        using var first = browser.Publish("a-" + tail, "Repeated", "easy", "Easy");
+        using var second = browser.Publish("b-" + tail, "Repeated", "easy", "Easy");
+        using var third = browser.Publish("c-" + tail + "-2", "Repeated", "easy", "Easy");
+        browser.Visit("LevelList");
+        Verify(browser.Control("song-0").Text != browser.Control("song-1").Text
+            && browser.Control("song-2").Text.Contains("-2] Repeated", StringComparison.Ordinal),
+            "long IDs keep the copy suffix and equal endings are disambiguated");
+    });
+
+    private static void WithResultBrowser(Action<ResultBrowser> test, bool storage = false)
     {
         var root = Directory.CreateTempSubdirectory("RizToolbox.CatalogResult.");
         try
         {
             using var fixture = new Fixture(root.FullName);
             var provider = fixture.Contexts["a"];
+            if (storage)
+            {
+                var manager = new RizToolbox.Core.Storage.PluginStorageManager(root.FullName);
+                fixture.Registry.RegisterScoped<IPluginStorageService>(StorageCapabilityIds.Storage, manager.ForPlugin);
+            }
             var assetRoot = Path.Combine(AppContext.BaseDirectory, "Fixtures", "LocalSong");
             using var content = new LocalContentService(fixture.Main, new(owner => owner == provider.PluginId ? assetRoot : null, _ => null));
             content.SetChartParser(new Parser());

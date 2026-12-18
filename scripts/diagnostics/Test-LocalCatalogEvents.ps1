@@ -2,6 +2,7 @@
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
+. (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 
 $session='20261218T005004667Z-' + ('a' * 32)
 $tag='b' * 32
@@ -15,6 +16,22 @@ function New-FixtureEvent([int]$Index, [string]$Text, [string]$Source='fixture.l
 }
 try {
     $null=New-Item -Path $directory -ItemType Directory -Force
+    # No game, window, desktop or input is created in CI. A missing player
+    # must never fall back to the caller's desktop.
+    $desktop=[RizControlProbeWindow]::new()
+    try {
+        if ($desktop.HasPlayer($PID) -or [RizControlProbeWindow]::RequestClose($PID,$desktop)) {
+            throw 'An unused test desktop matched a process.'
+        }
+        try {
+            $null=$desktop.StartLocalTest($directory,@('--riztoolbox-local-fixture='+$tag))
+            throw 'Missing test player accepted.'
+        } catch {
+            if ($_.Exception.GetBaseException().Message -notlike 'Use a LOCAL test fixture*') {throw}
+        }
+    } finally { $desktop.Dispose() }
+    if ($desktop.HasPlayer($PID)) { throw 'Disposed test desktop still matched a window.' }
+    'PASS isolated LOCAL player ownership and missing executable refusal'
     @(
         New-FixtureEvent 1 'waiting for folder import'
         New-FixtureEvent 2 'selected'

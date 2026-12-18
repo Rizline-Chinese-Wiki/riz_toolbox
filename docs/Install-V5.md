@@ -74,6 +74,8 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 本地谱的 **LOCAL RESULT** 窗口单独显示本局成绩。点击 **Retry** 重新游玩当前谱面，点击 **Return** 回到选曲页。重试和返回需要等场景切换完成。试玩前建议保留原存档备份。需要恢复纯浏览时移除本地开局的启动参数并重启游戏。
 
+收到单曲 ZIP 后，先退出游戏。在同版本作者包根目录用 `./New-RizSong.ps1 ./my-song.zip` 检查，确认曲名、作者和难度后，加 `-GameDirectory $game` 安装。同名默认停止，加 `-KeepBoth` 会给新曲目的 ID 追加编号。此命令只处理单曲，不能用来安装模组。下次进入主菜单或选曲页时，曲库会自动检查新增曲目。
+
 在同版本作者包的根目录运行 `./Get-RizRunReport.ps1 -GameDirectory $game -Local`，可列出本次启动以来已经显示的本地结算。重试后的结算会另占一行。需要保留从启动开始的 Info 日志。
 
 ## 卸载
