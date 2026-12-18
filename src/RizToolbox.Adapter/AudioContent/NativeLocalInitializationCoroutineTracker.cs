@@ -7,7 +7,10 @@ namespace RizToolbox.Adapter.AudioContent;
 internal enum InitializationCoroutineRole { Delay, WaitUntil }
 internal readonly record struct InitializationCoroutineObservation(long Enumerator, int State, long Todo, long Predicate, int SecondsBits);
 internal sealed record InitializationCoroutineSnapshot(bool Ended, bool Unknown, bool Closed,
-    long DelayEnumerator, long WaitEnumerator, bool DelayEnded, bool WaitEnded, int Roots, string? Failure);
+    long DelayEnumerator, long WaitEnumerator, bool DelayEnded, bool WaitEnded, int Roots, string? Failure)
+{
+    internal bool RetainsEndedPair { get; init; }
+}
 internal interface IInitializationCoroutineBackend
 {
     bool CleanupUnknown { get; }
@@ -172,7 +175,21 @@ internal sealed class NativeLocalInitializationCoroutineTracker
     {
         _main.VerifyAccess(); return new(_ended && !Unknown && !CoroutineCancellationPending, Unknown, _closed,
             Interlocked.Read(ref _records[0].Enumerator), Interlocked.Read(ref _records[1].Enumerator), _records[0].Terminal,
-            _records[1].Terminal, _backend.RootRecords, Volatile.Read(ref _failure));
+            _records[1].Terminal, _backend.RootRecords, Volatile.Read(ref _failure))
+        {
+            RetainsEndedPair = _ended && !_closed && !_recycling && !_releaseAttempted
+                && _engineRetirement is not null && !Unknown && !CoroutineCancellationPending
+                && Retained(_records[0]) && Retained(_records[1])
+        };
+
+        // The getter pair is bounded for the lifetime of one launch. This is
+        // permission to keep observing only, never to withdraw or free a root.
+        static bool Retained(Record record)
+            => record.Attempted && record.Published && record.StartReturned && record.Terminal
+                && !record.Start.Active && !record.Move.Active && !record.Retiring && !record.Retired
+                && !record.FreeAttempted && record.Retirement is null
+                && record.Enumerator != 0 && record.Enumerator == record.Baseline.Enumerator
+                && record.HandleConfirmed == (record.ObservedHandle != 0);
     }
     internal IReadOnlyList<NativeCoroutineCancellationIdentity> ReadCancellationIdentities()
     {

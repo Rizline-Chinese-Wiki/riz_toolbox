@@ -162,6 +162,13 @@ def pause_sequence(rows, events, interrupted, run, fresh):
                                levelGeneration=direct_retry(rows, stages[-1][0], fresh))
 
 
+def list_scene(row, generation):
+    return (row["eventCode"] == "game.scene.changed" and not obj(row.get("context")).get("pluginId")
+            and obj(row.get("context")).get("sceneGeneration") == generation
+            and re.search(rf"PreviousScene = Level, Scene = LevelList, .*SceneGeneration = {generation} \}}",
+                          row["message"]) is not None)
+
+
 def pause_back_sequence(rows, events, started, run, queued, returned, generation):
     menu = menu_commands(events)
     require([cmd.get("action") for _, cmd in menu] == ["Pause", "Back"]
@@ -179,9 +186,7 @@ def pause_back_sequence(rows, events, started, run, queued, returned, generation
                 require(match[2] == run, "Pause Back belongs to another run.")
                 facts.append((seq, match[1], match[3]))
         if row["eventCode"] == "game.scene.changed":
-            require("PreviousScene = Level, Scene = LevelList," in row["message"]
-                    and obj(row.get("context")).get("sceneGeneration") == generation
-                    and re.search(rf"SceneGeneration = {generation} \}}", row["message"]),
+            require(list_scene(row, generation),
                     "Pause Back did not return directly to the original song list.")
             scenes.append(seq)
     require([kind for _, kind, _ in facts] == ["Paused", "RunEnded"]
@@ -400,6 +405,17 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                                   for i in (returning, returned))
                 if (ack <= sent <= shown <= verified if pause_back else shown <= sent <= verified):
                     report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
+                    # The host scene event precedes both the stability check and
+                    # any late cleanup. It does not prove the UI accepts input.
+                    changes = [row for row in rows if returning < row["sequence"] < returned
+                               and row["eventCode"] == "game.scene.changed" and not obj(row.get("context")).get("pluginId")]
+                    if len(changes) == 1 and list_scene(changes[0], int(at_list.split()[-1])):
+                        try:
+                            changed = timestamp(str(changes[0].get("timestamp")).replace("Z", "+00:00"))
+                        except MissingEvidence:
+                            changed = None
+                        if changed is not None and sent <= changed <= verified:
+                            report["observedLatencyMs"]["returnToListScene"] = round((changed - sent).total_seconds() * 1000, 2)
                 if count == 2:
                     for key in ("retryToRunning", "pauseRetryToRunning"):
                         if key not in intervals:
