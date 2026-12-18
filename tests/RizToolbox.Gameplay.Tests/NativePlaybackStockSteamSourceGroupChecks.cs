@@ -9,7 +9,7 @@ using RizToolbox.Sdk;
 internal static partial class NativePlaybackStockMetadataChecks
 {
     internal static int RunSteamSourceGroupMapped(string gameDirectory, string dobby, string getTimeHelper, string sourceHelper,
-        bool exerciseHost = false)
+        bool exerciseHost = false, bool exerciseDormant = false)
     {
         gameDirectory = RequireIsolatedAudioDirectory(gameDirectory);
         var gamePath = Path.Combine(gameDirectory, "GameAssembly.dll");
@@ -18,8 +18,8 @@ internal static partial class NativePlaybackStockMetadataChecks
             && GroupHashFile(unityPath) == NativePlaybackLowerPitchTarget.UnityPlayerSha256,
             "The isolated source group requires the exact Steam 27110683 and Unity images.");
         var module = LoadLibraryEx(gamePath, IntPtr.Zero, 1);
-        var unity = LoadLibraryEx(unityPath, IntPtr.Zero, 1);
-        Check(module != IntPtr.Zero && unity != IntPtr.Zero, "Could not map the isolated stock pair.");
+        var unity = exerciseDormant ? IntPtr.Zero : LoadLibraryEx(unityPath, IntPtr.Zero, 1);
+        Check(module != IntPtr.Zero && (exerciseDormant || unity != IntPtr.Zero), "Could not map the isolated stock pair.");
         var pitchCache = IntPtr.Add(module, 0x1fb0690);
         Check(Marshal.ReadIntPtr(pitchCache) == IntPtr.Zero, "The isolated pitch cache was already initialized.");
         Marshal.WriteIntPtr(pitchCache, IntPtr.Zero);
@@ -37,6 +37,8 @@ internal static partial class NativePlaybackStockMetadataChecks
         var api = metadata.CreateReadableRuntime();
         if (exerciseHost) return VerifySteamHost(api, foundation, dobby);
         var stock = api.ResolvePlaybackStockTargets(module);
+        if (exerciseDormant)
+            return VerifyDeferredStockPlay(stock, foundation, dobby, getTimeHelper, sourceHelper, unityPath);
         var code = new NativePlaybackStockCodeProfile(module);
         var control = new GameplayClockNativeProfile(api, metadata.ClockInformationClass);
         var consumer = new NativePlaybackGetTimeCallProfile(control);
@@ -132,6 +134,64 @@ internal static partial class NativePlaybackStockMetadataChecks
             groupWithdrawn = true,
             callbacks,
             productionAdmission = false
+        }));
+        return 0;
+    }
+
+    private static int VerifyDeferredStockPlay(NativeRuntime.NativePlaybackStockTargets stock,
+        NativeFirstInstall.PlaybackMembership foundation, string dobby, string getTimeHelper, string sourceHelper, string unityPath)
+    {
+        var broker = new ExactHookBroker(dobby, new GroupMain(), new GroupLogger());
+        var imageAudits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+        var targets = PlaybackSourceGroupTargets.ForDormantStockPlay(stock);
+        var play = targets.ProgressPlay with { Abi = ExactHookAbi.LocalProgressPlayBooleanVoid };
+        var role = NativePlaybackSourceRole.ProgressPlay;
+        var playBytes = targets.SourceBodyLength(role);
+        var playHash = targets.SourceBodySha256(role);
+        Check(targets.DormantStockOnly && targets.SourceRoleCount == 19 && !targets.HasLowerPitch && !targets.HasLowerTime
+            && !targets.HasEnginePitch && NativePlaybackExecutableSeal.ReadThreadFullImageAudits() == imageAudits,
+            "A LOCAL Play receipt prepared the unrelated Unity audio family.");
+        Reject(targets.RequireFullGroup);
+        Reject(() => targets.SourceTarget(NativePlaybackSourceRole.LowerSetPitch));
+        var sourceHash = GroupHashFile(sourceHelper);
+        var getTimeHash = GroupHashFile(getTimeHelper);
+        void AttemptGroup(PlaybackSourceGroupTargets candidate)
+        {
+            using var pending = broker.BeginPlaybackSourceGroupPreparation(candidate, getTimeHelper, getTimeHash,
+                sourceHelper, sourceHash, () => throw new InvalidOperationException("Mapped stock code must not run."),
+                _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), foundation: foundation);
+        }
+        Reject(() => AttemptGroup(targets));
+        Check(broker.ReadActualPlaybackDobbyCallCounts() == (0, 0), "An incomplete group reached the installer.");
+
+        using var reservation = broker.ReserveLocalProgressPlay(play);
+        reservation.PublishDormantSharedPlay(targets, sourceHelper, sourceHash, foundation);
+        bool SamePlay() => ExactHookBroker.TryVerifyDormantProgressPlayBody(stock.Module, play.Address, playBytes, playHash)
+            && broker.ReadActualPlaybackDobbyCallCounts() == (1, 1);
+        Check(reservation.SharesOfficialPlay && SamePlay(), "LOCAL must install only the shared Play channel.");
+        // The separate Unity image is deliberately absent. A failed request
+        // cannot partially upgrade the issuer or replace the original Play.
+        Reject(() => broker.ReadDormantPlaybackTargets(stock.Module));
+        Check(SamePlay() && targets.DormantStockOnly, "A failed optional resolution invalidated LOCAL Play.");
+
+        var unity = LoadLibraryEx(unityPath, IntPtr.Zero, 1);
+        Check(unity != IntPtr.Zero, "Could not map the isolated Unity audio image.");
+        var full = broker.ReadDormantPlaybackTargets(stock.Module)
+            ?? throw new InvalidOperationException("The dormant stock owner disappeared.");
+        full.RequireFullGroup();
+        full.VerifyCurrent();
+        Check(full.IdentifiesStock(stock) && full.SourceRoleCount == 22 && full.LowerPitch?.Module == unity
+            && full.HasLowerTime && full.HasEnginePitch && full.ProgressPlay == targets.ProgressPlay
+            && ReferenceEquals(full, broker.ReadDormantPlaybackTargets(stock.Module)) && SamePlay(),
+            "Late stock resolution must keep the original owner and supply all three additional roles exactly once.");
+        Reject(() => full.ResolveFullStockGroup());
+        Reject(() => AttemptGroup(targets));
+        Reject(() => AttemptGroup(full)); // LOCAL still holds the reservation.
+        Check(SamePlay() && targets.DormantStockOnly, "A reserved Play was promoted or replaced.");
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            build = 27110683, localRoles = targets.SourceRoleCount, stockRoles = full.SourceRoleCount,
+            preservedAfterMissingUnity = true, reservedPromotionRefused = true, prepareCalls = 1, commitCalls = 1
         }));
         return 0;
     }

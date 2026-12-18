@@ -58,10 +58,12 @@ internal sealed class PlaybackSourceGroupTargets
     internal int GetTimeBodyLength { get; }
     internal string GetTimeBodySha256 { get; }
 
-    private PlaybackSourceGroupTargets(IntPtr module, NativeRuntime.NativePlaybackStockTargets? stock, bool fixture, bool constructorFixture = false, bool directAudioFixture = false, bool progressResourceFixture = false, bool unityBackingFixture = false, NativePlaybackLowerPitchTarget? lowerPitch = null, bool lowerTimeFixture = false)
+    private PlaybackSourceGroupTargets(IntPtr module, NativeRuntime.NativePlaybackStockTargets? stock, bool fixture, bool constructorFixture = false, bool directAudioFixture = false, bool progressResourceFixture = false, bool unityBackingFixture = false, NativePlaybackLowerPitchTarget? lowerPitch = null, bool lowerTimeFixture = false, bool dormantPlayOnly = false)
     {
         (_module, _stock, _fixture) = (module, stock, fixture);
-        LowerPitch = lowerPitch ?? (stock is null ? null : NativePlaybackLowerPitchTarget.ResolveStock(stock));
+        if (dormantPlayOnly && (fixture || lowerPitch is not null || stock?.ImageSha256 != NativeFirstInstallImageProfile.Steam27110683))
+            throw new UnsupportedSignatureException("Only the current stock LOCAL Play reservation can defer Unity audio targets.");
+        LowerPitch = lowerPitch ?? (stock is null || dormantPlayOnly ? null : NativePlaybackLowerPitchTarget.ResolveStock(stock));
         if (fixture && LowerPitch is { } fixtureLower && fixtureLower.OwnedLowerTimeProfile != lowerTimeFixture)
             throw new UnsupportedSignatureException("Each owned two-image profile requires its exact fixed source group issuer.");
         if (LowerPitch is { } issued && (issued.WrapperModule != module || issued.OwnedFixture != fixture))
@@ -181,6 +183,38 @@ internal sealed class PlaybackSourceGroupTargets
     {
         if (target.Address != IntPtr.Add(_module, body.Rva))
             throw new UnsupportedSignatureException("The stock source declaration differs from the pinned body: " + body.Name);
+    }
+
+    // LOCAL initially owns only ProgressControl.Play. Keep all fixed GameAssembly
+    // aliases and occurrence checks, but do not open the separate Unity audio
+    // image or issue native pitch/time members until a stock consumer arrives.
+    internal static PlaybackSourceGroupTargets ForDormantStockPlay(NativeRuntime.NativePlaybackStockTargets stock)
+    {
+        ArgumentNullException.ThrowIfNull(stock);
+        return new(stock.Module, stock, false, dormantPlayOnly: true);
+    }
+
+    internal bool DormantStockOnly => _stock is not null && LowerPitch is null;
+
+    internal void RequireFullGroup()
+    {
+        if (!_fixture && (_stock is null || !HasLowerPitch || !HasEnginePitch || !HasLowerTime || SourceRoleCount != 22))
+            throw new UnsupportedSignatureException("A dormant LOCAL Play receipt cannot install a stock playback group.");
+    }
+
+    internal PlaybackSourceGroupTargets ResolveFullStockGroup()
+    {
+        if (!DormantStockOnly || _stock is null || SourceRoleCount != 19)
+            throw new UnsupportedSignatureException("Only a dormant stock receipt can request the additional Unity audio targets.");
+        VerifyCurrent();
+        var full = FromStock(_stock);
+        full.RequireFullGroup();
+        if (!full.IdentifiesStock(_stock) || full.ImageSha256 != ImageSha256 || full.GetTime != GetTime
+            || full.GetTimeBodyLength != GetTimeBodyLength || full.GetTimeBodySha256 != GetTimeBodySha256
+            || full.PitchStatic != PitchStatic || Roles.Any(role => full.SourceTarget(role) != SourceTarget(role)
+                || full.SourceBodyLength(role) != SourceBodyLength(role) || full.SourceBodySha256(role) != SourceBodySha256(role)))
+            throw new UnsupportedSignatureException("The stock playback group changed the retained LOCAL declarations.");
+        return full;
     }
 
     internal static PlaybackSourceGroupTargets FromStock(NativeRuntime.NativePlaybackStockTargets stock)

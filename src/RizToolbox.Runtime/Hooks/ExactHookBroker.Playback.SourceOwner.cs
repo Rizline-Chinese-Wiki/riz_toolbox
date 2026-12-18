@@ -12,7 +12,7 @@ internal sealed partial class ExactHookBroker
     internal sealed partial class PlaybackSourceOwner
     {
         private readonly PlaybackSourceInstallGroup _group;
-        private readonly PlaybackSourceGroupTargets _targets;
+        private PlaybackSourceGroupTargets Targets => _group.Targets;
         private readonly VerifiedHookTarget _target;
         private readonly DobbyDetourEngine _engine;
         private readonly NativePlaybackExecutableSeal _dobby;
@@ -33,7 +33,7 @@ internal sealed partial class ExactHookBroker
         internal NativePlaybackSourceRole Role { get; }
         internal NativePlaybackSourceKind Kind { get; }
         internal IntPtr TargetAddress => _target.Address;
-        internal IntPtr MemberModule => _targets.SourceModule(Role);
+        internal IntPtr MemberModule => Targets.SourceModule(Role);
         internal NativePlaybackStockSourceBridge ConfiguredChannel => _bridge
             ?? throw new UnsupportedSignatureException("The physical member has not been prepared.");
         internal IntPtr EntryAddress => _bridge?.EntryAddress ?? IntPtr.Zero;
@@ -49,9 +49,9 @@ internal sealed partial class ExactHookBroker
         internal PlaybackSourceInstallGroup Group => _group;
         internal bool HasEngine(DobbyDetourEngine engine) => ReferenceEquals(_engine, engine);
         internal ReadOnlySpan<byte> UninstalledOriginalBody => _originalBody;
-        internal bool IsNativePitchPairMember => _targets.HasEnginePitch
+        internal bool IsNativePitchPairMember => Targets.HasEnginePitch
             && Role is NativePlaybackSourceRole.LowerSetPitch or NativePlaybackSourceRole.EngineSetPitch
-            || _targets.HasLowerTime && Role == NativePlaybackSourceRole.LowerSetTime;
+            || Targets.HasLowerTime && Role == NativePlaybackSourceRole.LowerSetTime;
         internal void VerifyIssuedBefore(NativePlaybackSourceObservation observation)
         {
             if (_bridge is null || !observation.BelongsTo(_bridge))
@@ -65,11 +65,12 @@ internal sealed partial class ExactHookBroker
             _bridge.VerifyIssuedReturn(completion);
         }
 
-        internal PlaybackSourceOwner(PlaybackSourceInstallGroup group, PlaybackSourceGroupTargets targets,
+        internal PlaybackSourceOwner(PlaybackSourceInstallGroup group,
             NativePlaybackSourceRole role, DobbyDetourEngine engine, NativePlaybackStockSourceHub hub,
             Action<NativePlaybackSourceObservation>? before, Action<NativePlaybackSourceCompletion>? after)
         {
-            (_group, _targets, Role, _engine, _hub, _before, _after) = (group, targets, role, engine, hub, before, after);
+            (_group, Role, _engine, _hub, _before, _after) = (group, role, engine, hub, before, after);
+            var targets = group.Targets;
             _target = targets.SourceTarget(role); Kind = role switch
             {
                 NativePlaybackSourceRole.Pause or NativePlaybackSourceRole.PauseLeaf or NativePlaybackSourceRole.AudioPlay or NativePlaybackSourceRole.AudioStop => NativePlaybackSourceKind.Void0,
@@ -189,7 +190,7 @@ internal sealed partial class ExactHookBroker
             if (actualOriginal == IntPtr.Zero || actualOriginal == TargetAddress || actualOriginal == _bridge.EntryAddress)
                 throw new UnsupportedSignatureException("Dobby did not return a distinct original source relocation: " + Role);
             _proof = NativePlaybackSourceTrampolineProof.Create(TargetAddress, Role, _originalBody, actualOriginal, MemberModule,
-                Role == NativePlaybackSourceRole.ProgressClip ? _targets.ProgressClipTail : _targets.ProgressMusicPlayerTail);
+                Role == NativePlaybackSourceRole.ProgressClip ? Targets.ProgressClipTail : Targets.ProgressMusicPlayerTail);
             _bridge.ConfigureOriginal(_proof.OriginalAddress);
             VerifyMemberEvidence();
         }
@@ -219,14 +220,14 @@ internal sealed partial class ExactHookBroker
                 {
                     if (Role is not (NativePlaybackSourceRole.PlayerConstructor or NativePlaybackSourceRole.ProgressClip)
                         && observation.IncomingMethod != IntPtr.Zero && observation.IncomingMethod != _target.MethodInfo
-                        && (Role != NativePlaybackSourceRole.SetPitch || observation.IncomingMethod != _targets.PitchStatic.MethodInfo))
+                        && (Role != NativePlaybackSourceRole.SetPitch || observation.IncomingMethod != Targets.PitchStatic.MethodInfo))
                         throw new UnsupportedSignatureException("The actual source call used an unknown metadata declaration: " + Role);
                     if (Role is NativePlaybackSourceRole.LowerSetPitch or NativePlaybackSourceRole.EngineSetPitch or NativePlaybackSourceRole.LowerSetTime)
                     {
                         if (observation.IncomingMethod != IntPtr.Zero)
                             throw new UnsupportedSignatureException("A native lower entry has no MethodInfo parameter.");
-                        if (observation.IsExactLowerPitchChild) _targets.LowerPitch!.RequireOperationResolvedChildCache();
-                        if (observation.IsExactLowerTimeChild) _targets.LowerTime!.RequireOperationResolvedWrapperCache();
+                        if (observation.IsExactLowerPitchChild) Targets.LowerPitch!.RequireOperationResolvedChildCache();
+                        if (observation.IsExactLowerTimeChild) Targets.LowerTime!.RequireOperationResolvedWrapperCache();
                         if (Role == NativePlaybackSourceRole.EngineSetPitch) observation.VerifyEngineAssociationCurrent();
                     }
                     _group.VerifySourceOperationChannel(this);
@@ -296,7 +297,7 @@ internal sealed partial class ExactHookBroker
         }
         internal void VerifyMemberEvidence()
         {
-            _targets.VerifyCurrent();
+            Targets.VerifyCurrent();
             VerifyLocalMemberEvidence(null);
         }
         internal void VerifyUnconfiguredPreparationEvidence(PlaybackSourceInstallGroup group,
@@ -327,7 +328,7 @@ internal sealed partial class ExactHookBroker
             if (traversal is not null)
             {
                 traversal.VerifyIssuer(group);
-                traversal.VerifySupportingIssuer(_targets);
+                traversal.VerifySupportingIssuer(Targets);
             }
             group.VerifySealIssuer(MemberModule);
         }

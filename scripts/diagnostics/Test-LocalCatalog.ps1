@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
-      [switch]$LongChart, [switch]$DenseTail,
+      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback,
       [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
@@ -14,6 +14,10 @@ if ($LongChart -and (!$RunSong -or $ResultAction -cne 'Return')) {
 }
 if ($TestFolderActivation -and (!$UseInstalledFolderDemo -or $LongChart -or $ResultAction -ceq 'Observe')) {
     throw 'Use -TestFolderActivation with the installed short folder demo and a return to the song list.'
+}
+if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $TestFolderActivation -or
+    !$RunSong -or $LongChart -or $ResultAction -cne 'Return')) {
+    throw 'Late playback needs a single short folder run on the isolated desktop with -ResultAction Return.'
 }
 if ($RunSong) { $ProbeProtection=$true }
 
@@ -79,11 +83,18 @@ if ($UseInstalledFolderDemo) {
             [ordered]@{id=$provider;desiredEnabled=$true;explicitlyDisabled=$false})
     }
 }
+$lateId='fixture.late-playback'
+$lateTarget=Join-Path $data "mods/$lateId"
+$lateInstalled=$false
+if ($TestLatePlayback) {
+    if ($settings.data.id -contains $lateId -or (Test-Path -LiteralPath $lateTarget)) { throw 'Late playback test ID occupied.' }
+    $settings.data=@($settings.data)+@([ordered]@{id=$lateId;desiredEnabled=$false;explicitlyDisabled=$true})
+}
 $child=$null
 $deployed=$false
 $packed=$null
 $packedHashes=@{}
-$probeOptions=''
+$probeOptions=if ($TestLatePlayback) { ', allowResume: false' } else { '' }
 function Confirm-PackedFixture {
     $items=@(Get-ChildItem -LiteralPath $packed -Force)
     if ($items.Count -ne 5 -or $packedHashes.Count -ne 5 -or
@@ -101,7 +112,7 @@ $testDesktop=$null
 $verifyResult=$false
 $session=$null
 $tag=[guid]::NewGuid().ToString('N')
-function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
+function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$PluginId=$id) {
     # Status is replaced atomically. Retry only a missing read, never a command.
     $snapshot=$null
     for ($attempt=0; $attempt -lt 20 -and !$snapshot; $attempt++) {
@@ -113,7 +124,7 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded') {
         $snapshot.diagnostics.SessionId -cne $session) {
         throw "Session changed before $Action. Expected $($child.Id) / $session, observed $($snapshot.processResources.processId) / $($snapshot.diagnostics.SessionId). Exited $($child.HasExited)."
     }
-    $r=& $sender -GameDirectory $game -Action $Action -PluginId $id -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
+    $r=& $sender -GameDirectory $game -Action $Action -PluginId $PluginId -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
     $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
     if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Receipt.errorMessage)" }
 }
@@ -183,8 +194,12 @@ try {
     $manifest.requiredCapabilities += 'riz.content.local.selection'
     $extra='AudioContentCapabilityIds.LocalCatalogSelection'
     if ($RunSong) {
-        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores','riz.window.background-play','riz.gameplay.controls')
-        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores, BackgroundPlayCapability.Id, GameplayCapabilityIds.Controls'
+        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores','riz.window.background-play')
+        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores, BackgroundPlayCapability.Id'
+        if (!$TestLatePlayback) {
+            $manifest.requiredCapabilities += 'riz.gameplay.controls'
+            $extra+=', GameplayCapabilityIds.Controls'
+        }
         Copy-Item -LiteralPath "$PSScriptRoot/local-song-probe/LocalSongProbe.cs" -Destination $project
     }
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
@@ -221,6 +236,21 @@ try {
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
     }
     $source | Set-Content -LiteralPath "$project/Plugin.cs"
+    if ($TestLatePlayback) {
+        # No plugin declares controls before LOCAL has released the song.
+        $lateProject=Join-Path $Out 'LatePlayback'
+        $null=& $make -Project $lateProject -Id $lateId -Template riz-plugin
+        $lateManifest=Read-Status "$lateProject/plugin.json"
+        $lateManifest.requiredCapabilities=@('riz.gameplay.controls')
+        $lateManifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$lateProject/plugin.json" -Encoding utf8
+        # The template command also builds. Copy-Item would preserve a source
+        # timestamp older than that DLL and let MSBuild reuse the template.
+        [IO.File]::WriteAllBytes("$lateProject/Plugin.cs",
+            [IO.File]::ReadAllBytes("$PSScriptRoot/late-playback-probe/Plugin.cs"))
+        $late=& $make -Project $lateProject -GameDirectory $game
+        $lateInstalled=$true
+        if ($late.PluginId -cne $lateId) { throw 'Unexpected playback probe deployment.' }
+    }
     $installed=& $make -Project $project -GameDirectory $game
     $deployed=$true
     if ($installed.PluginId -cne $id) {throw 'Unexpected deployment path.'}
@@ -231,7 +261,8 @@ try {
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
-    if ($LongChart -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
+    if ($LongChart -or $TestLatePlayback -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
+    if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($IsolatedDesktop) {
         $testDesktop=[RizControlProbeWindow]::new()
         $child=$testDesktop.StartLocalTest($game,[string[]]$launch)
@@ -334,6 +365,35 @@ try {
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
         $verifyResult=$true
+        if ($TestLatePlayback) {
+            $history=@(Read-LocalFixtureEvents $data $session $tag)
+            if (!$history.Count -or !($history[-1].Line -cmatch 'finished matched after=') -or
+                !($history | Where-Object Line -clike '*returned LevelList*')) { throw 'LOCAL did not return to selection.' }
+            $prior=@(Read-LocalSessionLog $data $session @('Playback installation:', 'Late stock controls ', 'Playback LevelControl.Start observer attached.'))
+            if ($prior.Count) { throw 'Stock preparation began before the explicit request.' }
+            $before=Read-Status "$data/status.json"
+            $waiting=@($before.plugins | Where-Object Id -ceq $lateId)
+            if ($waiting.Count -ne 1 -or $waiting[0].State -eq 2) { throw 'Playback probe was not dormant.' }
+            Send-Checked enable -PluginId $lateId
+            $needle="[$lateId] Late stock controls "
+            Wait-Observation 480 {
+                $marks=@(Read-LocalSessionLog $data $session $needle | Where-Object Owner -ceq $lateId)
+                if ($marks.Count) { $marks[-1].Message -cmatch ' (Ready|Unavailable|Error.*)$' }
+            } 'stock controls after LOCAL'
+            $rows=@(Read-LocalSessionLog $data $session @($needle,'Playback ','playback '))
+            $rows | ForEach-Object Line | Set-Content -LiteralPath "$Out/late-playback.log" -Encoding utf8
+            $stages=@($rows | Where-Object { $_.Owner -ceq $lateId -and $_.Message.StartsWith($needle) } |
+                ForEach-Object { $_.Message.Substring($needle.Length) })
+            $after=Read-Status "$data/status.json"
+            if (!$stages.Count -or $stages[-1] -cne 'Ready' -or $stages -cnotcontains 'PreparingRuntime' -or
+                $stages -ccontains 'Unavailable' -or $after.diagnostics.SessionId -cne $session -or $child.HasExited -or
+                $child.Id -ne $after.processResources.processId -or $after.stopped -or
+                @($after.plugins | Where-Object { $_.Id -ceq $lateId -and $_.State -eq 2 }).Count -ne 1) {
+                throw "Late stock controls did not become ready in the LOCAL session. Observed $($stages -join ', ')."
+            }
+            [ordered]@{pid=$child.Id;session=$session;stages=$stages;plugin=$lateId} |
+                ConvertTo-Json | Set-Content -LiteralPath "$Out/late-ready.json" -Encoding utf8
+        }
         return
     }
     function Test-CatalogState($snapshot,[bool]$enabled) {
@@ -369,6 +429,13 @@ try {
         finally { if ($testDesktop) { $testDesktop.Dispose() } }
     } elseif ($testDesktop) { $testDesktop.Dispose() }
     if (!$child -or $child.HasExited) {
+        if ($lateInstalled) {
+            $actual=Get-Item -LiteralPath $lateTarget
+            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.late-playback") -or
+                ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                (Read-Status "$lateTarget/plugin.json").id -cne $lateId) { throw 'Unexpected playback probe path.' }
+            [IO.Directory]::Move($actual.FullName,"$Out/installed-late")
+        }
         if ($deployed) {
             $actual=Get-Item -LiteralPath $target
             if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.local-catalog") -or
