@@ -43,6 +43,7 @@ internal sealed partial class ExactHookBroker
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(targets); ArgumentNullException.ThrowIfNull(readClock);
         ArgumentNullException.ThrowIfNull(getTimeFault); ArgumentNullException.ThrowIfNull(sourceFault);
         _log.Log(RizToolbox.Sdk.LogLevel.Debug, "Playback installation: group target validation entering.");
+        targets.RequireFullGroup();
         targets.VerifyCurrent();
         if (foundation is not null)
         {
@@ -151,7 +152,10 @@ internal sealed partial class ExactHookBroker
         internal Action<string>? _installationTrace;
         private readonly object _verifyGate = new();
         private readonly int _operationThread = Environment.CurrentManagedThreadId;
-        private readonly PlaybackSourceGroupTargets _targets;
+        // Only the locked, still-dormant Play owner can publish a replacement.
+        // Both receipts are immutable. Every source observes the same issuer.
+        private volatile PlaybackSourceGroupTargets _targets;
+        internal PlaybackSourceGroupTargets Targets => _targets;
         private readonly NativeFirstInstall.PlaybackMembership? _foundation;
         private ReferenceImageMembers? _referenceMembers;
         private readonly Dictionary<NativePlaybackSourceRole, PlaybackSourceOwner> _sources = new();
@@ -328,7 +332,7 @@ internal sealed partial class ExactHookBroker
             {
                 if (_publishedDormantPlay && role == NativePlaybackSourceRole.ProgressPlay) continue;
                 _installationTrace?.Invoke("source preflight entering: " + role);
-                var owner = new PlaybackSourceOwner(this, _targets, role, engine, _hub!, sourceBefore, sourceAfter);
+                var owner = new PlaybackSourceOwner(this, role, engine, _hub!, sourceBefore, sourceAfter);
                 _sources.Add(role, owner);
                 if (!PlaybackSourceInstallations.TryAdd(owner.TargetAddress, owner))
                     throw new UnsupportedSignatureException("The source address already retains another installation owner.");

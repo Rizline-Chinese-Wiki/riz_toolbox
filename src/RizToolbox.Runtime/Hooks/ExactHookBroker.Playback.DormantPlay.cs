@@ -70,7 +70,7 @@ internal sealed partial class ExactHookBroker
 
     internal sealed partial class PlaybackSourceInstallGroup
     {
-        private bool _publishedDormantPlay, _publishingDormantPlay;
+        private bool _publishedDormantPlay, _publishingDormantPlay, _resolvingDormantTargets;
         private Action<NativePlaybackSourceObservation>? _dormantStockBefore;
         private Action<NativePlaybackSourceCompletion>? _dormantStockAfter;
         private Action<NativePlaybackSourceFault>? _dormantStockFault;
@@ -92,7 +92,7 @@ internal sealed partial class ExactHookBroker
                 if (!_hub.SupportsDormantPlay)
                     throw new UnsupportedSignatureException("The installed playback source helper cannot observe dormant LOCAL Play.");
                 _targets.VerifyCurrent();
-                var owner = new PlaybackSourceOwner(this, _targets, NativePlaybackSourceRole.ProgressPlay, engine, _hub,
+                var owner = new PlaybackSourceOwner(this, NativePlaybackSourceRole.ProgressPlay, engine, _hub,
                     observation =>
                     {
                         if (_dormantStockBefore is null) observation.DisposeOperation(); else _dormantStockBefore(observation);
@@ -138,12 +138,31 @@ internal sealed partial class ExactHookBroker
 
         internal PlaybackSourceGroupTargets ReadDormantTargets(DobbyDetourEngine requested)
         {
-            if (_engine is not { } original || !original.SharesPlaybackTransport(requested)
+            if (!Monitor.IsEntered(Gate) || _resolvingDormantTargets
+                || _engine is not { } original || !original.SharesPlaybackTransport(requested)
                 || _operationThread != Environment.CurrentManagedThreadId || _preparationRetired
                 || _installationResponsibilities.Count != 0 || _getTime is not null)
                 throw new UnsupportedSignatureException("The dormant LOCAL Play belongs to another transport or stock installation attempt.");
             VerifyDormantPlay();
-            return _targets;
+            if (!_targets.DormantStockOnly) return _targets;
+
+            // Issue the full two-image profile only for the official clock.
+            // A failed read leaves the original LOCAL owner and channel intact.
+            lock (InstallationGate)
+            {
+                _resolvingDormantTargets = true;
+                try
+                {
+                    var previous = _targets;
+                    var full = previous.ResolveFullStockGroup();
+                    VerifyDormantPlay();
+                    if (!ReferenceEquals(previous, _targets) || _sources.Count != 1 || _getTime is not null
+                        || _preparationRetired || _installationResponsibilities.Count != 0)
+                        throw new UnsupportedSignatureException("The dormant Play owner changed during stock target resolution.");
+                    return _targets = full;
+                }
+                finally { _resolvingDormantTargets = false; }
+            }
         }
 
         internal DobbyDetourEngine RequireDormantAdoption(PlaybackSourceGroupTargets targets, DobbyDetourEngine requested,

@@ -698,7 +698,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryBackend : INative
                 InstallationStage = "publish dormant shared ProgressControl.Play";
                 var foundation = NativeFirstInstall.RequireReady().RequirePlaybackGroupAdoptionEvidence();
                 var stock = _api.ResolvePlaybackStockTargets(_module);
-                var playback = PlaybackSourceGroupTargets.FromStock(stock);
+                var playback = PlaybackSourceGroupTargets.ForDormantStockPlay(stock);
                 var directory = Path.GetDirectoryName(typeof(NativeLocalRunTerminationBoundaryBackend).Assembly.Location)!;
                 var sourcePath = Path.Combine(directory, "RizToolbox.PlaybackSourcePrototype.dll");
                 using var source = File.OpenRead(sourcePath);

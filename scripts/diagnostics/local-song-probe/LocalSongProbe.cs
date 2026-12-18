@@ -17,6 +17,7 @@ internal sealed class LocalSongProbe
     private readonly string _tag;
     private ILocalRunResultHandle? _result;
     private readonly string _action;
+    private readonly bool _allowResume;
     private LocalRunResultSnapshot? _first;
     private string? _runId;
     private long _runScene;
@@ -29,11 +30,12 @@ internal sealed class LocalSongProbe
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
     internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag,
-        bool packedFolder = false, bool denseTail = false)
+        bool packedFolder = false, bool denseTail = false, bool allowResume = true)
     {
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-local-fixture=" + tag))
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
         _tag = tag;
+        _allowResume = allowResume;
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
         if (_action is not ("Observe" or "Return" or "RetryAndReturn"))
@@ -201,6 +203,8 @@ internal sealed class LocalSongProbe
         if (state.Paused == false) _resumeRequested = false;
         if (_resumeRequested || state.Paused != true) return;
         if (_resumeAttempts >= 2) { Finish("paused again after two stock resumes"); return; }
+        if (!_allowResume)
+            throw new InvalidOperationException("LOCAL paused before the isolated late playback request.");
         var service = _context.GetService<IGameplayControlService>(GameplayCapabilityIds.Controls);
         if (service.Service is not { } controls) { Finish("controls unavailable " + service.Error?.Message); return; }
         var sample = controls.GetState();

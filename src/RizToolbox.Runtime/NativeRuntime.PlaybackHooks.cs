@@ -111,7 +111,9 @@ internal sealed partial class NativeRuntime
             api.VerifyAccess();
             if (module == IntPtr.Zero || !OperatingSystem.IsWindows() || IntPtr.Size != 8)
                 throw new UnsupportedSignatureException("Stock playback declarations require a mapped Windows x64 module.");
-            using var image = File.OpenRead(NativePlaybackExecutableSeal.ModulePath(module));
+            // Batch reads of the same complete file without retaining a second copy.
+            using var image = new FileStream(NativePlaybackExecutableSeal.ModulePath(module), FileMode.Open,
+                FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
             using var sha = SHA256.Create();
             var fingerprint = Convert.ToHexString(sha.ComputeHash(image)).ToLowerInvariant();
             // This displacement covers these exact declarations. The player's
