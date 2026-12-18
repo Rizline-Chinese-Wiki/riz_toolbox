@@ -243,8 +243,11 @@ internal sealed partial class NativeFirstInstall
         HookTargetValidation.VerifyReadable(value.Allocation, checked((uint)value.AllocationSize));
         VerifyProtection(value.Allocation, 0x20);
         HookTargetValidation.VerifyReadable(value.FunctionTable, checked(value.FunctionCount * 12));
-        for (uint site = 0; site < 22; ++site)
-            VerifyTweenSourceSiteMemory(value, site);
+        // Only share a live Windows region inside this one audit. Every
+        // site still checks its entire body, protection and unwind record.
+        var targets = new HookTargetValidation.ExecutableRegion();
+        foreach (var site in TweenSiteReadOrder)
+            VerifyTweenSourceSiteMemory(value, site, ref targets);
         if (_readTweenRetirement is null)
         {
             if (Marshal.SizeOf<RetirementActivity>() != 64)
@@ -256,7 +259,16 @@ internal sealed partial class NativeFirstInstall
         _tweenSourceIdentity ??= value;
     }
 
+    private static readonly uint[] TweenSiteReadOrder = Enumerable.Range(0, 22)
+        .Select(index => (uint)index).OrderBy(site => TweenSourceDeclaration(site).Begin).ToArray();
+
     private NativeTweenPublishedSourceSite VerifyTweenSourceSiteMemory(NativeTweenSourcePublication value, uint site)
+    {
+        var targets = new HookTargetValidation.ExecutableRegion();
+        return VerifyTweenSourceSiteMemory(value, site, ref targets);
+    }
+    private NativeTweenPublishedSourceSite VerifyTweenSourceSiteMemory(NativeTweenSourcePublication value, uint site,
+        ref HookTargetValidation.ExecutableRegion targets)
     {
         bool InBlock(IntPtr pointer) => pointer.ToInt64() >= value.Allocation.ToInt64()
             && unchecked((ulong)(pointer.ToInt64() - value.Allocation.ToInt64())) < value.AllocationSize;
@@ -270,7 +282,7 @@ internal sealed partial class NativeFirstInstall
             || (site == 13 ? row.PostRelay != IntPtr.Zero || row.PostReturnPc != IntPtr.Zero : !InBlock(row.PostRelay) || !InBlock(row.PostReturnPc))
             || !NativeListenerPublication.ExecutableProtection(row.Protection))
             throw new UnsupportedSignatureException("A Tween source row differs from its fixed actual declaration.");
-        HookTargetValidation.VerifyExecutableRange(row.SourcePc, Module, row.Width, row.Protection);
+        targets.Verify(row.SourcePc, Module, row.Width, row.Protection);
         if (!RelativeBranch(row.SourcePc, 0xe9, row.PreRelay))
             throw new UnsupportedSignatureException("A Tween source does not reach its actual permanent relay.");
         for (uint offset = 5; offset < row.Width; ++offset)

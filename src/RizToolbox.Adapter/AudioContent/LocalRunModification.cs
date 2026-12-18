@@ -57,6 +57,18 @@ internal sealed class LocalRunModification
             && session.Identity == _launch.Identity && _launch.CanObserveLiveSong;
     }
 
+    internal void ObservePausedStop()
+    {
+        if (_effect is null || !ReferenceEquals(_lifecycle.ObservedLocalRun, this)) return;
+        var graph = _launch.Read();
+        if (!_lifecycle.MatchesCurrentGameplayRun(graph.Information, graph.Controller, _observed.RunId!, _observed.SceneGeneration)) return;
+        var token = _lifecycle.CaptureCancellationToken(graph.Information);
+        if (token is null || token.SessionId != _observed.SessionId || token.RunId != _observed.RunId
+            || token.SceneGeneration != _observed.SceneGeneration) return;
+        _lifecycle.AbortFromVerifiedCallback(token,
+            "LOCAL pause Retry stopped the retained controller and deactivated its original LevelInformation.");
+    }
+
     // The coordinator calls this after all of its native return owners retire.
     internal void ReleaseAfterReturn()
     {

@@ -54,7 +54,8 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         internal readonly bool[] FreeAttempted = new bool[3];
         internal LocalRunHostResultAction? Requested;
         internal LocalRunResultObservation? Observation, RetryObservation;
-        internal bool InputsFreeAttempted;
+        internal NativeRuntime.RootHandle? RetryPrefab;
+        internal bool InputsFreeAttempted, RetryPrefabFreeAttempted;
     }
 
     internal NativeLocalAudioContentRuntime(NativeRuntime api, IMainThreadDispatcher main, ILogger log,
@@ -229,11 +230,12 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
     private static OperationError SourceNotReady(NativeLocalPlaySourceNotReadyException error)
         => new(ErrorCode.NotReady, error.Message, AudioContentCapabilityIds.LocalCatalogSelection, Retryable: true);
 
-    private Result<Run> PrepareRun()
+    private Result<Run> PrepareRun(NativeLocalRunLaunchCoordinator.CompletedCommandReceipt? prior = null,
+        NativeRuntime.RootHandle? retryPrefab = null)
     {
         var coordinator = new NativeLocalRunLaunchCoordinator(_api, _main, _profile, _module, _host, _handler!,
             _bridge!, _awake!, _broker!, _log, _trackModification);
-        var preparation = coordinator.PreparePrefab();
+        var preparation = coordinator.PreparePrefab(prior, retryPrefab);
         return preparation.Success
             ? Result<Run>.Ok(new Run { Coordinator = coordinator })
             : Result<Run>.Fail(preparation.Error!);
@@ -284,7 +286,10 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             // Existing inputs are a real catalog Retain over the exact resource
             // graph, including after provider withdrawal. Do not resolve IDs.
             _ = run.Inputs!.Request.Resources;
-            run.Coordinator.QueueOwnedResultReturn(_host.Sessions, session, exactResult);
+            run.RetryPrefab = run.Coordinator.QueueOwnedResultReturn(_host.Sessions, session, exactResult,
+                action == LocalRunHostResultAction.Retry);
+            if (action == LocalRunHostResultAction.Retry && !_dispatchingResult)
+                run.RetryObservation = run.Observation?.StartPlayerRetry();
             run.Requested = action; return Result.Ok();
         }
         catch (Exception error) { Fail(error); throw; }
@@ -312,9 +317,10 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         _busy = true;
         try
         {
-            run.Coordinator.QueueOwnedBoundaryReturn(_host.Sessions, session, boundary, exactReceiver);
-            run.Requested = boundary == LocalBoundaryKind.ResultBack || _stopping
-                ? LocalRunHostResultAction.Return : LocalRunHostResultAction.Retry;
+            var retry = boundary != LocalBoundaryKind.ResultBack && !_stopping;
+            run.RetryPrefab = run.Coordinator.QueueOwnedBoundaryReturn(_host.Sessions, session, boundary, exactReceiver, retry);
+            if (retry) run.RetryObservation = run.Observation?.StartPlayerRetry();
+            run.Requested = retry ? LocalRunHostResultAction.Retry : LocalRunHostResultAction.Return;
         }
         catch (Exception error) { Fail(error); throw; }
         finally { _busy = false; }
@@ -353,11 +359,11 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             receipt.ValidateFor(run.Coordinator, _host.Sessions, run.Session);
             if (run.Requested == LocalRunHostResultAction.Retry && !_stopping && !_host.Read().StopRequested)
             {
-                // The resolver hashes the native image and scans both card sources.
+                // Judge settings can be temporarily unavailable between Level scenes.
                 if (Environment.TickCount64 < _nextRetryPreparation) return;
                 if (_pendingRetryRun is not null)
                     throw new InvalidOperationException("An earlier retry preparation still owns its inputs.");
-                var preparation = PrepareRun();
+                var preparation = PrepareRun(receipt, run.RetryPrefab);
                 if (!preparation.Success)
                 {
                     _nextRetryPreparation = Environment.TickCount64 + RetryPreparationIntervalMilliseconds;
@@ -386,8 +392,8 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
                 _retrySourceRefresh.TransferRootsTo(next.Roots);
                 ReleaseRootsOnce(run);
                 next.Inputs = run.Inputs; run.Inputs = null;
-                // Reuse only the content. A UI retry has no observer and an SDK retry
-                // owns a fresh slot, even though both reuse the same prepared request.
+                // Reuse the song, never the result slot. An SDK-requested
+                // retry and a player-requested retry each get their own attempt.
                 next.Observation = run.RetryObservation; run.RetryObservation = null;
                 _run = next; _pendingRetryRun = null;
                 // Recheck after old-root cleanup: a callback in root retirement
@@ -425,6 +431,12 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
     private static void ReleaseRootsOnce(Run run)
     {
         var errors = new List<Exception>();
+        if (run.RetryPrefab is { } prefab)
+        {
+            if (run.RetryPrefabFreeAttempted) throw new InvalidOperationException("Retry prefab cleanup cannot be repeated.");
+            run.RetryPrefabFreeAttempted = true;
+            try { prefab.Dispose(); run.RetryPrefab = null; } catch (Exception error) { errors.Add(error); }
+        }
         for (var i = run.Roots.Length - 1; i >= 0; --i)
         {
             if (run.Roots[i] is not { } root) continue;

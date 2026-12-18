@@ -260,6 +260,19 @@ var checks = new (string Name, Action Run)[]
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateValue(typeof(int), scene with { Size = 8 }, true));
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateValue(typeof(int), Color(), true));
     }),
+    ("Retry scene arguments require the exact four-byte Unity scene handle", () => {
+        var scene = new NativeTypeLayout("UnityEngine.SceneManagement.Scene", NativeValueKind.Struct, 4,
+            Fields: new[] { new NativeFieldLayout("m_Handle", "System.Int32", 0) });
+        using var handle = A.Value(new NativeSceneHandle(987));
+        NativeAbi.ValidateArgument(scene, handle);
+        Equal(987, NativeAbi.Read<NativeSceneHandle>(handle.Pointer).Handle);
+        using var raw = A.Value(987);
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(scene, raw));
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(scene with { Size = 8 }, handle));
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(scene with {
+            Fields = new[] { new NativeFieldLayout("m_Handle", "System.Single", 0) } }, handle));
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(new("System.Int32", NativeValueKind.Int32, 4), handle));
+    }),
     ("ref/out and unknown return layouts are refused", () => {
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateReturn(new("System.Int32&", NativeValueKind.Int32, 4, true)));
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateReturn(new("Unknown", NativeValueKind.Unsupported, 4)));

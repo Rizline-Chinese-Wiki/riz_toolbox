@@ -81,6 +81,9 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         _nextPoll = frame.ElapsedSeconds + 1;
         try
         {
+            // A pause retry no longer visits LevelList. Follow the player's
+            // attempt even while this browser has no mounted window.
+            FollowPlayerRetry();
             EnsurePreferences();
             EnsureWindow();
             if (_window?.IsAlive != true) return;
@@ -335,6 +338,16 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         ReleaseResult(previous?.Handle);
         Text(_resultLabel, _resultText);
         SetNotice("Play request accepted.");
+    }
+
+    private void FollowPlayerRetry()
+    {
+        if (_pendingResult is not { } pending) return;
+        var next = pending.Handle.ObservePlayerRetry();
+        if (!next.Success || next.Value is null) return;
+        _pendingResult = pending with { Handle = next.Value };
+        _resultText = $"{pending.Title}\nRetrying this chart...";
+        ReleaseResult(pending.Handle);
     }
 
     private void PollResult()

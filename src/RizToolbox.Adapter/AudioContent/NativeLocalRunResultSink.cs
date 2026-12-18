@@ -140,7 +140,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             _window = Require(window);
             var text = Describe(_result);
             _controls[0] = Require(_window.AddLabel(new("result", text, new(28, 62, 940, 390))));
-            _controls[1] = Require(_window.AddLabel(new("status", "Captured LOCAL result. Choose Retry or Return.", new(28, 472, 940, 100))));
+            _controls[1] = Require(_window.AddLabel(new("status", "Retry this chart or return to song select. Official scores are unchanged.", new(28, 472, 940, 100))));
             _controls[2] = Require(_window.AddButton(new("retry", "Retry", new(28, 610, 420, 64)), () => Invoke(LocalRunHostResultAction.Retry)));
             _controls[3] = Require(_window.AddButton(new("return", "Return", new(488, 610, 420, 64)), () => Invoke(LocalRunHostResultAction.Return)));
             var focused = _window.Focus(); if (!focused.Success) throw new InvalidOperationException(focused.Error!.Message);
@@ -177,7 +177,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             var copy = result.Copy;
             // Display the actual copied counters verbatim; never invent a RunId,
             // observed start, normalized completion or replacement best score.
-            var body = $"Song: {result.Session.Song}\nSelected chart: {result.Session.ChartId}\n"
+            var body = $"Song: {result.Session.Song.Namespace}:{result.Session.Song.Id}\nChart: {result.Session.ChartId}\n"
                 + $"Score: {copy.Score.ToString(CultureInfo.InvariantCulture)}\n"
                 + $"Raw completion: {copy.RawCompletion.ToString("R", CultureInfo.InvariantCulture)}\n"
                 + $"Perfect: {copy.Perfect.ToString(CultureInfo.InvariantCulture)}    MaxPerfect: {copy.MaxPerfect.ToString(CultureInfo.InvariantCulture)}\n"
@@ -203,7 +203,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 if (result.Success)
                 {
                     _accepted = true;
-                    if (!_disposeAttempted) SetStatus(action + " request accepted; waiting for the host transaction.");
+                    if (!_disposeAttempted) SetStatus(action == LocalRunHostResultAction.Retry
+                        ? "Restarting this chart..." : "Returning to song select...");
                 }
                 else
                 {

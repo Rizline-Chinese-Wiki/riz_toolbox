@@ -172,6 +172,33 @@ internal sealed partial class NativeLocalActiveDestructionTracker
         catch (Exception error) { Fail(error); throw new NativeLocalActiveDestructionException(this, error); }
         finally { _busy = false; }
     }
+    internal void StopPausedController(LocalRunLaunchCommitState launch)
+    {
+        Guard();
+        if (_backend is not NativeLocalActiveDestructionBackend backend || _authority is not Authority authority
+            || _launch != launch || _terminal is null || !_terminal.IsFor(launch))
+            throw new InvalidOperationException("A paused stop requires the same native launch and terminal observer.");
+        _busy = true;
+        try
+        {
+            authority.VerifyObservation();
+            if (!CanStopWithoutResult(_terminal.Read()) || !_terminal.TryConfirmObservedEndedForSourceClosure())
+                throw new InvalidOperationException("A terminal coroutine already owns this controller.");
+            backend.StopPausedController(launch);
+            authority.VerifyObservation();
+            if (!CanStopWithoutResult(_terminal.Read()))
+                throw new InvalidOperationException("A terminal callback raced the pause stop.");
+            authority.PausedStopReturned = true;
+        }
+        catch (Exception error) { Fail(error); throw; }
+        finally { _busy = false; }
+    }
+
+    internal static bool CanStopWithoutResult(TerminalCoroutineSnapshot terminal)
+        => terminal is { Unknown: false, Closed: false, ResultAttempted: false, ResultReturned: false,
+            CutoutNamedReturned: false, CutoutNaturallyEnded: false, LiveRecords: 0, Roots: 0 }
+            && terminal.Created == terminal.RetiredRecords && terminal.NaturallyEnded == terminal.Created;
+
     internal void RequestStagingDestroyOnce()
     {
         Guard();
@@ -275,6 +302,10 @@ internal sealed partial class NativeLocalActiveDestructionTracker
         { (_host, _bridge, _launch, _controller, _terminal, _cutoutEvents, _cutoutCoroutines, _unityEvents) = (host, bridge, launch, controller, terminal, cutoutEvents, cutoutCoroutines, unityEvents); _identity = launch.Identity; }
         public LocalRunSessionIdentity Identity => _identity;
         public long Controller => _terminal.ControllerIdentity;
+        internal bool PausedStopReturned { get; set; }
+        private bool TerminalEnded(TerminalCoroutineSnapshot terminal)
+            => PausedStopReturned ? CanStopWithoutResult(terminal)
+                : terminal.ResultAttempted && terminal.ResultReturned && terminal.CutoutNamedReturned && terminal.CutoutNaturallyEnded;
         public bool Unknown => _terminal.Unknown || !_cutoutEvents.IsFor(_launch) || !_cutoutCoroutines.IsFor(_launch) || !_unityEvents.IsFor(_launch) || _launch.Read().Phase == LocalRunLaunchCommitPhase.Unknown;
         public void VerifyBeforeCapture()
         {
@@ -306,7 +337,7 @@ internal sealed partial class NativeLocalActiveDestructionTracker
             if (!_cutoutCoroutines.TryConfirmNativeIdle()) return new(!Unknown, false, false, -1);
             if (!_unityEvents.TryConfirmNativeIdle()) return new(!Unknown, false, false, -1);
             var terminal = _terminal.Read();
-            var natural = terminal.ResultAttempted && terminal.ResultReturned && terminal.CutoutNamedReturned && terminal.CutoutNaturallyEnded;
+            var natural = TerminalEnded(terminal);
             if (Unknown || terminal.Unknown || !natural) return new(!Unknown && !terminal.Unknown, false, natural, -1);
             var ended = _terminal.TryConfirmObservedEndedForSourceClosure();
             if (!ended) return new(!Unknown, false, natural, -1);
@@ -317,7 +348,7 @@ internal sealed partial class NativeLocalActiveDestructionTracker
             var afterEventsIdle = _unityEvents.TryConfirmNativeIdle();
             return new(!Unknown && !actual.Unknown && boundaries.AllFiveGatesInstalled && boundaries.NativeBoundaryStateKnown,
                 afterSourceIdle && afterCoroutinesIdle && afterEventsIdle && boundaries.InFlightNativeBoundaries == 0,
-                terminal.ResultAttempted && actual.ResultReturned && actual.CutoutNamedReturned && actual.CutoutNaturallyEnded,
+                TerminalEnded(actual),
                 boundaries.Frame);
         }
         public void MarkUnknown(string failure) => _launch.MarkUnknown(failure);

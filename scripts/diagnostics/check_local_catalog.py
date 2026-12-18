@@ -20,7 +20,8 @@ def focus_samples(rows, tag):
     if len(dispatched) != 1:
         return []
     finished = next((seq for seq, msg in events if msg.startswith("finished ")), float("inf"))
-    runs = {msg[8:] for seq, msg in events if dispatched[0] < seq < finished and msg.startswith("running ")}
+    runs = {msg.split(" ", 1)[1] for seq, msg in events if dispatched[0] < seq < finished
+            and msg.startswith(("running ", "interrupted "))}
     output = []
     for row in rows:
         if not dispatched[0] < row["sequence"] < finished or row["eventCode"] != "log" or obj(row.get("context")).get("pluginId"):
@@ -108,13 +109,62 @@ def check_folder_browser(rows, after, before, *, reopening=False):
     return windows[0][1]
 
 
-def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False):
+def direct_retry(rows, begin, end):
+    changes = []
+    for row in rows:
+        if not begin < row["sequence"] < end:
+            continue
+        require("LocalCatalogProbe WINDOW CREATED" not in row["message"], "Retry opened a LOCAL catalog window.")
+        if row["eventCode"] != "game.scene.changed" or obj(row.get("context")).get("pluginId"):
+            continue
+        match = re.search(r"PreviousScene = ([^,]+), Scene = ([^,]+), .*SceneGeneration = (\d+) \}", row["message"])
+        require(match and int(match[3]) == obj(row.get("context")).get("sceneGeneration"),
+                "A retry scene has no matching host generation.")
+        changes.append((match[1], match[2], int(match[3])))
+    require([(a, b) for a, b, _ in changes] == [("Level", "RizToolbox.LocalRetry"), ("RizToolbox.LocalRetry", "Level")]
+            and changes[0][2] > 0 and changes[1][2] == changes[0][2] + 1,
+            "Expected the original Level to unload through the temporary scene, without a menu visit.")
+    return changes[1][2]
+
+
+def pause_sequence(rows, events, interrupted, run, fresh):
+    stages = [(seq, record(message[5:], "menu command")) for seq, message in events if message.startswith("menu {")]
+    require([cmd.get("action") for _, cmd in stages] == ["Pause", "Resume", "Pause", "Retry"]
+            and all(interrupted < seq < fresh and cmd.get("run") == run and cmd.get("step") == i
+                    and all(finite_number(cmd.get(k)) and cmd[k] >= 0 for k in ("prepareMs", "dispatchMs", "maxGapMs"))
+                    for i, (seq, cmd) in enumerate(stages)), "Missing original pause, resume, second pause or retry.")
+    sample = stages[2][1]
+    require(all(finite_number(sample.get(k)) for k in ("gapAtMs", "windowMs"))
+            and type(sample.get("ticks")) is int and type(sample.get("gapsOver50Ms")) is int
+            and sample["ticks"] > 0 and 0 <= sample["gapsOver50Ms"] <= sample["ticks"]
+            and 0 < sample["maxGapMs"] <= sample["gapAtMs"] <= sample["windowMs"]
+            and sample["windowMs"] >= 3600 and (sample["maxGapMs"] >= 50) == (sample["gapsOver50Ms"] > 0),
+            "Missing uninterrupted resume observation before the second pause.")
+    facts = []
+    for row in rows:
+        if not interrupted < row["sequence"] < fresh or row["eventCode"] != "game.lifecycle" or obj(row.get("context")).get("pluginId"):
+            continue
+        match = re.match(r"Observed lifecycle (Paused|Resumed|RunEnded): .*; run=([^;]+); evidence=(.*)", row["message"])
+        if match:
+            require(match[2] == run, "Another run supplied the menu lifecycle events.")
+            facts.append((row["sequence"], match[1], match[3]))
+    require([kind for _, kind, _ in facts] == ["Paused", "Resumed", "Paused", "RunEnded"]
+            and all(seq < facts[i][0] < (stages[i + 1][0] if i < 3 else fresh) for i, (seq, _) in enumerate(stages))
+            and facts[-1][2].startswith("LOCAL pause Retry stopped the retained controller"),
+            "Pause, resume or verified abort did not match the interrupted attempt.")
+    return stages[-1][0], dict(run=run, commands=[value for _, value in stages],
+                               levelGeneration=direct_retry(rows, stages[-1][0], fresh))
+
+
+def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
+          pause_retry=False):
     require(not packed or provider == "sample.local-library" and action == "Return",
             "A packed LOCAL run needs the external provider and an independent return.")
     require(not dense or packed, "The Hard chart belongs to the packed fixture.")
     expected_song = dict(SONG, Namespace=provider, Id="tide-signal-long" if packed else SONG["Id"])
     expected_chart = "hard" if dense else "easy"
     require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
+    require(not pause_retry or action == "RetryAndReturn", "Pause retry needs a preceding LOCAL result retry.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
               if row["eventCode"] == "log" and obj(row.get("context")).get("pluginId") == OWNER
@@ -192,6 +242,15 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                     and max(captures[0][0], displayed[0][0]) < retry < starts[1][0]
                     and first["localSessionId"] == second["localSessionId"] and first["RunGeneration"] < second["RunGeneration"]
                     and first["SongRevision"] == second["SongRevision"], "Retry must use the same session and revision with a fresh generation.")
+            next_start = starts[1][0]
+            if pause_retry:
+                next_start, interrupted = once("interrupted")
+                run = interrupted.removeprefix("interrupted ")
+                require(re.fullmatch(r"[0-9a-f]{32}", run) and all(s != "running " + run for _, s in starts)
+                        and retry < next_start < starts[1][0] and first["RunGeneration"] + 2 == second["RunGeneration"],
+                        "The interrupted attempt does not separate the completed attempts.")
+                menu_retry, menu = pause_sequence(rows, events, next_start, run, starts[1][0])
+            retry_level = direct_retry(rows, retry, next_start)
         returning, message = once("return")
         returned, at_list = once("returned")
         require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
@@ -241,6 +300,15 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 and retired[-1][1].get("HandlerWorkPending") is False,
                 "Return did not retire the LOCAL session and its outstanding work.")
         report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
+        if count == 2:
+            report["retryLevelGeneration"] = retry_level
+            require(int(at_list.split()[-1]) > retry_level, "The list generation predates the retried Level.")
+        if pause_retry:
+            require(delta(0, "NativeCalls") == delta(0, "Claimed") == delta(0, "Skipped") == 1
+                    and delta(0, "OriginalCalls") == 0 and terminal == count
+                    and retry_level < menu["levelGeneration"] < int(at_list.split()[-1]),
+                    "No single isolated pause retry or an unexpected result for the interrupted run.")
+            report["pauseRetry"] = menu
     if folder_activation:
         require(provider == "sample.local-library" and not packed and action != "Observe",
                 "Browser activation requires a short folder song and a return to the original list.")
@@ -251,14 +319,12 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
         reopened = check_folder_browser(rows, returning, finished, reopening=True)
         require(opened < reopened == int(at_list.split()[-1]), "The folder browser did not reopen in the returned scene.")
         report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, displayed=1)
-        if count == 2:
-            interim = check_folder_browser(rows, retry, starts[1][0], reopening=True)
-            require(opened < interim < reopened, "The retry did not have a distinct folder browser scene.")
-            report["folderBrowser"]["retryScene"] = interim
     intervals = {"requestToAccepted": (requested, accepted)}
     if action != "Observe":
         if count == 2:
-            intervals["retryToRunning"] = (retry, starts[1][0])
+            intervals["retryToRunning"] = (retry, next_start)
+            if pause_retry:
+                intervals["pauseRetryToRunning"] = (menu_retry, starts[1][0])
         intervals["returnToVerifiedList"] = (returning, returned)
     stages = transition_stages(rows, intervals)
     if stages:
@@ -273,16 +339,18 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 requestToAccepted=round((ack - start).total_seconds() * 1000, 2),
                 acceptedToWindow=round((shown - ack).total_seconds() * 1000, 2))
             if action != "Observe":
-                # Verification includes the probe's three-second stay in LevelList.
+                # Verification includes the probe's four-second stay in LevelList.
                 sent, verified = (timestamp(str(times[i]).replace("Z", "+00:00"))
                                   for i in (returning, returned))
                 if shown <= sent <= verified:
                     report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
                 if count == 2:
-                    again, running = (timestamp(str(times[i]).replace("Z", "+00:00"))
-                                      for i in (retry, starts[1][0]))
-                    if shown <= again <= running <= sent:
-                        report["observedLatencyMs"]["retryToRunning"] = round((running - again).total_seconds() * 1000, 2)
+                    for key in ("retryToRunning", "pauseRetryToRunning"):
+                        if key not in intervals:
+                            continue
+                        again, running = (timestamp(str(times[i]).replace("Z", "+00:00")) for i in intervals[key])
+                        if shown <= again <= running <= sent:
+                            report["observedLatencyMs"][key] = round((running - again).total_seconds() * 1000, 2)
     except MissingEvidence:
         pass  # A missing timestamp does not substitute for any evidence above.
     return report
@@ -300,6 +368,7 @@ def main():
     parser.add_argument("--long-chart", action="store_true")
     parser.add_argument("--dense-tail", action="store_true")
     parser.add_argument("--test-folder-activation", action="store_true")
+    parser.add_argument("--test-pause-retry", action="store_true")
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -316,7 +385,8 @@ def main():
             # Retain observations on a failed playthrough without writing a success report.
             (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
         report = check(rows, args.tag, args.provider, args.result_action,
-                       packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation)
+                       packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
+                       pause_retry=args.test_pause_retry)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

@@ -19,6 +19,13 @@ internal sealed class TargetExpiredException : InvalidOperationException
     internal TargetExpiredException(string message) : base("TargetExpired: " + message) { }
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct NativeSceneHandle
+{
+    internal readonly int Handle;
+    internal NativeSceneHandle(int handle) => Handle = handle;
+}
+
 /// <summary>Exact allowlist for the runtime_invoke buffer ABI. Never infer a layout from Marshal.SizeOf alone.</summary>
 internal static class NativeAbi
 {
@@ -42,6 +49,7 @@ internal static class NativeAbi
     }
     internal static int SizeOf(Type managed)
     {
+        if (managed == typeof(NativeSceneHandle)) return sizeof(int);
         if (managed.IsEnum) return SizeOf(Enum.GetUnderlyingType(managed));
         if (Scalars.TryGetValue(managed, out var scalar)) return scalar.Size;
         return StructBinding(managed).Count * sizeof(float);
@@ -116,7 +124,8 @@ internal static class NativeAbi
     {
         ValidateReturn(native);
         var size = SizeOf(managed);
-        if (allowSceneProjection && managed == typeof(int) && native.Name == "UnityEngine.SceneManagement.Scene")
+        if ((managed == typeof(NativeSceneHandle) || allowSceneProjection && managed == typeof(int))
+            && native.Name == "UnityEngine.SceneManagement.Scene")
         { ValidateNativeStruct(native); return; }
         if (native.Kind == NativeValueKind.Reference && managed == typeof(IntPtr) && native.Size == IntPtr.Size) return;
         if (native.Kind == NativeValueKind.Enum)

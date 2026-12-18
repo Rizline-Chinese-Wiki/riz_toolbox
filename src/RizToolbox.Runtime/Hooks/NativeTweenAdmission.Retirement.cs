@@ -98,7 +98,7 @@ internal sealed partial class NativeTweenAdmission
                     || claim.Reserved != 0 || claim.Slot != lease.Slot || claim.Epoch != lease.Epoch || claim.Object != lease.Object
                     || claim.ActualClass != Authority._configuration.ExactTweenClass)
                     throw new InvalidOperationException("A frozen admission claim is missing, duplicated or differs from its actual lease.");
-                var observed = lease.Read();
+                var observed = Authority.ObserveCore(lease, seal: false, graph: null, initializing: false, retiring: true);
                 if (!observed.IsSealed || observed.CachedNative != 0 || observed.InFlight != 0)
                     throw new InvalidOperationException("A Tween retirement claim is still alive, active or has no actual sealed epoch.");
             }

@@ -36,6 +36,11 @@ def example():
                  context={"pluginId": OWNER} if msg.startswith(prefix) else {}) for i, msg in enumerate(messages)]
 
 
+def scene(before, after, generation):
+    return dict(eventCode="game.scene.changed", context={"sceneGeneration": generation},
+                message=f"GameSceneChanged {{ PreviousScene = {before}, Scene = {after}, SceneGeneration = {generation} }}")
+
+
 def with_return(retry=False):
     rows = example()
     finish = rows.pop()
@@ -46,7 +51,8 @@ def with_return(retry=False):
 
     rows.insert(5, event("running first"))
     if retry:
-        rows.extend([event("retry test/2"), event("running second")])
+        rows.extend([event("retry test/2"), scene("Level", "RizToolbox.LocalRetry", 5),
+                     scene("RizToolbox.LocalRetry", "Level", 6), event("running second")])
         for i in (6, 7):
             msg = rows[i]["message"].replace("local-result-2", "local-result-3")
             rows.append(dict(rows[i], message=msg.replace('"RunGeneration": 2', '"RunGeneration": 3')))
@@ -75,8 +81,6 @@ class LocalCatalogTests(unittest.TestCase):
 
         rows[0:0] = [dict(rows[0], message=f"[{OWNER}] sample waiting for folder import"),
                      window(0), browser("CATALOG", count=1, displayed=1)]
-        if retry:
-            rows.insert(next(i for i, r in enumerate(rows) if r["message"].endswith("running second")), window(5))
         rows.insert(-2, window(7))
         return [dict(r, sequence=n) for n, r in enumerate(rows, 1)]
 
@@ -96,13 +100,74 @@ class LocalCatalogTests(unittest.TestCase):
                 rows[index]["message"] = rows[index]["message"].replace(old, new)
                 check(rows, "sample", "sample.local-library", "Return", folder_activation=True)
 
-    def test_retry_folder_window_needs_its_own_scene(self):
+    def test_retry_uses_temporary_scene_without_returning_to_folder_window(self):
         rows = self.folder_browser(retry=True)
         report = check(rows, "sample", "sample.local-library", "RetryAndReturn", folder_activation=True)
-        self.assertEqual(report["folderBrowser"]["retryScene"], 5)
-        rows[-3]["message"] = rows[-3]["message"].replace("7", "5")
+        self.assertEqual(report["retryLevelGeneration"], 6)
+        self.assertEqual(report["folderBrowser"]["returnedScene"], 7)
+        index = next(i for i, r in enumerate(rows) if r["message"].endswith("running second"))
+        rows.insert(index, rows[1])
         with self.assertRaises(MissingEvidence):
-            check(rows, "sample", "sample.local-library", "RetryAndReturn", folder_activation=True)
+            check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample", "sample.local-library",
+                  "RetryAndReturn", folder_activation=True)
+
+    def test_retry_rejects_menu_and_mismatched_scene_generations(self):
+        for replacement in (scene("Level", "LevelList", 5), scene("Level", "RizToolbox.LocalRetry", 4),
+                            dict(scene("Level", "RizToolbox.LocalRetry", 5), context={"pluginId": OWNER})):
+            rows = with_return(True)
+            rows[10] = dict(replacement, sequence=11)
+            with self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn")
+
+    @staticmethod
+    def menu_rows():
+        rows = with_return(True)
+        run = "b" * 32
+        interrupted = dict(rows[12], message=f"[{OWNER}] sample interrupted {run}")
+        trace = [interrupted]
+        for i, (action, phase) in enumerate(zip(("Pause", "Resume", "Pause", "Retry"),
+                                                  ("Paused", "Resumed", "Paused", "RunEnded"))):
+            payload = json.dumps(dict(step=i, action=action, run=run, prepareMs=3, dispatchMs=5, maxGapMs=17,
+                                      gapAtMs=365, windowMs=3610, ticks=220, gapsOver50Ms=0))
+            trace.append(dict(interrupted, message=f"[{OWNER}] sample menu {payload}"))
+            reason = "LOCAL pause Retry stopped the retained controller" if i == 3 else "sample"
+            trace.append(dict(eventCode="game.lifecycle", context={},
+                              message=f"Observed lifecycle {phase}: sceneGeneration=6; run={run}; evidence={reason}"))
+        trace += [scene("Level", "RizToolbox.LocalRetry", 7), scene("RizToolbox.LocalRetry", "Level", 8)]
+        for row in rows[12:]:
+            row["message"] = row["message"].replace('"RunGeneration": 3', '"RunGeneration": 4').replace(
+                "local-result-3", "local-result-4").replace("test/3", "test/4").replace("LevelList 7", "LevelList 9")
+            if row["message"].startswith("LocalRunProtection "):
+                state = json.loads(row["message"].split(" ", 1)[1])
+                state["Boundaries"][0].update(NativeCalls=1, Claimed=1, Skipped=1)
+                row["message"] = "LocalRunProtection " + json.dumps(state)
+        rows[12:12] = trace
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_pause_retry_needs_exact_cancelled_attempt_and_two_real_results(self):
+        rows = self.menu_rows()
+        report = check(rows, "sample", action="RetryAndReturn", pause_retry=True)
+        self.assertEqual(report["pauseRetry"]["levelGeneration"], 8)
+        self.assertEqual(report["pauseRetry"]["commands"][1]["action"], "Resume")
+        self.assertEqual([x["result"]["RunGeneration"] for x in report["attempts"]], [2, 4])
+        for i in range(12, 23):
+            with self.subTest(index=i), self.assertRaises(MissingEvidence):
+                check(rows[:i] + rows[i + 1:], "sample", action="RetryAndReturn", pause_retry=True)
+        for i, before, after in ((16, "b" * 32, "c" * 32), (20, "stopped", "unknown"), (-3, '"Claimed": 1', '"Claimed": 0')):
+            bad = self.menu_rows()
+            self.assertIn(before, bad[i]["message"])
+            bad[i]["message"] = bad[i]["message"].replace(before, after)
+            with self.subTest(index=i), self.assertRaises(MissingEvidence):
+                check(bad, "sample", action="RetryAndReturn", pause_retry=True)
+
+    def test_pause_retry_requires_quiet_interval_with_consistent_timing(self):
+        for key, value in (("windowMs", 3599), ("ticks", 0), ("gapAtMs", 4000),
+                           ("gapsOver50Ms", 1), ("prepareMs", -1), ("maxGapMs", 60)):
+            rows = self.menu_rows()
+            before, payload = rows[17]["message"].split("menu ")
+            rows[17]["message"] = before + "menu " + json.dumps(dict(json.loads(payload), **{key: value}))
+            with self.subTest(key=key), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", pause_retry=True)
 
     def test_folder_commands_must_match_live_plugins_receipts_and_session(self):
         ids = ["sample.local-library", "tools.local-catalog"]
@@ -180,7 +245,7 @@ class LocalCatalogTests(unittest.TestCase):
         self.assertEqual([r["result"]["RunGeneration"] for r in report["attempts"]], [2, 3])
         self.assertEqual(report["localLevelOverClaims"], 2)
         self.assertEqual(report["returnedTo"], "LevelList")
-        for i in (5, 6, 7, 9, 10, 11, 12, 13, 14, 15):
+        for i in (5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17):
             with self.subTest(index=i), self.assertRaises(MissingEvidence):
                 check(rows[:i] + rows[i + 1:], "sample", action="RetryAndReturn")
         for old, new in [("running second", "running first"), ('"test"', '"other-host"'), ("return test/3", "return test/2"),
@@ -197,7 +262,7 @@ class LocalCatalogTests(unittest.TestCase):
         for row in rows:
             row["timestamp"] = f"2026-12-16T11:23:{row['sequence']:02}.137Z"
         timing = check(rows, "sample", action="RetryAndReturn")["observedLatencyMs"]
-        self.assertEqual(timing["retryToRunning"], 1000)
+        self.assertEqual(timing["retryToRunning"], 3000)
         self.assertEqual(timing["returnToVerifiedList"], 2000)
         rows[-2]["timestamp"] = "missing"
         report = check(rows, "sample", action="RetryAndReturn")

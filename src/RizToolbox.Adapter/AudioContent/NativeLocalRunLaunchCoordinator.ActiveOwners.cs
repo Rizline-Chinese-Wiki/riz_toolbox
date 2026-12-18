@@ -75,7 +75,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             _activePrefabRootFreeAttempted = true; _prefabRoot.Dispose(); _prefabRoot = null;
             VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
         }
-        if (!_prefab!.IsDisposed) _prefab.Dispose();
+        if (_prefab is { IsDisposed: false }) _prefab.Dispose();
         VerifyActiveControllerFactoryRetirement(_controller!, _factoryRetirementSeal!);
         // Registry Close requests asynchronous Unity destruction. Keep pumping
         // its actual resource owner until later independent liveness reads prove
@@ -118,7 +118,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             ("globals", _globals!.IsClosed && !_globals.CleanupUnknown && _globals.OutstandingRootRecords == 0),
             ("menu", menu.Closed && !menu.Unknown && menu.Roots == 0 && !menu.NormalCreditHeld && !menu.BackCreditHeld),
             ("awake-window", _window!.DisposeRequested && !_window.CleanupUnknown && _window.RootRecords == 0),
-            ("prefab", _prefabRoot is null && _prefab!.IsDisposed && !_prefab.CleanupUnknown && _prefab.OutstandingRootRecords == 0),
+            ("prefab", _prefabRoot is null && (_retryFrom is not null && _prefab is null
+                || _prefab is { IsDisposed: true, CleanupUnknown: false, OutstandingRootRecords: 0 })),
             ("bundle", _bundle!.IsClosed && !_bundle.CleanupUnknown && _bundle.DirectRootRecords == 0
                 && _bundle.RetainedCallArgumentRecords == 0),
             ("termination", _activeTerminationReceiptConsumed || _handler.HasRetiredActiveConsumers(launch))

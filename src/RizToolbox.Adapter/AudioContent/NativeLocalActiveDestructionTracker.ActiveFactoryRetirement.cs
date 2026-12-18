@@ -24,6 +24,10 @@ internal sealed partial class NativeLocalActiveDestructionTracker
         internal int CloneFrame { get; }
         internal int ConfirmedFrame { get; }
         internal bool Production { get; }
+        internal bool ProvesPausedStop(NativeLocalTerminalCoroutineTracker tracker)
+            => Production && ReferenceEquals(_source._factoryRetirementSeal, this) && _source._factoryRetirementFrozen
+                && ReferenceEquals(_source._terminal, tracker) && _source._authority is Authority { PausedStopReturned: true }
+                && !_source.Unknown && _source._confirmedFrame == ConfirmedFrame && _source._liveness?.CloneDead == true;
         internal FactoryRetirementSeal(NativeLocalActiveDestructionTracker source, object issuer, LocalRunSessionIdentity session,
             ActiveDestructionIdentity identity, int cutoutFrame, int cloneFrame, int confirmedFrame, bool production)
         {

@@ -45,7 +45,8 @@ function Read-LocalFixtureEvents([string]$DataRoot, [string]$SessionId, [string]
         $message = $row.Message.Substring($prefix.Length)
         $kind = if ($message -ceq 'waiting for folder import') { 'waiting' }
                 elseif ($message -ceq 'selected') { 'selected' }
-                elseif ($message.StartsWith('running ', [StringComparison]::Ordinal)) { 'running' }
+                elseif ($message.StartsWith('running ', [StringComparison]::Ordinal) -or
+                        $message.StartsWith('interrupted ', [StringComparison]::Ordinal)) { 'running' }
                 elseif ($message.StartsWith('resume requested ', [StringComparison]::Ordinal)) { 'resume' }
                 elseif ($message.StartsWith('finished ', [StringComparison]::Ordinal)) { 'finished' }
                 else { 'other' }

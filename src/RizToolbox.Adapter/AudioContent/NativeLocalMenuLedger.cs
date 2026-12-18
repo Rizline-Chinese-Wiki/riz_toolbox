@@ -171,8 +171,9 @@ internal sealed class NativeLocalMenuLedger
     private void Restore(NativeLocalRunReturnTransitionReceipt receipt)
     {
         if (!_returnAttempted || _restored || _initial is null || receipt.Session != _initial.Session || receipt.Controller != _initial.Controller
-            || receipt.OriginLevel != _initial.Destination || receipt.OriginalMenu != _initial.Origin
-            || !receipt.ReturnedScene.Valid || !receipt.ReturnedScene.Loaded || receipt.ReturnedScene.Name != _initial.Origin.Name)
+            || receipt.OriginLevel != _initial.Destination || receipt.OriginalMenu != _initial.OriginalMenu
+            || !receipt.ReturnedScene.Valid || !receipt.ReturnedScene.Loaded || receipt.ReturnedScene.Name != (receipt.Retry
+                ? NativeLocalRunReturnTransition.RetryScene : _initial.OriginalMenu.Name))
             throw new InvalidOperationException("Menu restore requires this exact launch's completed return and unloaded Level.");
         Execute(() => {
             Reconcile();

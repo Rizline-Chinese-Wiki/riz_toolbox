@@ -18,6 +18,7 @@ internal static partial class NativeTweenAdmissionTests
         ("Tween admission controlled transport cannot create production authority and worker calls stop before native entry", Authority),
         ("Tween dynamic admission shares its backend process root without allocating or owning a second free", SharedRetainedClaim),
         ("Tween shared-root busy claim and seal fault retain the same handle and exact retention responsibility", SharedRetainedFailure),
+        ("Tween prepared retirement audits the batch twice and rechecks every sealed receipt live", RetirementReadBoundary),
         ("Tween prepared retirement freezes the full owner set and rejects late claims before touching their root", RetirementEnrollment),
         ("Tween retirement preparation refuses living unsealed or active claims without any free or native unregister", RetirementIncomplete),
         ("Tween real managed Cut commits exact native Retired receipts and frees independent admission handles once", RetirementCommit),

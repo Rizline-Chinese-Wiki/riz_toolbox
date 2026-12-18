@@ -36,6 +36,10 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
     private readonly Dictionary<long, SourceOccurrence> _sourceOccurrences = new();
     private readonly Dictionary<ulong, ForeignSourceOperation> _sourceForeignOperations = new();
     private ulong _lastCompactedForeignSequence;
+    // Keep a short trace of real stock UI queue mutations for diagnostics.
+    // The source manager retains the complete current queue and its versions.
+    private const int RecentSharedChanges = 64;
+    private readonly Queue<SourceOperation> _sharedChanges = new();
 
     public void VerifyTweenSourceOwner()
     {
@@ -168,24 +172,27 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
         }
         catch (Exception error) { operation.Failed = true; Fault("Tween source commit: " + error.Message); throw; }
     }
-    // Drop only a fully replayed top-level read-only interval. The cursor and
-    // revision remain monotonic. Queue moves, owned work and failed exits stay inspectable.
+    // Only compact closed top-level calls with no LOCAL work. The journal
+    // cursor, operation revision and exact slot identities remain monotonic.
     private void CompactSharedUpdate(OperationContext context)
     {
         if (context.Parent is not null || _typedEventTop is not null || !ReferenceEquals(_operations[^1], context)
             || _typedInvocations.Any(call => ReferenceEquals(call.Parent, context))
-            || !SameManager(context.SharedManagerBefore, context.SharedManagerAfter)
             || !_sourceOperations.TryGetValue(context, out var operation) || !operation.Committed || operation.Failed)
             return;
-        foreach (var step in operation.Steps)
+        if (context.ReplayedSharedChange)
         {
-            if (step.Redirected) return;
-            if (step.Occurrence is null && step.Site is NativeTweenSourceSite.ReadyPopFront or NativeTweenSourceSite.ReadyPopAppend)
-                continue;
-            if (step.Site is not (NativeTweenSourceSite.PlayingExecuteExisting or NativeTweenSourceSite.TailDeadDecision)
-                || step.Occurrence is not { } id || !_sourceOccurrences.TryGetValue(id, out var occurrence)
-                || _sources.Contains(occurrence.Tween)) return;
+            // Only the fast path with a successful full journal replay sets
+            // this flag. Never forget inline effects or a redirected slot.
+            if (!IsForeignTransfer(operation)) return;
+            _sharedChanges.Enqueue(operation);
+            if (_sharedChanges.Count <= RecentSharedChanges) return;
+            operation = _sharedChanges.Dequeue();
+            context = operation.Context;
+            // A previously unrelated Tween may have been adopted since.
+            if (!IsForeignTransfer(operation)) return;
         }
+        else if (!CanDropUnchangedUpdate(operation)) return;
         var foreignChildren = _sourceForeignOperations.Values.Where(row => ReferenceEquals(row.Parent, operation)).ToArray();
         if (foreignChildren.Any(row => !row.NativeCallReturned || row.Pairs.Count != 0 || row.PairOrder.Count != 0)) return;
         foreach (var child in foreignChildren)
@@ -195,8 +202,46 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
             _lastCompactedForeignSequence = Math.Max(_lastCompactedForeignSequence, child.NativeSequence);
             _sourceForeignOperations.Remove(child.NativeSequence);
         }
+        if (context.ReplayedSharedChange)
+        {
+            // An occurrence can be checked again when a dynamic source is
+            // adopted. Preserve its exact committed exit, never infer one
+            // from an empty slot or the mere absence of a manager.
+            foreach (var step in operation.Steps)
+                if (step.Occurrence is { } id && IsOccurrenceExit(step, id))
+                    _sourceOccurrences[id].CompactedExit ??= step;
+        }
         _sourceOperations.Remove(context);
-        _operations.RemoveAt(_operations.Count - 1);
+        if (ReferenceEquals(_operations[^1], context)) _operations.RemoveAt(_operations.Count - 1);
+        else _operations.Remove(context);
+    }
+    private bool CanDropUnchangedUpdate(SourceOperation operation)
+    {
+        var context = operation.Context;
+        if (!SameManager(context.SharedManagerBefore, context.SharedManagerAfter)) return false;
+        foreach (var step in operation.Steps)
+        {
+            if (step.Redirected) return false;
+            if (step.Occurrence is null && step.Site is NativeTweenSourceSite.ReadyPopFront or NativeTweenSourceSite.ReadyPopAppend)
+                continue;
+            // Front, existing and append all execute an exact playing slot.
+            // A pure foreign CALL can repeat every frame in any of the three
+            // loops. Queue insertions and moves have their own source steps.
+            if ((!IsExecuteSite(step.Site) && step.Site != NativeTweenSourceSite.TailDeadDecision)
+                || step.Occurrence is not { } id || !_sourceOccurrences.TryGetValue(id, out var occurrence)
+                || _sources.Contains(occurrence.Tween)) return false;
+        }
+        return true;
+    }
+    private bool IsForeignTransfer(SourceOperation operation)
+    {
+        foreach (var step in operation.Steps)
+        {
+            if (step.Redirected || IsInlineEventSite(step.Site)) return false;
+            if (step.Occurrence is { } id && (!_sourceOccurrences.TryGetValue(id, out var value)
+                || value.Admission is not null || value.Instant || _sources.Contains(value.Tween))) return false;
+        }
+        return true;
     }
     // Root connects this after the real Add After has been independently
     // captured. It describes that exact admission; public snapshots cannot call
@@ -626,7 +671,20 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
     }
     private void RefreshSourceOccurrences()
     {
-        foreach (var occurrence in _sourceOccurrences.Values) occurrence.Locations.Clear();
+        // Mark outstanding uses once per replay. Scanning the entire operation
+        // history for every finished UI tween made repeated pauses quadratic.
+        foreach (var occurrence in _sourceOccurrences.Values)
+        {
+            occurrence.Locations.Clear();
+            occurrence.PendingUse = false;
+        }
+        foreach (var operation in _sourceOperations.Values)
+        {
+            foreach (var transient in operation.Transient)
+                if (transient is not null) transient.PendingUse = true;
+            foreach (var pair in operation.Pairs.Values)
+                if (pair.Occurrence is { } pending) pending.PendingUse = true;
+        }
         foreach (var manager in _sourceManagers.Values)
             foreach (var (kind, container) in new[] { (NativeTweenLocationKind.Playing, manager.Playing),
                 (NativeTweenLocationKind.Scheduled, manager.Scheduled), (NativeTweenLocationKind.Ready, manager.Ready) })
@@ -635,9 +693,7 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
                         if (container.Items[index] is { } value) value.Locations.Add(new(manager.Identity, manager.Generation, kind, index));
         foreach (var occurrence in _sourceOccurrences.Values)
         {
-            occurrence.QueueExited = !occurrence.Instant && occurrence.Locations.Count == 0
-                && !_sourceOperations.Values.Any(operation => operation.Transient.Contains(occurrence)
-                    || operation.Pairs.Values.Any(pair => ReferenceEquals(pair.Occurrence, occurrence)));
+            occurrence.QueueExited = !occurrence.Instant && occurrence.Locations.Count == 0 && !occurrence.PendingUse;
             if (occurrence.QueueExited) occurrence.ExitReason ??= occurrence.LastRemoval;
         }
     }
@@ -652,7 +708,8 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
     private sealed class SourceOccurrence
     {
         internal readonly long Id, Tween; internal readonly long? Admission; internal readonly bool Instant;
-        internal bool QueueExited; internal string? ExitReason, LastRemoval; internal readonly List<NativeTweenLocation> Locations = new();
+        internal NativeTweenSourceStepSnapshot? CompactedExit;
+        internal bool PendingUse, QueueExited; internal string? ExitReason, LastRemoval; internal readonly List<NativeTweenLocation> Locations = new();
         internal SourceOccurrence(long id, long tween, long? admission, bool instant) => (Id, Tween, Admission, Instant) = (id, tween, admission, instant);
         internal NativeTweenSourceOccurrenceSnapshot Snapshot() => new(Id, Tween, Admission, Instant, QueueExited, ExitReason, Array.AsReadOnly(Locations.ToArray()));
     }

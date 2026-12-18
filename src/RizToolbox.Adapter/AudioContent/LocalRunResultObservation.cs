@@ -14,6 +14,10 @@ internal sealed class LocalRunResultObservation
     private ErrorCode? _failure;
     private string? _failureMessage;
     private bool _released;
+    // The current native run already keeps its observation alive. An archived
+    // handle must not retain a chain of previous attempts or their copies.
+    private WeakReference<LocalRunResultObservation>? _playerRetry;
+    private bool _retryClaimed;
 
     internal LocalRunResultObservation(LocalSongSelectionSnapshot selection)
         => (_song, _revision, _chartId) = (selection.Song.Song, selection.Song.Revision, selection.Chart.Id);
@@ -24,6 +28,31 @@ internal sealed class LocalRunResultObservation
     // A retry keeps the retained song revision but has its own unbound result slot.
     // The old handle never gains control of the new attempt.
     internal LocalRunResultObservation CreateRetry() => new(this);
+    internal LocalRunResultObservation? StartPlayerRetry()
+    {
+        if (_released || _session is null || _failure is not null || _playerRetry is not null) return null;
+        var next = CreateRetry();
+        _playerRetry = new(next);
+        return next;
+    }
+
+    internal Result<LocalRunResultObservation> ClaimPlayerRetry(Func<LocalRunResultObservation, bool> own)
+    {
+        Result<LocalRunResultObservation> Deny(ErrorCode code, string message)
+            => Result<LocalRunResultObservation>.Fail(new(code, message, AudioContentCapabilityIds.LocalCatalogSelection,
+                _chartId, Retryable: code == ErrorCode.NotReady));
+        if (_released) return Deny(ErrorCode.ScopeExpired, "This result handle was released.");
+        if (_retryClaimed) return Deny(ErrorCode.Conflict, "The player's retry is already observed.");
+        if (_playerRetry is null)
+            return _failure is { } failure ? Deny(failure, _failureMessage!)
+                : Deny(ErrorCode.NotReady, "This attempt has no player-initiated retry.");
+        if (!_playerRetry.TryGetTarget(out var next) || next._released)
+            return Deny(ErrorCode.TargetExpired, "The player-initiated retry is no longer available.");
+        if (!own(next)) return Deny(ErrorCode.QuotaExceeded, "Release an unused LOCAL result handle before observing a retry.");
+        _retryClaimed = true;
+        return Result<LocalRunResultObservation>.Ok(next);
+    }
+
     internal bool Owns(LocalRunCapturedResult result) => !_released
         && ReferenceEquals(_session, result.Session) && ReferenceEquals(_result, result.Copy);
 
@@ -69,6 +98,7 @@ internal sealed class LocalRunResultObservation
     internal void Release()
     {
         _released = true;
+        _playerRetry = null;
         _session = null;
         _result = null;
         _failure = null;
