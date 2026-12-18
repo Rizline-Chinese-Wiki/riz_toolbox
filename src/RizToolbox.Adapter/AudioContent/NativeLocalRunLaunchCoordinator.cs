@@ -389,7 +389,12 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 // Inline cleanup without a final Release receipt stays pending.
                 _cutoutCoroutines.RecycleNaturallyEnded();
                 _terminalCoroutines!.RecycleNaturallyEnded();
-                if (!_initialCoroutines!.Read().Closed) _initialCoroutines.TryReleaseAfterEnded();
+                if (!_initialCoroutines!.Read().Closed)
+                {
+                    var retirement = AdapterSlowDiagnostics.MeasureTransition(_log);
+                    _initialCoroutines.TryReleaseAfterEnded();
+                    retirement?.Step("initial-retirement");
+                }
                 if (_engineCoroutines.Unknown) throw new InvalidOperationException("Engine observer retirement verification became Unknown.");
                 if (_cutoutEvents!.Read().Unknown) throw new InvalidOperationException("Cutout event-source observation became unknown during retirement pumping.");
                 if (!_cutoutEvents.TryConfirmNativeIdle()) return;
@@ -413,10 +418,14 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             if (!_menu.Read().LaunchSceneCompleted) _menu.CompleteInitialScene(_sceneTransition);
             if (!_menu.TryVerifyCurrent()) return;
             _phase = NativeLocalRunLaunchPhase.AwaitingInitialization;
+            var commit = AdapterSlowDiagnostics.MeasureTransition(_log);
             if (TryCommitInitialized(_main, _host, _handler, _bridge, state,
                 () => _activation!.ReadAfterSceneTransition(_sceneTransition), TryConfirmLaunchSources,
                 () => !_coroutineCancellation.MustRetainCoroutineResources(), _engineCoroutines.VerifyReceiversReadyForCommit))
+            {
                 _phase = NativeLocalRunLaunchPhase.Ready;
+                commit?.Step("initial-commit");
+            }
         }
         catch (Exception error) { Fail(error); }
         finally { _busy = false; }

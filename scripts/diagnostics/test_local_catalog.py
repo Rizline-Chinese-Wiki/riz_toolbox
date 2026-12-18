@@ -314,6 +314,33 @@ class LocalCatalogTests(unittest.TestCase):
             with self.subTest(old=old), self.assertRaises(MissingEvidence):
                 check(bad, "sample", action="RetryAndReturn")
 
+    def test_return_scene_precedes_the_list_stability_check(self):
+        for action, rows in (("PauseBack", self.pause_back()), ("Return", with_return())):
+            if action == "Return":
+                rows.insert(-3, scene("Level", "LevelList", 7))
+            for i, row in enumerate(rows, 1):
+                row.update(sequence=i, timestamp=f"2026-12-16T11:23:{i:02}.137Z")
+            changed = next(row for row in rows if row["eventCode"] == "game.scene.changed")
+            timing = check(rows, "sample", action=action)["observedLatencyMs"]
+            self.assertGreater(timing["returnToListScene"], 0)
+            self.assertLess(timing["returnToListScene"], timing["returnToVerifiedList"])
+            for missing in ("invalid", "2026-12-16T11:23:50.137Z"):
+                changed["timestamp"] = missing
+                report = check(rows, "sample", action=action)["observedLatencyMs"]
+                self.assertNotIn("returnToListScene", report)
+                self.assertEqual(timing["returnToVerifiedList"], report["returnToVerifiedList"])
+
+    def test_return_timing_ignores_unrelated_or_ambiguous_scenes(self):
+        for extra in ([scene("Level", "LevelList", 6)], [scene("Level", "Title", 7)],
+                      [scene("Level", "LevelList", 7)] * 2,
+                      [dict(scene("Level", "LevelList", 7), context={"pluginId": OWNER, "sceneGeneration": 7})]):
+            rows = with_return()
+            rows[-3:-3] = extra
+            rows = [dict(row, sequence=i, timestamp=f"2026-12-16T11:23:{i:02}.137Z") for i, row in enumerate(rows, 1)]
+            timing = check(rows, "sample", action="Return")["observedLatencyMs"]
+            self.assertNotIn("returnToListScene", timing)
+            self.assertIn("returnToVerifiedList", timing)
+
     def test_command_timings_use_their_own_generations(self):
         rows = with_return(True)
         for row in rows:

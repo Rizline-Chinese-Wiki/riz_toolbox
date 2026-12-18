@@ -17,6 +17,7 @@ internal static class NativeEngineObserverRetirementTests
         ("Failed terminal independent root free retains Unknown and its once-only permit without a second free", FreeFailure),
         ("A late callback during withdrawn record recheck faults authority before any root free", WithdrawLateEntry),
         ("Initialization Delay roots retire independently while Wait remains observable and its final cleanup is missing", InitializationPartial),
+        ("Confirmed getter pair stays observable during the song and drains once on exit", InitializationRetained),
         ("Cutout record retires independently while another source record is still running", CutoutPartial),
         ("Inactive Cutout with no physical Start withdraws only its enumerator after idle and never claims MoveNext completion", InactiveCutout),
         ("Inactive Cutout cannot discard an actual engine generation that returned no handle", InactiveCutoutStarted),
@@ -194,6 +195,33 @@ internal static class NativeEngineObserverRetirementTests
             }
         }
     }
+    private static void InitializationRetained()
+    {
+        using var main = new MainThreadDispatcher(); var backend = new InitialBackend(main);
+        var owner = NativeLocalInitializationCoroutineTracker.CaptureBackend(main, backend, new InitialAuthority(),
+            NativeLocalInitializationCoroutineRegression.Backend.Module);
+        var engine = new Engine(main, new[] { new NativeCoroutineCancellationIdentityProvider(owner, 101,
+            owner.ReadCancellationIdentities, owner.IsCurrentCancellationIdentity) }, () => !owner.ObservationAuthorityUnknown);
+        owner.AttachControlledEngineRetirementAuthority(engine.Authority);
+        backend.Inner.Start(InitializationCoroutineRole.Delay, () => engine.StartObserved(101, 1001, 301));
+        backend.Inner.Start(InitializationCoroutineRole.WaitUntil, () => engine.StartObserved(101, 1002, 302));
+        engine.Ledger.RefreshTrackedIdentities();
+        backend.Inner.Move(InitializationCoroutineRole.Delay, 2, 1);
+        backend.Inner.Move(InitializationCoroutineRole.WaitUntil, 1, 1);
+        engine.FinalRelease(101, 1001, 301); backend.Inner.Move(InitializationCoroutineRole.Delay, -1, 0);
+        Check(!owner.TryConfirmEnded() && !owner.Read().RetainsEndedPair);
+        engine.FinalRelease(101, 1002, 302); backend.Inner.Move(InitializationCoroutineRole.WaitUntil, -1, 0);
+        Check(!owner.Read().RetainsEndedPair && owner.TryConfirmEnded());
+        for (var i = 0; i < 120; ++i)
+        {
+            engine.Ledger.RefreshTrackedIdentities();
+            Check(!engine.Ledger.Unknown && owner.Read() is { RetainsEndedPair: true, Closed: false, Roots: 5 }
+                && backend.Inner.DetachCalls == 0 && backend.Inner.RootFreeAttempts.Sum() == 0);
+        }
+        Check(owner.TryReleaseAfterEnded() && owner.TryReleaseAfterEnded());
+        Check(owner.Read() is { RetainsEndedPair: false, Closed: true, Roots: 0 }
+            && backend.Inner.DetachCalls == 1 && backend.Inner.RootFreeAttempts.All(n => n == 1));
+    }
     private static void InitializationPartial()
     {
         using var main = new MainThreadDispatcher(); var backend = new InitialBackend(main);
@@ -209,6 +237,7 @@ internal static class NativeEngineObserverRetirementTests
         Check(!owner.TryReleaseAfterEnded() && backend.RootRecords == 2 && backend.RoleFrees.SequenceEqual(new[] { 0 })
             && backend.Inner.DetachCalls == 0 && !owner.Unknown);
         backend.Inner.Move(InitializationCoroutineRole.WaitUntil, 1, 1); Check(!owner.TryConfirmEnded());
+        Check(!owner.Read().RetainsEndedPair);
         engine.FinalRelease(101, 1002, 302); backend.Inner.Move(InitializationCoroutineRole.WaitUntil, -1, 0);
         Check(owner.TryReleaseAfterEnded() && backend.RootRecords == 0 && backend.RoleFrees.SequenceEqual(new[] { 0, 1 })
             && backend.Inner.DetachCalls == 1 && owner.Read().Closed);

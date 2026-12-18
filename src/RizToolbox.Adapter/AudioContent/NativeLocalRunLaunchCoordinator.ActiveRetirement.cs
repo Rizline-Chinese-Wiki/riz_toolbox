@@ -308,7 +308,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 ResultCallClaimed: false, ProtectionRetired: false, CleanupAttempted: false, ProviderWithdrawn: false }
             && launch is { Phase: LocalRunLaunchCommitPhase.CommittedReady, CoroutineCancellationPending: false, EarlyTerminal: false }
             && launch.Controller == session.ControllerIdentity && launch.Identity == session.Identity
-            && initial is { Closed: true, Unknown: false, Roots: 0 }
+            // TryConfirmEnded already read both iterators at launch. Avoid
+            // running per-root engine drain checks on the first playable frame.
+            // The full pump still requires closed observers and zero roots on exit.
+            && (initial is { Closed: true, Unknown: false, Roots: 0 }
+                || initial is { Closed: false, Ended: true, Unknown: false, Failure: null, RetainsEndedPair: true,
+                    DelayEnumerator: not 0, WaitEnumerator: not 0, DelayEnded: true, WaitEnded: true, Roots: >= 2 and <= 5 }
+                    && initial.DelayEnumerator != initial.WaitEnumerator)
             && terminal is { Unknown: false, LiveRecords: 0, ResultAttempted: false, CutoutNamedReturned: false,
                 CutoutNaturallyEnded: false, Closed: false }
             && cutout is { Unknown: false, LiveRecords: 0 } && cutout.Created == cutout.RetiredRecords

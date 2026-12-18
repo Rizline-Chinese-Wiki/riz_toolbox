@@ -43,6 +43,16 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         Check(!Idle(commit: launch with { CoroutineCancellationPending = true }));
         Check(!Idle(commit: launch with { Phase = LocalRunLaunchCommitPhase.Unknown }));
         Check(!Idle(initial: init with { Closed = false })); Check(!Idle(initial: init with { Roots = 1 }));
+        var held = init with { Closed = false, DelayEnumerator = 11, WaitEnumerator = 12, Roots = 5, RetainsEndedPair = true };
+        Check(Idle(initial: held));
+        Check(!Idle(initial: held with { RetainsEndedPair = false }));
+        Check(!Idle(initial: held with { Ended = false })); Check(!Idle(initial: held with { WaitEnded = false }));
+        Check(!Idle(initial: held with { Unknown = true })); Check(!Idle(initial: held with { DelayEnumerator = 12 }));
+        Check(!Idle(initial: held with { Roots = 1 })); Check(!Idle(initial: held with { Roots = 6 }));
+        Check(!Idle(run with { ReturnRequested = true }, initial: held));
+        Check(!Idle(run with { ProviderWithdrawn = true }, initial: held));
+        Check(!Idle(commit: launch with { CoroutineCancellationPending = true }, initial: held));
+        Check(!Idle(terminal: ending with { LiveRecords = 1 }, initial: held));
         Check(!Idle(terminal: ending with { LiveRecords = 1 })); Check(!Idle(terminal: ending with { ResultAttempted = true }));
         Check(!Idle(terminal: ending with { CutoutNaturallyEnded = true }));
         Check(!Idle(trigger: cutout with { Unknown = true })); Check(!Idle(trigger: cutout with { RetiredRecords = 0 }));
