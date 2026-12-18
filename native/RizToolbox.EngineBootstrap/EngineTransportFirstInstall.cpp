@@ -79,7 +79,7 @@ bool SameWide(const wchar_t* left,const wchar_t* right,U32 bound=1024){
 bool SameText(const char* left,const char* right){for(U32 i=0;i<512;++i){if(left[i]!=right[i])return false;if(!left[i])return true;}return false;}
 U32 Word(const void* value){U32 result;Copy(&result,value,4);return result;}
 U64 Quad(const void* value){U64 result;Copy(&result,value,8);return result;}
-bool Memory(U64 start,U64 bytes,U64 allocation,DWORD type,DWORD protection=0,bool write=false){
+bool Memory(U64 start,U64 bytes,U64 allocation,DWORD type,DWORD protection=0,bool write=false,U64* lastRegionEnd=nullptr){
     U64 end{};if(!start||!bytes||!Add(start,bytes,&end))return false;
     for(U64 at=start;at<end;){MEMORY_BASIC_INFORMATION memory;Zero(&memory,sizeof(memory));
         if(VirtualQuery(Pointer(at),&memory,sizeof(memory))!=sizeof(memory)||memory.State!=MEM_COMMIT
@@ -88,19 +88,55 @@ bool Memory(U64 start,U64 bytes,U64 allocation,DWORD type,DWORD protection=0,boo
         if(write&&memory.Protect!=PAGE_READWRITE&&memory.Protect!=PAGE_WRITECOPY)return false;
         const DWORD basic=memory.Protect&0xffu;
         if(!protection&&!write&&basic!=PAGE_READONLY&&basic!=PAGE_READWRITE&&basic!=PAGE_WRITECOPY&&basic!=PAGE_EXECUTE_READ)return false;
-        U64 next{};if(!Add(Address(memory.BaseAddress),memory.RegionSize,&next)||next<=at)return false;at=next<end?next:end;
+        U64 next{};if(!Add(Address(memory.BaseAddress),memory.RegionSize,&next)||next<=at)return false;
+        if(lastRegionEnd&&next>=end)*lastRegionEnd=next;
+        at=next<end?next:end;
     }return true;
 }
 bool Image(U32 module,U32 rva,U64 bytes){return module<5&&headers[module]&&rva
     &&Fits(rva,bytes,headers[module]->OptionalHeader.SizeOfImage)&&Memory(Address(modules[module])+rva,bytes,Address(modules[module]),MEM_IMAGE);}
 const U8* At(U32 module,U32 rva){return static_cast<const U8*>(static_cast<const void*>(modules[module]))+rva;}
 bool Directory(U32 module,U32 kind){const auto& value=headers[module]->OptionalHeader.DataDirectory[kind];return value.VirtualAddress&&value.Size;}
-bool ImageName(U32 module,U32 rva,const char* expected,bool insensitive=false){for(U32 i=0;i<512;++i){
-    if(rva>UINT32_MAX-i||!Image(module,rva+i,1))return false;U32 a=At(module,rva)[i],b=static_cast<U8>(expected[i]);
-    if(insensitive){a=Lower(a);b=Lower(b);}if(a!=b)return false;if(!a)return true;}return false;}
-bool ImageWideName(U32 module,U32 rva,const wchar_t* expected){for(U32 i=0;i<512;++i){
-    if(rva>UINT32_MAX-i||!Image(module,rva+i,1)||expected[i]>127)return false;
-    const U32 value=At(module,rva)[i];if(Lower(value)!=Lower(expected[i]))return false;if(!value)return true;}return false;}
+// One stack-local reader per export scan, descriptor or import thunk.
+// Compare live bytes every time. Only the contiguous mapping already
+// returned by VirtualQuery can be shared, never a match or a later scan.
+class ImageNames {
+    const U32 module;
+    U64 first{},end{};
+
+    bool Readable(U32 rva,U32 offset){
+        if(module>=5||!headers[module]||!rva||rva>UINT32_MAX-offset
+            ||!Fits(rva+offset,1,headers[module]->OptionalHeader.SizeOfImage))return false;
+        const auto base=Address(modules[module]);U64 at{};
+        if(!Add(base,rva+offset,&at))return false;
+        if(at>=first&&at<end)return true;
+        end=0;
+        if(!Memory(at,1,base,MEM_IMAGE,0,false,&end))return false;
+        first=at;
+        return true;
+    }
+public:
+    explicit ImageNames(U32 index):module(index){}
+    bool Matches(U32 rva,const char* expected,bool insensitive=false){
+        for(U32 i=0;i<512;++i){
+            if(!Readable(rva,i))return false;
+            U32 a=At(module,rva)[i],b=static_cast<U8>(expected[i]);
+            if(insensitive){a=Lower(a);b=Lower(b);}
+            if(a!=b)return false;
+            if(!a)return true;
+        }
+        return false;
+    }
+    bool MatchesModule(U32 rva,const wchar_t* expected){
+        for(U32 i=0;i<512;++i){
+            if(!Readable(rva,i)||expected[i]>127)return false;
+            const U32 value=At(module,rva)[i];
+            if(Lower(value)!=Lower(expected[i]))return false;
+            if(!value)return true;
+        }
+        return false;
+    }
+};
 bool Record(U32 stage,U32 object=RizEngineTransportPublicationObjectV5,U32 index=L::NoIndex,U32 error=0,U32 bytes=0,U64 detail=0){
     if(info.eventCount>=L::EventCapacity){info.eventOverflow=1;InterlockedExchange(&stickyUnknown,1);
         info.state=RizEngineTransportUnknownV5;if(!info.failure)info.failure=RizEngineTransportEventOverflowV5;return false;}
@@ -347,7 +383,8 @@ bool Export(U32 module,const char* symbol,U32* result,bool executable=true){if(!
     const auto* names=reinterpret_cast<const U32*>(At(module,table->AddressOfNames));
     const auto* ordinals=reinterpret_cast<const std::uint16_t*>(At(module,table->AddressOfNameOrdinals));
     const auto* values=reinterpret_cast<const U32*>(At(module,table->AddressOfFunctions));U32 found=0,rva=0;
-    for(U32 i=0;i<table->NumberOfNames;++i)if(ImageName(module,names[i],symbol)){if(++found!=1||ordinals[i]>=table->NumberOfFunctions)return false;rva=values[ordinals[i]];}
+    ImageNames exports(module);
+    for(U32 i=0;i<table->NumberOfNames;++i)if(exports.Matches(names[i],symbol)){if(++found!=1||ordinals[i]>=table->NumberOfFunctions)return false;rva=values[ordinals[i]];}
     if(found!=1||!Image(module,rva,1)||(rva>=directory.VirtualAddress&&rva-directory.VirtualAddress<directory.Size)
         ||!Memory(Address(At(module,rva)),1,Address(modules[module]),MEM_IMAGE,executable?PAGE_EXECUTE_READ:PAGE_READONLY))return false;
     *result=rva;return true;
@@ -363,16 +400,18 @@ bool Group(U32 source,U32 destination,U32 first,U32 count,bool establish){
     for(U32 offset=0;offset+sizeof(IMAGE_IMPORT_DESCRIPTOR)<=directory.Size;offset+=sizeof(IMAGE_IMPORT_DESCRIPTOR)){
         const auto* descriptor=reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(At(source,directory.VirtualAddress+offset));
         if(Empty(descriptor,sizeof(*descriptor))){ended=true;break;}
-        if(source==C::Bootstrap&&!ImageName(source,descriptor->Name,"KERNEL32.dll",true)&&!ImageName(source,descriptor->Name,"ntdll.dll",true)
-            &&!ImageWideName(source,descriptor->Name,P::Images[C::Kernel].module))return false;
-        if(!ImageWideName(source,descriptor->Name,P::Images[destination].module))continue;
+        ImageNames library(source);
+        if(source==C::Bootstrap&&!library.Matches(descriptor->Name,"KERNEL32.dll",true)&&!library.Matches(descriptor->Name,"ntdll.dll",true)
+            &&!library.MatchesModule(descriptor->Name,P::Images[C::Kernel].module))return false;
+        if(!library.MatchesModule(descriptor->Name,P::Images[destination].module))continue;
         if(++descriptorCount!=1||!descriptor->OriginalFirstThunk||!descriptor->FirstThunk)return false;bool terminated=false;
         for(U32 slot=0;slot<=count;++slot){const U64 lookup64=U64(descriptor->OriginalFirstThunk)+U64(slot)*8,iat64=U64(descriptor->FirstThunk)+U64(slot)*8;
             if(lookup64>UINT32_MAX||iat64>UINT32_MAX)return false;const U32 lookup=static_cast<U32>(lookup64),iat=static_cast<U32>(iat64);
             if(!Image(source,lookup,8)||!Image(source,iat,8))return false;const U64 thunk=Quad(At(source,lookup)),pointer=Quad(At(source,iat));
             if(!thunk){if(pointer)return false;terminated=true;break;}
             if(IMAGE_SNAP_BY_ORDINAL64(thunk)||thunk>0xfffffffdULL||!Image(source,static_cast<U32>(thunk),3))return false;
-            U32 selected=count;for(U32 n=0;n<count;++n)if(ImageName(source,static_cast<U32>(thunk)+2,C::Symbols[first+n])){if(selected!=count)return false;selected=n;}
+            ImageNames imported(source);
+            U32 selected=count;for(U32 n=0;n<count;++n)if(imported.Matches(static_cast<U32>(thunk)+2,C::Symbols[first+n])){if(selected!=count)return false;selected=n;}
             if(selected==count||(observed&(1ull<<selected)))return false;const U32 edge=first+selected;const auto& expected=P::Edges[edge];
             if(expected.source!=source||expected.destination!=destination||C::Source(edge)!=source||C::Destination(edge)!=destination||!SameText(expected.symbol,C::Symbols[edge]))return false;
             if(source==C::Bootstrap){if(expected.lookupRva||expected.iatRva)return false;}
