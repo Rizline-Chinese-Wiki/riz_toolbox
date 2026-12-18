@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$CandidateDirectory,
-    [Parameter(Mandatory)][string]$OutputZip
+    [Parameter(Mandatory)][string]$OutputZip,
+    [string]$LocalLibraryDirectory
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'EngineTransportPackage.Common.ps1')
@@ -50,6 +51,21 @@ if ($base.Contains('basicPlugins') -and $base.basicPlugins.Count) {
         Add-MemberFile $relative $config (Get-EnginePackageHash $config)
     }
 }
+if ($PSBoundParameters.ContainsKey('LocalLibraryDirectory')) {
+    if ($candidate.Manifest.targetSteamBuildId -ne 27110683) { throw 'The folder library requires Steam 27110683.' }
+    $common = Get-EnginePackageFile $repo 'scripts/LocalLibraryPackage.Common.ps1'
+    . $common
+    Add-MemberFile 'scripts/LocalLibraryPackage.Common.ps1' $common (Get-EnginePackageHash $common)
+    $demoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LocalLibraryDirectory)
+    $items = @(Get-RizLocalLibraryPayload $demoRoot)
+    foreach ($item in $items) { Add-MemberFile "local-library/$($item.path)" $item.source $item.sha256 }
+    $receipt = New-RizLocalLibraryReceipt $items $members["candidate/$manifestName"].hash
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($receipt | ConvertTo-Json -Depth 5))
+    $members.Add('local-library.json', [pscustomobject]@{
+        data = $bytes
+        hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    })
+}
 $lock = Get-Content -Raw -LiteralPath $members['dependencies.lock.json'].source | ConvertFrom-Json
 if ($lock.bepinex.sha256 -cne $members['.tools/bepinex-789.zip'].hash) { throw 'Bundled runtime dependency hash mismatch.' }
 
@@ -60,6 +76,12 @@ try {
         $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create, $true)
         try {
             foreach ($entry in $members.GetEnumerator()) {
+                if ($entry.Key -ceq 'local-library.json') {
+                    $receiptStream = $zip.CreateEntry($entry.Key).Open()
+                    try { $receiptStream.Write($entry.Value.data, 0, $entry.Value.data.Length) }
+                    finally { $receiptStream.Dispose() }
+                    continue
+                }
                 $compression = if ($entry.Key.EndsWith('.zip')) { 'NoCompression' } else { 'Optimal' }
                 $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $entry.Value.source, $entry.Key, $compression)
             }

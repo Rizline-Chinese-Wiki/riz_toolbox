@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][string]$GameDirectory,
     [Parameter(Mandatory, ParameterSetName='CheckCompatibility')][switch]$CheckCompatibility,
     [Parameter(ParameterSetName='CheckCompatibility')][switch]$IncludeRunningHost,
-    [Parameter(Mandatory, ParameterSetName='Install')][string]$CandidateDirectory,
+    [Parameter(ParameterSetName='Install')][string]$CandidateDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'candidate'),
+    [Parameter(ParameterSetName='Install')][switch]$WithLocalLibrary,
     [Parameter(ParameterSetName='Install')][string]$Python = '',
     [Parameter(ParameterSetName='Install')][switch]$ValidateOnly
 )
@@ -58,11 +59,22 @@ try{
         throw 'Specify the matching Steam 27110683 transport candidate.'
     }
     $candidate=Get-EngineTransportCandidateInstallPlan $candidatePath $game $owned $Python
+    $library=$null
+    if ($WithLocalLibrary) {
+        if ($buildId -ne 27110683 -or !(Test-Path -LiteralPath "$repo/local-library.json" -PathType Leaf)) {
+            throw 'Use the Steam 27110683 LOCAL ZIP with the folder library included.'
+        }
+        . (Get-EnginePackageFile $repo 'scripts/LocalLibraryPackage.Common.ps1')
+        $packageHash=Get-EnginePackageHash (Get-EnginePackageFile $candidate.Package.Root 'transport-candidate-package-manifest.json')
+        $library=Get-RizLocalLibraryPlan $repo $packageHash $game $owned
+    }
     if($ValidateOnly){
         $admitted = [bool]$candidate.Package.Manifest.productionAdmissionGranted
         [ordered]@{schemaVersion=1;kind='engine-transport-candidate-install-validation';passed=$true;validateOnly=$true;
             targetSteamBuildId=$buildId;targetGameAssemblySha256=$gameHash;
             payloadFiles=@($candidate.Plan).Count;publicationVersion=5;nativeProfile=2;gameAssemblyVerified=$true;
+            localLibraryFiles=if ($library) { $library.Files } else { 0 }
+            preservedLibraryFiles=if ($library) { $library.Preserved } else { 0 }
             finalGraphComplete=$candidate.Validation.finalGraphComplete;dependencyGraphSha256=$candidate.Validation.dependencyGraphSha256;
             journalRecoveryPerformed=$false;dependenciesPrepared=$false;payloadWritten=$false;nativeExecuted=$false;
             productionAdmissionGranted=$admitted;gameExecuted=$false;installed=$false}|ConvertTo-Json -Compress
@@ -73,6 +85,7 @@ try{
     $loader=Join-Path $repo '.tools/bepinex-789'
     $plan=[Collections.Generic.List[object]]::new()
     foreach($item in $candidate.Plan){$plan.Add($item)}
+    if ($library) { foreach ($file in $library.Plan) { $plan.Add($file) } }
     function Add-TransportInstallFile([string]$Source,[string]$Relative){
         $sourcePath=Assert-EngineOrdinaryPath $Source
         $plan.Add([pscustomobject]@{source=$sourcePath;path=$Relative;sha256=Get-InstallHash $sourcePath})
@@ -102,4 +115,9 @@ try{
     }
     $admittedInstall = [bool]$candidate.Package.Manifest.productionAdmissionGranted
     Write-Output "Explicit V5 candidate installed (productionAdmissionGranted=$admittedInstall). Journal: $manifestPath"
+    if ($library) {
+        Write-Output "LOCAL library and browser installed. Preserved manual files: $($library.Preserved)."
+        Write-Output "Use --riztoolbox-local-play in the Steam launch options. Existing plugin choices are unchanged."
+        Write-Output "Charts: $(Join-Path $game 'BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts')"
+    }
 }finally{$lock.Dispose()}

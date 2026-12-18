@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Build')][string]$InteriorClosurePath,
     [Parameter(Mandatory,ParameterSetName='Build')][string]$ColdTracePath,
     [Parameter(Mandatory,ParameterSetName='Pack')][string]$EvidenceManifest,
+    [string]$LocalLibraryDirectory,
     [ValidateRange(1,4)][int]$Workers = 1,
     [Parameter(ParameterSetName='Pack')][string]$ResumePartialProof
 )
@@ -123,6 +124,10 @@ $pack=@{
     OfflinePeDirectory=$game;Python=$python
 }
 Invoke-PreviewStep 'Pack-EngineTransportProductionCandidate.ps1' $pack
-Invoke-PreviewStep 'New-EngineTransportDelivery.ps1' @{
+$delivery = @{
     CandidateDirectory="$work/candidate";OutputZip="$work/RizToolbox-LOCAL-0.4.0-Steam27110683.zip"
 }
+if ($PSBoundParameters.ContainsKey('LocalLibraryDirectory')) {
+    $delivery.LocalLibraryDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LocalLibraryDirectory)
+}
+Invoke-PreviewStep 'New-EngineTransportDelivery.ps1' $delivery

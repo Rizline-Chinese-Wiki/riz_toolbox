@@ -9,7 +9,7 @@
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
 | 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载和同名保留。[七局实测](validation/steam-27110683-image-names-20261218/)覆盖完成、失败、重试、双模组重建和按需启用播放控制。471 条官方最佳成绩摘要不变。长谱稳态 212.71 秒，最慢窗口 P95 / P99 为 0.39 / 0.70 毫秒，未新增 50 毫秒阻塞 | 首次受理中位数 6.67 秒，短谱重试 13.71 秒，返回验证中位数 11.17 秒。可选播放控制首次准备从 86.68 秒缩短至 68.75 秒，仍有长帧。继续减少初始化耗时，排查 CutOut 和 Event System 提示 |
-| 6 作者交付 | `New-RizSong.ps1` 检查、打包、可选转码和部署单曲，`-KeepBoth` 自动给新副本编号。独立作者包包含 61 项能力、77 个接口、两种模板、八个示例和 60 条查询表达式。七局报告与 SDK 和窗口一致。[安装与恢复](validation/steam-27110683-image-names-20261218/#构建与恢复)通过 29 项，卸载后核对 1,076 个原版文件。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 试玩包仍需单独构建。待实测玩家手动选曲、真实打击和长时间使用 |
+| 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。作者包包含 61 项能力、77 个接口、2 种模板、8 个示例和 60 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。玩家手动选曲、实际打击和长时间使用待验证 |
 
 ## 怎样判断某项能力能否使用
 
@@ -57,9 +57,15 @@ $r.changes | Format-Table
 
 2026-12-17，用[首个可独立结算的交付包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
-要实际游玩自制谱，按 LOCAL 包内的《安装说明》单独安装该包，并在 Steam 启动选项中加入 `--riztoolbox-local-play`。普通 Runtime 或 Basic 可用于浏览曲包。切换包时请勿直接叠加文件。
+游玩自制谱需要同版 LOCAL 包。普通 Runtime 或 Basic 可用于浏览曲包。切换包时请勿直接叠加文件。`$game` 指向当前游戏目录。
 
-关闭游戏后，将 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏目录。进入选曲页后，在 LOCAL 试玩包解压目录的 PowerShell 中执行以下命令。`$game` 指向当前游戏目录。
+如果 LOCAL 包包含 `local-library.json`，可参照[一次安装自制谱曲库](Install-V5.md#一次安装自制谱曲库)，用 `-WithLocalLibrary` 同时安装曲库、浏览器和示例曲。退出游戏，在 LOCAL 包解压目录执行以下命令。之后在 Steam 启动选项中加入 `--riztoolbox-local-play`。
+
+```powershell
+./scripts/Install-EngineTransportCandidate.ps1 -GameDirectory $game -WithLocalLibrary
+```
+
+只需要单独部署模组时，也可把 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到已安装框架的游戏目录。两种方式任选其一。已有启用设置会保留。如果曲库未启用，进入选曲页后在 LOCAL 包的解压目录执行以下命令。
 
 ```powershell
 ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
@@ -94,6 +100,8 @@ LocalLibrary 只引用公开 SDK。每次进入主菜单或选曲页时，[后�
   -KernelDirectory $kernel -InteriorClosurePath "$evidence/interior-closure.json" `
   -ColdTracePath "$evidence/cold-trace.json" -Workers 4
 ```
+
+若要把曲库随包交付，在构建或重新组包时加上 `-LocalLibraryDirectory "$kitTest/local-library-demo"`。`$kitTest` 是同版 `Test-AuthorKit.ps1` 的输出目录。安装器会检查八个文件和对应的候选包清单。省略该参数时，产物保持为纯框架。
 
 映像测试默认逐项运行，最多四个低优先级进程。中断后可以指定新的输出目录，用 `-EvidenceManifest "$firstOutput/evidence-paths.json" -ResumePartialProof "$firstOutput/partial/fixture-result.json"` 代替上述内核和启动记录参数。续跑保留同一路径和同一批输入，复查每个进程的退出记录、日志和结果。任何输入变更都要重建。全部完成后可单用 `-EvidenceManifest` 重新组包。
 
