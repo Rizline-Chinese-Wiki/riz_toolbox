@@ -114,6 +114,7 @@ foreach ($name in $names) {
             }
         } finally { $zip.Dispose() }
         Write-Output 'PASS standalone LOCAL folders demo with browser and original template assets'
+        & "$PSScriptRoot/diagnostics/Test-LocalLibraryInstall.ps1" -DemoDirectory $demoRoot -OutputDirectory (Join-Path $out 'library installation regression')
     }
 }
 if (@(Get-ChildItem -LiteralPath $sampleOut -File -Filter '*.zip').Count -ne $names.Count) {throw 'Missing standalone mod archives.'}

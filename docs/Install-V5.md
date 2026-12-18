@@ -4,6 +4,20 @@
 
 适用于 Windows 64 位 Steam 版 Rizline，每个包只支持一个游戏构建。旧包对应 25977441，新 LOCAL 测试包对应 27110683。两个包的原版方法位置和验证记录不能混用。解压整个 ZIP 到游戏目录之外的文件夹，在该文件夹打开 PowerShell 7.2 或更高版本。
 
+## 一次安装自制谱曲库
+
+带有 `local-library.json` 的 Steam 27110683 LOCAL 包可以一次装好框架、曲库、浏览器和示例曲《Tide Signal》。退出游戏，把整个 LOCAL ZIP 解压到游戏目录外。在解压目录打开 PowerShell，把下方路径换成 Steam「浏览本地文件」打开的目录。Python 和 `pefile` 的检查方法见下文「首次安装或升级」。
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\Rizline'
+./scripts/Install-EngineTransportCandidate.ps1 -GameDirectory $game -WithLocalLibrary
+```
+
+- 先检查包时，在命令末尾加 `-ValidateOnly`。检查通过时，`localLibraryFiles` 应为 8，`preservedLibraryFiles` 表示其中有几个文件已手动安装并将保留。正式安装时去掉 `-ValidateOnly`。
+- 在 Steam 启动选项中添加 `--riztoolbox-local-play`。接下来按「试玩自制谱」启用模组，在选曲页开局。
+- 升级曲库时再次加上 `-WithLocalLibrary`。省略它只安装或更新框架，保留已有曲库。安装器沿用当前模组启用设置。
+- 内容相同的手动安装文件会留在原处，卸载时也会保留。遇到内容不同的同名文件或修改过的示例，安装器会停止并显示路径。请先备份改动。自己的曲目应放在独立的文件夹中。
+
 ## 选择版本
 
 标准玩家包有纯底层版和带基础模组的版本。解压后，可在 PowerShell 中查看这个包实际选择的模组：
@@ -62,7 +76,7 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 ## 试玩自制谱
 
-1. 安装对应 Steam 27110683 的 LOCAL 包后，退出游戏。将同版 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。如果改过示例曲，请保留自己的文件。
+1. 已经用 `-WithLocalLibrary` 安装的玩家可直接进行第 2 步。若只装了 Steam 27110683 LOCAL 框架，还可以在退出游戏后手动把同版 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。两种方式任选其一，请勿覆盖自己的文件。
 2. 打开 Steam 游戏属性，在启动选项中添加 `--riztoolbox-local-play`。启动游戏，进入主菜单。在本安装包的解压目录中运行以下命令。
 
    ```powershell
