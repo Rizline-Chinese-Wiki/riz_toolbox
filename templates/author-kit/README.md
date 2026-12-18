@@ -69,14 +69,13 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 ## 直接放入自制谱
 
-已安装 0.4.0 后，退出游戏，把 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。已有同名曲包时请保留自己的文件。压缩包内含导入模组、LOCAL 浏览器和一首示例曲，不会修改启用列表。启动游戏后在作者包目录执行以下两条命令，或在模组管理界面启用这两个模组。
+已安装 0.4.0 后，退出游戏，把 `RizToolbox-LOCAL-Folders-0.4.0-Steam27110683.zip` 解压到游戏根目录。已有同名曲包时请保留自己的文件。压缩包内含导入模组、LOCAL 浏览器和一首示例曲，不会修改启用列表。将 `$game` 设为游戏目录。启动游戏后在主菜单或选曲页停留，在作者包目录运行下面的命令，或在模组管理界面启用这两个模组。
 
 ```powershell
-./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId sample.local-library -WaitSeconds 30
-./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
 ```
 
-将 `$game` 设为游戏目录。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
+确认两行 `Succeeded` 都是 `True`。如果第一项失败，第二项不会发送，先查看返回的 `Message`。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
 
 在选曲页点击 **Request play**。浏览器显示 **Preparing...** 和本次选中的曲名、难度，再请求原版开局。准备期间连续点击只提交一次。请求发出前切换曲目或难度、离开选曲页、撤回曲目或停用浏览器都会取消本次请求。首次加载和重试仍可能停留十几秒，提示代表正在准备，收到回执后还要等待游戏完成切场。
 
@@ -212,7 +211,7 @@ dotnet build ./WikiHello/WikiHello.csproj -c Release --no-restore
 如果想先看效果，可以在 GitHub Actions 的 Windows 构建页面下载 **`TideSignal-LOCAL-Mods.zip`**（里面自带示例曲 `demo.tide-signal` 和选曲窗口 `tools.local-catalog`）：
 
 1. 关闭游戏，把压缩包里的两个文件夹解压到 `<游戏目录>/BepInEx/RizToolbox/mods/`。
-2. 启动游戏，按下面的“启用并查看曲目”步骤分别启用 `demo.tide-signal` 和 `tools.local-catalog`。
+2. 启动游戏，按下面的“启用并查看曲目”步骤启用 `demo.tide-signal` 和 `tools.local-catalog`。
 
 > 目标为 Steam 27110683、框架 0.4.0 和 SDK 1.8.0。普通包支持注册、浏览与选谱。旧版引擎候选包有独立的版本限制，请勿混装。
 
@@ -237,12 +236,10 @@ dotnet build ./MyTrack/MyTrack.csproj -c Release --no-restore
 
 ```powershell
 $game = 'D:/SteamLibrary/steamapps/common/Rizline'
-./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId indie.my-track -WaitSeconds 30
-./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
+./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'indie.my-track,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
 ```
 
-- 第一条命令如果返回 `waiting`，说明宿主已经记住了启用请求、正在等依赖能力就绪，接着把第二条也跑完即可。
-- 查看 `<游戏目录>/BepInEx/RizToolbox/status.json`，等两个插件在 `plugins` 列表里都变成 `State: 2`（已启用）。
+- 命令依次启用曲包和浏览器。确认两条回执的 `Succeeded` 均为 `True`。遇到失败时先看 `Message`，也可以在游戏目录的 `BepInEx/RizToolbox/status.json` 里核对插件状态。
 - 在 **LOCAL catalog** 窗口选择 **Tide Signal** 和 **Easy**。当前普通包仅能浏览和选谱，显示 **Browse only**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否支持开局。曲包无需声明工坊替换权限。
 
 替换成自己的谱面/音频/封面的具体格式要求，以及没看到曲目时的排查步骤，见生成项目里的 `README.md`。

@@ -1,0 +1,66 @@
+#requires -Version 7.2
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
+
+$session='20261218T005004667Z-' + ('a' * 32)
+$tag='b' * 32
+$root=Join-Path ([IO.Path]::GetTempPath()) ("riz-local-events-"+[guid]::NewGuid().ToString('N'))
+$directory=Join-Path $root "diagnostics/$session"
+$one=Join-Path $directory 'events-000001.jsonl'
+$two=Join-Path $directory 'events-000002.jsonl'
+function New-FixtureEvent([int]$Index, [string]$Text, [string]$Source='fixture.local-catalog', [string]$Run=$session) {
+    [ordered]@{sequence=$Index;sessionId=$Run;timestamp='2026-12-18T00:50:45.5378773+00:00';level='Info'
+        context=@{pluginId=$Source};eventCode='log';message="[fixture.local-catalog] $tag $Text"} | ConvertTo-Json -Compress
+}
+try {
+    $null=New-Item -Path $directory -ItemType Directory -Force
+    @(
+        New-FixtureEvent 1 'waiting for folder import'
+        New-FixtureEvent 2 'selected'
+        New-FixtureEvent 3 'running run1'
+        New-FixtureEvent 4 'resume requested run1 1'
+    ) | Set-Content -LiteralPath $one -Encoding utf8
+    @(
+        New-FixtureEvent 5 'running other' 'foreign'
+        New-FixtureEvent 6 'running other' 'fixture.local-catalog' 'different-session'
+        New-FixtureEvent 7 'resume requested run1 2'
+        '{"message":"[fixture.local-catalog] '+$tag+' finished mat'
+    ) | Set-Content -LiteralPath $two -Encoding utf8
+    $events=@(Read-LocalFixtureEvents $root $session $tag)
+    if (($events.Sequence -join ',') -cne '1,2,3,4,7' -or ($events.Kind -join ',') -cne 'waiting,selected,running,resume,resume' -or
+        @($events | Where-Object Kind -cin 'running','resume').Count -ne 3) { throw 'Incorrect marker history across files.' }
+    if ($events[0].Line -cne "2026-12-18T00:50:45.5378773+00:00 [Info] [fixture.local-catalog] $tag waiting for folder import") {
+        throw 'Wrong timestamp or event text.'
+    }
+    @(
+        New-FixtureEvent 7 'resume requested run1 2'
+        New-FixtureEvent 8 'finished matched'
+    ) | Set-Content -LiteralPath $two -Encoding utf8
+    $events=@(Read-LocalFixtureEvents $root $session $tag)
+    if ($events.Count -ne 6 -or $events[-1].Kind -cne 'finished') { throw 'Completed record not observed.' }
+    $entry = [ordered]@{sequence=9; sessionId=$session; timestamp='2026-12-18T00:50:46.1234567+00:00'
+        level='Info'; eventCode='log'; message='LOCAL transition stage=menu elapsedMs=20.13 allocated=128 images=1'}
+    $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath $two
+    $entry.sequence=10
+    $entry.context=@{pluginId='foreign'}
+    $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath $two
+    $entry.sequence=11
+    $entry.sessionId='different-session'
+    $entry.Remove('context')
+    $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath $two
+    Export-LocalSessionLog $root $session $root
+    $transitions = @(Get-Content -LiteralPath "$root/transition.log")
+    # Four messages in the first segment, two completed messages in the
+    # second, then one host timing and one plugin timing (trace only).
+    if ($transitions.Count -ne 1 -or $transitions[0] -cne "2026-12-18T00:50:46.1234567+00:00 [Info] $($entry.message)" -or
+        @(Get-Content -LiteralPath "$root/trace.log").Count -ne 8) { throw 'Session trace lost records or mixed sessions.' }
+    New-FixtureEvent 7 'running repeated' | Add-Content -LiteralPath $two
+    try { $null=Read-LocalFixtureEvents $root $session $tag; throw 'Duplicate marker accepted.' }
+    catch { if ($_.Exception.Message -notlike 'Out-of-order LOCAL*') {throw} }
+    'PASS LOCAL markers across two files, unrelated rows, partial writes and duplicate sequences'
+} finally {
+    foreach ($item in $one,$two,"$root/trace.log","$root/transition.log",$directory,(Join-Path $root 'diagnostics'),$root) {
+        if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -ErrorAction Stop }
+    }
+}

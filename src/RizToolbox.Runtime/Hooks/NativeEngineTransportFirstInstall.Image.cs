@@ -29,22 +29,44 @@ internal sealed partial class NativeEngineTransportFirstInstall
         if (count is 0 or >= 32768) throw new UnsupportedSignatureException("Cannot identify the loaded native module path.");
         return text.ToString();
     }
-    private static void Memory(IntPtr address, int bytes, IntPtr module, uint protection)
+    // One synchronous walk of held image records can revisit the same Windows
+    // region. Only reuse the mapping, never the contents or another read's
+    // verdict. A record crossing a region still has to validate every piece.
+    internal ref struct ImageRegion
     {
-        if (bytes <= 0 || Address(address) > ulong.MaxValue - (ulong)bytes) throw new UnsupportedSignatureException("Invalid native memory range.");
-        var current = Address(address); var end = current + (ulong)bytes;
-        while (current < end)
+        private MemoryInformation _last;
+
+        internal void Verify(IntPtr address, int bytes, IntPtr module, uint protection)
         {
-            if (VirtualQuery(Pointer(current), out var memory, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0
-                || memory.AllocationBase != module || memory.State != 0x1000 || memory.Type != 0x1000000
-                || (memory.Protect & 0x101) != 0 || (protection != 0 && memory.Protect != protection)
-                || current < Address(memory.BaseAddress) || current - Address(memory.BaseAddress) >= (ulong)memory.RegionSize)
-                throw new UnsupportedSignatureException("Actual native range is not committed exact-module image memory with the required protection.");
-            var next = Address(memory.BaseAddress) + (ulong)memory.RegionSize;
-            if (next <= current) throw new UnsupportedSignatureException("Invalid native memory region bounds.");
-            current = Math.Min(next, end);
+            if (address == IntPtr.Zero || module == IntPtr.Zero || bytes <= 0 || Address(address) > ulong.MaxValue - (ulong)bytes)
+                throw new UnsupportedSignatureException("Invalid native memory range.");
+            var current = Address(address); var end = current + (ulong)bytes;
+            while (current < end)
+            {
+                if (_last.AllocationBase != module || (protection != 0 && _last.Protect != protection)
+                    || current < Address(_last.BaseAddress) || current - Address(_last.BaseAddress) >= (ulong)_last.RegionSize)
+                {
+                    if (VirtualQuery(Pointer(current), out var memory, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0
+                        || memory.AllocationBase != module || memory.State != 0x1000 || memory.Type != 0x1000000
+                        || (memory.Protect & 0x101) != 0 || (protection != 0 && memory.Protect != protection)
+                        || current < Address(memory.BaseAddress) || current - Address(memory.BaseAddress) >= (ulong)memory.RegionSize
+                        || Address(memory.BaseAddress) > ulong.MaxValue - (ulong)memory.RegionSize)
+                        throw new UnsupportedSignatureException("Actual native range is not committed exact-module image memory with the required protection.");
+                    _last = memory;
+                }
+                current = Math.Min(Address(_last.BaseAddress) + (ulong)_last.RegionSize, end);
+            }
+        }
+
+        internal byte[] Read(IntPtr address, int bytes, IntPtr module, uint protection)
+        {
+            Verify(address, bytes, module, protection);
+            return CopyVerifiedRange(address, bytes);
         }
     }
+
+    private static void Memory(IntPtr address, int bytes, IntPtr module, uint protection)
+        => new ImageRegion().Verify(address, bytes, module, protection);
     private static byte[] ReadMemory(IntPtr address, int bytes, IntPtr module, uint protection)
     {
         Memory(address, bytes, module, protection);
@@ -310,19 +332,19 @@ internal sealed partial class NativeEngineTransportFirstInstall
                     throw new UnsupportedSignatureException("The fixed RF range contains a gap, overlap or foreign unwind root.");
             return selected;
         }
-        internal void VerifyUnwind(Function function)
+        internal void VerifyUnwind(Function function, ref ImageRegion entries, ref ImageRegion metadata)
         {
             var address = Pointer(Address(Handle) + function.Begin);
             var entry = RtlLookupFunctionEntry(Address(address), out var imageBase, IntPtr.Zero);
             if (entry == IntPtr.Zero || imageBase != Address(Handle))
                 throw new UnsupportedSignatureException("Actual source/original has no matching OS static unwind registration.");
-            var bytes = ReadMemory(entry, 12, Handle, 0x02);
+            var bytes = entries.Read(entry, 12, Handle, 0x02);
             if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) != function.Begin
                 || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)) != function.End
                 || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8)) != function.Unwind)
                 throw new UnsupportedSignatureException("Actual OS unwind tuple differs from independently held static metadata.");
             var unwind = Unwind(function);
-            if (!ReadMemory(Pointer(Address(Handle) + function.Unwind), unwind.Length, Handle, 0x02).AsSpan().SequenceEqual(unwind))
+            if (!metadata.Read(Pointer(Address(Handle) + function.Unwind), unwind.Length, Handle, 0x02).AsSpan().SequenceEqual(unwind))
                 throw new UnsupportedSignatureException("Actual source/original unwind metadata differs from its full held chain bytes.");
         }
     }
