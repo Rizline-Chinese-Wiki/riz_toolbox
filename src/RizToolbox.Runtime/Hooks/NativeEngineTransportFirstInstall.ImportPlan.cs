@@ -76,6 +76,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             private readonly ModuleFacts _source, _destination;
             private readonly uint _sourceIndex, _destinationIndex;
             private readonly ImportEdge[] _edges;
+            private readonly uint[] _targetRvas;
             private readonly ImportReadBlock[] _blocks;
             private readonly record struct ImportEdge(string Name, uint Lookup, uint Iat, uint Export);
             private readonly record struct ImportRange(uint Rva, byte[] Expected);
@@ -144,6 +145,9 @@ internal sealed partial class NativeEngineTransportFirstInstall
                     throw new UnsupportedSignatureException("The held import plan is missing, duplicated, unterminated or incomplete.");
                 _edges = new ImportEdge[expectedNames.Count];
                 for (var index = 0; index < _edges.Length; ++index) _edges[index] = edges[expectedNames[index]];
+                // Keep every edge in canonical digest order. Only the live
+                // executable-page walk uses ascending destination addresses.
+                _targetRvas = _edges.Select(edge => edge.Export).OrderBy(rva => rva).ToArray();
                 _blocks = MergeRanges(ranges, source.ImageSize);
             }
 
@@ -171,8 +175,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 _destination.VerifyHeldExports(_destination._heldExports
                     ?? throw new UnsupportedSignatureException("The held destination export parsing disappeared."));
                 var targets = new HookTargetValidation.ExecutableRegion();
-                foreach (var edge in _edges)
-                    targets.Verify(Pointer(checked(Address(_destination.Handle) + edge.Export)), _destination.Handle, 1, 0x20);
+                foreach (var rva in _targetRvas)
+                    targets.Verify(Pointer(checked(Address(_destination.Handle) + rva)), _destination.Handle, 1, 0x20);
                 var records = new ImageRegion();
                 foreach (var block in _blocks)
                 {

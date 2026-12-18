@@ -159,9 +159,10 @@ internal sealed partial class NativeEngineTransportFirstInstall
     private int SourceRfIndex(int functionIndex, uint rva)
     {
         var first = 0; for (var i = 0; i < functionIndex; ++i) first += _sourceFunctions[i].Count;
-        var local = _sourceFunctions[functionIndex].FindIndex(x => rva >= x.Begin && rva < x.End);
-        if (local < 0) throw new UnsupportedSignatureException("A fixed source window has no exact static runtime function.");
-        return first + local;
+        var functions = _sourceFunctions[functionIndex];
+        for (var local = 0; local < functions.Count; ++local)
+            if (rva >= functions[local].Begin && rva < functions[local].End) return first + local;
+        throw new UnsupportedSignatureException("A fixed source window has no exact static runtime function.");
     }
     // Fixed index order only. Live window ownership/RVA/length and function
     // bytes are checked at every boundary. Never use an observed row to
@@ -172,13 +173,33 @@ internal sealed partial class NativeEngineTransportFirstInstall
             .OrderBy(w => w < 13 ? NativeEngineTransportFixedFacts.Function(w).Begin
                 : NativeEngineTransportFixedFacts.Site(w - 13).Physical).ToArray()).ToArray();
 
+    // VirtualQuery describes the region from the queried page forward. Visit
+    // lower pages first, but keep the original wire indices and RF ordinals.
+    // No observed address, page information or successful check is retained.
+    private static readonly (int Index, uint SourceFirst)[] OrderedFunctions = BuildFunctionReadOrder();
+    internal static ReadOnlySpan<(int Index, uint SourceFirst)> FunctionReadOrder => OrderedFunctions;
+
+    private static (int Index, uint SourceFirst)[] BuildFunctionReadOrder()
+    {
+        var rows = new (int Index, uint SourceFirst)[13];
+        uint first = 0;
+        for (var i = 0; i < rows.Length; ++i)
+        {
+            rows[i] = (i, first);
+            first = checked(first + NativeEngineTransportFixedFacts.Function(i).RfCount);
+        }
+        Array.Sort(rows, (a, b) => NativeEngineTransportFixedFacts.Function(a.Index).Begin
+            .CompareTo(NativeEngineTransportFixedFacts.Function(b.Index).Begin));
+        return rows;
+    }
+
     private void VerifyTypedAndCoverage()
     {
         var targetRegion = new HookTargetValidation.ExecutableRegion();
         var originalRegion = new ImageRegion();
         var slotRegion = new ImageRegion();
-        var sourceFirst = 0; var source = _modules[2]; var originals = new HashSet<ulong>(); var entries = new HashSet<ulong>();
-        for (var i = 0; i < 13; ++i)
+        var totalSources = 0; var source = _modules[2];
+        foreach (var (i, sourceFirst) in FunctionReadOrder)
         {
             var fact = NativeEngineTransportFixedFacts.Function(i); var row = _wire.Typed[i]; var family = _wire.Families[NativeEngineTransportFixedFacts.TypedFamily(i)];
             Require(row.Version == 5 && row.ByteSize == 192 && row.Index == i && row.ChannelKind == NativeEngineTransportFixedFacts.TypedKind(i)
@@ -189,9 +210,13 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 && row.SourceRfFirst == sourceFirst && row.SourceRfCount == fact.RfCount && _sourceFunctions[i].Count == fact.RfCount
                 && row.OriginalRfFirst == 27 + i && row.OriginalRfCount == 1 && row.OriginalModuleIndex == 0
                 && row.OriginalBytes == fact.PrefixBytes + 10 && row.ScratchRegister == (i == 9 ? 10u : 11u)
-                && row.HelperSlot == 28 && row.HelperSlot == family.Slot && row.HelperEpoch == family.Epoch
-                && originals.Add(row.Original) && entries.Add(row.Entry), "A V5 typed row differs from the complete fixed original/source contract.");
-            sourceFirst += _sourceFunctions[i].Count;
+                && row.HelperSlot == 28 && row.HelperSlot == family.Slot && row.HelperEpoch == family.Epoch,
+                "A V5 typed row differs from the complete fixed original/source contract.");
+            // Compare each unordered pair once, using wire index, not read order.
+            for (var prior = 0; prior < i; ++prior)
+                Require(row.Original != _wire.Typed[prior].Original && row.Entry != _wire.Typed[prior].Entry,
+                    "A V5 typed row repeats an original or entry.");
+            totalSources += _sourceFunctions[i].Count;
             var body = source.Disk(fact.Begin, checked((int)(fact.End - fact.Begin)));
             Require(row.BodySha256.AsSpan().SequenceEqual(SHA256.HashData(body))
                 && row.BodySha256.AsSpan().SequenceEqual(Convert.FromHexString(fact.BodySha256)), "The held fixed function body hash differs.");
@@ -228,9 +253,15 @@ internal sealed partial class NativeEngineTransportFirstInstall
             Require(actualBody.AsSpan().SequenceEqual(body),
                 "V5 actual full function differs outside the complete nonoverlapping 36-window patch overlay.");
         }
-        Require(sourceFirst == 27 && FunctionWindows.Sum(group => group.Length) == 36,
+        Require(totalSources == 27 && FunctionWindows.Sum(group => group.Length) == 36,
             "V5 must retain all 27 source runtime functions and 36 windows.");
     }
+    private static bool IsNopPadding(ReadOnlySpan<byte> padding)
+    {
+        foreach (var value in padding) if (value != 0x90) return false;
+        return true;
+    }
+
     private void VerifyWindow(int index, ReadOnlySpan<byte> actualWindow)
     {
         var row = _wire.Windows[index]; var side = index >= 13; var siteIndex = index - 13;
@@ -270,7 +301,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 && row.PatchTarget == _wire.Typed[index].Entry && row.RelayRfFirst == 0 && row.RelayRfCount == 0
                 && row.Relay == 0 && row.RelayReturnPc == 0 && row.ProbeEntry == 0 && row.LiteralAddress == 0 && row.RelayBytes == 0 && row.LiteralBytes == 0,
                 "A V5 typed window is not its exact FF25 Kernel entry binding.");
-            Require(row.PatchBytes.AsSpan(14, checked((int)bytes - 14)).ToArray().All(x => x == 0x90), "A typed patch has non-NOP padding.");
+            Require(IsNopPadding(row.PatchBytes.AsSpan(14, checked((int)bytes - 14))), "A typed patch has non-NOP padding.");
         }
         else
         {
