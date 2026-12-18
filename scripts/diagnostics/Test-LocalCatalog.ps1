@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
-      [ValidateSet('Observe','Return','RetryAndReturn', IgnoreCase=$false)][string]$ResultAction='Observe')
+      [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($IsolatedDesktop -and (!$RunSong -or !$IsWindows)) { throw 'An isolated desktop requires Windows and -RunSong.' }
@@ -18,6 +18,9 @@ if ($TestFolderActivation -and (!$UseInstalledFolderDemo -or $LongChart -or $Res
 if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $TestFolderActivation -or
     !$RunSong -or $LongChart -or $ResultAction -cne 'Return')) {
     throw 'Late playback needs a single short folder run on the isolated desktop with -ResultAction Return.'
+}
+if ($ResultAction -ceq 'PauseBack' -and !$IsolatedDesktop) {
+    throw 'PauseBack requires an isolated desktop.'
 }
 if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $TestLatePlayback -or
     $ResultAction -cne 'RetryAndReturn')) {
@@ -265,7 +268,7 @@ try {
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
-    if ($LongChart -or $TestLatePlayback -or $ResultAction -eq 'RetryAndReturn') { $launch += '--riztoolbox-local-timings' }
+    if ($LongChart -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($IsolatedDesktop) {
@@ -370,7 +373,7 @@ try {
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
         $verifyResult=$true
-        if ($TestPauseRetry) {
+        if ($TestPauseRetry -or $ResultAction -ceq 'PauseBack') {
             # Retire the test plugin's scoped window observer on the host
             # thread before requesting normal closure of the isolated player.
             $history=@(Read-LocalFixtureEvents $data $session $tag)

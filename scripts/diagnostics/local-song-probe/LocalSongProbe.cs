@@ -44,7 +44,7 @@ internal sealed class LocalSongProbe
         _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
-        if (_action is not ("Observe" or "Return" or "RetryAndReturn"))
+        if (_action is not ("Observe" or "Return" or "RetryAndReturn" or "PauseBack"))
             throw new InvalidOperationException("Unexpected LOCAL test action.");
         _context = context;
         _selection = selection;
@@ -154,13 +154,13 @@ internal sealed class LocalSongProbe
                     _runScene = state.SceneGeneration;
                     Report((_testPauseRetry && _first is not null && _menuStep < 4 ? "interrupted " : "running ") + id);
                 }
-                if (_testPauseRetry && _first is not null && _menuStep < 5)
+                if (_action == "PauseBack" && _menuStep < 2 || _testPauseRetry && _first is not null && _menuStep < 5)
                 {
                     if (_running && _result is not null) ExercisePauseMenu(state);
                     return;
                 }
                 CheckResult(frame.ElapsedSeconds);
-                if (!_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
+                if (_action != "PauseBack" && !_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
                 return;
             }
             if (_selection is { IsCurrent: false }) { Finish("selection expired"); return; }
@@ -220,7 +220,7 @@ internal sealed class LocalSongProbe
         catch (Exception error) { Finish(error.GetType().Name + " " + error.Message); }
     }
 
-    // Exercise the original pause entry, resume countdown and Retry through
+    // Exercise the original pause entry, resume countdown, Retry or Back through
     // the public SDK. No note input and no calls into the native adapter.
     private void ExercisePauseMenu(GameLifecycleSnapshot state)
     {
@@ -255,6 +255,7 @@ internal sealed class LocalSongProbe
         var action = _menuStep switch
         {
             0 or 2 => GameplayControlAction.Pause,
+            1 when _action == "PauseBack" => GameplayControlAction.Back,
             1 => GameplayControlAction.Resume,
             _ => GameplayControlAction.Retry
         };
@@ -281,7 +282,7 @@ internal sealed class LocalSongProbe
                 maxGapMs = _longestResumeGap, gapAtMs = _resumeGapAt, windowMs = _resumeWindowMs,
                 ticks = _resumeFrames, gapsOver50Ms = _slowResumeFrames }));
             _menuDue = Environment.TickCount64 + (_menuStep == 1 ? 3600 : 1250);
-            if (_menuStep == 1) _resumeStart = _lastResumeFrame = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (action == GameplayControlAction.Resume) _resumeStart = _lastResumeFrame = System.Diagnostics.Stopwatch.GetTimestamp();
             _menuStep++;
         }
     }
@@ -347,6 +348,14 @@ internal sealed class LocalSongProbe
                 r.Score, r.RawCompletion, r.Perfect, r.MaxPerfect, r.Bad, r.Miss, r.Crashed, r.Skipped,
                 endReason = r.EndReason.ToString()
             }));
+            // Never call RequestReturn here. The stock Back button is the
+            // only command under test, and the captured result stays readable.
+            if (_action == "PauseBack")
+            {
+                if (!r.Skipped || r.Crashed || r.EndReason != RunEndReason.Skipped)
+                { Finish("expected the original skipped result after Back"); return; }
+                _returning = true;
+            }
             return;
         }
         if (seconds - _received < 2) return;

@@ -239,6 +239,63 @@ class LocalCatalogTests(unittest.TestCase):
             with self.subTest(old=old), self.assertRaises(MissingEvidence):
                 check(bad, "sample", action="Return")
 
+    @staticmethod
+    def pause_back():
+        rows = with_return()
+        fixture = f"[{OWNER}] sample "
+        data = json.loads(rows[7]["message"].split("captured ", 1)[1])
+        data.update(Skipped=True, Crashed=False, endReason="Skipped")
+
+        def command(step, action):
+            return dict(rows[5], message=fixture + "menu " + json.dumps(dict(step=step, run="first", action=action)))
+
+        def actual(kind, evidence):
+            return dict(eventCode="game.lifecycle", context={},
+                        message=f"Observed lifecycle {kind}: session='test'; run=first; evidence={evidence}")
+
+        rows[6:10] = [command(0, "Pause"), actual("Paused", "paused"), command(1, "Back"),
+                      actual("RunEnded", "Accepted PauseUIControl.Back request followed by its matching original Update"),
+                      dict(rows[6], message='LocalPauseBack {"localSessionId":"test","RunGeneration":2}'),
+                      dict(rows[7], message=fixture + "captured " + json.dumps(data)), scene("Level", "LevelList", 7)]
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_back_uses_the_stock_cancel_without_a_window(self):
+        rows = self.pause_back()
+        report = check(rows, "sample", action="PauseBack")
+        self.assertTrue(report["pauseBack"] and report["retired"])
+        self.assertIsNone(report["windowId"])
+        self.assertEqual("Skipped", report["result"]["endReason"])
+        for i in range(5, 14):
+            with self.subTest(removed=i), self.assertRaises(MissingEvidence):
+                check(rows[:i] + rows[i + 1:], "sample", action="PauseBack")
+
+    def test_title_menu_state_is_not_a_pause_command(self):
+        rows = self.pause_back()
+        rows[0:0] = [dict(rows[5], message=f"[{OWNER}] sample menu {opened}") for opened in (False, True)]
+        rows = [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+        self.assertTrue(check(rows, "sample", action="PauseBack")["pauseBack"])
+        rows[0]["message"] = f"[{OWNER}] sample menu {{"
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", action="PauseBack")
+
+    def test_back_rejects_skip_another_attempt_and_result_actions(self):
+        for i, old, new in ((8, '"Back"', '"Skip"'), (9, "run=first", "run=other"),
+                            (9, "PauseUIControl.Back", "controller.Skip"), (10, '"test"', '"other"'),
+                            (10, '"RunGeneration":2', '"RunGeneration":3'), (11, '"Skipped": true', '"Skipped": false'),
+                            (12, "Scene = LevelList", "Scene = RizToolbox.LocalRetry")):
+            rows = self.pause_back()
+            self.assertIn(old, rows[i]["message"])
+            rows[i]["message"] = rows[i]["message"].replace(old, new)
+            with self.subTest(field=old), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="PauseBack")
+        for extra in (with_return()[6], with_return()[9]):
+            rows = self.pause_back()
+            rows.insert(11, extra)
+            with self.assertRaises(MissingEvidence):
+                check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample", action="PauseBack")
+        with self.assertRaises(MissingEvidence):
+            check(with_return(), "sample", action="PauseBack")
+
     def test_retry_separates_the_two_results(self):
         rows = with_return(True)
         report = check(rows, "sample", action="RetryAndReturn")

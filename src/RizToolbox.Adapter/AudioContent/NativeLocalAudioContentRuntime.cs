@@ -270,6 +270,26 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
         finally { _dispatchingResult = false; }
     }
 
+    bool ILocalRunTerminationCommands.TryReturnFromBack(LocalRunSessionRegistry.SessionHandle session,
+        LocalRunCapturedResult result)
+    {
+        _main.VerifyAccess();
+        // Called once inside the termination pump, after ControllerOver and
+        // before publishing any UI. Dispatch through the existing return owner.
+        if (!_busy || !Installed || _dispatchingResult || _run is not { } run || run.Requested is not null
+            || !ReferenceEquals(run.Session, session) || !run.Coordinator.HasConfirmedBack(session)
+            || result.Copy is not { Skipped: true, Crashed: false, EndReason: RunEndReason.Skipped }) return false;
+        QueueResult(run, session, result, LocalRunHostResultAction.Return);
+        try
+        {
+            _log.Log(LogLevel.Info, "LocalPauseBack " + System.Text.Json.JsonSerializer.Serialize(new {
+                localSessionId = result.Session.SessionId, result.Session.RunGeneration
+            }));
+        }
+        catch { /* A diagnostic failure cannot roll back a queued navigation. */ }
+        return true;
+    }
+
     public Result QueueOwnedResult(LocalRunSessionRegistry.SessionHandle session,
         LocalRunCapturedResult exactResult, LocalRunHostResultAction action)
     {
@@ -281,19 +301,22 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             return Result.Fail(new(ErrorCode.ScopeExpired, "LOCAL admission was withdrawn; explicit cleanup Return is still available."));
         if (run.Requested is not null) return Result.Fail(new(ErrorCode.Conflict, "This exact run already has a queued return/retry."));
         _busy = true;
-        try
-        {
-            // Existing inputs are a real catalog Retain over the exact resource
-            // graph, including after provider withdrawal. Do not resolve IDs.
-            _ = run.Inputs!.Request.Resources;
-            run.RetryPrefab = run.Coordinator.QueueOwnedResultReturn(_host.Sessions, session, exactResult,
-                action == LocalRunHostResultAction.Retry);
-            if (action == LocalRunHostResultAction.Retry && !_dispatchingResult)
-                run.RetryObservation = run.Observation?.StartPlayerRetry();
-            run.Requested = action; return Result.Ok();
-        }
+        try { QueueResult(run, session, exactResult, action); return Result.Ok(); }
         catch (Exception error) { Fail(error); throw; }
         finally { _busy = false; }
+    }
+
+    private void QueueResult(Run run, LocalRunSessionRegistry.SessionHandle session,
+        LocalRunCapturedResult exactResult, LocalRunHostResultAction action)
+    {
+        // Existing inputs are a real catalog Retain over the exact resource
+        // graph, including after provider withdrawal. Do not resolve IDs.
+        _ = run.Inputs!.Request.Resources;
+        run.RetryPrefab = run.Coordinator.QueueOwnedResultReturn(_host.Sessions, session, exactResult,
+            action == LocalRunHostResultAction.Retry);
+        if (action == LocalRunHostResultAction.Retry && !_dispatchingResult)
+            run.RetryObservation = run.Observation?.StartPlayerRetry();
+        run.Requested = action;
     }
 
     public void Execute(LocalBoundaryKind boundary, LocalRunSessionRegistry.SessionHandle session, long exactReceiver)

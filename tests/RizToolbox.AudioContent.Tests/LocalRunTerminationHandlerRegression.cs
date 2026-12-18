@@ -12,6 +12,8 @@ using static Assert;
 internal static class LocalRunTerminationHandlerRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
+        ("Confirmed pause Back retains the capture and queues one return without a window", VerifiedBack),
+        ("Skip, crash and natural completion still present their result without a matched Back", BackIsNotSkip),
         ("Termination admission requires an exact committed controller, five gates and explicit sink/commands", Admission),
         ("Pending termination slots reserve before controller publication and permit only pure empty cancellation", PendingReservation),
         ("Pending controller publication is held until its exact factory is adopted without a second work slot", PendingController),
@@ -64,6 +66,38 @@ internal static class LocalRunTerminationHandlerRegression
         Throws<InvalidOperationException>(() => noSink.Handle(LocalBoundaryKind.ControllerLevelOver, f.Session, exact));
         Equal(0, f.Factory.Creates); Equal(0, f.Factory.Releases); Check(f.Handler.HasPendingWork);
     }
+    private static void VerifiedBack()
+    {
+        using var f = new Fixture();
+        f.Backend.Skipped = f.Commands.ConfirmedBack = true;
+        f.Queue(); f.Handler.Tick();
+        Equal(0, f.Commands.ReturnChecks);
+        f.Advance(); f.Handler.Tick(); f.Handler.Tick();
+        Equal(1, f.Commands.ReturnChecks); Equal(0, f.Sink.Presents); Equal(1, f.Backend.Invocations);
+        Check(ReferenceEquals(f.Session, f.Commands.BackSession));
+        Check(ReferenceEquals(f.Registry.Read(f.Session).Result, f.Commands.BackResult));
+        var state = f.Handler.Read(f.Session);
+        Check(state.ResultCached && !state.PresentationPublished && !state.Unknown);
+        Equal(0, f.Factory.Releases);
+        f.RetireSession(); f.Handler.Tick();
+        Equal(1, f.Factory.Releases); Equal(0, f.Sink.View.Disposals);
+    }
+
+    private static void BackIsNotSkip()
+    {
+        foreach (var (back, skipped, crashed) in new[] { (false, true, false), (true, true, true),
+            (true, false, true), (true, false, false) })
+        {
+            using var f = new Fixture();
+            f.Commands.ConfirmedBack = back;
+            f.Backend.Skipped = skipped; f.Backend.Crashed = crashed;
+            f.Queue(); f.Advance(); f.Handler.Tick(); f.Handler.Tick();
+            Equal(skipped && !crashed ? 1 : 0, f.Commands.ReturnChecks);
+            Equal(1, f.Sink.Presents); Equal(1, f.Backend.Invocations);
+            Check(f.Handler.Read(f.Session).PresentationPublished);
+        }
+    }
+
     private static void QueueAndDrain()
     {
         using var f = new Fixture(); f.Boundaries.Events.Clear(); f.Boundaries.State = f.Boundaries.State with { InFlightNativeBoundaries = 1 };
@@ -501,7 +535,15 @@ internal static class LocalRunTerminationHandlerRegression
     }
     private sealed class Commands : ILocalRunTerminationCommands
     {
-        internal int Calls; internal bool Throw;
+        internal int Calls, ReturnChecks;
+        internal bool Throw, ConfirmedBack;
+        internal LocalRunSessionRegistry.SessionHandle? BackSession;
+        internal LocalRunCapturedResult? BackResult;
+        public bool TryReturnFromBack(LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result)
+        {
+            ReturnChecks++; BackSession = session; BackResult = result;
+            return ConfirmedBack;
+        }
         public void Execute(LocalBoundaryKind boundary, LocalRunSessionRegistry.SessionHandle session, long exactReceiver)
         { Calls++; if (Throw) throw new IOException("Controlled host command outcome is unknown."); }
     }
@@ -526,7 +568,7 @@ internal static class LocalRunTerminationHandlerRegression
         private static long NextIdentity = 78_000_000;
         private readonly MainThreadDispatcher _main;
         internal readonly NativeLocalResultSource Source; internal readonly long ResultIdentity;
-        internal int Invocations, Frees; internal bool ThrowReadSource, ThrowAfterPublish; internal Action? BeforeInvoke;
+        internal int Invocations, Frees; internal bool ThrowReadSource, ThrowAfterPublish, Skipped, Crashed; internal Action? BeforeInvoke;
         public bool CleanupUnknown => ThrowReadSource;
         internal Backend(MainThreadDispatcher main)
         {
@@ -546,7 +588,7 @@ internal static class LocalRunTerminationHandlerRegression
             if (ThrowAfterPublish) throw new IOException("Controlled actual native output cleanup is unknown.");
         }
         public NativeLocalResultValues ReadResult(NativeRuntime.RootHandle result)
-        { Equal(ResultIdentity, result.Target.ToInt64()); return new(Source.Metadata, 12345, .5, 1, 2, 3, 4, false, false); }
+        { Equal(ResultIdentity, result.Target.ToInt64()); return new(Source.Metadata, 12345, .5, 1, 2, 3, 4, Crashed, Skipped); }
     }
     private sealed class Lease : IDisposable { public void Dispose() { } }
     private sealed class Verifier : ILocalRunConsumersEndedVerifier

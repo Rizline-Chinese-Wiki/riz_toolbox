@@ -57,6 +57,28 @@ internal sealed class LocalRunModification
             && session.Identity == _launch.Identity && _launch.CanObserveLiveSong;
     }
 
+    private bool _confirmedBack;
+
+    internal void ObserveConfirmedBack(ObservedRunCancellationToken token)
+    {
+        if (_effect is null || !ReferenceEquals(_lifecycle.ObservedLocalRun, this)
+            || token.SessionId != _observed.SessionId || token.RunId != _observed.RunId
+            || token.SceneGeneration != _observed.SceneGeneration || token.Information != _observed.Information
+            || token.Revision < _observed.Revision || _lifecycle.Revision != token.Revision + 1
+            || _lifecycle.Phase != RunLifecyclePhase.Finished) return;
+        _confirmedBack = true;
+    }
+
+    internal bool HasConfirmedBack(LocalRunSessionRegistry.SessionHandle session)
+    {
+        if (!_confirmedBack || _effect is null || !ReferenceEquals(_lifecycle.ObservedLocalRun, this)
+            || !ReferenceEquals(_launch.Session, session) || !_launch.IsCommittedReady
+            || _lifecycle.SceneGeneration != _observed.SceneGeneration || _lifecycle.RunId != _observed.RunId
+            || _lifecycle.Phase != RunLifecyclePhase.Finished) return false;
+        var graph = _launch.Read();
+        return !graph.EarlyTerminal && graph.Controller == _observed.Controller && graph.Information == _observed.Information;
+    }
+
     internal void ObservePausedStop()
     {
         if (_effect is null || !ReferenceEquals(_lifecycle.ObservedLocalRun, this)) return;

@@ -127,8 +127,14 @@ def direct_retry(rows, begin, end):
     return changes[1][2]
 
 
+def menu_commands(events):
+    # The title screen also reports "menu True/False" while opening the list.
+    return [(seq, record(msg[5:], "menu command")) for seq, msg in events
+            if msg.startswith("menu ") and msg not in ("menu True", "menu False")]
+
+
 def pause_sequence(rows, events, interrupted, run, fresh):
-    stages = [(seq, record(message[5:], "menu command")) for seq, message in events if message.startswith("menu {")]
+    stages = menu_commands(events)
     require([cmd.get("action") for _, cmd in stages] == ["Pause", "Resume", "Pause", "Retry"]
             and all(interrupted < seq < fresh and cmd.get("run") == run and cmd.get("step") == i
                     and all(finite_number(cmd.get(k)) and cmd[k] >= 0 for k in ("prepareMs", "dispatchMs", "maxGapMs"))
@@ -156,6 +162,35 @@ def pause_sequence(rows, events, interrupted, run, fresh):
                                levelGeneration=direct_retry(rows, stages[-1][0], fresh))
 
 
+def pause_back_sequence(rows, events, started, run, queued, returned, generation):
+    menu = menu_commands(events)
+    require([cmd.get("action") for _, cmd in menu] == ["Pause", "Back"]
+            and all(started < seq < queued and cmd.get("step") == i and cmd.get("run") == run
+                    for i, (seq, cmd) in enumerate(menu)), "Expected Pause and Back on the same LOCAL run.")
+    paused, back = (seq for seq, _ in menu)
+    facts, scenes = [], []
+    for row in rows:
+        seq = row["sequence"]
+        if not started < seq < returned or obj(row.get("context")).get("pluginId"):
+            continue
+        if row["eventCode"] == "game.lifecycle":
+            match = re.match(r"Observed lifecycle (Paused|Resumed|RunEnded): .*; run=([^;]+); evidence=(.*)", row["message"])
+            if match:
+                require(match[2] == run, "Pause Back belongs to another run.")
+                facts.append((seq, match[1], match[3]))
+        if row["eventCode"] == "game.scene.changed":
+            require("PreviousScene = Level, Scene = LevelList," in row["message"]
+                    and obj(row.get("context")).get("sceneGeneration") == generation
+                    and re.search(rf"SceneGeneration = {generation} \}}", row["message"]),
+                    "Pause Back did not return directly to the original song list.")
+            scenes.append(seq)
+    require([kind for _, kind, _ in facts] == ["Paused", "RunEnded"]
+            and facts[-1][2].startswith("Accepted PauseUIControl.Back request followed by its matching original Update")
+            and len(scenes) == 1 and paused < facts[0][0] < back < facts[1][0] < queued < scenes[0],
+            "Expected a verified pause, native Back and direct return without a retry.")
+    return back
+
+
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
           pause_retry=False):
     require(not packed or provider == "sample.local-library" and action == "Return",
@@ -163,7 +198,8 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     require(not dense or packed, "The Hard chart belongs to the packed fixture.")
     expected_song = dict(SONG, Namespace=provider, Id="tide-signal-long" if packed else SONG["Id"])
     expected_chart = "hard" if dense else "easy"
-    require(action in ("Observe", "Return", "RetryAndReturn"), "Unknown LOCAL action.")
+    pause_back = action == "PauseBack"
+    require(action in ("Observe", "Return", "RetryAndReturn", "PauseBack"), "Unknown LOCAL action.")
     require(not pause_retry or action == "RetryAndReturn", "Pause retry needs a preceding LOCAL result retry.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
@@ -211,9 +247,12 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     count = 2 if action == "RetryAndReturn" else 1
     captures = [(seq, msg) for seq, msg in events if msg.startswith("captured ")]
     displayed = native("LocalResultDisplayed")
-    require(len(displayed) == len(captures) == count, "Each attempt needs one SDK result and one live LOCAL window.")
+    backs = native("LocalPauseBack")
+    require(len(backs) == int(pause_back) and len(displayed) == count - int(pause_back) and len(captures) == count,
+            "Expected one SDK result and exactly the requested presentation or direct Back.")
+    outcomes = backs if pause_back else displayed
     attempts = []
-    for (captured, result), (shown, view) in zip(captures, displayed):
+    for (captured, result), (shown, view) in zip(captures, outcomes):
         sdk = record(result.removeprefix("captured "), "SDK result")
         window = view.copy()
         window_id = window.pop("windowId", None)
@@ -221,11 +260,18 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
         require(accepted < captured < finished and accepted < shown < finished
                 and integer(generation) and sdk.get("Song") == expected_song and sdk.get("ChartId") == expected_chart
                 and integer(sdk.get("SongRevision")) and isinstance(sdk.get("localSessionId"), str)
-                and sdk["localSessionId"] and window_id == f"framework.local-result/local-result-{generation}"
+                and sdk["localSessionId"]
                 and all(integer(sdk.get(k), 0) for k in ("Score", "MaxPerfect", "Perfect", "Bad", "Miss"))
                 and finite_number(sdk.get("RawCompletion")) and type(sdk.get("Skipped")) is bool
-                and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"]
-                and window == sdk, "The window and SDK result do not identify the same complete Tide Signal run.")
+                and type(sdk.get("Crashed")) is bool and isinstance(sdk.get("endReason"), str) and sdk["endReason"],
+                "The SDK result does not identify a complete Tide Signal run.")
+        if pause_back:
+            require(shown < captured and sdk["Skipped"] and not sdk["Crashed"] and sdk["endReason"] == "Skipped"
+                    and view == dict(localSessionId=sdk["localSessionId"], RunGeneration=generation),
+                    "Pause Back needs the same skipped capture and no result window.")
+        else:
+            require(window_id == f"framework.local-result/local-result-{generation}" and window == sdk,
+                    "The window and SDK result do not identify the same complete Tide Signal run.")
         attempts.append(dict(result=sdk, windowId=window_id))
     commands = [(seq, msg) for seq, msg in events if msg.split(" ", 1)[0] in ("retry", "return", "returned")]
     if action == "Observe":
@@ -233,7 +279,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     else:
         starts = [(seq, msg) for seq, msg in events if msg.startswith("running ")]
         require(len(starts) == count and len({msg for _, msg in starts}) == count
-                and all(re.fullmatch(r"running \S+", msg) and accepted < seq < min(captures[i][0], displayed[i][0])
+                and all(re.fullmatch(r"running \S+", msg) and accepted < seq < min(captures[i][0], outcomes[i][0])
                         for i, (seq, msg) in enumerate(starts)), "The LOCAL starts were missing, repeated or late.")
         if count == 2:
             first, second = (attempt["result"] for attempt in attempts)
@@ -251,12 +297,18 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                         "The interrupted attempt does not separate the completed attempts.")
                 menu_retry, menu = pause_sequence(rows, events, next_start, run, starts[1][0])
             retry_level = direct_retry(rows, retry, next_start)
-        returning, message = once("return")
         returned, at_list = once("returned")
-        require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
-                and re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list)
-                and max(captures[-1][0], displayed[-1][0]) < returning < returned < finished,
-                "The final result was not returned to the song list.")
+        require(re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list) and returned < finished,
+                "Missing the verified final list.")
+        if pause_back:
+            require(len(commands) == 1 and captured < returned, "Back must not dispatch a result action.")
+            returning = pause_back_sequence(rows, events, starts[0][0], starts[0][1].split()[1],
+                                           shown, returned, int(at_list.split()[-1]))
+        else:
+            returning, message = once("return")
+            require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
+                    and max(captures[-1][0], displayed[-1][0]) < returning < returned,
+                    "The final result was not returned to the song list.")
     runtime = native("LocalRunComposition")
     require(any(requested < seq < finished and state.get("installed") is True for seq, state in runtime)
             and all(state.get("unknown") is False for _, state in runtime),
@@ -300,6 +352,10 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 and retired[-1][1].get("HandlerWorkPending") is False,
                 "Return did not retire the LOCAL session and its outstanding work.")
         report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
+        if pause_back:
+            require(terminal == 1 and all(delta(i, "NativeCalls") == 0 for i in range(4)),
+                    "Unexpected retry, result scene or repeated terminal during pause Back.")
+            report["pauseBack"] = True
         if count == 2:
             report["retryLevelGeneration"] = retry_level
             require(int(at_list.split()[-1]) > retry_level, "The list generation predates the retried Level.")
@@ -333,16 +389,16 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     times = {r["sequence"]: r.get("timestamp") for r in rows}
     try:
         start, ack, shown = (timestamp(str(times[i]).replace("Z", "+00:00"))
-                             for i in (requested, accepted, displayed[0][0]))
+                             for i in (requested, accepted, outcomes[0][0]))
         if start <= ack <= shown:
-            report["observedLatencyMs"] = dict(
-                requestToAccepted=round((ack - start).total_seconds() * 1000, 2),
-                acceptedToWindow=round((shown - ack).total_seconds() * 1000, 2))
+            report["observedLatencyMs"] = dict(requestToAccepted=round((ack - start).total_seconds() * 1000, 2))
+            if not pause_back:
+                report["observedLatencyMs"]["acceptedToWindow"] = round((shown - ack).total_seconds() * 1000, 2)
             if action != "Observe":
                 # Verification includes the probe's four-second stay in LevelList.
                 sent, verified = (timestamp(str(times[i]).replace("Z", "+00:00"))
                                   for i in (returning, returned))
-                if shown <= sent <= verified:
+                if (ack <= sent <= shown <= verified if pause_back else shown <= sent <= verified):
                     report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
                 if count == 2:
                     for key in ("retryToRunning", "pauseRetryToRunning"):
@@ -364,7 +420,7 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--provider", choices=(OWNER, "sample.local-library"), default=OWNER)
-    parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn"), default="Observe")
+    parser.add_argument("--result-action", choices=("Observe", "Return", "RetryAndReturn", "PauseBack"), default="Observe")
     parser.add_argument("--long-chart", action="store_true")
     parser.add_argument("--dense-tail", action="store_true")
     parser.add_argument("--test-folder-activation", action="store_true")
