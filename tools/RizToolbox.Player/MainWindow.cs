@@ -1,0 +1,370 @@
+using RizToolbox.Installation;
+
+namespace RizToolbox.Player;
+
+internal sealed class MainWindow : Form
+{
+    private readonly PlayerBundle _bundle;
+    private readonly PlayerInstaller _installer;
+    private readonly Banner _banner;
+    private readonly Label _title = Caption("游戏目录", 11, true);
+    private readonly Label _target = Caption("正在查找 Steam 游戏库…", 9);
+    private readonly Label _summary = Caption("随包模组", 11, true);
+    private readonly Label _count = Caption("", 9);
+    private readonly Label _result = Caption("", 9);
+    private readonly TextBox _path = new() { ReadOnly = true, BorderStyle = BorderStyle.FixedSingle,
+        BackColor = Color.White, ForeColor = Design.Ink, AccessibleName = "律动轨迹游戏目录" };
+    private readonly Button _choose = ActionButton("选择目录");
+    private readonly Button _scan = ActionButton("重新检测");
+    private readonly Button _install = ActionButton("安装", primary: true);
+    private readonly Button _repair = ActionButton("修复");
+    private readonly Button _remove = ActionButton("卸载");
+    private readonly Button _import = ActionButton("导入 ZIP");
+    private readonly Panel _list = new() { BackColor=Color.White, AutoScroll=true, TabStop=false };
+    private readonly ProgressBar _busyBar = new() { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=25, Visible=false };
+    private readonly Dictionary<string,ModOption> _rows = new(StringComparer.Ordinal);
+    private readonly ToolTip _tips = new() { ShowAlways = true, AutoPopDelay = 12000 };
+    private InstallStatus? _status;
+    private bool _busy;
+    private bool _ready;
+
+    internal MainWindow(PlayerBundle bundle, bool preview = false)
+    {
+        _bundle = bundle;
+        _installer = new(bundle);
+        var info = bundle.Manifest;
+        AutoScaleMode = AutoScaleMode.None;
+        Font = Design.Type(10);
+        Text = $"RizToolbox Player   ·   {info.Version} 预览版";
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Design.Paper;
+        _banner = new($"预览版 {info.Version}     /     Steam {info.TargetSteamBuildId}     /     Windows x64");
+        _target.ForeColor = Design.Muted;
+        _target.TextAlign = _count.TextAlign = ContentAlignment.MiddleRight;
+        _count.ForeColor = Design.Blue;
+        _remove.ForeColor = Color.FromArgb(160, 54, 51);
+        _result.AccessibleRole = AccessibleRole.StatusBar;
+        _result.ForeColor = Design.Muted;
+        _result.AutoEllipsis = true;
+        _result.UseMnemonic = false;
+        _tips.SetToolTip(_scan,"重新检测当前目录和游戏状态，重置未保存的选择。");
+        _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
+        _tips.SetToolTip(_import,"导入一个可信的模组 ZIP 或本地谱 ZIP。");
+        _tips.SetToolTip(_remove,"保留自行导入的内容和模组配置。");
+        Controls.AddRange([_banner,_title,_target,_path,_choose,_scan,_summary,_count,_list,_busyBar,
+            _result,_import,_repair,_remove,_install]);
+        int order = 0;
+        foreach (Control control in Controls) control.TabIndex = order++;
+        foreach (var mod in info.Mods)
+        {
+            var row = new ModOption(mod.Title, mod.Description) { Checked=mod.Enabled, TabIndex=_rows.Count };
+            row.CheckedChanged += (_,_) => UpdateSummary();
+            _tips.SetToolTip(row,mod.Id + Environment.NewLine + mod.Description);
+            _rows.Add(mod.Id,row);
+            _list.Controls.Add(row);
+        }
+        _choose.Click += async (_,_) =>
+        {
+            using var dialog = new FolderBrowserDialog { Description = "选择包含 Rizline.exe 的目录",
+                UseDescriptionForTitle = true, ShowNewFolderButton = false, InitialDirectory = _path.Text };
+            if (dialog.ShowDialog(this)==DialogResult.OK) await RefreshGame(dialog.SelectedPath);
+        };
+        _scan.Click += async (_,_) => await RefreshGame(_path.Text);
+        _install.Click += async (_,_) => await ApplyChanges(false);
+        _repair.Click += async (_,_) => await ApplyChanges(true);
+        _remove.Click += async (_,_) => await RemovePlayer();
+        _import.Click += async (_,_) => await ImportArchive();
+        FormClosing += (_,e) => { if (_busy && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
+        if (!preview) Shown += async (_,_) => await RefreshGame(null);
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        MinimumSize = SizeFromClientSize(new(Math.Min(D(728),area.Width-D(36)), Math.Min(D(500),area.Height-D(60))));
+        ClientSize = new(Math.Min(D(880),area.Width-D(36)), Math.Min(D(650),area.Height-D(66)));
+        _ready=true;
+        PerformLayout();
+        SetStatus(null);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _tips.Dispose();
+        base.Dispose(disposing);
+    }
+    private int D(int value) => LogicalToDeviceUnits(value);
+    private static Label Caption(string text,int size,bool bold=false) => new()
+    {
+        Text=text, Font=Design.Type(size,bold), ForeColor=Design.Ink, AutoSize=false,
+        TextAlign=ContentAlignment.MiddleLeft, UseMnemonic=false, AutoEllipsis=true
+    };
+    private static Button ActionButton(string text,bool primary=false)
+    {
+        var control = new Button
+        {
+            Text=text, UseVisualStyleBackColor=false, FlatStyle=FlatStyle.Flat, Cursor=Cursors.Hand,
+            BackColor=primary ? Design.Blue : Color.White, ForeColor=primary ? Color.White : Design.Ink,
+            Font=Design.Type(9.5f,primary)
+        };
+        control.FlatAppearance.BorderColor = primary ? Design.Blue : Color.FromArgb(196,211,224);
+        control.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(0,89,177) : Design.Sky;
+        return control;
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (!_ready) return;
+        var w = ClientSize.Width;
+        var h = ClientSize.Height;
+        var pad = D(28);
+        var right = w-pad;
+        var bw = D(100);
+        var bh = D(36);
+        var gap = D(10);
+        var y = D(119);
+        _banner.SetBounds(0,0,w,D(75));
+        _title.SetBounds(pad,D(84),D(116),D(31));
+        _target.SetBounds(pad+D(116),D(84),w-pad*2-D(116),D(31));
+        _choose.SetBounds(right-bw*2-gap,y,bw,bh);
+        _scan.SetBounds(right-bw,y,bw,bh);
+        _path.SetBounds(pad,y+(bh-_path.PreferredHeight)/2,_choose.Left-pad-gap,_path.PreferredHeight);
+        _summary.SetBounds(pad,D(171),D(155),D(30));
+        _count.SetBounds(pad+D(160),D(171),w-2*pad-D(160),D(30));
+        _list.SetBounds(pad,D(207),w-pad*2,Math.Max(D(70),h-D(327)));
+        var rowHeight = D(45);
+        var scroll = _list.Height < rowHeight*_rows.Count;
+        var width = _list.Width - (scroll ? SystemInformation.VerticalScrollBarWidth + D(2) : 0);
+        _list.SuspendLayout();
+        try
+        {
+            var top = _list.AutoScrollPosition.Y;
+            int i=0;
+            foreach (var row in _rows.Values) row.SetBounds(0,top+rowHeight*i++,width,rowHeight);
+            _list.AutoScrollMinSize=new(0,rowHeight*_rows.Count);
+        }
+        finally { _list.ResumeLayout(); }
+        _busyBar.SetBounds(pad,h-D(117),w-pad*2,D(4));
+        _result.SetBounds(pad,h-D(108),w-pad*2,D(35));
+        var bottom = h-D(62);
+        _import.SetBounds(pad,bottom,D(116),D(40));
+        _repair.SetBounds(_import.Right+gap,bottom,D(88),D(40));
+        _remove.SetBounds(_repair.Right+gap,bottom,D(88),D(40));
+        _install.SetBounds(right-D(182),bottom,D(182),D(40));
+    }
+
+    private void UpdateSummary()
+    {
+        _count.Text=$"已选 {_rows.Values.Count(r=>r.Checked)} / {_rows.Count}     ·     未选中的模组将停用";
+    }
+
+    private void SetStatus(InstallStatus? state)
+    {
+        _status=state;
+        if (state != null)
+        {
+            _path.Text = state.Directory;
+            _tips.SetToolTip(_path,state.Directory);
+            foreach (var (id, row) in _rows) row.Checked=state.Choices[id];
+        }
+        var match = state?.Fingerprint==_bundle.Fingerprint;
+        bool ready = state is { Supported:true, NeedsRecovery:false, Running:false, ActivationError:null } &&
+            (!state.HasBepInEx || state.CanMigrate);
+        _target.Text=state switch
+        {
+            null => "选择包含 Rizline.exe 的游戏目录",
+            { NeedsRecovery:true } => "检测到未完成的安装，请先恢复",
+            { Running:true } => "游戏正在运行，请退出后重新检测",
+            { Supported:false } => "游戏文件不匹配，已停用安装",
+            { ActivationError:not null } => "无法读取模组配置",
+            { HasBepInEx:true, CanMigrate:false } => "此 BepInEx 环境不支持迁移",
+            { HasBepInEx:true } => "发现 BepInEx be.789，可备份后迁移",
+            { Installed:true } => match ? "已安装   ·   当前版本" : "已安装   ·   有可用更新",
+            _ => "游戏版本匹配   ·   可以安装"
+        };
+        _target.ForeColor=ready ? Color.FromArgb(0,116,103) : Design.Muted;
+        _choose.Enabled=_scan.Enabled=!_busy;
+        _repair.Enabled=!_busy && ready && state!.Installed;
+        _remove.Enabled=!_busy && state is { Running:false, Installed:true, NeedsRecovery:false };
+        _import.Enabled=!_busy && ready && state!.Installed && match;
+        _install.Enabled=!_busy && (ready || state is { NeedsRecovery:true, Running:false });
+        _install.Text=state switch
+        {
+            { NeedsRecovery:true } => "恢复上次安装",
+            { CanMigrate:true } => "备份并迁移",
+            { Installed:true } => match ? "保存模组选择" : "更新并保存",
+            _ => "安装 RizToolbox"
+        };
+        _list.Enabled=!_busy && ready;
+        UpdateSummary();
+    }
+
+    private void Notice(string message,bool warning=false)
+    {
+        _result.Text=message;
+        _result.ForeColor=warning ? Color.FromArgb(164,56,30) : Design.Muted;
+        _tips.SetToolTip(_result,message);
+    }
+    private bool Confirm(string title,string text) =>
+        MessageBox.Show(this,text,title,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+
+    private async Task RefreshGame(string? game)
+    {
+        if (_busy) return;
+        _path.Text=game??"";
+        await RunBusy("正在检测游戏版本和安装记录…",async () =>
+        {
+            if (string.IsNullOrWhiteSpace(game)) game=await Task.Run(SteamLibrary.FindRizline);
+            if (string.IsNullOrEmpty(game))
+            {
+                _path.Text="";
+                SetStatus(null);
+                return "未在 Steam 游戏库中找到律动轨迹，请手动选择目录。";
+            }
+            _path.Text=game;
+            var status = await Task.Run(()=>_installer.Inspect(game));
+            SetStatus(status);
+            if (status.NeedsRecovery) return "恢复会回滚中断的操作，并核对变更前的文件。";
+            if (!status.Supported) return "仅支持 Steam 27110683。游戏更新后，请先获取适配的 Player。";
+            if (status.ActivationError != null) return status.ActivationError;
+            if (status.HasBepInEx) return "仅保留原有插件和配置。迁移后暂不加载旧插件，卸载时恢复原入口。";
+            return status.Installed ? "修改开关后请保存，下次从 Steam 启动时生效。" :
+                "安装后照常从 Steam 启动游戏。可以随时回来更改模组选择。";
+        }, resetOnFailure:true);
+    }
+
+    private async Task RunBusy(string text,Func<Task<string>> perform,bool resetOnFailure=false,bool keepSelection=false)
+    {
+        if (_busy) return;
+        var selection=keepSelection ? _rows.ToDictionary(e=>e.Key,e=>e.Value.Checked) : null;
+        _busy=true;
+        _busyBar.Visible=true;
+        UseWaitCursor=true;
+        _choose.Enabled=_scan.Enabled=_install.Enabled=_repair.Enabled=_remove.Enabled=_import.Enabled=_list.Enabled=false;
+        Notice(text);
+        try { Notice(await perform()); }
+        catch (Exception error)
+        {
+            if (resetOnFailure) SetStatus(null);
+            else { var game=_path.Text; try { SetStatus(await Task.Run(()=>_installer.Inspect(game))); } catch { SetStatus(null); } }
+            Notice(error.Message,true);
+            MessageBox.Show(this,error.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _busy=false;
+            _busyBar.Visible=false;
+            UseWaitCursor=false;
+            SetStatus(_status);
+            if (selection != null)
+                foreach (var pair in selection) _rows[pair.Key].Checked=pair.Value;
+        }
+    }
+
+    private async Task ApplyChanges(bool repair)
+    {
+        if (_status is not { } status) return;
+        if (status.NeedsRecovery)
+        {
+            await Change("正在恢复上次安装…",()=>{ _installer.Recover(status.Directory); return "已恢复到操作前的状态。"; });
+            return;
+        }
+        if (status.CanMigrate && !Confirm("备份并迁移 BepInEx",
+            "安装器会先备份冲突的启动文件。原有插件和配置将保留，但在当前预览版中暂不加载。\n\n卸载 Player 可恢复先前的 BepInEx。继续吗？")) return;
+        if (repair && !Confirm("修复安装","将备份有改动的运行文件，并按当前模组选择修复。继续吗？")) return;
+        var choices = _rows.ToDictionary(x=>x.Key,x=>x.Value.Checked,StringComparer.Ordinal);
+        await Change("正在验证安装文件并应用选择…",()=>
+        {
+            var report = _installer.Apply(status.Directory,choices,status.CanMigrate,repair);
+            return report.BackupPath!=null ? "已完成。原文件备份在 " + report.BackupPath :
+                $"已保存，更新了 {report.Updated} 个文件。请从 Steam 启动游戏。";
+        });
+    }
+
+    private async Task RemovePlayer()
+    {
+        if (_status is not { } state || !Confirm("卸载 RizToolbox",
+            "将移除框架和随包模组，并恢复先前备份的启动文件。自行导入的模组、曲谱与存档会保留。\n\n确认卸载吗？")) return;
+        await Change("正在卸载并核对恢复文件…",()=>
+        {
+            var report=_installer.Uninstall(state.Directory);
+            return $"已卸载，移除了 {report.Removed} 个文件，恢复了 {report.Updated} 个文件。";
+        });
+    }
+
+    private async Task Change(string message,Func<string> action)
+    {
+        var game=_path.Text;
+        await RunBusy(message,async ()=>
+        {
+            var result=await Task.Run(action);
+            SetStatus(await Task.Run(()=>_installer.Inspect(game)));
+            return result;
+        });
+    }
+
+    private async Task ImportArchive()
+    {
+        if (_status is not { } state) return;
+        using var dialog = new OpenFileDialog { Filter="RizToolbox 模组或曲谱 (*.zip)|*.zip",
+            Title="导入单个模组或曲谱", CheckFileExists=true };
+        if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+        var file = dialog.FileName;
+        await RunBusy("正在检查 ZIP 文件…",async ()=>
+        {
+            var item=await Task.Run(()=>PlayerInstaller.InspectArchive(file));
+            var question=item.IsMod ? "模组可以执行本机代码，请仅安装信任的模组。导入并启用此模组吗？" :
+                "同名曲目会自动编号并保留两份。确认导入吗？";
+            var dependencies=item.Dependencies.Length>0 ? "\n依赖 " + string.Join("、",item.Dependencies) : "";
+            if (!Confirm("导入 " + item.Id, item.Title + dependencies + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
+                return "已取消导入。";
+            var installed=await Task.Run(()=>_installer.Import(state.Directory,item));
+            return "已导入 " + Path.GetFileName(installed) + "，下次从 Steam 启动时生效。";
+        },keepSelection:true);
+    }
+
+    internal object CheckLayout(string output)
+    {
+        SetStatus(new(@"D:\SteamLibrary\steamapps\common\Rizline",true,false,false,false,false,false,null,
+            _bundle.Manifest.Mods.ToDictionary(m=>m.Id,m=>m.Enabled)));
+        Notice("安装后照常从 Steam 启动游戏。可以随时回来更改模组选择。");
+        FormBorderStyle=FormBorderStyle.None;
+        static void CreateHandles(Control parent)
+        {
+            _=parent.Handle;
+            foreach (Control child in parent.Controls) CreateHandles(child);
+        }
+        CreateHandles(this);
+        var sizes = new List<object>();
+        foreach (var (w,h) in new[] { (880,650),(728,500) })
+        {
+            ClientSize=new(D(w),D(h));
+            PerformLayout();
+            if (_list.Bottom > _result.Top || _install.Left<=_remove.Right ||
+                _install.Bottom>ClientSize.Height || _path.Right>_choose.Left || _list.HorizontalScroll.Visible ||
+                _rows.Values.Any(row=>row.Width>_list.Width || row.Height<D(35)))
+                throw new InvalidOperationException("Player controls overlap.");
+            using var image = new Bitmap(ClientSize.Width,ClientSize.Height);
+            DrawToBitmap(image, ClientRectangle);
+            if (image.GetPixel(D(6),D(6)).ToArgb()!=Design.Ink.ToArgb())
+                throw new InvalidOperationException("The Player banner was not rendered.");
+            image.Save(Path.Combine(output,$"player-{w}.png"),System.Drawing.Imaging.ImageFormat.Png);
+            sizes.Add(new { Width=ClientSize.Width,Height=ClientSize.Height,Mods=_rows.Count,Scroll=_list.VerticalScroll.Visible });
+        }
+        var fresh = _status!;
+        if (!_install.Enabled || _remove.Enabled || _import.Enabled || _repair.Enabled)
+            throw new InvalidOperationException("Fresh installation controls are not ready.");
+        var installed = fresh with { Installed=true, Fingerprint=_bundle.Fingerprint };
+        SetStatus(installed);
+        if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_repair.Enabled)
+            throw new InvalidOperationException("Maintenance controls unavailable.");
+        SetStatus(installed with { Running=true });
+        if (_install.Enabled || _remove.Enabled || _import.Enabled || _repair.Enabled)
+            throw new InvalidOperationException("Changes are available during gameplay.");
+        SetStatus(installed with { Supported=false });
+        if (_install.Enabled || !_remove.Enabled || _import.Enabled || _repair.Enabled)
+            throw new InvalidOperationException("Unknown builds must still allow safe removal.");
+        SetStatus(fresh with { NeedsRecovery=true, Supported=false });
+        if (!_install.Enabled || _remove.Enabled || _import.Enabled || _repair.Enabled || _list.Enabled)
+            throw new InvalidOperationException("Recovery mode must block installation.");
+        return sizes;
+    }
+}

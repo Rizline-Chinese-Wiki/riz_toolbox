@@ -1,8 +1,8 @@
 # 编写插件包
 
-当前开发版本采用框架 0.4.0 和 SDK 1.8.0。使用作者包创建面向 `net6.0` 的插件，编译时引用同包的 `RizToolbox.Sdk`。入口类实现 `IRizPlugin`，并提供公共无参构造函数。插件类与 `plugin.json` 使用相同的 ID、版本和 SDK 范围。
+当前基线为 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。新作者推荐继承 `RizMod`，只在 `plugin.json` 中填写 ID、版本和能力。运行时由宿主绑定清单，`OnEnable(ModContext ctx)` 提供强类型入口。下文的 `IRizPlugin` 是较底层的显式接口，直接使用时仍要让 `Manifest` 和磁盘清单一致。
 
-新作者优先从 [引用包与已验证模板](Authoring.md) 开始。构建产出 ref-only NuGet 包，模板只复制插件 DLL 和清单；不携带宿主 DLL。各能力的实现/离线/实机状态见 [当前开发清单和能力查询](ROADMAP-0.4.md)，不能仅因为接口出现在 SDK 中就假定游戏支持。
+[Fast/Late 教程](../templates/author-kit/README.md) · [模板与构建](Authoring.md) · [玩家安装](Player.md) · [当前开发清单和能力查询](ROADMAP-0.4.md)
 
 ## SDK 1.8.0
 

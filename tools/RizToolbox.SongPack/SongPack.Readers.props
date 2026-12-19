@@ -1,0 +1,10 @@
+<Project>
+  <!-- Player and the standalone Creator command use identical readers without bundling a second command-line app. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../../src/RizToolbox.Adapter/PngDecoder.cs" Link="Format/PngDecoder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../src/RizToolbox.Adapter/AudioContent/ChartJsonValidator.cs" Link="Format/ChartJsonValidator.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../src/RizToolbox.Adapter/AudioContent/LocalContentFormat.cs" Link="Format/LocalContentFormat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../src/RizToolbox.Adapter/AudioContent/WavDecoder.cs" Link="Format/WavDecoder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../templates/author-kit/samples/LocalLibrary/SongManifest.cs" Link="Format/SongManifest.cs" />
+  </ItemGroup>
+</Project>

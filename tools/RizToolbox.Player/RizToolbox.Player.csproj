@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>RizToolbox</AssemblyName>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <LangVersion>12.0</LangVersion>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- Package inspection resolves CoreLib and validates framework identities on disk. -->
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <Title>RizToolbox Player</Title>
+    <Description>律动轨迹模组安装与管理</Description>
+    <Product>RizToolbox Player</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RizToolbox.Installation/RizToolbox.Installation.csproj" />
+    <EmbeddedResource Include="$(PlayerBundlePath)" LogicalName="player.zip" Condition="'$(PlayerBundlePath)' != ''" />
+  </ItemGroup>
+  <Target Name="CheckBundle" BeforeTargets="PrepareForPublish" Condition="!Exists('$(PlayerBundlePath)')">
+    <Error Text="Use scripts/New-Player.ps1 to publish the verified runtime and mods." />
+  </Target>
+</Project>

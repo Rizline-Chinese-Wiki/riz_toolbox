@@ -36,6 +36,10 @@ public sealed class AtomicSchemaStore
     /// <summary>All migration/validation callbacks finish before changing disk. Missing schemaVersion is legacy version zero.</summary>
     public Result<SchemaDocument<T>> Load<T>(int currentSchema, Func<T> defaults,
         IReadOnlyList<JsonSchemaMigration>? migrations = null, Func<T, string?>? validate = null)
+        => Read(currentSchema, defaults, migrations, validate, persistMigration: true);
+
+    internal Result<SchemaDocument<T>> Read<T>(int currentSchema, Func<T> defaults,
+        IReadOnlyList<JsonSchemaMigration>? migrations, Func<T, string?>? validate, bool persistMigration)
     {
         var gate = Gates.GetOrAdd(_path, _ => new());
         lock (gate)
@@ -74,7 +78,7 @@ public sealed class AtomicSchemaStore
                 if (validationError is not null) return Failure<SchemaDocument<T>>(migrationStarted ? ErrorCode.MigrationFailed : ErrorCode.ConfigInvalid,
                     validationError + "; original file has been preserved.");
                 string? backup = null;
-                if (migrationStarted)
+                if (migrationStarted && persistMigration)
                 {
                     var bytes = Encode(currentSchema, result);
                     if (CheckWrite(bytes.Length, migrating: true) is { } denied) return Result<SchemaDocument<T>>.Fail(denied);

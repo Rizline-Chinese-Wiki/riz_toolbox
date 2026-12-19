@@ -106,6 +106,9 @@ function Write-InstallManifest([string]$Path, $Manifest) {
 function Read-InstallManifest([string]$Root, [string]$Path) {
     $manifest = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
     if ($manifest.owner -ne 'riz_toolbox' -or $manifest.gameRoot -ne $Root) { throw 'Installation manifest ownership mismatch.' }
+    if ($manifest.PSObject.Properties['restorePrevious'] -and $manifest.restorePrevious) {
+        throw 'Use RizToolbox.exe to restore the original BepInEx files.'
+    }
     $owned = @{}
     foreach ($entry in $manifest.files) {
         $entry.path = Assert-InstallPayloadPath $Root $entry.path
@@ -201,8 +204,16 @@ function Assert-InstallPayloadPath([string]$Root, [string]$Relative) {
 
 function Enter-InstallLock([string]$Root) {
     $path = Get-InstallTarget $Root '.riz_toolbox.install.lock'
-    try { return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+    try { $handle = [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
     catch { throw "Another install or removal may be active, or its lock is unavailable: $path. $($_.Exception.Message)" }
+    try {
+        foreach ($protectedPath in @('.riz-toolbox\pending.json', '.riz-toolbox\previous\receipt.json')) {
+            if (Test-Path -LiteralPath (Join-Path $Root $protectedPath)) {
+                throw 'Player owns a recovery or BepInEx backup. Run RizToolbox.exe to restore it first.'
+            }
+        }
+        return $handle
+    } catch { $handle.Dispose(); throw }
 }
 
 function Sync-InstallFile([string]$Path) {

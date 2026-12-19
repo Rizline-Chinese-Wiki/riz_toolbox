@@ -12,10 +12,15 @@ public sealed class PluginActivationStore
     private readonly AtomicSchemaStore _store;
     public PluginActivationStore(string path) => _store = new(path);
 
-    public Result<IReadOnlyList<PluginActivationIntent>> Load()
+    public Result<IReadOnlyList<PluginActivationIntent>> Load() => Read(true);
+
+    /// <summary>Validate and interpret choices without writing a migration during installation planning.</summary>
+    public Result<IReadOnlyList<PluginActivationIntent>> Inspect() => Read(false);
+
+    private Result<IReadOnlyList<PluginActivationIntent>> Read(bool persistMigration)
     {
-        var loaded = _store.Load(1, () => Array.Empty<PluginActivationIntent>(),
-            new[] { new JsonSchemaMigration(0, 1, UpgradeLegacy) }, Validate);
+        var loaded = _store.Read(1, () => Array.Empty<PluginActivationIntent>(),
+            new[] { new JsonSchemaMigration(0, 1, UpgradeLegacy) }, Validate, persistMigration);
         return loaded.Success ? Result<IReadOnlyList<PluginActivationIntent>>.Ok(Array.AsReadOnly(loaded.Value!.Value)) :
             Result<IReadOnlyList<PluginActivationIntent>>.Fail(loaded.Error!);
     }

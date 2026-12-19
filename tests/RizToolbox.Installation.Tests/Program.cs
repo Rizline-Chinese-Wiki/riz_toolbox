@@ -1,0 +1,229 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using RizToolbox.Core;
+using RizToolbox.Installation;
+using static RizToolbox.Installation.Files;
+
+const string chain = "BepInEx/core/BepInEx.Unity.IL2CPP.dll";
+const string mod = "demo.mod";
+const string code = "BepInEx/RizToolbox/mods/demo.mod/Entry.dll";
+var directory = Directory.CreateTempSubdirectory("riz-installer-tests-");
+int checks = 0;
+
+void Assert(bool ok, string label)
+{
+    Require(ok, label);
+    Console.WriteLine($"PASS {label}");
+    checks++;
+}
+static bool Reject(Action command)
+{
+    try { command(); return false; }
+    catch (Exception e) when (e is InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        { return true; }
+}
+static void Put(string root, string relative, string contents)
+{
+    var path = Under(root, relative);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, contents);
+}
+static string? Get(string root, string file) =>
+    File.Exists(Under(root, file)) ? File.ReadAllText(Under(root, file)) : null;
+static string Digest(string text) => Hash(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+static PlayerBundle Fixture(string revision, bool altered = false)
+{
+    var payload = new Dictionary<string,string>
+    {
+        ["winhttp.dll"]="player",
+        [".doorstop_version"]="version",
+        ["doorstop_config.ini"]="target_assembly = " + PlayerBundle.Loader,
+        [PlayerBundle.Loader]="loader " + revision,
+        [PlayerBundle.Sdk]="sdk",
+        ["dotnet/coreclr.dll"]="managed runtime",
+        ["BepInEx/core/dobby.dll"]="helper",
+        [Data+"settings.json"]="{}",
+        [Data+"runtime.json"]="{\"mode\":\"Standard\"}",
+        [Data+"mods/demo.mod/plugin.json"]="{}",
+        [code]="demo " + revision
+    };
+    if (revision=="1") payload["dotnet/old.dll"]="obsolete";
+    var manifest = new PlayerManifest(1,27110683,"0.4.0","1.8.0",
+        "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba", Digest("789"),"Runtime",
+        [new(mod,"Demo","Test",true)],payload.Select(e => new PackageItem(e.Key,Digest(e.Value))).ToArray());
+    var bytes = new MemoryStream();
+    using (var zip = new ZipArchive(bytes,ZipArchiveMode.Create,true))
+    {
+        using (var file = zip.CreateEntry("player.json").Open()) JsonSerializer.Serialize(file,manifest,Json);
+        foreach (var (name,content) in payload)
+        {
+            using var file = zip.CreateEntry("data/" + name).Open();
+            file.Write(Encoding.UTF8.GetBytes(altered && name==code ? "tampered" : content));
+        }
+    }
+    bytes.Position = 0;
+    return new PlayerBundle(bytes);
+}
+
+try
+{
+    using var first = Fixture("1");
+    using var second = Fixture("2");
+    var one = new PlayerInstaller(first);
+    var two = new PlayerInstaller(second);
+    var root = directory.CreateSubdirectory("portable game").FullName;
+    var steam = directory.CreateSubdirectory("Steam").FullName;
+    var library = directory.CreateSubdirectory("Second game library").FullName;
+    var gamePath = "steamapps/common/Rizline";
+    Put(steam,"steamapps/libraryfolders.vdf","\"libraryfolders\"\n{\n \"1\"\n {\n\t\"path\"\t\t\"" +
+        library.Replace("\\","\\\\") + "\"\n }\n}");
+    Put(library,gamePath+"/Rizline.exe","game marker");
+    Assert(SteamLibrary.Locate([steam])==null,"skip incomplete Steam library");
+    Put(library,gamePath+"/GameAssembly.dll","game marker");
+    Assert(SteamLibrary.Locate([steam])==Under(library,gamePath),"discover a game in another Steam library");
+    var badZip = Under(root,"bad.zip");
+    using (var zip = ZipFile.Open(badZip,ZipArchiveMode.Create))
+    {
+        zip.CreateEntry("x/plugin.json");
+        zip.CreateEntry("x/../evil.dll");
+    }
+    Assert(Reject(()=>PlayerInstaller.InspectArchive(badZip)) && Get(root,"evil.dll")==null,"offline import rejects traversal");
+    foreach (var unsafePath in new[] { "../any", "C:/test", "mods\\..\\extra", "mod/CON.txt", "mod/suffix.", "mod/file:stream", "x//y" })
+        Assert(Reject(()=>Under(root, unsafePath)), "reject " + unsafePath);
+    Assert(Reject(()=>one.Apply(root)) && !File.Exists(Under(root,Owner)), "unsupported game writes no payload");
+    using (var damaged = Fixture("1", true))
+        Assert(Reject(()=>new PlayerInstaller(damaged).ApplyFiles(root,null,false,false)) &&
+            !File.Exists(Under(root,"winhttp.dll")), "corrupt payload refused before writing");
+    Assert(Reject(()=>one.ApplyFiles(root,null,false,false,n=>{if(n==5)throw new IOException("fault");})) &&
+        !File.Exists(Under(root,Owner)) && !File.Exists(Under(root,PlayerBundle.Loader)) &&
+        !File.Exists(Under(root,Transaction.Journal)), "clean install rollback");
+    one.ApplyFiles(root,null,false,false);
+    var before = Hash(Under(root, Owner));
+    Assert(one.Inspect(root).Choices[mod] && Get(root,code)=="demo 1", "fresh default and owned files");
+    Put(root,Data+"runtime.json","settings by user");
+    Put(root,Data+"mods/third.party/extra.bin","do not touch");
+    Put(root,Data+"plugin-storage/tracks/hi/song.json","my song");
+    var store = new PluginActivationStore(Under(root,Activation));
+    Require(store.Save([new(mod,false,true),new("third.party",true)]).Success,"fixture state");
+    Assert(Reject(()=>two.ApplyFiles(root,null,false,false,n=>{if(n==2)throw new IOException("fault");})) &&
+        Get(root,code)=="demo 1" && Hash(Under(root,Owner))==before,"upgrade rollback restores originals");
+    two.ApplyFiles(root,null,false,false);
+    var info = two.Inspect(root);
+    Assert(!info.Choices[mod] && info.Choices["third.party"] && Get(root,code)=="demo 2" && Get(root,"dotnet/old.dll")==null,
+        "upgrade keeps activation and removes obsolete owned files");
+    File.Delete(Under(root,PlayerBundle.Sdk));
+    Put(root,code,"edited");
+    Assert(Reject(()=>two.ApplyFiles(root,null,false,false)) && Get(root,code)=="edited","no silent replacement");
+    var repaired = two.ApplyFiles(root,null,false,true);
+    Assert(Get(root,PlayerBundle.Sdk)=="sdk" && Get(root,code)=="demo 2" &&
+        Get(repaired.BackupPath!,code)=="edited","repair keeps changed files and restores missing content");
+    two.Uninstall(root);
+    Assert(Get(root,Owner)==null && Get(root,"winhttp.dll")==null && Get(root,Data+"runtime.json")=="settings by user" &&
+        Get(root,Data+"mods/third.party/extra.bin")=="do not touch" && Get(root,Data+"plugin-storage/tracks/hi/song.json")=="my song",
+        "remove keeps settings, third-party mods and songs");
+    two.ApplyFiles(root,new Dictionary<string,bool>{{mod,true}},false,false);
+    Assert(two.Inspect(root).Choices[mod] && two.Inspect(root).Choices["third.party"],"explicit activation changes only bundled mods");
+    two.Uninstall(root);
+
+    var choicesRoot = directory.CreateSubdirectory("legacy choices").FullName;
+    const string old = """{"enabled":{"demo.mod":false}}""";
+    Put(choicesRoot, Activation, old);
+    Assert(!one.Inspect(choicesRoot).Choices[mod] && Get(choicesRoot,Activation)==old &&
+        Directory.GetFiles(Under(choicesRoot,Data.TrimEnd('/'))).Length==1, "inspection never rewrites legacy choices");
+    Assert(Reject(()=>one.ApplyFiles(choicesRoot,null,false,false,n=>{if(n==12)throw new IOException("fault");})) &&
+        Get(choicesRoot,Activation)==old, "failed migration restores original choices");
+    one.ApplyFiles(choicesRoot,null,false,false);
+    Assert(!one.Inspect(choicesRoot).Choices[mod] && Get(choicesRoot,Activation)!=old, "migration commits together with installation");
+    Put(choicesRoot,Activation,"invalid JSON");
+    Assert(one.Inspect(choicesRoot).ActivationError != null && Reject(()=>two.ApplyFiles(choicesRoot,null,false,false)),
+        "invalid choices do not get silently replaced");
+    one.Uninstall(choicesRoot);
+    Assert(Get(choicesRoot,Activation)=="invalid JSON","bad configuration does not prevent safe removal");
+
+    var legacy = directory.CreateSubdirectory("old installation").FullName;
+    Put(legacy,chain,"unknown");
+    Put(legacy,"winhttp.dll","old proxy");
+    Put(legacy,"doorstop_config.ini","target_assembly = "+chain);
+    Put(legacy,"dotnet/coreclr.dll","old runtime");
+    Put(legacy,"BepInEx/config/preexisting.cfg","settings");
+    Put(legacy,"BepInEx/plugins/preexisting.dll","plugin");
+    Assert(Reject(()=>one.ApplyFiles(legacy,null,true,false)) && Get(legacy,"winhttp.dll")=="old proxy",
+        "unknown BepInEx remains in place");
+    Put(legacy,chain,"789");
+    Assert(Reject(()=>one.ApplyFiles(legacy,null,false,false)),"migration requires explicit opt-in");
+    one.ApplyFiles(legacy,null,true,false);
+    two.ApplyFiles(legacy,null,false,false);
+    Assert(Get(legacy,Backup+"data/winhttp.dll")=="old proxy" && Get(legacy,"winhttp.dll")=="player",
+        "original backup survives Player upgrade");
+    Put(legacy,Backup+"data/winhttp.dll","damaged");
+    Assert(Reject(()=>two.Uninstall(legacy)) && Get(legacy,"winhttp.dll")=="player",
+        "incomplete backup refuses destructive restore");
+    Put(legacy,Backup+"data/winhttp.dll","old proxy");
+    two.Uninstall(legacy);
+    Assert(Get(legacy,"winhttp.dll")=="old proxy" && Get(legacy,"dotnet/coreclr.dll")=="old runtime" &&
+        Get(legacy,"doorstop_config.ini")=="target_assembly = "+chain && Get(legacy,"BepInEx/config/preexisting.cfg")=="settings" &&
+        Get(legacy,"BepInEx/plugins/preexisting.dll")=="plugin" && Get(legacy,Legacy)==null,"original environment and configuration restored");
+
+    var failed = directory.CreateSubdirectory("interrupted").FullName;
+    var key=Guid.NewGuid().ToString("N");
+    Put(failed,"winhttp.dll","after");
+    Put(failed,WorkRoot+"work/"+key+"/old/winhttp.dll","before");
+    Save(Under(failed,Transaction.Journal),new Pending(key,[new("winhttp.dll",Digest("before"),Digest("after"))]));
+    one.Recover(failed);
+    Assert(Get(failed,"winhttp.dll")=="before" && Get(failed,Transaction.Journal)==null,"resume interrupted write without package");
+    Save(Under(failed,Transaction.Journal),new Pending(key,[new("winhttp.dll",Digest("before"),Digest("after"))]));
+    Put(failed,"winhttp.dll","external");
+    Assert(Reject(()=>one.Recover(failed)) && Get(failed,"winhttp.dll")=="external" &&
+        Get(failed,Transaction.Journal)!=null,"third-party write during recovery retained");
+
+    if (args.Length >= 1)
+    {
+        using var real = new PlayerBundle(File.OpenRead(args[0]));
+        real.Verify();
+        var target = directory.CreateSubdirectory("Player").FullName;
+        var installer = new PlayerInstaller(real);
+        if (args.Length >= 2 && args[1] != "-")
+        {
+            File.Copy(args[1],Under(target,"GameAssembly.dll"));
+            Put(target,"Rizline.exe","inert test marker");
+            installer.Apply(target);
+        }
+        else installer.ApplyFiles(target,null,false,false);
+        Assert(real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),"installed Player matches every packaged byte");
+        var packaged = real.Manifest.Mods.Select(m => RizToolbox.Hosting.PluginPackageLoader.InspectDirectory(
+            Under(target, Data+"mods/"+m.Id)).Metadata.Manifest.Id).ToArray();
+        Assert(packaged.SequenceEqual(real.Manifest.Mods.Select(m=>m.Id)) &&
+            real.Manifest.Mods.All(m=>installer.Inspect(target).Choices[m.Id]==m.Enabled),
+            "stock mod identities and activation match");
+        if (args.Length >= 4)
+        {
+            var archive = PlayerInstaller.InspectArchive(args[2]);
+            var song = PlayerInstaller.InspectArchive(args[3]);
+            Assert(archive.IsMod && !song.IsMod, "Creator mod and song identification");
+            string Import(OfflineItem i) => args[1] == "-" ? installer.ImportFiles(target,i) : installer.Import(target,i);
+            Assert(Reject(()=>Import(archive with { Sha256 = new string('0',64) })),
+                "changed archive is refused before import");
+            var third = Import(archive);
+            Assert(File.Exists(Path.Combine(third,"plugin.json")) && installer.Inspect(target).Choices[archive.Id],
+                "offline SDK mod imported and enabled");
+            Assert(Reject(()=>Import(archive)), "duplicate mod ID cannot replace an installed mod");
+            var track = Import(song);
+            var copy = Import(song);
+            Assert(File.Exists(Path.Combine(track,"song.json")) && copy==track+"-2" &&
+                File.Exists(Path.Combine(copy,"song.json")), "keep both LOCAL charts");
+            installer.Uninstall(target);
+            Assert(File.Exists(Path.Combine(third,"plugin.json")) && File.Exists(Path.Combine(copy,"song.json")),
+                "removal preserves imported content");
+        }
+        else installer.Uninstall(target);
+        Assert(!File.Exists(Under(target,"winhttp.dll")),"remove the packaged Player");
+    }
+    Console.WriteLine($"{checks} installation checks passed.");
+}
+finally
+{
+    if (directory.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetTempPath()) &&
+        directory.Name.StartsWith("riz-installer-tests-",StringComparison.Ordinal)) directory.Delete(true);
+}
