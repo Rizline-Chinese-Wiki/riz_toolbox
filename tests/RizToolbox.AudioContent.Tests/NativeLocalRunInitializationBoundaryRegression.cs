@@ -9,6 +9,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
     internal static readonly (string Name, Action Test)[] InitializationCases = {
         ("Actual Start/getter adopts five roots and cannot initialize until the complete native Start returns", ExactInitialization),
         ("Passive LOCAL observation cannot prove shared Play drain and rejects a revoked or faulted observer", PassivePlayObservation),
+        ("Host admission audits Play once per observation and rejects activity that starts at the final drain", InitializationAdmissionAudits),
         ("Independent exact Play scopes contribute to shared precommit result and retirement drain", InitializationPlayDrain),
         ("Wrong Start information aborts before original and retains the claimed Steam tail", InitializationWrongStart),
         ("Wrong getter return retains its independent root and cannot publish shared readiness", InitializationWrongReturn),
@@ -21,8 +22,45 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
     {
         public bool IsRetained { get; private set; } = true;
         internal int Audits;
-        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() { ++Audits; return new(2, IsRetained); }
+        internal Func<int, ExactHookBroker.ManagedBoundaryActivity>? Observe;
+        public ExactHookBroker.ManagedBoundaryActivity ReadActivity()
+        {
+            ++Audits;
+            return Observe?.Invoke(Audits) ?? new(2, IsRetained);
+        }
         public void Dispose() => IsRetained = false;
+    }
+    private static void InitializationAdmissionAudits()
+    {
+        using var f = new PendingFixture(initialization: true);
+        var binding = f.Backend.InitializationBinding!;
+        var policy = (ExactHookBroker.LocalInitializationPolicy)typeof(ExactHookBroker.LocalInitializationIsolationBinding)
+            .GetField("_policy", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(binding)!;
+        Check(policy.SharedPlay is null);
+        using var play = new PlayObservation();
+        policy.SharedPlay = play;
+        try
+        {
+            // Separate observations for admission, host snapshot and drain. The
+            // final one must see new work, even in the same frame.
+            bool Ready(Func<int, ExactHookBroker.ManagedBoundaryActivity> observe, int expected)
+            {
+                play.Audits = 0;
+                play.Observe = observe;
+                var ready = f.Bridge.IsReadyForHost(f.Host.Sessions);
+                Equal(expected, play.Audits);
+                return ready;
+            }
+            Check(Ready(_ => new(0, true), 3));
+            Check(!Ready(n => new(n == 3 ? 1 : 0, true), 3));
+            Check(!Ready(n => new(0, n != 3), 3));
+            Check(!Ready(_ => new(0, false), 1));
+            policy.UnknownInFlight = 1;
+            Check(!Ready(_ => new(0, true), 1));
+            policy.UnknownInFlight = 0;
+            Check(Ready(_ => new(0, true), 3));
+        }
+        finally { policy.UnknownInFlight = 0; policy.SharedPlay = null; }
     }
     private static void PassivePlayObservation()
     {
