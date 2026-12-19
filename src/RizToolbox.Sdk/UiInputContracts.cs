@@ -94,6 +94,10 @@ public interface IUiChoiceHandle : IDisposable
 
 public interface IOwnedUiService
 {
+    /// <summary>Register a short-lived disc tab each time LevelList becomes ready. Registration
+    /// lasts until disposed or the mod is disabled. No fallback window is created.</summary>
+    OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock song buttons are unavailable.");
     /// <summary>Single-line extension of a real result. Registration belongs to this enable scope.</summary>
     OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");
@@ -157,9 +161,20 @@ public sealed record OfficialChartSelectionSnapshot(string ChartId, int SceneHan
 /// EventSystem selects this button's GameObject. These facts do not grant play, unlock or pointer reachability.</summary>
 public sealed record OfficialChartPlayButtonSnapshot(int InstanceId, bool Active, bool Interactable, bool Focused);
 
+/// <summary>A copied chart and its original best record. Null denotes a missing or stock Empty entry.
+/// A zero score is retained when the game actually supplied one.</summary>
+public sealed record OfficialChartScore(ChartInfo Chart, ScoreRecord? Best);
+
+/// <summary>Only the current song, in game order. No Unity references are retained.</summary>
+public sealed record OfficialSongScores(OfficialChartSelectionSnapshot Selection, IReadOnlyList<OfficialChartScore> Charts);
+
 public interface IOfficialChartSelectionService
 {
     /// <summary>Reads the current LevelList chart on demand on the Unity main thread, independently of UI focus.
     /// PlayButton is supplied only when the current EventSystem and uniquely attributable stock listener can be verified.</summary>
     Result<OfficialChartSelectionSnapshot> ReadCurrent();
+    /// <summary>Read the current song and its best scores together on demand. Never scans the
+    /// catalog, submits Play or reads the hidden official card while a local list owns the view.</summary>
+    Result<OfficialSongScores> ReadSongScores()
+        => Result<OfficialSongScores>.Fail(new(ErrorCode.OperationUnsupported, "Stock song scores are unavailable."));
 }

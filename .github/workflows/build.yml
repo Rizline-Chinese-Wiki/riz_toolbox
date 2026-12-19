@@ -283,6 +283,8 @@ jobs:
           ./scripts/Test-AuthorKit.ps1 -ArchivePath $zip -OutputDirectory (Join-Path $env:RUNNER_TEMP 'external-sample-builds')
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-result-packages "$env:RUNNER_TEMP/external-sample-builds/result-packages"
           if ($LASTEXITCODE) { throw 'Independent Creator results failed.' }
+          dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-score-package "$env:RUNNER_TEMP/external-sample-builds/score-package"
+          if ($LASTEXITCODE) { throw 'Independent stock score plugin failed.' }
           dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$env:RUNNER_TEMP/external-sample-builds/result-packages/sample.timing-report"
           if ($LASTEXITCODE) { throw 'Creator install or reload checks failed.' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked-author-kit'
@@ -368,6 +370,8 @@ jobs:
           if (($report.Community | ConvertTo-Json -Depth 8 -Compress) -cne ($catalog | ConvertTo-Json -Depth 8 -Compress)) {
             throw 'Player and Creator produced different BepInEx diagnostics.'
           }
+          if ((Get-FileHash $player.Executable).Hash -ne $player.ExecutableSha256 -or
+              (Get-FileHash $player.BundlePath).Hash -ne $player.BundleSha256) { throw 'Player SHA-256 mismatch.' }
           Get-FileHash $player.Executable -Algorithm SHA256
 
       - name: Upload Player for Steam 27110683

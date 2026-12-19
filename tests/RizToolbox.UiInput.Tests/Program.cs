@@ -37,8 +37,140 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     return 0;
 }
 
+if (args.Length == 2 && args[0] == "--creator-score-package")
+{
+    using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
+    Check(loaded.Diagnostics.Count == 0 && loaded.Plugins.Count == 1);
+    var scores = loaded.Plugins.Single();
+    Equal("riz.song-scores", scores.Manifest.Id);
+    using var f = new Fixture();
+    f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+    f.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, c => f.Service.ForPlugin(c));
+    f.Backend.SceneIdentity = "2:LevelList";
+    var stock = new OfficialChartSelectionSnapshot("song.hd", 2, 8, 11, null);
+    f.Backend.SongScores = () => Result<OfficialSongScores>.Ok(NativeUiInputBackend.CompleteSongScores(stock, 1,
+        new OfficialChartScore[] {
+            new(new("song.ez","song","Sample","EZ"),null),
+            new(new("song.hd","song","Sample","HD"), new("song.hd", 975800, .97, 128, 1, 2, IsClear:true)),
+            new(new("song.in","song","Sample","IN"), new("song.in", 0, 0, 0, 0, 0)) }));
+    Check(f.Host.Register(scores).Success);
+    for (int pass=0; pass<20; pass++)
+    {
+        Check(f.Host.Enable(scores.Manifest.Id).Success);
+        f.Events.Publish(new FrameUpdate(pass * 10));
+        var tab = f.Backend.Last.Controls.Single();
+        Check(tab.Definition.UseDiscTab && tab.Text == "查分");
+        Equal(pass, f.Backend.SongScoreReads);
+        tab.UsesNativeActivation = true;
+        tab.QueueActivations();
+        f.Service.Tick();
+        var popup = f.Backend.Choice!;
+        var view = popup.ReadPrompt();
+        Equal("Sample · 最佳成绩",view.Title);
+        Check(view.Message.Contains("▸ HD    975,800    已通关") && view.Message.Contains("EZ    暂无记录") &&
+            view.Message.Contains("IN    0") && view.Message.Contains("Hit 128    Bad 1    Miss 2"));
+        Equal(pass+1, f.Backend.SongScoreReads);
+        if (pass%2 == 0) { popup.Submitted = UiChoiceAnswer.Cancel; f.Service.Tick(); }
+        Check(f.Host.Disable(scores.Manifest.Id).Success);
+        Equal(1, popup.Disposals);
+        Equal(0, f.Backend.LiveWindows);
+        Check(!tab.Alive);
+    }
+    Equal(0, f.Backend.NavigationCalls);
+    Equal(0, f.Backend.OfficialSelectionReads);
+    Console.WriteLine("PASS Creator stock score archive, 20 enable / click / release cycles with no catalog service.");
+    return 0;
+}
+
 var checks = new (string Name, Action Run)[]
 {
+    ("Song button registration validates build, scope, identity, thread and capabilities", () => {
+        using var f = new Fixture();
+        var menu = new ModContext(f.Contexts["a"]).Menu;
+        Check(!menu.AddSongSelectButton("query","查分",()=>{}).Success);
+        f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+        f.Backend.SupportsSongButtons = false;
+        Equal(ErrorCode.OperationUnsupported, menu.AddSongSelectButton("query","查分",()=>{}).Error!.Code);
+        f.Backend.SupportsSongButtons = true;
+        Equal(ErrorCode.InvalidArgument, menu.AddSongSelectButton("query","x\ny",()=>{}).Error!.Code);
+        Equal(ErrorCode.InvalidArgument, menu.AddSongSelectButton("bad/id","x",()=>{}).Error!.Code);
+        Equal(ErrorCode.WrongThread, Task.Run(()=>menu.AddSongSelectButton("query","查分",()=>{})).Result.Error!.Code);
+        using var first = menu.AddSongSelectButton("query","查分",()=>{}).Value!;
+        Equal(ErrorCode.Conflict,menu.AddSongSelectButton("query","查分",()=>{}).Error!.Code);
+        Check(new ModContext(f.Contexts["b"]).Menu.AddSongSelectButton("query","统计",()=>{}).Success);
+        first.Dispose();
+        Check(menu.AddSongSelectButton("query","查分",()=>{}).Success);
+        Equal(0,f.Backend.Created);
+        f.Host.Disable("a");
+        Check(!menu.AddSongSelectButton("other","查分",()=>{}).Success);
+    }),
+    ("Scene changes, delayed stock cards and replaced tabs do not poll a mounted card or leak callbacks", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+        var calls = 0;
+        using var handle = new ModContext(f.Contexts["a"]).Menu.AddSongSelectButton("query","查分",()=>calls++).Value!;
+        f.Events.Publish(new FrameUpdate(0));
+        Equal(0,f.Backend.Created);
+        f.Backend.SceneIdentity = "3:LevelList";
+        f.Backend.SongSelectReady = false;
+        f.Events.Publish(new GameSceneChanged("MainMenu","LevelList"));
+        f.Events.Publish(new FrameUpdate(1));
+        f.Backend.SongSelectReady = true;
+        f.Events.Publish(new FrameUpdate(1.1));
+        Equal(0,f.Backend.Created);
+        f.Events.Publish(new FrameUpdate(2));
+        Equal(1,f.Backend.LiveWindows);
+        var tab=f.Backend.Last.Controls.Single();
+        var reads=f.Backend.SceneReads;
+        for (int i=0;i<50;i++) f.Events.Publish(new FrameUpdate(3+i));
+        Equal(reads,f.Backend.SceneReads);
+        tab.UsesNativeActivation=true;
+        tab.QueueActivations(); f.Service.Tick();
+        Equal(1,calls);
+        f.Backend.Last.Expired=true; f.Service.Tick();
+        f.Events.Publish(new FrameUpdate(55));
+        Equal(1,f.Backend.LiveWindows);
+        f.Backend.Last.Controls.Single().QueueActivations();
+        f.Backend.SceneIdentity="4:MainMenu";
+        f.Events.Publish(new GameSceneChanged("LevelList","MainMenu"));
+        f.Service.Tick(); f.Events.Publish(new FrameUpdate(60));
+        Equal(0,f.Backend.LiveWindows); Equal(1,calls);
+        handle.Dispose();
+        f.Backend.SceneIdentity="5:LevelList";
+        f.Events.Publish(new GameSceneChanged("MainMenu","LevelList"));
+        f.Events.Publish(new FrameUpdate(61));
+        Equal(0,f.Backend.LiveWindows);
+    }),
+    ("Selected-song records preserve null, zero, chart order and reject unrelated or duplicate data", () => {
+        var s = new OfficialChartSelectionSnapshot("a",5,7,9,null);
+        var a = new OfficialChartScore(new("a","S","Title","EZ"), null);
+        var b = new OfficialChartScore(new("b","S","Title","HD"), new("b",0,0,0,0,0));
+        var items = new[]{a,b};
+        var result = NativeUiInputBackend.CompleteSongScores(s,0,items);
+        items[0]=b;
+        Check(result.Charts[0].Best==null && result.Charts[1].Best!.Score==0 && result.Charts[0].Chart.Id=="a");
+        void Reject(int index, params OfficialChartScore[] rows) =>
+            Throws<InvalidOperationException>(()=>NativeUiInputBackend.CompleteSongScores(s,index,rows));
+        Reject(-1,a,b); Reject(1,a,b); Reject(0,a,a);
+        Reject(0,a,b with { Chart=b.Chart with { SongId="other" } });
+        Reject(0,a,b with { Best=b.Best! with { ChartId="a" } });
+        Reject(0,a,b with { Best=b.Best! with { RawCompletion=double.NaN } });
+        Reject(0,Enumerable.Repeat(a,33).ToArray());
+    }),
+    ("Score reads require the correct thread and a live scope on both sides of the read", () => {
+        using var f = new Fixture();
+        f.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, c=>f.Service.ForPlugin(c));
+        var read = new ModContext(f.Contexts["a"]).Selection;
+        Equal(ErrorCode.WrongThread,Task.Run(()=>read.ReadSongScores()).Result.Error!.Code);
+        Equal(0,f.Backend.SongScoreReads);
+        f.Backend.SongScores=()=> {
+            f.Host.Disable("a");
+            return Result<OfficialSongScores>.Fail(new(ErrorCode.NotReady,"test"));
+        };
+        Equal(ErrorCode.ScopeExpired,read.ReadSongScores().Error!.Code);
+        Equal(ErrorCode.ScopeExpired,read.ReadSongScores().Error!.Code);
+        Equal(1,f.Backend.SongScoreReads);
+    }),
     ("Result sections use actual counts, share one stock label and release on disable", () => {
         using var f = new Fixture();
         var author = new ModContext(f.Contexts["a"]);
@@ -911,6 +1043,7 @@ checks = checks.Concat(new (string Name, Action Run)[]
         Check(nav.GetTargets().All(target => !target.Available) &&
             nav.Navigate(NativeUiInputBackend.ActivateSelected).Error?.Code == ErrorCode.NavigationUnavailable &&
             official.ReadCurrent().Error?.Code == ErrorCode.NavigationUnavailable &&
+            official.ReadSongScores().Error?.Code == ErrorCode.NavigationUnavailable && f.Backend.SongScoreReads==0 &&
             f.Backend.NavigationCalls == 0 && f.Backend.OfficialSelectionReads == 0);
         Check(b.ShowSongList(empty, _ => { }).Error?.Code == ErrorCode.Conflict);
         a.HideSongList();
@@ -1046,6 +1179,14 @@ sealed class Backend : IUiInputBackend, IStockResultBackend
         => Edges!.Add(invocation, 16, _bindingSource(), bindings, null, false, false, (uint)invocation,
             new(CurrentFrame.Context, Frame.ExternalTextEditing, ApplicationFocused, _focusSource()));
     public void LoseGamepad() { GamepadReady = false; NativeUiInputBackend.InvalidateGamepadEdges(Edges!, _bindingSource()); }
+    public bool SupportsSongButtons { get; set; } = true;
+    public Func<Result<OfficialSongScores>>? SongScores;
+    public int SongScoreReads;
+    public Result<OfficialSongScores> ReadOfficialSongScores()
+    {
+        SongScoreReads++;
+        return SongScores?.Invoke() ?? Result<OfficialSongScores>.Fail(new(ErrorCode.NotReady, "No scores."));
+    }
     public bool SongSelectReady = true;
     public long SongCanvasGeneration = 1;
     public IReadOnlyList<UiMountInfo> GetMounts()

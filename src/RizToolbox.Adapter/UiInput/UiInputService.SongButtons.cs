@@ -1,0 +1,126 @@
+using RizToolbox.Core.Input;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.Adapter.UiInput;
+
+internal sealed partial class UiInputService
+{
+    private readonly Dictionary<string, SongButton> _songButtons = new(StringComparer.Ordinal);
+
+    internal sealed partial class View
+    {
+        public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+        {
+            if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
+            if (!UiLocalIds.IsValid(id) || title is null || !Window.ValidTabTitle(title) || clicked is null)
+                return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local ID, short tab title and action.");
+            if (!_owner._backend.SupportsSongButtons)
+                return OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "No verified song tab for this build.");
+            if (!_context.GetCapability(GameCapabilityIds.Scenes).Available)
+                return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable,
+                    "Declare riz.scenes in plugin.json.", GameCapabilityIds.Scenes);
+            var key = UiLocalIds.Qualify(PluginId, id);
+            if (_owner._songButtons.ContainsKey(key) || _owner._windows.ContainsKey(key))
+                return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "Song button ID already in use.");
+            if (_owner._songButtons.Count >= 8)
+                return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The song tab limit is reached.");
+            var item = Own(new SongButton(_owner, this, key, id, title, clicked));
+            _owner._songButtons.Add(key, item);
+            try
+            {
+                item.Start(_context.Events);
+                return OperationResult<IDisposable>.Ok(item);
+            }
+            catch (Exception ex)
+            {
+                item.Dispose();
+                return OperationResult<IDisposable>.Fail(FailureCode(ex), ex.Message);
+            }
+        }
+    }
+
+    private sealed class SongButton : IDisposable
+    {
+        private const string Button = "tab";
+        private readonly UiInputService _owner;
+        private readonly View _view;
+        private readonly string _key, _id, _title;
+        private readonly Action _clicked;
+        private IDisposable? _scenes, _frames;
+        private Window? _window;
+        private bool _inList, _disposed;
+        private ErrorCode? _reported;
+        private double _next;
+
+        internal SongButton(UiInputService owner, View view, string key, string id, string title, Action clicked)
+            => (_owner, _view, _key, _id, _title, _clicked) = (owner, view, key, id, title, clicked);
+
+        internal void Start(IEventBus events)
+        {
+            _inList = _owner._backend.SceneIdentity.EndsWith(":LevelList", StringComparison.Ordinal);
+            _scenes = events.Subscribe<GameSceneChanged>(change =>
+            {
+                _inList = change.Scene == "LevelList";
+                _reported = null;
+                _next = 0;
+                ReleaseTab();
+            });
+            _frames = events.Subscribe<FrameUpdate>(TryAttach);
+        }
+
+        private void TryAttach(FrameUpdate frame)
+        {
+            // Live controls are already monitored by Window.Tick. This check is managed only.
+            if (_disposed || !_inList || _window?.HasControl(Button) == true || frame.ElapsedSeconds < _next ||
+                !_view.Active) return;
+            _next = frame.ElapsedSeconds + .5;
+            ReleaseTab();
+            _owner.SynchronizeScene();
+            var result = _view.CreateWindow(new(_id, UiMountIds.SongSelect, _title, new(new(0,0,1920,1080))));
+            if (!result.Success) { Failed(result.Error!); return; }
+            var window = (Window)result.Value!;
+            try
+            {
+                var control = ((IUiWindowHandle)window).AddDiscTab(Button, _title, () =>
+                {
+                    // Popup, scope and scene ownership are also checked by the normal UI dispatcher.
+                    if (!_disposed && _view.Active && ReferenceEquals(window, _window) && _owner._songs is null)
+                        _clicked();
+                });
+                if (!control.Success) { Failed(control.Error!); return; }
+                if (_disposed || !_inList || !_view.Active) return;
+                _window = window;
+                _reported = null;
+            }
+            finally { if (!ReferenceEquals(window, _window)) _owner.Cleanup(window); }
+        }
+
+        private void Failed(OperationError error)
+        {
+            if (error.Code is ErrorCode.UnsupportedSignature or ErrorCode.UnsupportedBuild or
+                ErrorCode.OperationUnsupported or ErrorCode.InvalidArgument) _next = double.PositiveInfinity;
+            if (_reported == error.Code) return;
+            _reported = error.Code;
+            _owner.Report(LogLevel.Warning, $"Stock song tab {_key} unavailable ({error.Code}): {error.Message}");
+        }
+
+        private void ReleaseTab()
+        {
+            var previous = _window;
+            _window = null;
+            if (previous is not null) _owner.Cleanup(previous);
+        }
+
+        public void Dispose()
+        {
+            _owner._main.VerifyAccess();
+            if (_disposed) return;
+            _disposed = true;
+            _owner._songButtons.Remove(_key);
+            _view.Forget(this);
+            _scenes?.Dispose();
+            _frames?.Dispose();
+            ReleaseTab();
+        }
+    }
+}

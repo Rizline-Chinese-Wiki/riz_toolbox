@@ -90,6 +90,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
+| 在选曲页查分 | [SongScores](samples/SongScores/Plugin.cs) | 使用原版曲包栏和弹窗，只在点击时读取当前曲目 |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |
@@ -130,7 +131,23 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的九个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+Player 的「成绩工具」直接使用 `SongScores` 项目生成的独立 ZIP。想写同类模组，在 `plugin.json` 声明 `riz.scenes`、`riz.ui.windows` 和 `riz.navigation.official-chart-selection`，再在 `OnEnable` 中注册一个选曲页按钮。
+
+```csharp
+var tab = ctx.Menu.AddSongSelectButton("records", "成绩", () =>
+{
+    var read = ctx.Selection.ReadSongScores();
+    if (!read.Success || read.Value is not { } song) return;
+    var selected = song.Charts.Single(row => row.Chart.Id == song.Selection.ChartId);
+    var message = selected.Best?.Score.ToString() ?? "暂无记录";
+    ctx.UI.ShowChoice(new("records-detail", "当前难度最佳成绩", message), _ => { });
+});
+if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
+```
+
+注册成功后，框架会等原版曲卡就绪再显示按钮。离开场景时撤下按钮，下次进入自动重建。停用模组后释放注册。`Best` 为空代表没有原版记录，请保留已记录的零分。此操作不会开局或写入成绩。
+
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
 
 ## 直接放入自制谱
 

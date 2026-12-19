@@ -178,7 +178,7 @@ if (!saved.Success) throw new InvalidOperationException(saved.Error?.Message);
 | `IRunModificationService` | `riz.gameplay.modifications` | [有界只读修改记录](Run-modifications.md)，未知关联保留 null |
 | `IVisualResourceService` | `riz.visual.sprites` / `.fonts` / `.materials` | [独立视觉模块](Visual-resources.md)，材质参数仍未开放 |
 | `IOwnedUiService` / `IInputActionService` / `IGameNavigationService` | `riz.ui.windows` / `riz.input.actions` / `riz.navigation.menu` | [自有 UI、框架输入和受限导航](Ui-input-navigation.md) |
-| `IOfficialChartSelectionService` | `riz.navigation.official-chart-selection` | [按需读取选曲页中的当前官方谱面和 Play 按钮状态](Ui-input-navigation.md#读取选曲页的当前官方谱面) |
+| `IOfficialChartSelectionService` | `riz.navigation.official-chart-selection` | [按需读取当前官方谱面、Play 按钮状态和本曲各难度最佳成绩](Ui-input-navigation.md#读取选曲页的当前官方谱面) |
 | 音频与本地内容接口 | `riz.audio.*` / `riz.content.*` | [具体格式、替换点和限制](Audio-content.md)，非任意新曲包加载器 |
 | `IGameSettingsReadService` / `IGameSettingsOverrideService` | `riz.settings.read` / `.override` | [实际 getter 与 slider 范围租约](Game-settings.md) |
 | `IGameSettingsChangeService` | `riz.settings.changes` | [可选初始快照与设置修订订阅](Game-settings.md#订阅完整设置修订)，一秒采样，作用域/provider 代次失效 |

@@ -67,7 +67,7 @@ $history="$out/isolated-capabilities.json"
   capabilities=@(@{id='fixture.only';state='Dormant'})} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $history
 $sampleOut=Join-Path $out 'sample-packages'
 $null=New-Item -ItemType Directory -Path $sampleOut
-$names='TimingReport','LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','Theme','BackgroundPlay','LocalLibrary'
+$names='TimingReport','LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','SongScores','Theme','BackgroundPlay','LocalLibrary'
 if (Compare-Object $names @(Get-ChildItem "$kit/samples" -Directory -Name) -CaseSensitive) {throw 'Unexpected sample projects.'}
 foreach ($name in $names) {
     $path="$kit/samples/$name/plugin.json"
@@ -83,6 +83,9 @@ foreach ($name in $names) {
     if ($name -ceq 'JudgementAnalysis' -and (($offline.optional.id -join ',') -cne 'riz.runs,riz.ui.windows' -or
         @($offline.optional | Where-Object state -cne 'Declared').Count)) { throw 'Missing optional result requirements.' }
     $plugin=& $make -Project "$kit/samples/$name"
+    if ($name -ceq 'SongScores') {
+        [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'score-package'))
+    }
     if ($name -cin 'TimingReport','JudgementAnalysis') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'result-packages'))
     }

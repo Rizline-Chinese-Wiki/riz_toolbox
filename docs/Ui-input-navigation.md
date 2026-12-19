@@ -185,7 +185,13 @@ static Result SubmitDisplayedChart(IPluginContext context, OfficialChartSelectio
 
 ## 读取选曲页的当前官方谱面
 
-SDK 1.4.0 的实验服务 `riz.navigation.official-chart-selection` 在 Steam Windows x64 `25977441` 提供按需读取。
+SDK 1.8.0 的实验服务 `riz.navigation.official-chart-selection` 在 Steam Windows x64 `27110683` 提供按需读取。
+
+- `ctx.Selection.ReadCurrent()` 仅查询曲卡和可选 Play 状态。
+- `ctx.Selection.ReadSongScores()` 只访问当前原版曲卡，按原顺序复制各难度的信息与最佳成绩。通过 `Selection.ChartId` 找目前选择的难度。缺少记录时 `Best` 为空。原始完成率没有换算成百分比。读取期间发生选曲或场景切换时丢弃结果。本地列表占用曲卡时拒绝读取。
+- `ctx.Menu.AddSongSelectButton(id, title, callback)` 使用原版曲包栏。另须声明 `riz.scenes` 和 `riz.ui.windows`。标题最多 16 个字符。一个注册在每次进入选曲页后重新挂载，停用时移除。注册成功不保证当前场景已经显示按钮。版本或控件不支持时不会打开调试窗口。
+
+完整示例见 [SongScores](../templates/author-kit/samples/SongScores/Plugin.cs)。
 
 ```csharp
 var selection = context.GetService<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection);
