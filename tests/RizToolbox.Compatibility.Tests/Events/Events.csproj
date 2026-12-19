@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Fixture.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" Private="false"/>
+  </ItemGroup>
+</Project>

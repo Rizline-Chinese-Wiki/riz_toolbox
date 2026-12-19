@@ -1,0 +1,7 @@
+{
+  "id": "fixture.riz.sdk",
+  "version": "1.0.0",
+  "minSdk": "1.8.0",
+  "entryAssembly": "Sdk.dll",
+  "entryType": "SdkPlugin"
+}
