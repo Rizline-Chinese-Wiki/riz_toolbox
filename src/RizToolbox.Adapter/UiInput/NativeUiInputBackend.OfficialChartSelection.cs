@@ -36,7 +36,8 @@ internal sealed partial class NativeUiInputBackend
         return result.Success ? Result.Ok() : Result.Fail(result.Error!);
     }
 
-    private Result<OfficialChartSelectionSnapshot> UseOfficialChart(OfficialChartUse use, OfficialChartSelectionSnapshot? expected = null)
+    private Result<OfficialChartSelectionSnapshot> UseOfficialChart(OfficialChartUse use,
+        OfficialChartSelectionSnapshot? expected = null, Action<OfficialSongScores>? copyScores = null)
     {
         _main.VerifyAccess();
         var observe = use == OfficialChartUse.Observe;
@@ -52,7 +53,7 @@ internal sealed partial class NativeUiInputBackend
         if (_readingOfficialChart) return Fail(ErrorCode.Conflict, "An official chart operation is already in progress.");
 
         _readingOfficialChart = true;
-        try { return Result<OfficialChartSelectionSnapshot>.Ok(CaptureOfficialChart(use, expected)); }
+        try { return Result<OfficialChartSelectionSnapshot>.Ok(CaptureOfficialChart(use, expected, copyScores)); }
         catch (UiBackendException error) { return Fail(error.Code, error.Message); }
         catch (TargetExpiredException error) { return Fail(ErrorCode.TargetExpired, error.Message); }
         catch (Exception error) when (error is MissingMemberException or UnsupportedSignatureException)
@@ -61,7 +62,8 @@ internal sealed partial class NativeUiInputBackend
         finally { _readingOfficialChart = false; }
     }
 
-    private OfficialChartSelectionSnapshot CaptureOfficialChart(OfficialChartUse use, OfficialChartSelectionSnapshot? expected)
+    private OfficialChartSelectionSnapshot CaptureOfficialChart(OfficialChartUse use, OfficialChartSelectionSnapshot? expected,
+        Action<OfficialSongScores>? copyScores)
     {
         var scene = RequireOfficialScene();
         var metadata = _officialChartMetadata ??= new OfficialChartMetadata(this);
@@ -91,6 +93,14 @@ internal sealed partial class NativeUiInputBackend
         var snapshot = new OfficialChartSelectionSnapshot(chartId, scene, InstanceId(list), InstanceId(card), PlayButton: null);
         if (expected is not null) RequireExpectedOfficialChart(expected, snapshot);
         var identity = new OfficialSelectionIdentity(scene, list.Target, loop.Target, card.Target, level.Target, chartIndex);
+        if (use == OfficialChartUse.Observe && copyScores is not null)
+        {
+            // A sheet of scores needs the card, not the Play button or the current EventSystem focus.
+            var song = CaptureSongScores(metadata, snapshot, level, charts, chartIndex);
+            RequireOfficialSelectionIdentity(identity, ReadCurrentChart());
+            copyScores(song);
+            return snapshot;
+        }
         if (use == OfficialChartUse.Observe)
             return CompleteOfficialChartRead(snapshot, identity, ReadCurrentChart, ReadOfficialButtonFocus,
                 path => ReadOfficialPlayButton(path, scene, card, cardObject));

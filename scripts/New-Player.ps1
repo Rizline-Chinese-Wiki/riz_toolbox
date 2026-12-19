@@ -117,6 +117,7 @@ try {
     Add-PlayerMod 'sample.local-library' '本地曲库' '识别导入的自制谱，整理曲目和难度。' $true
     Add-PlayerMod 'tools.local-catalog' '本地谱入口' '在选曲页显示曲卡。此预览版仅浏览，暂不支持开局。' $true
     Add-PlayerMod 'sample.play-keys' '游玩快捷键' '按 F6 暂停或继续，按 F7 重试。' $true
+    Add-PlayerMod 'riz.song-scores' '成绩工具' '选曲页点「查分」，查看当前曲目各难度的最佳成绩。' $true
     Add-PlayerMod 'riz.background-play' '后台播放' '切换到其他窗口时让游戏继续运行。' $false
     Add-PlayerMod 'sample.judgement-analysis' '判定分析' '在结算页显示 Fast 和 Late 次数。' $false
     Add-PlayerMod 'basic.theme' '自定义主题' '按主题配置替换原版界面颜色。' $false

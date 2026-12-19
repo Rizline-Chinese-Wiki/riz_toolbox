@@ -1,0 +1,15 @@
+{
+  "id": "riz.song-scores",
+  "version": "0.1.0",
+  "entryAssembly": "SongScores.dll",
+  "entryType": "SongScores.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.scenes",
+    "riz.ui.windows",
+    "riz.navigation.official-chart-selection"
+  ],
+  "reloadable": true
+}

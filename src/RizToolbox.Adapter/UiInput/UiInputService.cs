@@ -73,6 +73,10 @@ internal interface IUiInputBackend : IDisposable
     Result SubmitOfficialPlay(OfficialChartSelectionSnapshot expected)
         => Result.Fail(new(ErrorCode.OperationUnsupported, "This adapter cannot submit an observed chart.",
             UiInputCapabilityIds.Navigation));
+    bool SupportsSongButtons => false;
+    Result<OfficialSongScores> ReadOfficialSongScores()
+        => Result<OfficialSongScores>.Fail(new(ErrorCode.OperationUnsupported,
+            "This adapter cannot read the current song scores.", UiInputCapabilityIds.OfficialChartSelection));
     Result<OfficialChartSelectionSnapshot> ReadOfficialChartSelection()
         => Result<OfficialChartSelectionSnapshot>.Fail(new(ErrorCode.OperationUnsupported,
             "This adapter has no official chart selection reader.", UiInputCapabilityIds.OfficialChartSelection));
@@ -188,6 +192,7 @@ internal sealed partial class UiInputService : IDisposable
     public void Dispose()
     {
         _main.VerifyAccess(); if (_disposed) return; _disposed = true;
+        foreach (var item in _songButtons.Values.ToArray()) item.Dispose();
         foreach (var item in _sections.Values.ToArray()) item.Dispose();
         ClearResult();
         foreach (var window in _windows.Values.ToArray()) Cleanup(window);
@@ -322,14 +327,19 @@ internal sealed partial class UiInputService : IDisposable
             catch (Exception ex) { return Result.Fail(new(ErrorCode.NavigationUnavailable, ex.Message, UiInputCapabilityIds.Navigation, targetId)); }
         }
         public Result<OfficialChartSelectionSnapshot> ReadCurrent()
+            => ReadSelection(_owner._backend.ReadOfficialChartSelection);
+        public Result<OfficialSongScores> ReadSongScores()
+            => ReadSelection(_owner._backend.ReadOfficialSongScores);
+        private Result<T> ReadSelection<T>(Func<Result<T>> read)
         {
-            if (Check() is { } guard) return Result<OfficialChartSelectionSnapshot>.Fail(guard with { CapabilityId = UiInputCapabilityIds.OfficialChartSelection });
+            const string capability = UiInputCapabilityIds.OfficialChartSelection;
+            if (Check() is { } guard) return Result<T>.Fail(guard with { CapabilityId = capability });
             if (_owner._songs is not null)
-                return Result<OfficialChartSelectionSnapshot>.Fail(new(ErrorCode.NavigationUnavailable, LocalViewActive, UiInputCapabilityIds.OfficialChartSelection));
-            var result = _owner._backend.ReadOfficialChartSelection();
-            return Check() is { } expired
-                ? Result<OfficialChartSelectionSnapshot>.Fail(expired with { CapabilityId = UiInputCapabilityIds.OfficialChartSelection })
-                : result;
+                return Result<T>.Fail(new(ErrorCode.NavigationUnavailable, LocalViewActive, capability));
+            var result = read();
+            if (Check() is { } expired) return Result<T>.Fail(expired with { CapabilityId = capability });
+            return _owner._songs is not null
+                ? Result<T>.Fail(new(ErrorCode.NavigationUnavailable, LocalViewActive, capability)) : result;
         }
         public void Dispose()
         {
@@ -582,7 +592,8 @@ internal sealed partial class UiInputService : IDisposable
             foreach (var control in _controls.Values.ToArray()) try { control.Dispose(); } catch (Exception ex) { _owner.Report(LogLevel.Warning, "Control cleanup continued.", ex); }
             _native.Dispose();
         }
-        private static bool ValidTabTitle(string text)
+        internal bool HasControl(string id) => !_disposed && _controls.ContainsKey(id);
+        internal static bool ValidTabTitle(string text)
             => text.Length <= 16 && !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl);
 
         private sealed class Control : IUiControlHandle

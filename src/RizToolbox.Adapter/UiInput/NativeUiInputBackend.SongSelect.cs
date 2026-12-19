@@ -6,6 +6,8 @@ namespace RizToolbox.Adapter.UiInput;
 
 internal sealed partial class NativeUiInputBackend
 {
+    public bool SupportsSongButtons => HasStockNavigationProfile &&
+        _officialChartBuild?.GameAssemblySha256 == RizToolbox.Runtime.Hooks.NativeFirstInstallImageProfile.Steam27110683;
     private long _songCanvasGeneration;
     private (int Scene, int Canvas)? _lastSongCanvas;
 

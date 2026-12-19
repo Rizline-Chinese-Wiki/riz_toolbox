@@ -168,12 +168,20 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             RegisterModule(new VisualModule(api, main, log, kind, packageDirectoryByPluginId ?? (_ => null),
                 dataDirectoryByPluginId ?? (_ => null), visualBudget, visualRetirement));
         }
-        foreach (var operation in new[] {
-            (UiInputCapabilityIds.Windows, "create", "Scope-owned overlay/menu UGUI windows and controls. Every observed scene boundary retires owned windows."),
-            (UiInputCapabilityIds.Actions, "register-observe", "Registered keyboard/mouse and declared gamepad button edges captured after verified original input updates; bounded copies dispatch on host FrameUpdate with capture and current focus/context checks. Device presence and mappings are probed independently. Overlapping framework bindings conflict. Game input suppression and analog axes are unsupported; gamepad hardware acceptance remains separate.") })
-            capabilities.DeclareMetadata(operation.Item1, new(0, 1), CapabilityStability.Experimental, new[] {
-                new CapabilityOperationInfo(operation.Item2, OperationThread.MainThread, ObservationMode.Sampled,
-                    CleanupResponsibility.EnableScope, false, new[] { "*" }, operation.Item3) });
+        capabilities.DeclareMetadata(UiInputCapabilityIds.Windows, new(0, 1), CapabilityStability.Experimental, new[] {
+            new CapabilityOperationInfo("create", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "*" },
+                "Scope-owned UGUI windows and controls. Each observed scene boundary retires owned windows."),
+            new CapabilityOperationInfo("add-song-select-button", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
+                "Steam 27110683 stock disc tabs. Requires scenes. Registration waits for the visible card."),
+            new CapabilityOperationInfo("add-result-section", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "*" },
+                "One short line on a supported original result surface. Requires observed runs.") });
+        capabilities.DeclareMetadata(UiInputCapabilityIds.Actions, new(0, 1), CapabilityStability.Experimental, new[] {
+            new CapabilityOperationInfo("register-observe", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "*" },
+                "Registered keyboard/mouse and declared gamepad button edges captured after verified original input updates; bounded copies dispatch on host FrameUpdate with capture and current focus/context checks. Device presence and mappings are probed independently. Overlapping framework bindings conflict. Game input suppression and analog axes are unsupported; gamepad hardware acceptance remains separate.") });
         capabilities.DeclareMetadata(UiInputCapabilityIds.Navigation, new(0, 4), CapabilityStability.Experimental, new[] {
             new CapabilityOperationInfo("activate-selected", OperationThread.MainThread, ObservationMode.Sampled,
                 CleanupResponsibility.EnableScope, false, new[] { "MainMenu", "FakeMainMenu" },
@@ -190,7 +198,10 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         capabilities.DeclareMetadata(UiInputCapabilityIds.OfficialChartSelection, new(0, 1), CapabilityStability.Experimental, new[] {
             new CapabilityOperationInfo("read-current", OperationThread.MainThread, ObservationMode.Sampled,
                 CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
-                "Caller-driven official chart ID independent of focus, with separate UGUI and EventSystem facts for a uniquely observed stock Play button.") });
+                "Caller-driven official chart ID independent of focus, with separate UGUI and EventSystem facts for a uniquely observed stock Play button."),
+            new CapabilityOperationInfo("read-song-scores", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
+                "Steam 27110683 current song only. On demand, no Play submission, no collection of other songs.") });
         var uiInput = new UiInputModule(api, main, log, events, developerDiagnostics, profile,
             () => _audioContent!.LocalContent) { CurrentResult = () => runs.ReadCurrentResult().Result };
         RegisterModule(uiInput);

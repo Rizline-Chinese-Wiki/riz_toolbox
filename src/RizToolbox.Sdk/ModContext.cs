@@ -30,6 +30,7 @@ public sealed class ModContext
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         Results = new(context);
+        Menu = new(context);
     }
     public string Id => _context.PluginId;
     public ILogger Log => _context.Log;
@@ -53,6 +54,7 @@ public sealed class ModContext
     public IGameplayClockService Clock => Get<IGameplayClockService>(GameplayCapabilityIds.Clock);
     public IGameplayJudgementService Judgements => Get<IGameplayJudgementService>(JudgementCapabilityIds.Observe);
     public ModResults Results { get; }
+    public ModMenu Menu { get; }
     public IOwnedUiService UI => Get<IOwnedUiService>(UiInputCapabilityIds.Windows);
     public IGameNavigationService Navigation => Get<IGameNavigationService>(UiInputCapabilityIds.Navigation);
     public IInputActionService Input => Get<IInputActionService>(UiInputCapabilityIds.Actions);
@@ -100,5 +102,25 @@ public sealed class ModResults
             return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
                 "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
         return ui.Service.AddResultSection(id, format);
+    }
+}
+
+/// <summary>Entry points on original game menus. The host owns their scene lifecycle.</summary>
+public sealed class ModMenu
+{
+    private readonly IPluginContext _context;
+    internal ModMenu(IPluginContext context) => _context = context;
+
+    /// <summary>Register a button in the song selection disc bar. Requires riz.scenes and
+    /// riz.ui.windows. Success means registered. The tab appears when LevelList is ready.</summary>
+    public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+    {
+        if (!_context.MainThread.IsMainThread)
+            return OperationResult<IDisposable>.Fail(ErrorCode.WrongThread, "Register song buttons on the main thread.");
+        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
+        if (!ui.Available || ui.Service is null)
+            return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
+                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
+        return ui.Service.AddSongSelectButton(id, title, clicked);
     }
 }

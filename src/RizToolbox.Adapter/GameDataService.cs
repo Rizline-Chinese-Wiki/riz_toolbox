@@ -85,14 +85,17 @@ internal sealed class GameDataService:ICatalogService,IScoreService
                     HarderDifficultyUnlocked = unlocked, IsFavorite = favorite
                 });
                 var best=_api.Read<IntPtr>(difference,"bestScore");
-                if(best!=IntPtr.Zero)scores.Add(new(id,_api.Read<int>(best,"score"),_api.Read<float>(best,"completeRate"),
-                    _api.Read<int>(best,"hit"),_api.Read<int>(best,"bad"),_api.Read<int>(best,"miss"),
-                    _api.Read<bool>(best,"isFullCombo"),_api.Read<bool>(best,"isClear")));
+                if(best!=IntPtr.Zero)scores.Add(CopyScore(_api, id, best));
                 if(charts.Count+scores.Count>20000)throw new DataCaptureQuotaException("Raw game capture exceeds 20000 combined chart/score entries.");
             }
         }
         return new(Array.AsReadOnly(charts.ToArray()),Array.AsReadOnly(scores.ToArray()));
     }
+    internal static ScoreRecord CopyScore(NativeRuntime api, string id, IntPtr best)
+        => new(id, api.Read<int>(best,"score"), api.Read<float>(best,"completeRate"),
+            api.Read<int>(best,"hit"), api.Read<int>(best,"bad"), api.Read<int>(best,"miss"),
+            api.Read<bool>(best,"isFullCombo"), api.Read<bool>(best,"isClear"));
+
     private IEnumerable<IntPtr> Items(IntPtr list,CancellationToken cancellationToken) {
         if(list==IntPtr.Zero)yield break;
         var count=_api.Unbox<int>(_api.Call(list,"get_Count"));
