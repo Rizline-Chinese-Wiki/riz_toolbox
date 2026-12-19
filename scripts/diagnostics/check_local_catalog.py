@@ -96,16 +96,17 @@ def check_folder_browser(rows, after, before, *, reopening=False):
         message = row["message"]
         if message.startswith(prefix + "WINDOW CREATED "):
             window = record(message[len(prefix + "WINDOW CREATED "):], "browser window")
-            require(window.get("scene") == "LevelList" and window.get("mount") == "framework.overlay"
+            require(window.get("scene") == "LevelList" and window.get("mount") == "game.level-list.canvas"
+                    and window.get("surface") == "entry" and integer(window.get("Generation"), 1)
                     and integer(window.get("_sceneGeneration"), 1 if reopening else 0), "The browser mounted outside the original song list.")
             windows.append((seq, window["_sceneGeneration"]))
         elif message.startswith(prefix + "CATALOG "):
             state = record(message[len(prefix + "CATALOG "):], "browser listing")
-            if integer(state.get("count")) and integer(state.get("displayed")) and state["displayed"] == state["count"] == 1:
+            if integer(state.get("count")) and integer(state.get("indexed")) and state["indexed"] == state["count"] == 1:
                 catalog.append(seq)
     require(len(windows) == 1, "Expected one folder browser window on this visit to the song list.")
     if not reopening:
-        require(any(seq > windows[0][0] for seq in catalog), "The browser did not list the installed demo before launch.")
+        require(any(seq > windows[0][0] for seq in catalog), "The browser did not index the installed demo before launch.")
     return windows[0][1]
 
 
@@ -114,7 +115,8 @@ def direct_retry(rows, begin, end):
     for row in rows:
         if not begin < row["sequence"] < end:
             continue
-        require("LocalCatalogProbe WINDOW CREATED" not in row["message"], "Retry opened a LOCAL catalog window.")
+        require(not any(f"LocalCatalogProbe {kind}" in row["message"] for kind in ("WINDOW CREATED", "PAGE OPENED")),
+                "Retry opened the LOCAL entry or song page.")
         if row["eventCode"] != "game.scene.changed" or obj(row.get("context")).get("pluginId"):
             continue
         match = re.search(r"PreviousScene = ([^,]+), Scene = ([^,]+), .*SceneGeneration = (\d+) \}", row["message"])
@@ -275,6 +277,8 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                     and view == dict(localSessionId=sdk["localSessionId"], RunGeneration=generation),
                     "Pause Back needs the same skipped capture and no result window.")
         else:
+            require(window.pop("surface", None) == "WindowCanvasControl.PopupWindow",
+                    "Missing confirmation from the original game popup.")
             require(window_id == f"framework.local-result/local-result-{generation}" and window == sdk,
                     "The window and SDK result do not identify the same complete Tide Signal run.")
         attempts.append(dict(result=sdk, windowId=window_id))
@@ -379,7 +383,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
         opened = check_folder_browser(rows, waits[0], requested)
         reopened = check_folder_browser(rows, returning, finished, reopening=True)
         require(opened < reopened == int(at_list.split()[-1]), "The folder browser did not reopen in the returned scene.")
-        report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, displayed=1)
+        report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, indexed=1)
     intervals = {"requestToAccepted": (requested, accepted)}
     if action != "Observe":
         if count == 2:

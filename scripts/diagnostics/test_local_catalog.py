@@ -26,7 +26,8 @@ def example():
         prefix + "dispatch before=" + scores,
         prefix + "accepted",
         'LocalRunComposition {"installed":true,"unknown":false}',
-        "LocalResultDisplayed " + json.dumps(dict(result, windowId="framework.local-result/local-result-2")),
+        "LocalResultDisplayed " + json.dumps(dict(result, windowId="framework.local-result/local-result-2",
+                                                      surface="WindowCanvasControl.PopupWindow")),
         prefix + "captured " + json.dumps(result),
         "LocalRunProtection " + json.dumps(dict(AllGatesInstalled=True, CleanupUnknown=False,
                                                HandlerWorkUnknown=False, Boundaries=final)),
@@ -77,16 +78,17 @@ class LocalCatalogTests(unittest.TestCase):
                         message=f"[tools.local-catalog] LocalCatalogProbe {label} {json.dumps(data)}")
 
         def window(generation):
-            return browser("WINDOW CREATED", _sceneGeneration=generation, scene="LevelList", mount="framework.overlay")
+            return browser("WINDOW CREATED", _sceneGeneration=generation, scene="LevelList", mount="game.level-list.canvas",
+                           surface="entry", Generation=1)
 
         rows[0:0] = [dict(rows[0], message=f"[{OWNER}] sample waiting for folder import"),
-                     window(0), browser("CATALOG", count=1, displayed=1)]
+                     window(0), browser("CATALOG", count=1, indexed=1)]
         rows.insert(-2, window(7))
         return [dict(r, sequence=n) for n, r in enumerate(rows, 1)]
 
     def test_folder_activation_requires_the_real_browser_on_both_visits(self):
         report = check(self.folder_browser(), "sample", "sample.local-library", "Return", folder_activation=True)
-        self.assertEqual(report["folderBrowser"], dict(initialSceneEvent=None, returnedScene=7, displayed=1))
+        self.assertEqual(report["folderBrowser"], dict(initialSceneEvent=None, returnedScene=7, indexed=1))
 
     def test_folder_activation_rejects_missing_foreign_or_stale_windows(self):
         for index in (0, 1, 2, -3):
@@ -94,7 +96,9 @@ class LocalCatalogTests(unittest.TestCase):
                 rows = self.folder_browser()
                 rows[index]["context"] = dict(pluginId="other")
                 check(rows, "sample", "sample.local-library", "Return", folder_activation=True)
-        for index, old, new in ((1, "framework.overlay", "other"), (2, "1", "0"), (-3, "7", "4")):
+        for index, old, new in ((1, "game.level-list.canvas", "framework.overlay"), (1, "entry", "songs"),
+                                (1, '"Generation": 1', '"Generation": 0'), (2, "indexed", "displayed"),
+                                (2, "1", "0"), (-3, "7", "4")):
             with self.subTest(old=old), self.assertRaises(MissingEvidence):
                 rows = self.folder_browser()
                 rows[index]["message"] = rows[index]["message"].replace(old, new)
@@ -110,6 +114,13 @@ class LocalCatalogTests(unittest.TestCase):
         with self.assertRaises(MissingEvidence):
             check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample", "sample.local-library",
                   "RetryAndReturn", folder_activation=True)
+
+    def test_requires_the_stock_result_window(self):
+        rows = example()
+        result = next(row for row in rows if row["message"].startswith("LocalResultDisplayed "))
+        result["message"] = result["message"].replace("WindowCanvasControl.PopupWindow", "framework.overlay")
+        with self.assertRaisesRegex(MissingEvidence, "original game popup"):
+            check(rows, "sample")
 
     def test_retry_rejects_menu_and_mismatched_scene_generations(self):
         for replacement in (scene("Level", "LevelList", 5), scene("Level", "RizToolbox.LocalRetry", 4),

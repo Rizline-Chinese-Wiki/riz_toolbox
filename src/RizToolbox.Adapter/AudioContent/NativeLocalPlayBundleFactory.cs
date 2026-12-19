@@ -112,21 +112,7 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         var image = _inputs.Cover; var pcm = _inputs.AudioLayout;
         var texture = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D");
         ConstructRoot(0, texture, new[] { "System.Int32", "System.Int32" }, A.Value(image.Width), A.Value(image.Height));
-        if (!_api.Unbox<bool>(_api.CallTyped(Root(0), "Reinitialize", new[] { "System.Int32", "System.Int32", "UnityEngine.TextureFormat", "System.Boolean" },
-                A.Value(image.Width), A.Value(image.Height), A.Value(UnityEngine.TextureFormat.RGBA32), A.Value(false)))
-            || _api.Unbox<UnityEngine.TextureFormat>(_api.Call(Root(0), "get_format")) != UnityEngine.TextureFormat.RGBA32)
-            throw new InvalidDataException("LOCAL cover RGBA32 storage was refused.");
-        var pixels = new byte[checked(image.Width * image.Height * 4)];
-        for (var y = 0; y < image.Height; y++) for (var x = 0; x < image.Width; x++)
-        {
-            var c = image.Pixels[y * image.Width + x]; var at = ((image.Height - y - 1) * image.Width + x) * 4;
-            pixels[at] = (byte)Math.Round(c.R * 255); pixels[at + 1] = (byte)Math.Round(c.G * 255);
-            pixels[at + 2] = (byte)Math.Round(c.B * 255); pixels[at + 3] = (byte)Math.Round(c.Alpha * 255);
-        }
-        var buffer = Marshal.AllocHGlobal(pixels.Length);
-        try { Marshal.Copy(pixels, 0, buffer, pixels.Length); _api.CallTyped(Root(0), "LoadRawTextureData", new[] { "System.IntPtr", "System.Int32" }, A.Value(buffer), A.Value(pixels.Length)); }
-        finally { Marshal.FreeHGlobal(buffer); }
-        _api.Call(Root(0), "Apply", A.Value(false), A.Value(true));
+        LocalCoverTexture.Upload(_api, Root(0), image);
         var sprite = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Sprite");
         var createSprite = _api.Method(sprite, "Create", 4, true, new[] { "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single", "UnityEngine.Texture2D" });
         InvokeRoot(1, createSprite, A.Value(new NativeRect(0, 0, image.Width, image.Height)),

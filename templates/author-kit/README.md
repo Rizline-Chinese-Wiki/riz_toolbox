@@ -75,9 +75,9 @@ $r.plugin.required | Format-Table id,state,verification,reason
 ./Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
 ```
 
-确认两行 `Succeeded` 都是 `True`。如果第一项失败，第二项不会发送，先查看返回的 `Message`。打开主菜单或选曲页的 **LOCAL Catalog**，选择 **Tide Signal**。普通 Runtime 和 Basic 可浏览、切换难度。只有通过开局检查的 LOCAL 试玩包才显示可用的游玩操作。
+确认两行 `Succeeded` 都是 `True`。如果第一项失败，第二项不会发送，先查看返回的 `Message`。从游戏主菜单点 **开始**，进入选曲页，在顶部曲包栏点 **本地谱**，选择 **Tide Signal** 和 **Easy**。普通 Runtime 和 Basic 可浏览、切换难度。
 
-在选曲页点击 **Request play**。浏览器显示 **Preparing...** 和本次选中的曲名、难度，再请求原版开局。准备期间连续点击只提交一次。请求发出前切换曲目或难度、离开选曲页、撤回曲目或停用浏览器都会取消本次请求。首次加载和重试仍可能停留十几秒，提示代表正在准备，收到回执后还要等待游戏完成切场。
+使用支持本地开局的 LOCAL 试玩包时，在原版曲卡上点 **PLAY**。准备期间重复点击只提交一次。请求发出前切换曲目或难度、退出本地谱、离开选曲页、撤回曲目或停用浏览器都会取消请求。看到「开局中…」后请等游戏切场。打完后确认可重试，取消可返回选曲页。
 
 ### 检查和打包自己的曲目
 
@@ -261,6 +261,6 @@ $game = 'D:/SteamLibrary/steamapps/common/Rizline'
 ```
 
 - 命令依次启用曲包和浏览器。确认两条回执的 `Succeeded` 均为 `True`。遇到失败时先看 `Message`，也可以在游戏目录的 `BepInEx/RizToolbox/status.json` 里核对插件状态。
-- 在 **LOCAL catalog** 窗口选择 **Tide Signal** 和 **Easy**。当前普通包仅能浏览和选谱，显示 **Browse only**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否支持开局。曲包无需声明工坊替换权限。
+- 进入 **开始 → 本地谱**，选择 **Tide Signal** 和 **Easy**。普通包仅能浏览和选谱，曲卡会隐藏 **PLAY**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否支持开局。曲包无需声明工坊替换权限。
 
 替换成自己的谱面/音频/封面的具体格式要求，以及没看到曲目时的排查步骤，见生成项目里的 `README.md`。

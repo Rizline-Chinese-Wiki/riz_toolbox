@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
+using RizToolbox.Adapter.UiInput;
 using RizToolbox.Adapter.AudioContent;
 using RizToolbox.Examples;
 using RizToolbox.Sdk;
@@ -17,15 +16,14 @@ internal static partial class LocalCatalogScreenRegression
         browser.PlayAfterFrame();
         var observation = browser.Play.Observation;
         Verify(observation.Read().Error is { Code: ErrorCode.NotReady, Retryable: true }, "accepted run has a pending result handle");
-        var waiting = browser.ResultText;
-        Verify(waiting.Contains("Waiting", StringComparison.OrdinalIgnoreCase), "show the accepted run's pending result");
-
+        Verify(browser.View.LastResult is null && browser.View.Notice.Contains("开局中"), "do not invent a score at launch");
         browser.PublishUnrelatedResult();
         browser.Poll();
-        Verify(browser.ResultText == waiting, "an official result cannot complete a pending LOCAL request");
+        Verify(browser.View.LastResult is null && observation.Read().Error?.Code == ErrorCode.NotReady,
+            "an official result cannot complete a pending LOCAL request");
         browser.Play.Refuse = true;
         browser.PlayAfterFrame();
-        Verify(browser.ResultText == waiting && browser.Control("notice").Text.Contains("waiting for song card", StringComparison.Ordinal)
+        Verify(browser.View.LastResult is null && browser.View.Notice.Contains("暂时无法开局")
             && observation.Read().Error?.Code == ErrorCode.NotReady, "a refused request preserves the previous pending handle");
         browser.Play.Refuse = false;
 
@@ -47,39 +45,152 @@ internal static partial class LocalCatalogScreenRegression
             "the actual result belongs to the requested song revision after retirement");
 
         browser.Visit("MainMenu");
-        var result = browser.ResultText;
-        Verify(result.Contains("Harbor Signal", StringComparison.Ordinal) && result.Contains("Original Easy", StringComparison.Ordinal)
-            && !result.Contains("Harbor Remix", StringComparison.Ordinal), "render the launched song and chart after returning to the menu");
-        VerifyResultFields(result, captured);
+        Verify(browser.LiveWindows == 0 && observation.Read().Error?.Code == ErrorCode.ScopeExpired,
+            "observe the result without adding a window to the title screen");
+        browser.Visit("LevelList");
+        Verify(receipt?.Result == captured && browser.View.LastResult is null,
+            "the original receipt must not be attributed to a replacement revision");
         Verify(observation.Read().Error?.Code == ErrorCode.ScopeExpired, "release the observed handle after copying its result");
         Verify(browser.Play.OpenSessions == 0 && browser.PreparedRequests == 0, "retired capture leaves no host play resources");
 
         browser.Click("song-0");
-        Verify(browser.Control("selection").Text.Contains("Harbor Remix", StringComparison.Ordinal)
-            && browser.ResultText == result, "selecting the replacement revision leaves the result of the original revision");
+        Verify(browser.Selected.Song == replacement.Snapshot && browser.View.LastResult is null,
+            "selecting the replacement revision never shows the original score");
         browser.Click("song-1");
-        Verify(browser.Control("selection").Text.Contains("Ridge Echo", StringComparison.Ordinal)
-            && browser.ResultText == result, "selecting another song cannot relabel the prior result");
+        Verify(browser.Selected.Song == other.Snapshot && browser.View.LastResult is null,
+            "selecting another song cannot relabel the prior result");
 
-        browser.Visit("LevelList");
         browser.Play.Refuse = true;
         browser.PlayAfterFrame();
         browser.Poll();
-        Verify(browser.ResultText == result && browser.Control("notice").Text.Contains("waiting for song card", StringComparison.Ordinal),
-            "a refused launch leaves the previous result visible next to the new selection");
+        Verify(browser.View.LastResult is null && browser.View.Notice.Contains("暂时无法开局"),
+            "a refused launch does not display a score");
         browser.Play.Refuse = false;
         browser.PlayAfterFrame();
-        Verify(browser.Play.Observation.Read().Error?.Code == ErrorCode.NotReady && browser.ResultText != result,
-            "a new accepted launch replaces the previous result with its own pending observation");
+        Verify(browser.Play.Observation.Read().Error?.Code == ErrorCode.NotReady && browser.View.LastResult is null,
+            "a new accepted launch has its own pending observation");
         var next = new RunFinished(null, null, 712, 0.5, 31, 37, 41, 43, true, false)
             { EndReason = RunEndReason.Failed };
         browser.Play.Capture(next);
         browser.Play.Retire();
         browser.Poll();
-        Verify(browser.ResultText.Contains("Ridge Echo", StringComparison.Ordinal) && browser.ResultText.Contains("Ridge Hard", StringComparison.Ordinal)
-            && !browser.ResultText.Contains("Harbor Signal", StringComparison.Ordinal),
-            "render the second capture under the second launch's own song and chart");
-        VerifyResultFields(browser.ResultText, next);
+        Verify(browser.Selected.Song == other.Snapshot && browser.View.LastResult == next,
+            "the card receives all fields of the second capture under its own identity");
+        browser.Click("song-0");
+        Verify(browser.View.LastResult is null, "switching to another song hides the score");
+        browser.Click("song-1");
+        Verify(browser.View.LastResult == next, "switching back restores the matching score");
+    });
+
+    internal static void NativeSongPage() => WithResultBrowser(browser =>
+    {
+        for (var count = 1; count <= 128; ++count)
+        {
+            var offsets = Enumerable.Range(-3, 10);
+            for (var selected = 0; selected < count; ++selected)
+            {
+                var indices = offsets.Select(i => NativeUiInputBackend.SongRowIndex(count, selected, i))
+                    .Where(i => i >= 0).ToArray();
+                Verify(indices.Length == Math.Min(10, count) && indices.Distinct().Count() == indices.Length &&
+                    indices.All(i => i < count) && NativeUiInputBackend.SongRowIndex(count, selected, 0) == selected &&
+                    indices.Contains((selected + 1) % count), "every song is reachable without repeated placeholder rows");
+            }
+        }
+        for (var count = 1; count <= 16; ++count)
+        {
+            for (var selected = 0; selected < count; ++selected)
+            {
+                var indices = Enumerable.Range(0, 3).Select(i => NativeUiInputBackend.ChartSlot(count, selected, i))
+                    .Where(i => i >= 0).ToArray();
+                Verify(indices.Length == Math.Min(3, count) && indices.Distinct().Count() == indices.Length &&
+                    indices.All(i => i < count) && indices.Contains(selected) && indices.Contains((selected + 1) % count) &&
+                    indices.Contains((selected + count - 1) % count), "the three real difficulty controls also reach charts 4..16");
+            }
+        }
+        browser.Visit("LevelList");
+        Verify(browser.View.Songs.Count == 0 && !browser.View.CanPlay && browser.View.SelectedIndex == -1 &&
+            browser.View.ChartIndex == -1, "empty LOCAL list has no playable card");
+        browser.Click("play");
+        var songs = Enumerable.Range(1, 13).Select(i => browser.Publish($"track{i:00}", $"海港 {i}", "easy", "Easy")).ToArray();
+        browser.Poll();
+        Verify(browser.LiveWindows == 1 && browser.View.Songs.Count == 13 && browser.Selected.Song == songs[0].Snapshot,
+            "the stock view sees newly published songs");
+        for (var i = 1; i < 14; ++i)
+        {
+            browser.Send(new(UiSongCommandKind.Select, 1));
+            Verify(browser.Selected.Song == songs[i % 13].Snapshot, "the next row advances and wraps");
+        }
+        var first = browser.Page;
+        browser.Click("play");
+        browser.Poll();
+        browser.Click("back");
+        browser.Poll();
+        Verify(browser.Play.Attempts == 0 && first.Disposed && browser.LiveWindows == 1 && browser.Has("open-local") &&
+            !browser.Has("favorites-filter"), "switching to the stock disc retires pending play and restores the stock view");
+        browser.Click("open-local");
+        browser.Click("song-1");
+        browser.Click("play");
+        browser.Poll();
+        var old = browser.Page;
+        browser.ReplaceCard();
+        browser.Poll();
+        Verify(browser.Play.Attempts == 0, "a replaced disc canvas cannot receive a queued play");
+        browser.Poll();
+        Verify(old.Disposed && browser.LiveWindows == 1 && !browser.Page.Disposed, "remount the page once for the new canvas");
+        browser.CardReady(false);
+        Verify(browser.LiveWindows == 0, "retire the page while the stock list is unavailable");
+        browser.CardReady(true);
+        Verify(browser.LiveWindows == 1 && browser.View.Songs.Count == 13, "restore on the ready stock list");
+        browser.Visit("MainMenu");
+        Verify(browser.LiveWindows == 0, "stock title is unobstructed");
+        foreach (var song in songs) song.Dispose();
+    });
+
+    internal static void MultiChartCard() => WithResultBrowser(browser =>
+    {
+        using var first = browser.Publish("first", "First", "easy", "Easy");
+        using var song = browser.PublishMany(16);
+        browser.Visit("LevelList");
+        browser.Click("song-1");
+        for (var i = 1; i <= 16; ++i)
+        {
+            browser.Send(new(UiSongCommandKind.Chart, 2));
+            Verify(browser.View.ChartIndex == i % 16 && browser.View.CanPlay, "the original three slots step through all sixteen charts");
+        }
+        browser.Send(new(UiSongCommandKind.Chart, 0));
+        Verify(browser.View.ChartIndex == 15, "previous wraps to the final chart");
+        Verify(typeof(RizlineUIAction).FullName == "RizlineUIAction" && Enum.GetUnderlyingType(typeof(RizlineUIAction)) == typeof(int),
+            "the actual shortcut carrier must match the native enum name and underlying ABI");
+        UiSongCommand? Action(int action) => NativeUiInputBackend.ResolveStockShortcut(browser.View, (RizlineUIAction)action);
+        Verify(Action(1)?.Kind == UiSongCommandKind.Play && Action(17)?.Kind == UiSongCommandKind.Favorite &&
+            Action(3) == new UiSongCommand(UiSongCommandKind.Chart, 14) && Action(4) == new UiSongCommand(UiSongCommandKind.Chart, 0) &&
+            Action(5) == new UiSongCommand(UiSongCommandKind.Select, 0) && Action(6) == new UiSongCommand(UiSongCommandKind.Select, 0) &&
+            Action(2) is null && Action(7) is null, "use game chart, song, confirm and favorite actions without capturing Back or disc changes");
+        Verify(NativeUiInputBackend.ResolveStockShortcut(browser.View with { CanPlay = false }, RizlineUIAction.Confirm) is null,
+            "stock Confirm cannot bypass playback admission");
+        browser.Click("play");
+        browser.Poll();
+        browser.Send(new(UiSongCommandKind.Chart, 0));
+        browser.Poll();
+        Verify(browser.Play.Attempts == 0 && browser.View.ChartIndex == 14, "a chart change cancels pending launch");
+        browser.PlayAfterFrame();
+        var observed = browser.Play.Observation;
+        browser.Visit("Level");
+        var captured = new RunFinished(null, null, 624, 1, 1, 0, 0, 0, false, false);
+        browser.Play.Capture(captured);
+        browser.Play.Retire();
+        Verify(observed.Read().Value is { ChartId: "chart-14" } result && result.Song == song.Snapshot.Song,
+            "the provider received chart 15, not the visual slot number");
+        browser.Visit("LevelList");
+        Verify(browser.Selected.Song == song.Snapshot && browser.View.ChartIndex == 14 && browser.View.LastResult == captured,
+            "the matching card and result return even without optional persistence");
+        browser.Send(new(UiSongCommandKind.Chart, 2));
+        Verify(browser.View.ChartIndex == 15 && browser.View.LastResult is null, "other difficulties cannot inherit this result");
+        browser.Send(new(UiSongCommandKind.Chart, 0));
+        Verify(browser.View.LastResult == captured, "the result still belongs to chart 15");
+        browser.Send(new(UiSongCommandKind.Chart, 99));
+        browser.Send(new(UiSongCommandKind.Select, -4));
+        Verify(browser.View.ChartIndex == 14 && browser.Play.Attempts == 1, "reject non-existent native slots");
     });
 
     internal static void QueuedBrowserPlay() => WithResultBrowser(browser =>
@@ -90,10 +201,10 @@ internal static partial class LocalCatalogScreenRegression
         browser.Click("song-0");
         browser.Click("play"); browser.Click("play");
         browser.Poll();
-        Verify(browser.Play.Attempts == 0 && browser.Control("play").Text == "Preparing..." &&
-            browser.Control("notice").Text.Contains("Harbor Signal / Original Easy"), "show the requested chart before dispatch");
+        Verify(browser.Play.Attempts == 0 && !browser.View.CanPlay &&
+            browser.View.Notice.Contains("Harbor Signal / Original Easy"), "show the requested chart before dispatch");
         browser.Click("song-1"); browser.Poll();
-        Verify(browser.Play.Attempts == 0 && browser.Control("play").Text == "Request play",
+        Verify(browser.Play.Attempts == 0 && browser.View.CanPlay,
             "selecting another song cannot redirect a pending click");
         browser.Click("play"); browser.Poll(); browser.Visit("MainMenu"); browser.Visit("LevelList");
         Verify(browser.Play.Attempts == 0, "leaving the song list cancels the pending click");
@@ -131,7 +242,7 @@ internal static partial class LocalCatalogScreenRegression
         browser.Play.Capture(final);
         browser.Play.Retire();
         browser.Visit("LevelList");
-        VerifyResultFields(browser.ResultText, final);
+        Verify(browser.View.LastResult == final, "the card shows the final retry only");
         Verify(browser.Play.Attempts == 1 && browser.Play.Observation.Read().Error?.Code == ErrorCode.ScopeExpired,
             "the browser never requests an additional launch when following a player retry");
     });
@@ -145,7 +256,7 @@ internal static partial class LocalCatalogScreenRegression
         var closed = browser.Play.Observation;
         browser.Play.Retire();
         browser.Poll();
-        Verify(browser.ResultText.Contains(nameof(ErrorCode.TargetExpired), StringComparison.Ordinal)
+        Verify(browser.View.Notice.Contains("本局未记录成绩") && browser.View.LastResult is null
             && closed.Read().Error?.Code == ErrorCode.ScopeExpired, "show a completed observation error and release the handle");
 
         const int launches = LocalRunSessionRegistry.MaximumProcessSessions + 4;
@@ -173,42 +284,22 @@ internal static partial class LocalCatalogScreenRegression
         Verify(browser.Play.OpenSessions == 0 && browser.PreparedRequests == 0, "ending the host run releases its prepared request");
     });
 
-    private static void VerifyResultFields(string text, RunFinished result)
-    {
-        void Field(string name, string value)
-        {
-            var pattern = $@"\b{Regex.Escape(name)}\b[\s:=]+{Regex.Escape(value)}(?![\w.])";
-            Verify(Regex.IsMatch(text, pattern, RegexOptions.CultureInvariant), $"display {name} from the result snapshot");
-        }
-        Field("Score", result.Score.ToString(CultureInfo.InvariantCulture));
-        Field("Raw completion", result.RawCompletion.ToString("R", CultureInfo.InvariantCulture));
-        Field("Perfect", result.Perfect.ToString(CultureInfo.InvariantCulture));
-        Field("MaxPerfect", result.MaxPerfect.ToString(CultureInfo.InvariantCulture));
-        Field("Bad", result.Bad.ToString(CultureInfo.InvariantCulture));
-        Field("Miss", result.Miss.ToString(CultureInfo.InvariantCulture));
-        Field("End reason", result.EndReason.ToString());
-        Field("Crashed", result.Crashed.ToString());
-        Field("Skipped", result.Skipped.ToString());
-    }
-
     internal static void DistinguishCopies() => WithResultBrowser(browser =>
     {
         using var song = browser.Publish("signal", "Signal", "easy", "Easy");
         using var copy = browser.Publish("signal-2", "Signal", "easy", "Easy");
         using var other = browser.Publish("single", "Another song", "easy", "Easy");
         browser.Visit("LevelList");
-        Verify(browser.Control("song-0").Text.StartsWith("[signal] Signal / ", StringComparison.Ordinal)
-            && browser.Control("song-1").Text.StartsWith("[signal-2] Signal / ", StringComparison.Ordinal)
-            && browser.Control("song-2").Text.StartsWith("Another song / ", StringComparison.Ordinal),
+        Verify(browser.View.Songs.Select(s => s.Title).SequenceEqual(new[] { "[signal] Signal", "[signal-2] Signal", "Another song" }),
             "unchanged song titles stay compact while copies show their IDs");
         browser.Click("song-1");
         browser.Click("favorite");
         browser.Click("favorites-filter");
-        Verify(browser.Control("song-0").Text.Contains("[*] [signal-2] Signal", StringComparison.Ordinal)
-            && browser.Control("song-1").Text == "-", "only the chosen copy was favorited and its label survived filtering");
+        Verify(browser.View.Songs.Single() is { Title: "[signal-2] Signal", Favorite: true } &&
+            browser.Selected.Song == copy.Snapshot, "only the chosen copy was favorited and its label survived filtering");
         browser.Click("play");
         browser.Poll();
-        Verify(browser.Control("notice").Text.Contains("[signal-2]", StringComparison.Ordinal),
+        Verify(browser.View.Notice.Contains("[signal-2]", StringComparison.Ordinal),
             "preparation identifies the copy");
         browser.Poll();
         var observed = browser.Play.Observation;
@@ -219,9 +310,8 @@ internal static partial class LocalCatalogScreenRegression
         browser.Play.Retire();
         Verify(observed.Read().Value?.Song == copy.Snapshot.Song, "dispatch and result belong to the copy");
         browser.Visit("LevelList");
-        Verify(browser.ResultText.Contains("[signal-2] Signal", StringComparison.Ordinal)
-            && !browser.Control("song-0").Text.Contains("[signal-2]", StringComparison.Ordinal),
-            "the captured result keeps its ID while the remaining row drops the obsolete label");
+        Verify(browser.View.LastResult?.Score == 812 && browser.Selected.Song == copy.Snapshot && browser.Selected.Title == "Signal",
+            "retiring the other copy leaves the exact song and score with no redundant prefix");
     }, storage: true);
 
     internal static void LongCopyLabels() => WithResultBrowser(browser =>
@@ -231,8 +321,8 @@ internal static partial class LocalCatalogScreenRegression
         using var second = browser.Publish("b-" + tail, "Repeated", "easy", "Easy");
         using var third = browser.Publish("c-" + tail + "-2", "Repeated", "easy", "Easy");
         browser.Visit("LevelList");
-        Verify(browser.Control("song-0").Text != browser.Control("song-1").Text
-            && browser.Control("song-2").Text.Contains("-2] Repeated", StringComparison.Ordinal),
+        Verify(browser.View.Songs[0].Title != browser.View.Songs[1].Title
+            && browser.View.Songs[2].Title.Contains("-2] Repeated", StringComparison.Ordinal),
             "long IDs keep the copy suffix and equal endings are disambiguated");
     });
 
@@ -287,7 +377,10 @@ internal static partial class LocalCatalogScreenRegression
         internal ResultDispatch Play { get; }
         internal int PreparedRequests => _catalog.PreparedRequestCount;
         internal int LiveWindows => _fixture.Backend.LiveWindows;
-        internal string ResultText => Control("result").Text;
+        internal StockSongPage Page => _fixture.Backend.Last.Page is { Disposed: false } page ? page
+            : throw new InvalidOperationException("Stock list missing or expired.");
+        internal UiSongList View => Page.Shown;
+        internal UiSongRow Selected => View.Songs[View.SelectedIndex];
 
         internal ILocalSongRegistration Publish(string id, string title, string chartId, string chartName)
         {
@@ -298,10 +391,38 @@ internal static partial class LocalCatalogScreenRegression
             return receipt.Value ?? throw new InvalidOperationException(receipt.Error?.Message);
         }
 
-        internal NativeControl Control(string id) => _fixture.Backend.Last.Controls.Single(control => control.Id == id);
+        internal ILocalSongRegistration PublishMany(int count)
+        {
+            var charts = Enumerable.Range(0, count).Select(i =>
+                new LocalSongChartRequest($"chart-{i}", $"Chart {i}", new(_authorId, "chart"))
+                { Playback = new(i % 3, 1, 1000, "5", "Test", new(1, 1, 1)) }).ToArray();
+            var receipt = _provider.RegisterSong(new("many", "Many", "Composer", new(_authorId, "audio"), new(_authorId, "cover"), charts));
+            return receipt.Value ?? throw new InvalidOperationException(receipt.Error?.Message);
+        }
+
+        internal bool Has(string id) => _fixture.Backend.Last.Controls.Any(c => c.Alive && c.Id == id);
+        internal void Send(UiSongCommand command)
+        {
+            Page.Pending = command;
+            _fixture.Service.Tick();
+        }
+        internal void ReplaceCard() { ++_fixture.Backend.SongCanvasGeneration; }
+        internal void CardReady(bool value) { _fixture.Backend.SongSelectReady = value; Poll(); }
+        internal NativeControl Control(string id) => _fixture.Backend.Last.Controls.Single(control => control.Alive && control.Id == id);
 
         internal void Click(string id)
         {
+            if (id == "play") { Send(new(UiSongCommandKind.Play)); return; }
+            if (id == "favorite") { Send(new(UiSongCommandKind.Favorite)); return; }
+            if (id == "back") { Send(new(UiSongCommandKind.Return)); return; }
+            if (id.StartsWith("song-", StringComparison.Ordinal))
+            {
+                var index = int.Parse(id.AsSpan(5));
+                var offset = Enumerable.Range(-3, 10).Single(i =>
+                    NativeUiInputBackend.SongRowIndex(View.Songs.Count, View.SelectedIndex, i) == index);
+                Send(new(UiSongCommandKind.Select, offset));
+                return;
+            }
             var control = Control(id);
             control.UsesNativeActivation = true;
             control.QueueActivations();
@@ -327,6 +448,7 @@ internal static partial class LocalCatalogScreenRegression
             _fixture.Events.Publish(new GameSceneChanged(_scene, scene) { SceneGeneration = _sceneGeneration });
             _scene = scene;
             Poll();
+            if (scene == "LevelList" && Has("open-local") && _fixture.Backend.Last.Page is not { Disposed: false }) Click("open-local");
         }
 
         internal void PublishUnrelatedResult() => _fixture.Events.Publish(

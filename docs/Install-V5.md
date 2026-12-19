@@ -83,10 +83,10 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
    ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
    ```
 
-3. 确认两个插件的 `Succeeded` 都是 `True`。如果第一个插件未能启用，命令会停下，先查看返回的 `Message`。到选曲页，在 **LOCAL Catalog** 中选择 **Tide Signal** 和 **Easy**，点击 **Request play**。新版曲库会先显示 **Preparing...** 和曲名。首次开局检查可能耗时十几秒。若显示 **Browse only**，请核对安装版本、启动选项和插件状态。
+3. 确认两个插件的 `Succeeded` 都是 `True`。如果第一个插件未能启用，命令会停下，先查看返回的 `Message`。在主菜单点 **开始**，在选曲页顶部曲包栏点 **本地谱**。选中 **Tide Signal** 和 **Easy** 后，点曲卡上的 **PLAY**。首次开局可能要等十几秒。如果只有曲卡、没有 **PLAY**，请核对游戏版本、安装包、启动选项和谱面资源。点顶部 **返回** 可切回原版曲库。
 4. 添加曲目时，在 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/` 下复制 `tide-signal`，为新文件夹取一个独立的英文或数字 ID，再替换其中的谱面、音频、曲绘和 `song.json`。重新进入选曲页刷新。格式说明见[作者包文档](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/templates/author-kit/README.md)。
 
-本地谱游玩中，点暂停菜单的「返回」可以直接退出到选曲页。正常打完后，**LOCAL RESULT** 窗口单独显示本局成绩。点击 **Retry** 重新游玩当前谱面，点击 **Return** 回到选曲页。重试和返回需要等场景切换完成。试玩前建议保留原存档备份。需要恢复纯浏览时移除本地开局的启动参数并重启游戏。
+游玩时可以从暂停菜单直接重试或返回选曲。正常打完后，游戏的确认窗口单独显示本局成绩。选 **确认** 可重试同一张谱，选 **取消** 可返回选曲页。切换场景时请等待。试玩前建议保留原存档备份。需要恢复纯浏览时移除本地开局的启动参数并重启游戏。
 
 收到单曲 ZIP 后，先退出游戏。在同版本作者包根目录用 `./New-RizSong.ps1 ./my-song.zip` 检查，确认曲名、作者和难度后，加 `-GameDirectory $game` 安装。同名默认停止，加 `-KeepBoth` 会给新曲目的 ID 追加编号。此命令只处理单曲，不能用来安装模组。下次进入主菜单或选曲页时，曲库会自动检查新增曲目。
 

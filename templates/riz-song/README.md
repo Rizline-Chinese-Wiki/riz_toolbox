@@ -43,11 +43,11 @@ $game = 'D:/SteamLibrary/steamapps/common/Rizline'
 ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginId tools.local-catalog -WaitSeconds 30
 ```
 
-3. 如果第一次返回 `waiting`，可在 `status.json` 里确认两个插件都已启用。进入 **LOCAL catalog** 窗口，选择 **Tide Signal** 和 **Easy**。若找不到曲目，请检查 `toolbox.log` 中的资源校验错误。
+3. 如果第一次返回 `waiting`，可在 `status.json` 里确认两个插件都已启用。从主菜单点 **开始**，在选曲页顶部曲包栏点 **本地谱**，选择 **Tide Signal** 和 **Easy**。若找不到曲目，请检查 `toolbox.log` 中的资源校验错误。
 
 在 Steam 27110683 中，注册和浏览由本地内容服务负责，谱面使用游戏原有的 `JsonUtility.FromJson` 解析。普通曲包只需 `riz.content.local.batch` 和 `riz.content.local.catalog`，不需要创意工坊替换权限。
 
-当前普通包会显示 **Browse only**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主能否发起本地游玩。普通包没有引擎启动验证，调用 `RequestPlay()` 会返回 `OperationUnsupported`。仅添加启动参数无法解锁该功能。
+普通包只能浏览和选谱，曲卡会隐藏 **PLAY**。用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主能否发起本地游玩。普通包没有引擎启动验证，调用 `RequestPlay()` 会返回 `OperationUnsupported`。仅添加启动参数无法解锁该功能。
 
 ---
 

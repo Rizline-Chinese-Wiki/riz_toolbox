@@ -38,9 +38,15 @@ internal static class LocalChartPlaybackMetadataValidation
             ?? throw new InvalidDataException("This chart has no provider-authored playback metadata; CPU registration alone cannot launch it.");
         if (!HasNotes(chart))
             throw new InvalidDataException("Native LOCAL playback requires the selected retained nonempty parsed chart.");
-        return (NativeLocalMetadataFactory.ValidateAndCopy(new(selection.Song.Song, selection.Song.Revision,
-            selection.Chart.Id, selection.Song.Title, selection.Song.Artist, selection.Chart.Name,
-            metadata.DifficultyText, metadata.Designer, new(metadata.ThemeColor.R, metadata.ThemeColor.G, metadata.ThemeColor.B, metadata.ThemeColor.A),
-            metadata.MaxHit, metadata.MaxScore, metadata.DifficultyRating, metadata.Illustrator)), metadata.DifficultyIndex);
+        return (Describe(selection.Song, selection.Chart, metadata), metadata.DifficultyIndex);
     }
+
+    // Both the actual launch and the borrowed difficulty indicator need the
+    // same single-chart Level. Only Require authenticates a retained request.
+    internal static LocalNativeMetadataDescriptor Describe(LocalSongSnapshot song, LocalSongChartSnapshot chart,
+        LocalChartPlaybackMetadata metadata)
+        => NativeLocalMetadataFactory.ValidateAndCopy(new(song.Song, song.Revision, chart.Id, song.Title, song.Artist,
+            chart.Name, metadata.DifficultyText, metadata.Designer,
+            new(metadata.ThemeColor.R, metadata.ThemeColor.G, metadata.ThemeColor.B, metadata.ThemeColor.A),
+            metadata.MaxHit, metadata.MaxScore, metadata.DifficultyRating, metadata.Illustrator));
 }

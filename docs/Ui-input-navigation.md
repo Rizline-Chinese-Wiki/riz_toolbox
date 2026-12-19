@@ -1,5 +1,44 @@
 # UI、输入与菜单导航底层
 
+## 本地谱与原版确认窗口
+
+Steam 27110683 的使用路径为 **开始 → 选曲页顶部「本地谱」 → 选择曲目与难度 → PLAY**。普通浏览包隐藏 PLAY，开局能力由 `ILocalCatalogSelectionService.CheckPlaySupport()` 提供。原版界面、输入与成绩隔离的核对范围见[验证记录](validation/steam-27110683-local-stock-ui-20261219/)。
+
+### 在选曲页挂一个曲包入口
+
+先取得当前插件的 `IOwnedUiService`。在 `GetMounts()` 中查找可用的 `UiMountIds.SongSelect`。等场景为 `LevelList` 且原版曲卡就绪后再创建窗口。示例中的 `ui`、`showLocalSongs` 分别为服务和打开曲库的回调。
+
+```csharp
+var mount = ui.GetMounts().FirstOrDefault(x =>
+    x.Id == UiMountIds.SongSelect && x.Available && x.Scene == "LevelList");
+if (mount is null) return;
+var created = ui.CreateWindow(new("my-catalog", mount.Id, "本地谱",
+    new(new(0, 0, 1920, 1080))));
+if (!created.Success || created.Value is null) return;
+var page = created.Value;
+var tab = page.AddDiscTab("open-local", "本地谱", showLocalSongs);
+if (!tab.Success) page.Dispose();
+```
+
+保存成功返回的窗口和按钮句柄。此挂点只接受曲包按钮，按钮位置由游戏的曲包栏布局决定。场景或挂点代次变化时释放旧窗口，等新挂点就绪后重新创建。插件停用时一并释放。完整示例见 [LocalCatalogRuntimeProbe.SongSelect.cs](../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.SongSelect.cs)。
+
+- 点开曲包后才调用 `page.ShowSongList(list, onCommand)`。同时只允许一个窗口接管列表。关闭时调用 `page.HideSongList()`，再把入口标题改回「本地谱」。
+- `UiSongList` 最多包含 128 首曲目。每首 `UiSongRow` 绑定已登记的曲目快照、标题和收藏状态，含 1 至 16 个难度。选曲和难度均从 0 开始编号。空表的两个索引为 -1，`CanPlay` 为 false，`LastResult` 为空。超过三个难度时，三个原版难度槽随当前难度移动。
+- `UiSongCommand` 的 Select、Chart 传回新索引。Play、Favorite、Return 由模组处理。更换曲目后重新提交列表。开局前检查选中版本和难度，调用已有的本地谱服务。仅将本曲、本版本、本难度的独立成绩传给 `LastResult`。
+- 展示期间，读取或变更官方选曲、请求官方开局等操作会受限。退出页面、切场或停用后归还原有控件和快捷键。
+
+### 复用游戏确认窗口
+
+```csharp
+var shown = ui.ShowChoice(new("replay", "游玩结束", "再来一次？"), answer =>
+{
+    if (answer == UiChoiceAnswer.Confirm) retry();
+    else returnToList();
+});
+```
+
+`retry` 和 `returnToList` 为模组提供的动作。标题最多 64 个字符，正文最多 1024 个字符，可用换行符分行。已有模态窗口时检查错误码，保留业务状态。打开成功后保存 `shown.Value`，用 `ReadPrompt()` 核对内容。原版确认或取消只触发一次回调。程序主动关闭时调用 `Dismiss()`，遇到窗口入场或另一个窗口置顶时检查失败结果，避免误关其他窗口。释放句柄不会代替玩家作答。
+
 2026-10-21 源码更新：采集按键时和 Host 派发时都核对焦点、模态与文本编辑，关闭弹窗或失焦不重放先前被挡住的快捷键；每个回调前还复核动作代次，阻止回调内重绑接收别人的旧按键。见[回归与限制](validation/input-focus-capture-20261021/README.md)。这批变更尚无新包实机证据；以下 644 实体 F8 仍只属于当时的包。
 
 B14 提供三个实验契约和实际原生 backend，旧 `IUiService` 不变。最新定向检查 **70/70**，包含新增手柄数字输入路径的11项回归，见[范围和证据](validation/gamepad-input-20261021/README.md)。[644包实体F8证据](validation/runtime-input-capture-fix-20261020/physical-key-proof.json)只验证当时真实输入更新后采集、Host帧排空、插件回调各一次。队列按invocation/updateCount去重，只复制已注册动作，采集和派发均核对焦点/上下文；溢出明确撤回采集。此前overlay、输入框、自有按钮和原菜单导航证据保留。原始Mouse.current被游戏禁用时报告SymbolVerified并跳过控件读取，自有UGUI按钮独立工作。新手柄硬件、双插件实际焦点/挂载、手动更新和完整场景矩阵仍缺，B14未完成。

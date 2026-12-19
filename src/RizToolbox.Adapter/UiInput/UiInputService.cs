@@ -26,8 +26,14 @@ internal interface IUiNativeControl : IDisposable
     bool HitTest(UiPoint screen);
     void Focus();
 }
+internal interface IStockSongView : IDisposable
+{
+    void Present(UiSongList list);
+    UiSongCommand? TakeCommand();
+}
 internal interface IUiNativeWindow : IDisposable
 {
+    IStockSongView OpenSongs() => throw new NotSupportedException("Stock song list unavailable.");
     bool Alive { get; }
     bool HitTest(UiPoint screen);
     UiViewport Viewport { get; }
@@ -35,8 +41,17 @@ internal interface IUiNativeWindow : IDisposable
     IUiNativeControl Add(UiControlKind kind, UiControlDefinition definition, int characterLimit);
     void Focus();
 }
+internal interface IStockChoiceWindow : IUiNativeWindow
+{
+    UiChoicePrompt ReadPrompt();
+    UiChoiceAnswer? Submitted { get; }
+    Result Dismiss();
+}
+
 internal interface IUiInputBackend : IDisposable
 {
+    IStockChoiceWindow OpenChoice(UiChoicePrompt prompt) => throw new NotSupportedException("No game popup on this build.");
+    void DrainClosingChoice() { }
     string SceneIdentity { get; }
     IReadOnlyList<UiMountInfo> GetMounts();
     IReadOnlyList<InputDeviceInfo> GetDevices();
@@ -75,6 +90,7 @@ internal sealed class UiInputService : IDisposable
     private bool _disposed;
     internal bool IsDisposed => _disposed;
     private long _order;
+    private Window? _songs;
     internal UiInputService(IMainThreadDispatcher main, ILogger log, IUiInputBackend backend)
     {
         _main = main; _log = log; _backend = backend; _input = new(main, log); _main.VerifyAccess(); _scene = backend.SceneIdentity;
@@ -85,6 +101,7 @@ internal sealed class UiInputService : IDisposable
     internal void Tick()
     {
         _main.VerifyAccess(); if (_disposed) return;
+        _backend.DrainClosingChoice();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
         SynchronizeScene();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
@@ -200,27 +217,54 @@ internal sealed class UiInputService : IDisposable
         public IReadOnlyList<InputBindingOwner> GetBindings() { if (Check() is not null) return Array.Empty<InputBindingOwner>(); return _owner._input.GetBindings(); }
         public IReadOnlyList<InputFocusInfo> GetFocusStack() { if (Check() is not null) return Array.Empty<InputFocusInfo>(); return _owner._input.GetFocusStack(); }
         public Result<IUiWindowHandle> CreateWindow(UiWindowDefinition definition)
+            => Open(definition, null, null);
+
+        public Result<IUiChoiceHandle> ShowChoice(UiChoicePrompt prompt, Action<UiChoiceAnswer> answered)
+        {
+            if (Check() is { } expired) return Result<IUiChoiceHandle>.Fail(expired);
+            if (prompt is null || !UiLocalIds.IsValid(prompt.Id) || answered is null ||
+                string.IsNullOrWhiteSpace(prompt.Title) || prompt.Title.Length > 64 || prompt.Title.Any(char.IsControl) ||
+                string.IsNullOrWhiteSpace(prompt.Message) || prompt.Message.Length > 1024 ||
+                prompt.Message.Any(c => char.IsControl(c) && c != '\n'))
+                return Fail<IUiChoiceHandle>(ErrorCode.InvalidArgument, "A local ID, plain title, message and answer handler are required.");
+            if (_owner._input.GetFocusStack().Any(entry => entry.Modal))
+                return Fail<IUiChoiceHandle>(ErrorCode.Conflict, "A modal window already owns input.");
+            // Reuse scope, quota, modal focus, scene retirement and callback
+            // isolation. The game creates the UI, not the overlay backend.
+            var window = Open(new(prompt.Id, UiMountIds.Overlay, prompt.Title, new(new(0, 0, 1, 1)), Modal: true), prompt, answered);
+            return window.Value is IUiChoiceHandle handle
+                ? Result<IUiChoiceHandle>.Ok(handle) : Result<IUiChoiceHandle>.Fail(window.Error!);
+        }
+
+        private Result<IUiWindowHandle> Open(UiWindowDefinition definition, UiChoicePrompt? prompt, Action<UiChoiceAnswer>? answered)
         {
             if (Check() is { } expired) return Result<IUiWindowHandle>.Fail(expired);
             if (definition is null || !UiLocalIds.IsValid(definition.Id) || !UiCoordinates.Valid(definition.Layout) || string.IsNullOrWhiteSpace(definition.Title) || definition.Title.Length > 512)
                 return Fail<IUiWindowHandle>(ErrorCode.InvalidArgument, "Window requires a local ID, title and a finite layout inside its reference area.");
             var theme = definition.Theme ?? new();
             if (definition.Modal && definition.MountId != UiMountIds.Overlay)
-                return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Modal windows require framework.overlay so their blocker is above both supported mounts.");
+                return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Modal windows require framework.overlay so their blocker is above the borrowed game canvases.");
             if (theme.Font is not ("LegacyRuntime.ttf" or "Arial.ttf") || theme.FontSize is < 8 or > 96 || !ValidColor(theme.Foreground) || !ValidColor(theme.Background))
                 return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Only declared built-in fonts, 8..96 font size and finite RGBA [0,1] themes are supported.");
             var id = UiLocalIds.Qualify(PluginId, definition.Id);
             if (_owner._windows.ContainsKey(id)) return Fail<IUiWindowHandle>(ErrorCode.Conflict, "Window ID already belongs to " + PluginId + ": " + id);
             if (_owner._windows.Count >= 64 || _owner._windows.Values.Count(x => x.View.PluginId == PluginId) >= 16)
                 return Fail<IUiWindowHandle>(ErrorCode.QuotaExceeded, "Owned window quota exceeded.");
-            var mount = _owner._backend.GetMounts().SingleOrDefault(x => x.Id == definition.MountId);
-            if (mount is null) return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Unknown UI mount: " + definition.MountId);
-            if (!mount.Available) return Fail<IUiWindowHandle>(mount.FailureCode ?? ErrorCode.TargetMissing, mount.Reason ?? "UI mount has not appeared.");
+            if (definition.Modal && _owner._windows.Values.Any(x => x.ChoicePending))
+                return Fail<IUiWindowHandle>(ErrorCode.Conflict, "The game's confirmation window owns input.");
+            if (prompt is null)
+            {
+                var mount = _owner._backend.GetMounts().SingleOrDefault(x => x.Id == definition.MountId);
+                if (mount is null) return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Unknown UI mount: " + definition.MountId);
+                if (!mount.Available) return Fail<IUiWindowHandle>(mount.FailureCode ?? ErrorCode.TargetMissing, mount.Reason ?? "UI mount has not appeared.");
+            }
             IUiNativeWindow? native = null; Window? window = null;
             try
             {
                 if (_owner._windows.Count == 0) _owner.SynchronizeScene();
-                native = _owner._backend.Create(id, definition); window = new(_owner, this, id, definition, native); native = null;
+                native = prompt is null ? _owner._backend.Create(id, definition) : _owner._backend.OpenChoice(prompt);
+                window = new(_owner, this, id, definition, native) { Answered = answered };
+                native = null;
                 _owner._windows.Add(id, window); Own(window);
                 if (definition.Modal) { var focused = window.Focus(); if (!focused.Success) { window.Dispose(); return Result<IUiWindowHandle>.Fail(focused.Error!); } }
                 return Result<IUiWindowHandle>.Ok(window);
@@ -249,7 +293,14 @@ internal sealed class UiInputService : IDisposable
             retained = new ActionHandle(_owner, result.Value);
             return Result<IInputActionHandle>.Ok(Own(retained));
         }
-        public IReadOnlyList<GameNavigationTarget> GetTargets() => Check() is null ? _owner._backend.GetNavigationTargets() : Array.Empty<GameNavigationTarget>();
+        private const string LocalViewActive = "Return to the official song list before using the original selection.";
+        public IReadOnlyList<GameNavigationTarget> GetTargets()
+        {
+            if (Check() is not null) return Array.Empty<GameNavigationTarget>();
+            var targets = _owner._backend.GetNavigationTargets();
+            return _owner._songs is null ? targets : Array.AsReadOnly(targets.Select(x =>
+                x with { Available = false, UnavailableReason = LocalViewActive }).ToArray());
+        }
         public Result Navigate(string targetId) => RunNavigation(targetId, () => _owner._backend.Navigate(targetId));
         public Result SubmitOfficialPlay(OfficialChartSelectionSnapshot expected)
         {
@@ -261,6 +312,8 @@ internal sealed class UiInputService : IDisposable
         private Result RunNavigation(string targetId, Func<Result> dispatch)
         {
             if (Check() is { } error) return Result.Fail(error);
+            if (_owner._songs is not null)
+                return Result.Fail(new(ErrorCode.NavigationUnavailable, LocalViewActive, UiInputCapabilityIds.Navigation, targetId));
             if (_owner._input.GetFocusStack().Any(x => x.Modal || x.TextEditing)) return Result.Fail(new(ErrorCode.NavigationUnavailable, "Close framework modal/text focus before navigating.", UiInputCapabilityIds.Navigation, targetId));
             try { return dispatch(); }
             catch (Exception ex) { return Result.Fail(new(ErrorCode.NavigationUnavailable, ex.Message, UiInputCapabilityIds.Navigation, targetId)); }
@@ -268,6 +321,8 @@ internal sealed class UiInputService : IDisposable
         public Result<OfficialChartSelectionSnapshot> ReadCurrent()
         {
             if (Check() is { } guard) return Result<OfficialChartSelectionSnapshot>.Fail(guard with { CapabilityId = UiInputCapabilityIds.OfficialChartSelection });
+            if (_owner._songs is not null)
+                return Result<OfficialChartSelectionSnapshot>.Fail(new(ErrorCode.NavigationUnavailable, LocalViewActive, UiInputCapabilityIds.OfficialChartSelection));
             var result = _owner._backend.ReadOfficialChartSelection();
             return Check() is { } expired
                 ? Result<OfficialChartSelectionSnapshot>.Fail(expired with { CapabilityId = UiInputCapabilityIds.OfficialChartSelection })
@@ -294,7 +349,7 @@ internal sealed class UiInputService : IDisposable
         }
         public void Dispose() => _inner.Dispose();
     }
-    private sealed class Window : IUiWindowHandle
+    private sealed class Window : IUiWindowHandle, IUiChoiceHandle
     {
         private readonly UiInputService _owner;
         internal View View { get; }
@@ -314,6 +369,96 @@ internal sealed class UiInputService : IDisposable
         { (_owner, View, Id, _definition, _native, _layout) = (owner, view, id, definition, native, definition.Layout); Order = ++owner._order; }
         internal bool HitTest(UiPoint point) => IsAlive && _native.HitTest(point);
         internal OperationError? Check() => View.Check() ?? (!IsAlive ? new(ErrorCode.TargetExpired, "UI window expired.", UiInputCapabilityIds.Windows, Id) : null);
+        internal Action<UiChoiceAnswer>? Answered;
+        internal bool ChoicePending => Answered is not null;
+
+        public Result<UiChoicePrompt> ReadPrompt()
+        {
+            if (Check() is { } error) return Result<UiChoicePrompt>.Fail(error);
+            if (_native is not IStockChoiceWindow choice || !ChoicePending)
+                return Fail<UiChoicePrompt>(ErrorCode.TargetExpired, "Game choice no longer pending.");
+            try { return Result<UiChoicePrompt>.Ok(choice.ReadPrompt()); }
+            catch (Exception ex) { return Fail<UiChoicePrompt>(FailureCode(ex), ex.Message); }
+        }
+
+        public Result Dismiss()
+        {
+            if (Check() is { } error) return Result.Fail(error);
+            if (_native is not IStockChoiceWindow choice)
+                return Result.Fail(new(ErrorCode.OperationUnsupported, "Not a game choice."));
+            if (!ChoicePending) return Result.Ok();
+            try
+            {
+                var result = choice.Dismiss();
+                if (result.Success) EndChoice();
+                return result;
+            }
+            catch (Exception ex) { return Result.Fail(new(FailureCode(ex), ex.Message)); }
+        }
+
+        private void EndChoice()
+        {
+            Answered = null;
+            _focus?.Dispose();
+            _focus = null;
+        }
+
+        private IStockSongView? _songView;
+        private Action<UiSongCommand>? _songAction;
+
+        public Result ShowSongList(UiSongList list, Action<UiSongCommand> action)
+        {
+            if (Check() is { } error) return Result.Fail(error);
+            if (_definition.MountId != UiMountIds.SongSelect)
+                return Result.Fail(new(ErrorCode.OperationUnsupported, "Only a game song-list window can present a song list."));
+            if (!_owner.MayInteract(this) || (_owner._songs is not null && _owner._songs != this))
+                return Result.Fail(new(ErrorCode.Conflict, "A different window owns the current game song list."));
+            try
+            {
+                if (action is null || list?.Songs is not { Count: <= 128 } source)
+                    return Result.Fail(new(ErrorCode.InvalidArgument, "Invalid song-list presentation."));
+                // Snapshot before validation. Never use caller-controlled indices
+                // from a second enumeration after acquiring the scene.
+                var copy = list with { Songs = Array.AsReadOnly(source.Take(129).ToArray()) };
+                if (!ValidPresentation(copy))
+                    return Result.Fail(new(ErrorCode.InvalidArgument, "Invalid song-list presentation."));
+                _owner._songs = this;
+                _songView ??= _native.OpenSongs();
+                _songView.Present(copy);
+                _songAction = action;
+                return Result.Ok();
+            }
+            catch (Exception failure)
+            {
+                HideSongList();
+                return Result.Fail(new(FailureCode(failure), failure.Message));
+            }
+        }
+
+        public void HideSongList()
+        {
+            _owner._main.VerifyAccess();
+            var page = _songView;
+            _songView = null;
+            _songAction = null;
+            try { page?.Dispose(); }
+            finally { if (_owner._songs == this) _owner._songs = null; }
+        }
+
+        private static bool ValidPresentation(UiSongList value)
+        {
+            if (value?.Songs is not { Count: <= 128 } rows || value.Notice is not { Length: <= 256 }) return false;
+            if (rows.Count == 0) return value.SelectedIndex == -1 && value.ChartIndex == -1 && !value.CanPlay && value.LastResult is null;
+            if ((uint)value.SelectedIndex >= (uint)rows.Count ||
+                rows.Any(row => row?.Title is not { Length: > 0 and <= 256 } ||
+                    row.Song?.Artist is not { Length: <= 512 } || row.Song.Cover is not { Kind: LocalContentKind.Cover } ||
+                    row.Song.Charts is not { Count: >= 1 and <= 16 } ||
+                    row.Song.Charts.Any(chart => chart?.Name is not { Length: > 0 and <= 256 }))) return false;
+            var song = rows[value.SelectedIndex].Song;
+            return (uint)value.ChartIndex < (uint)song.Charts.Count &&
+                (!value.CanPlay || song.Charts[value.ChartIndex].HasPlaybackContent);
+        }
+
         public Result<IUiControlHandle> AddLabel(UiControlDefinition definition) => Add(UiControlKind.Label, definition, null, null, 0);
         public Result<IUiControlHandle> AddButton(UiControlDefinition definition, Action clicked) => clicked is null ? Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "Button callback is required.") : Add(UiControlKind.Button, definition, clicked, null, 0);
         public Result<IUiControlHandle> AddTextField(UiControlDefinition definition, Action<string>? changed = null, int characterLimit = 1024) => Add(UiControlKind.TextField, definition, null, changed, characterLimit);
@@ -323,12 +468,17 @@ internal sealed class UiInputService : IDisposable
             if (definition is null || !UiLocalIds.IsValid(definition.Id) || !UiCoordinates.Valid(definition.Rect) || definition.Text is null || definition.Text.Length > 4096 ||
                 definition.Rect.X < 0 || definition.Rect.Y < 0 || definition.Rect.X + definition.Rect.Width > _layout.Rect.Width || definition.Rect.Y + definition.Rect.Height > _layout.Rect.Height ||
                 (kind == UiControlKind.TextField && (limit is < 1 or > 4096 || definition.Text.Length > limit))) return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "Control ID, text, limit or local rectangle is invalid.");
+            if (_definition.MountId == UiMountIds.SongSelect && !definition.UseDiscTab)
+                return Fail<IUiControlHandle>(ErrorCode.OperationUnsupported, "This native slot only accepts game disc tabs.");
+            if (definition.UseDiscTab && (kind != UiControlKind.Button || _definition.MountId != UiMountIds.SongSelect ||
+                !ValidTabTitle(definition.Text)))
+                return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "A short disc tab title and an inline song-list button are required.");
             if (_controls.ContainsKey(definition.Id)) return Fail<IUiControlHandle>(ErrorCode.Conflict, "Control ID already exists in " + Id);
             if (_controls.Count >= 128) return Fail<IUiControlHandle>(ErrorCode.QuotaExceeded, "Window control quota exceeded.");
             IUiNativeControl? native = null;
             try
             {
-                native = _native.Add(kind, definition, limit); var control = new Control(this, native, definition.Id, kind, clicked, changed, limit, definition.Rect);
+                native = _native.Add(kind, definition, limit); var control = new Control(this, native, definition.Id, kind, clicked, changed, limit, definition.Rect, definition.UseDiscTab);
                 _controls.Add(definition.Id, control); return Result<IUiControlHandle>.Ok(control);
             }
             catch (Exception ex) { native?.Dispose(); return Fail<IUiControlHandle>(FailureCode(ex), ex.Message); }
@@ -365,7 +515,32 @@ internal sealed class UiInputService : IDisposable
         public Result<UiPoint> UiToScreen(UiPoint point) { var view = GetViewport(); return view.Success ? UiCoordinates.UiToScreen(view.Value!, point) : Result<UiPoint>.Fail(view.Error!); }
         internal void Tick(UiInputFrame frame, bool pointerEligible)
         {
-            if (!IsAlive) return; _native.Layout(_layout);
+            if (!IsAlive) return;
+            if (_native is IStockChoiceWindow choice)
+            {
+                if (Answered is { } answered && _owner.MayInteract(this) && choice.Submitted is { } selected)
+                {
+                    EndChoice(); // A callback may open another popup or dispose this scope.
+                    try { answered(selected); }
+                    catch (Exception error)
+                    {
+                        _owner.Report(LogLevel.Error, "Game choice handler failed: " + Id, error);
+                        Dispose();
+                    }
+                }
+                return;
+            }
+            if (_songView?.TakeCommand() is { } command && _owner.MayInteract(this) && _songAction is { } action)
+            {
+                try { action(command); }
+                catch (Exception ex)
+                {
+                    HideSongList();
+                    _owner.Report(LogLevel.Error, "Song list callback disabled: " + Id, ex);
+                }
+                if (!IsAlive) return;
+            }
+            _native.Layout(_layout);
             var canInteract = pointerEligible && (frame.LeftDown || frame.LeftUp) && _owner.MayInteract(this);
             if (canInteract && frame.Pointer is not null && frame.LeftDown)
             {
@@ -397,10 +572,16 @@ internal sealed class UiInputService : IDisposable
         {
             _owner._main.VerifyAccess(); if (_disposed) return; _disposed = true;
             _owner._windows.Remove(Id); _focus?.Dispose(); _focus = null; _pressed = null;
+            Answered = null;
             View.Forget(this);
+            try { HideSongList(); }
+            catch (Exception ex) { _owner.Report(LogLevel.Warning, "Stock song-list cleanup failed.", ex); }
             foreach (var control in _controls.Values.ToArray()) try { control.Dispose(); } catch (Exception ex) { _owner.Report(LogLevel.Warning, "Control cleanup continued.", ex); }
             _native.Dispose();
         }
+        private static bool ValidTabTitle(string text)
+            => text.Length <= 16 && !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl);
+
         private sealed class Control : IUiControlHandle
         {
             private readonly Window _window;
@@ -408,16 +589,17 @@ internal sealed class UiInputService : IDisposable
             internal UiControlKind Kind { get; }
             private Action? _clicked; private Action<string>? _changed;
             private string _last; private readonly int _limit;
+            private readonly bool _tab;
             internal UiRect Rect { get; }
             internal bool Live = true;
             public string Id { get; }
-            internal Control(Window window, IUiNativeControl native, string id, UiControlKind kind, Action? clicked, Action<string>? changed, int limit, UiRect rect)
-            { _window = window; Native = native; Id = id; Kind = kind; _clicked = clicked; _changed = changed; _last = native.Text; _limit = limit; Rect = rect; }
+            internal Control(Window window, IUiNativeControl native, string id, UiControlKind kind, Action? clicked, Action<string>? changed, int limit, UiRect rect, bool tab)
+            { _tab = tab; _window = window; Native = native; Id = id; Kind = kind; _clicked = clicked; _changed = changed; _last = native.Text; _limit = limit; Rect = rect; }
             private OperationError? Check() => _window.Check() ?? (!Live || !Native.Alive ? new(ErrorCode.TargetExpired, "UI control expired.") : null);
             public Result SetText(string text)
             {
                 if (Check() is { } error) return Result.Fail(error);
-                if (text is null || text.Length > 4096 || (Kind == UiControlKind.TextField && text.Length > _limit)) return Result.Fail(new(ErrorCode.InvalidArgument, "Text exceeds its declared limit."));
+                if (text is null || text.Length > 4096 || (_tab && !ValidTabTitle(text)) || (Kind == UiControlKind.TextField && text.Length > _limit)) return Result.Fail(new(ErrorCode.InvalidArgument, "Text exceeds its declared limit."));
                 try { Native.Text = text; _last = text; return Result.Ok(); } catch (Exception ex) { return Result.Fail(new(FailureCode(ex), ex.Message)); }
             }
             public Result<string> GetText() { if (Check() is { } error) return Result<string>.Fail(error); try { return Result<string>.Ok(Native.Text); } catch (Exception ex) { return Fail<string>(FailureCode(ex), ex.Message); } }

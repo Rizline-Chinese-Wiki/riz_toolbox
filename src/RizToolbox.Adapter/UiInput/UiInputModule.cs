@@ -22,8 +22,8 @@ internal sealed class UiInputModule : IAdapterModule
         Array.Empty<string>(), new[] { "*" }, NativeUiInputBackend.EssentialSymbols,
         "Experimental owned UGUI and read-only Input System Keyboard/Mouse/Gamepad digital edge capture; exact metadata checked. Analog axes, modifiers, game input suppression and arbitrary page navigation are unsupported. Hardware acceptance is separate from probing.", AdapterVerificationTier.Declared);
     internal UiInputModule(NativeRuntime api, IMainThreadDispatcher main, ILogger log, IEventBus events,
-        bool developerDiagnostics = false, AdapterBuildProfile? profile = null)
-        : this(() => new NativeUiInputBackend(api, main, log, developerDiagnostics, profile), main, log, events) { }
+        bool developerDiagnostics = false, AdapterBuildProfile? profile = null, Func<AudioContent.LocalContentService>? content = null)
+        : this(() => new NativeUiInputBackend(api, main, log, developerDiagnostics, profile, content), main, log, events) { }
     internal UiInputModule(Func<IUiInputBackend> backend, IMainThreadDispatcher main, ILogger log, IEventBus events)
         => (_backend, _main, _log, _events) = (backend, main, log, events);
     // One internal owner on the same service, focus stack and native backend as

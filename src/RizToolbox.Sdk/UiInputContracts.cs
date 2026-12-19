@@ -12,6 +12,8 @@ public static class UiMountIds
 {
     public const string Overlay = "framework.overlay";
     public const string MainMenu = "game.main-menu.canvas";
+    /// <summary>The current stock song card's parent Canvas. Available only on a loaded LevelList.</summary>
+    public const string SongSelect = "game.level-list.canvas";
 }
 /// <summary>Coordinates use reference pixels, origin at the upper left, positive Y downwards.</summary>
 public sealed record UiRect(float X, float Y, float Width, float Height);
@@ -21,7 +23,12 @@ public sealed record UiTheme(string Font = "LegacyRuntime.ttf", int FontSize = 2
     ResourceColor? Foreground = null, ResourceColor? Background = null);
 public sealed record UiWindowDefinition(string Id, string MountId, string Title, UiLayout Layout,
     bool Modal = false, UiTheme? Theme = null);
-public sealed record UiControlDefinition(string Id, string Text, UiRect Rect);
+public sealed record UiControlDefinition(string Id, string Text, UiRect Rect)
+{
+    /// <summary>Use the original DiscTabControl template and layout. Only a button
+    /// on a SongSelect window may request this. The game places the tab.</summary>
+    public bool UseDiscTab { get; init; }
+}
 public sealed record UiMountInfo(string Id, bool Available, string? Scene, string? Reason,
     long Generation, string Ownership, ErrorCode? FailureCode = null);
 /// <summary>Screen coordinates are physical pixels with a lower-left origin. DPI is reported only, never assumed.</summary>
@@ -29,6 +36,15 @@ public sealed record UiViewport(float ScreenWidth, float ScreenHeight, float? Dp
     float PixelX, float PixelY, float PixelWidth, float PixelHeight,
     float ReferenceWidth, float ReferenceHeight, float PixelsPerReferenceUnit,
     float LetterboxX, float LetterboxY);
+/// <summary>Presentation on the game's existing LevelList. The host owns the UI,
+/// the caller owns selection, authorization, music and independent scores.</summary>
+public sealed record UiSongRow(LocalSongSnapshot Song, string Title, bool Favorite);
+public sealed record UiSongList(IReadOnlyList<UiSongRow> Songs, int SelectedIndex,
+    int ChartIndex, bool CanPlay, string Notice = "", RunFinished? LastResult = null);
+public enum UiSongCommandKind { Select, Chart, Play, Favorite, Return }
+/// <summary>Indices address the exact view passed to ShowSongList. Discard a stale view.</summary>
+public sealed record UiSongCommand(UiSongCommandKind Kind, int Index = 0);
+
 public interface IUiControlHandle : IDisposable
 {
     string Id { get; }
@@ -45,6 +61,14 @@ public interface IUiWindowHandle : IDisposable
     /// <summary>The owned native UGUI button's semantic activation queues a main-thread callback.
     /// Delivery rechecks window/scope/modal ownership; device mappings are reported separately.</summary>
     Result<IUiControlHandle> AddButton(UiControlDefinition definition, Action clicked);
+    /// <summary>Creates a real game disc tab. It never registers a new official disc ID.</summary>
+    Result<IUiControlHandle> AddDiscTab(string id, string title, Action clicked)
+        => AddButton(new(id, title, new(0, 0, 1, 1)) { UseDiscTab = true }, clicked);
+    /// <summary>Borrow a stock list and card presentation. Only one scope may own this at a time.
+    /// The callback is main-thread and scoped. It cannot submit a stock score or select a Steam item.</summary>
+    Result ShowSongList(UiSongList list, Action<UiSongCommand> action)
+        => Result.Fail(new(ErrorCode.OperationUnsupported, "Stock song list unavailable."));
+    void HideSongList() { }
     /// <summary>Native UGUI InputField uses the game's existing EventSystem; changes are observed on the next host frame.</summary>
     Result<IUiControlHandle> AddTextField(UiControlDefinition definition, Action<string>? changed = null, int characterLimit = 1024);
     Result Focus();
@@ -53,8 +77,27 @@ public interface IUiWindowHandle : IDisposable
     Result<UiPoint> ScreenToUi(UiPoint screenPixels);
     Result<UiPoint> UiToScreen(UiPoint referencePixels);
 }
+/// <summary>Plain text in the game's two-choice popup. The original game owns the
+/// layout, submit animation, input mapping, and confirm and cancel icons.</summary>
+public sealed record UiChoicePrompt(string Id, string Title, string Message);
+public enum UiChoiceAnswer { Cancel, Confirm }
+public interface IUiChoiceHandle : IDisposable
+{
+    string Id { get; }
+    bool IsAlive { get; }
+    /// <summary>Read the two displayed strings while the popup is visible.</summary>
+    Result<UiChoicePrompt> ReadPrompt();
+    /// <summary>Close without calling the answer handler. May return retryable NotReady
+    /// during the game's entrance animation or if a different popup is on top.</summary>
+    Result Dismiss();
+}
+
 public interface IOwnedUiService
 {
+    /// <summary>Ask once on an idle game popup stack. The caller owns the handle until
+    /// disposal. An answer is dispatched once on the main thread while the scope is live.</summary>
+    Result<IUiChoiceHandle> ShowChoice(UiChoicePrompt prompt, Action<UiChoiceAnswer> answered)
+        => Result<IUiChoiceHandle>.Fail(new(ErrorCode.OperationUnsupported, "Game choices are unavailable."));
     IReadOnlyList<UiMountInfo> GetMounts();
     /// <summary>Scope owns the window and every control. Every scene boundary destroys windows, including overlay windows.</summary>
     Result<IUiWindowHandle> CreateWindow(UiWindowDefinition definition);

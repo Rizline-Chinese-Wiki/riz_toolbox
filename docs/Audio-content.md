@@ -1,6 +1,6 @@
 # 音频和本地内容底层
 
-**Steam 27110683 普通包支持注册、浏览和选择自制谱。** 作者包的 `riz-song` 模板提供《Tide Signal》，`tools.local-catalog` 可以显示已登记的曲目。普通包的目录显示 **Browse only**。只有同时具备经过验证的引擎启动配置、当前游戏版本的原版入口和本地结算保护，才有条件发起游玩。普通包单独加启动参数也不能开局。
+**Steam 27110683 普通包支持注册、浏览和选择自制谱。** 作者包的 `riz-song` 模板提供《Tide Signal》，`tools.local-catalog` 可以显示已登记的曲目。在 **开始 → 本地谱** 可以选曲和切换难度，普通包会隐藏 **PLAY**。只有同时具备经过验证的引擎启动配置、当前游戏版本的原版入口和本地结算保护，才有条件发起游玩。普通包单独加启动参数也不能开局。
 
 开发者在主线程使用 `ILocalCatalogSelectionService.CheckPlaySupport()` 查询宿主是否配置了开局入口。该调用不会选谱、创建控制器或启动歌曲。失败时可继续使用 `Read()` 和 `SelectRevision()`。选中的谱面还需要 `HasPlaybackContent`，开局时以请求结果为准。
 
@@ -181,7 +181,7 @@ static Result RequestSelected(IPluginContext context, LocalSongSnapshot song, st
 
 选择句柄归属当前启用作用域，也可在主线程提前 Dispose。成功选择替换该视图的当前代次，失败/取消保留前一选择。正式请求持有同一 selected revision 的音频、封面和谱面；异步消费者在返回前自行 Retain，之后不会按同名 ID 重查。提供者撤回后禁止新请求，已接收事务的精确资源仍保留到其实际责任结束。选曲能力撤回时，原选择立即失效，新的播放请求返回 `ScopeExpired`。能力恢复后，通过 `GetService` 取得新服务并重新选曲。
 
-普通选曲窗口 `tools.local-catalog` 使用 `RequestPlayWithResult`。点击 **Request play** 后，窗口显示宿主是否受理。返回曲库时，窗口显示刚才那一局的曲名、难度、分数和判定。开局请求本身被拒绝时，窗口保留上一个已受理请求的结果。游戏选曲卡尚未就绪时，请求可返回 `NotReady`，启动组件未就绪时返回 `CapabilityUnavailable`。独立目录缺少播放服务时返回 `OperationUnsupported`。
+浏览器 `tools.local-catalog` 通过[原版选曲页](Ui-input-navigation.md#本地谱与原版确认窗口)显示曲目。点 **PLAY** 后，浏览器用 `RequestPlayWithResult` 发起请求。返回时只在曲目 ID、版本和难度均匹配的曲卡上显示上一局成绩。开局请求本身被拒绝时保留上次受理的结果。游戏选曲卡尚未就绪时，请求可返回 `NotReady`，启动组件未就绪时返回 `CapabilityUnavailable`。独立目录缺少播放服务时返回 `OperationUnsupported`。
 
 正式 Retry 等待旧局完整完成 receipt 后，重新捕获当下 manager/control 和该谱面 difficulty 对应的 judge；内容仍保留原 selected revision，不重查同名资源。已知来源暂未就绪时先完成该次借用清理、等待后帧；无法确认的 root/fork/free 责任保持 Unknown，不重复释放或重新发起。core-r2 已覆盖这些受控正反例，尚未把它作为真实游戏菜单重建与再开局的验收。
 
