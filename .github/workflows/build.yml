@@ -348,9 +348,16 @@ jobs:
           $folder = "$env:RUNNER_TEMP/player"
           $player = ./scripts/New-Player.ps1 -DistributionDirectory artifacts/basic -CreatorDirectory "$env:RUNNER_TEMP/unpacked-author-kit" -SampleDirectory "$samples/sample-packages" -OutputDirectory $folder
           $mod = (Get-ChildItem "$samples/sample-packages" -Filter 'sample.timing-report-*.zip').FullName
-          dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $player.BundlePath - $mod "$samples/creator projects/packs/my-song.zip"
+          dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $player.BundlePath - $mod "$samples/creator projects/packs/my-song.zip" .tools/bepinex-789
           if ($LASTEXITCODE) { throw 'Installation tests failed.' }
-          & $player.Executable --self-test "$folder/smoke" $mod | Out-Null
+          $legacy = "$env:RUNNER_TEMP/bepinex-coexistence/BepInEx"
+          $inventory = dotnet "$env:RUNNER_TEMP/unpacked-author-kit/tools/creator/riz.dll" doctor --bepinex $legacy
+          if ($LASTEXITCODE) { throw 'Creator could not inspect the be.789 fixture.' }
+          $catalog = $inventory | ConvertFrom-Json
+          if ($catalog.Recognized -ne 10 -or $catalog.WithIssues -ne 9 -or $catalog.RequiresInterop -ne 6) {
+            throw 'Creator diagnostic counts do not match the mixed plugin fixture.'
+          }
+          & $player.Executable --self-test "$folder/smoke" $mod $legacy | Out-Null
           if ($LASTEXITCODE) {
             if (Test-Path "$folder/smoke/error.txt") { Get-Content "$folder/smoke/error.txt" }
             throw 'Single-file Player could not verify its runtime or Creator archive.'
@@ -358,6 +365,9 @@ jobs:
           $report = Get-Content "$folder/smoke/verification.json" -Raw | ConvertFrom-Json
           if ($report.Count -ne $player.Files -or $report.PreviewMod -cne 'sample.timing-report' -or
               $report.TargetSteamBuildId -ne 27110683 -or $report.Layout.Count -ne 2) { throw 'Player verification mismatch.' }
+          if (($report.Community | ConvertTo-Json -Depth 8 -Compress) -cne ($catalog | ConvertTo-Json -Depth 8 -Compress)) {
+            throw 'Player and Creator produced different BepInEx diagnostics.'
+          }
           Get-FileHash $player.Executable -Algorithm SHA256
 
       - name: Upload Player for Steam 27110683

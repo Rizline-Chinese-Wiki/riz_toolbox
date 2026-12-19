@@ -145,15 +145,26 @@ try
     var legacy = directory.CreateSubdirectory("old installation").FullName;
     Put(legacy,chain,"unknown");
     Put(legacy,"winhttp.dll","old proxy");
-    Put(legacy,"doorstop_config.ini","target_assembly = "+chain);
+    const string originalIni = "# original BepInEx\n[General]\nenabled = true\ntarget_assembly = " + chain;
+    Put(legacy,"doorstop_config.ini",originalIni);
     Put(legacy,"dotnet/coreclr.dll","old runtime");
     Put(legacy,"BepInEx/config/preexisting.cfg","settings");
     Put(legacy,"BepInEx/plugins/preexisting.dll","plugin");
     Assert(Reject(()=>one.ApplyFiles(legacy,null,true,false)) && Get(legacy,"winhttp.dll")=="old proxy",
         "unknown BepInEx remains in place");
     Put(legacy,chain,"789");
+    foreach (var invalid in new[] { originalIni + "\ntarget_assembly=another.dll", originalIni.Replace("true","false"),
+        originalIni.Replace("[General]","[Other]"), originalIni.Replace("target_assembly","target_asse mbly") })
+    {
+        Put(legacy,"doorstop_config.ini",invalid);
+        Assert(!one.Inspect(legacy).CanMigrate && Reject(()=>one.ApplyFiles(legacy,null,true,false)) &&
+            Get(legacy,"doorstop_config.ini")==invalid, "ambiguous or disabled Doorstop is preserved");
+    }
+    Put(legacy,"doorstop_config.ini",originalIni);
+    Assert(one.Inspect(legacy).CanMigrate, "active be.789 migration available");
     Assert(Reject(()=>one.ApplyFiles(legacy,null,false,false)),"migration requires explicit opt-in");
     one.ApplyFiles(legacy,null,true,false);
+    Assert(one.Inspect(legacy).PreservedBepInEx, "previous plugins available for inspection after migration");
     two.ApplyFiles(legacy,null,false,false);
     Assert(Get(legacy,Backup+"data/winhttp.dll")=="old proxy" && Get(legacy,"winhttp.dll")=="player",
         "original backup survives Player upgrade");
@@ -163,7 +174,7 @@ try
     Put(legacy,Backup+"data/winhttp.dll","old proxy");
     two.Uninstall(legacy);
     Assert(Get(legacy,"winhttp.dll")=="old proxy" && Get(legacy,"dotnet/coreclr.dll")=="old runtime" &&
-        Get(legacy,"doorstop_config.ini")=="target_assembly = "+chain && Get(legacy,"BepInEx/config/preexisting.cfg")=="settings" &&
+        Get(legacy,"doorstop_config.ini")==originalIni && Get(legacy,"BepInEx/config/preexisting.cfg")=="settings" &&
         Get(legacy,"BepInEx/plugins/preexisting.dll")=="plugin" && Get(legacy,Legacy)==null,"original environment and configuration restored");
 
     var failed = directory.CreateSubdirectory("interrupted").FullName;
@@ -219,6 +230,33 @@ try
         }
         else installer.Uninstall(target);
         Assert(!File.Exists(Under(target,"winhttp.dll")),"remove the packaged Player");
+        if (args.Length >= 5)
+        {
+            // Original be.789 files in a disposable directory. Nothing is executed.
+            string original = Path.GetFullPath(args[4]);
+            var snapshot = new Dictionary<string,string?>();
+            foreach (var path in new[] { "doorstop_config.ini", "winhttp.dll", ".doorstop_version", chain,
+                        "BepInEx/core/dobby.dll", "dotnet/coreclr.dll" })
+            {
+                var dest = Under(target,path);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(Under(original,path),dest);
+                snapshot.Add(path,Hash(dest));
+            }
+            Put(target,"BepInEx/plugins/Old/Preserved.dll","not executed");
+            Put(target,"BepInEx/config/Old.cfg","old settings");
+            Assert(installer.Inspect(target).CanMigrate,"official be.789 startup configuration recognized");
+            if (args[1]=="-") installer.ApplyFiles(target,null,true,false);
+            else installer.Apply(target,migrate:true);
+            Assert(installer.Inspect(target).PreservedBepInEx &&
+                Get(target,"doorstop_config.ini")!.Contains("RizToolbox.Loader.dll") &&
+                Get(target,"BepInEx/plugins/Old/Preserved.dll")=="not executed" &&
+                Get(target,"BepInEx/config/Old.cfg")=="old settings","one entry after migration, old files intact");
+            installer.Uninstall(target);
+            Assert(snapshot.All(p=>Hash(Under(target,p.Key))==p.Value) &&
+                !File.Exists(Under(target,PlayerBundle.Loader)) && installer.Inspect(target).CanMigrate,
+                "original be.789 files restored byte for byte");
+        }
     }
     Console.WriteLine($"{checks} installation checks passed.");
 }

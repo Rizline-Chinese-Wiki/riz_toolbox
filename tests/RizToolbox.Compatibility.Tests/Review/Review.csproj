@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../Fixture.props" />
+  <ItemGroup>
+    <Reference Include="$(BepCore)/Il2CppInterop.Runtime.dll" Private="false" />
+  </ItemGroup>
+</Project>

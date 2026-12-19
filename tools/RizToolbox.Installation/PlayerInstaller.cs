@@ -7,7 +7,7 @@ namespace RizToolbox.Installation;
 
 public sealed record InstallStatus(string Directory, bool Supported, bool Installed, bool NeedsRecovery,
     bool HasBepInEx, bool CanMigrate, bool Running, string? Fingerprint, IReadOnlyDictionary<string, bool> Choices,
-    string? ActivationError = null);
+    string? ActivationError = null, bool PreservedBepInEx = false);
 public sealed record InstallReport(int Updated, int Removed, IReadOnlyList<string> Preserved, string? BackupPath);
 internal sealed record Ownership(string Owner, string GameRoot, DateTime InstalledAt, PackageItem[] Files,
     object[] Pending, string? Fingerprint = null, string? Variant = null, bool RestorePrevious = false);
@@ -57,14 +57,44 @@ public sealed partial class PlayerInstaller
             else foreach (var item in load.Value!) choices[item.Id] = item.DesiredEnabled;
         }
         return new(root, compatible, installed, pending, previous, previous && SupportsBackup(root),
-            GameRunning(root), ownership?.Fingerprint, choices, activationError);
+            GameRunning(root), ownership?.Fingerprint, choices, activationError, ownership?.RestorePrevious == true);
     }
 
-    private bool SupportsBackup(string root) =>
-        Hash(Under(root, Chain)) == Manifest.BepInExSha256 &&
-        File.Exists(Under(root, "winhttp.dll")) && File.Exists(Under(root, "doorstop_config.ini")) &&
-        File.ReadLines(Under(root, "doorstop_config.ini")).Any(line =>
-            line.Replace(" ", "").Replace('\\', '/').Equals("target_assembly=" + Chain, StringComparison.OrdinalIgnoreCase));
+    private bool SupportsBackup(string root)
+    {
+        var ini = Under(root, "doorstop_config.ini");
+        if (Hash(Under(root, Chain)) != Manifest.BepInExSha256 || !File.Exists(Under(root, "winhttp.dll")) ||
+            !File.Exists(ini) || new FileInfo(ini).Length > 128 * 1024) return false;
+        // A matching line elsewhere in the file does not establish ownership of startup.
+        var general = false;
+        var seen = false;
+        bool? enabled = null;
+        string? target = null;
+        foreach (var raw in File.ReadLines(ini))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';') continue;
+            if (line[0] == '[')
+            {
+                general = line.Equals("[General]", StringComparison.OrdinalIgnoreCase);
+                if (general && seen) return false;
+                seen |= general;
+                continue;
+            }
+            var pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair[0].Equals("target_assembly", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!general || target != null || pair.Length != 2) return false;
+                target = pair[1].Replace('\\', '/');
+            }
+            if (general && pair[0].Equals("enabled", StringComparison.OrdinalIgnoreCase))
+            {
+                if (enabled.HasValue || pair.Length != 2 || !bool.TryParse(pair[1], out var flag)) return false;
+                enabled = flag;
+            }
+        }
+        return enabled == true && string.Equals(target, Chain, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static Ownership? ReadOwnership(string root)
     {

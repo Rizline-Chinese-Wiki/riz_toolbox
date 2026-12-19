@@ -73,3 +73,18 @@ Get-Content "$d/smoke/verification.json"
 - 通过成品 EXE 的内嵌文件校验、独立模组检查及两种窗口大小的离屏绘制，覆盖未安装、已安装、运行中、未知版本和中断恢复状态。没有发起 Steam 或游戏启动。
 
 当前 Player 采用常规运行时。尚未将候选 LOCAL 引擎或 BepInEx 兼容链加载进正式启动路径。上述结果不代表同局运行、用户输入或性能验收。
+
+## 迁移前的旧插件检查
+
+框架 0.4.0，SDK 1.8.0，Steam 27110683，Windows x64。运行前准备仓库锁定的 be.789 依赖。
+
+```powershell
+./scripts/Test-BepInExCoexistence.ps1 -OutputDirectory ./artifacts/inspect-legacy
+dotnet run --project tools/RizToolbox.Creator -c Release -- doctor --bepinex ./artifacts/inspect-legacy/BepInEx
+```
+
+- 兼容原型三个隔离场景 26 项通过。新增离线检查 18 项通过。三个普通入口、六个带游戏类型引用的入口、一份重复插件和一个损坏文件共 11 行。识别 10 个入口，9 行提示问题，6 行需要匹配的游戏类型。未在默认加载上下文中引入 BepInEx，未加载待检查插件，未创建配置或缓存。
+- 使用校验过的 [be.789 属性读取逻辑](https://github.com/BepInEx/BepInEx/blob/6cea286d204eb3754d3b8363a5a1fd6640164a49/BepInEx.Core/Contract/Attributes.cs) 读取直接继承 IL2CPP BasePlugin 的顶层入口。只读 DLL 声明。文件限 32 MiB，插件树限 4096 项。无法识别的文件单独显示。不会通过插件路径查找外部引用或加载原生库。未实现完整的 Unity 绑定或第三方插件实机运行。
+- 从本批源码构建 Runtime、Basic、Author、Creator 和 Player，以独立目录验证九个作者示例。仅保留 EXE 的自检与 Creator 报告逐项一致，错误核心版本被拒绝。主窗口和旧插件弹窗分别通过两种尺寸的布局检查。
+- 安装验证 50 项通过。在临时目录使用 27110683 的 GameAssembly 文件副本和不可执行的 Rizline.exe 占位文件。核验 be.789 原版 Doorstop 配置、代理库、版本文件、IL2CPP 入口、Dobby 和 CoreCLR 文件的迁移与卸载还原，保留插件和用户配置。未启动游戏或修改实际安装。
+- 本地候选 Player 的 SHA-256 为 `e6046e494aa561e9741aa19e9fd861f4fd267cb388207ec6b6251a9a5018c3d5`，Creator 为 `096434f472fa53df878961e79d251dc0f286b267612d1eb844fe642f4b3a158a`。仅用于本次本地构建的身份核对。
