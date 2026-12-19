@@ -723,6 +723,7 @@ checks = checks.Concat(CanvasProjectionRegression.Cases).ToArray();
 checks = checks.Concat(OfficialChartSelectionRegression.Cases).Concat(OfficialPlayCliRegression.Cases)
     .Concat(OfficialResultBackRegression.Cases).ToArray();
 checks = checks.Append(("LOCAL catalog follows the selected chart from menu to song list and dispatches only current requests", LocalCatalogScreenRegression.Run)).ToArray();
+checks = checks.Append(("The original song list reaches every row and chart and cancels play on a replaced card", LocalCatalogScreenRegression.NativeSongPage)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser plays an author song only after a click", LocalCatalogScreenRegression.RunStandardBrowser)).ToArray();
 checks = checks.Append(("Same-title LOCAL copies stay distinct from favorites to results", LocalCatalogScreenRegression.DistinguishCopies)).ToArray();
 checks = checks.Append(("Long LOCAL IDs retain suffixes and distinguish matching endings", LocalCatalogScreenRegression.LongCopyLabels)).ToArray();
@@ -732,6 +733,133 @@ checks = checks.Append(("Malformed LOCAL folders are isolated and invalid update
 checks = checks.Append(("The standalone LOCAL browser shows only the accepted launch result through scene and selection changes", LocalCatalogScreenRegression.RunStandardBrowserResultLifecycle)).ToArray();
 checks = checks.Append(("The LOCAL browser follows player retries without a catalog remount or a second launch request", LocalCatalogScreenRegression.RunStandardBrowserPlayerRetries)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser releases replaced and abandoned result observations", LocalCatalogScreenRegression.RunStandardBrowserResultCleanup)).ToArray();
+checks = checks.Concat(new (string Name, Action Run)[]
+{
+    ("A native stock choice has no custom window, accepts one original answer and releases modal focus", () => {
+        using var f = new Fixture();
+        var ui = f.Ui("a");
+        var prompt = new UiChoicePrompt("demo", "本地谱", "确认重试\n取消返回选曲");
+        var values = new List<UiChoiceAnswer>();
+        using var choice = ui.ShowChoice(prompt, values.Add).Value!;
+        Check(choice.IsAlive && choice.ReadPrompt().Value == prompt && f.Backend.Created == 0);
+        Check(f.Input("a").GetFocusStack().Single().Modal);
+        Check(f.Ui("b").ShowChoice(prompt, values.Add).Error?.Code == ErrorCode.Conflict);
+        Check(f.Ui("b").CreateWindow(Window() with { Modal = true }).Error?.Code == ErrorCode.Conflict);
+        f.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+        f.Service.Tick(); f.Service.Tick();
+        Check(values.SequenceEqual(new[] { UiChoiceAnswer.Confirm }) && !f.Input("b").GetFocusStack().Any());
+        Check(!choice.ReadPrompt().Success && choice.Dismiss().Success);
+        using var other = f.Ui("b").ShowChoice(prompt, values.Add).Value!;
+        f.Backend.Choice!.Submitted = UiChoiceAnswer.Cancel;
+        f.Service.Tick(); f.Service.Tick();
+        Check(values.SequenceEqual(new[] { UiChoiceAnswer.Confirm, UiChoiceAnswer.Cancel }));
+    }),
+    ("Game confirmation does not swallow a player answer racing an SDK dismissal", () => {
+        using var f = new Fixture();
+        var confirmed = 0;
+        using var choice = f.Ui("a").ShowChoice(new("dialog", "继续", "重试"), _ => ++confirmed).Value!;
+        var native = f.Backend.Choice!;
+        native.Opening = true;
+        Check(choice.Dismiss().Error is { Code: ErrorCode.NotReady, Retryable: true } && !native.Closed);
+        native.Opening = false;
+        native.Submitted = UiChoiceAnswer.Confirm;
+        Check(choice.Dismiss().Error?.Code == ErrorCode.Conflict);
+        f.Service.Tick();
+        Check(confirmed == 1 && choice.Dismiss().Success);
+    }),
+    ("SDK dismissal, scene exit and plugin disable cannot replay a popup answer", () => {
+        foreach (var exit in new[] { "dismiss", "scene", "disable" })
+        {
+            using var f = new Fixture();
+            var calls = 0;
+            using var choice = f.Ui("a").ShowChoice(new("dialog", "Title", "Message"), _ => calls++).Value!;
+            var native = f.Backend.Choice!;
+            if (exit == "dismiss") Check(choice.Dismiss().Success && native.Closed);
+            if (exit == "scene") f.Backend.SceneIdentity = "2:LevelList";
+            if (exit == "disable") Check(f.Host.Disable("a").Success);
+            native.Submitted = UiChoiceAnswer.Cancel;
+            f.Service.Tick();
+            Check(calls == 0 && !f.Input("b").GetFocusStack().Any());
+            choice.Dispose();
+            Check(native.Disposals == 1);
+        }
+    }),
+    ("Native choice validates plain text, thread, conflict and unsupported build without a fallback overlay", () => {
+        using var f = new Fixture();
+        var ui = f.Ui("a");
+        var prompt = new UiChoicePrompt("slot", "Title", "Message");
+        foreach (var item in new[] { prompt with { Id = "" }, prompt with { Title = "a\nb" }, prompt with { Message = "\0" },
+            prompt with { Title = new string('a', 65) }, prompt with { Message = new string('a', 1025) } })
+            Check(ui.ShowChoice(item, _ => { }).Error?.Code == ErrorCode.InvalidArgument);
+        Check(Task.Run(() => ui.ShowChoice(prompt, _ => { }).Error?.Code).Result == ErrorCode.WrongThread);
+        f.Backend.ChoiceSupported = false;
+        Check(!ui.ShowChoice(prompt, _ => { }).Success && f.Backend.Created == 0 && f.Backend.Choice is null);
+        f.Backend.ChoiceSupported = true;
+        using var choice = ui.ShowChoice(prompt, _ => throw new InvalidOperationException("consumer")).Value!;
+        var native = f.Backend.Choice!;
+        native.Submitted = UiChoiceAnswer.Cancel;
+        f.Service.Tick();
+        Check(native.Disposals == 1 && !choice.IsAlive && f.Ui("b").ShowChoice(prompt, _ => { }).Success);
+    }),
+    ("Game song selection is exclusive, snapshot based and cannot host a hand-built panel", () => {
+        using var f = new Fixture();
+        f.Backend.SceneIdentity = "2:LevelList";
+        var definition = new UiWindowDefinition("songs", UiMountIds.SongSelect, "本地谱", new(new(0, 0, 1920, 1080)));
+        using var a = f.Ui("a").CreateWindow(definition).Value!;
+        var first = f.Backend.Last;
+        using var b = f.Ui("b").CreateWindow(definition).Value!;
+        Check(!a.AddLabel(Control()).Success && !a.AddButton(Control(), () => { }).Success);
+        Check(a.AddDiscTab("entry", "本地谱", () => { }).Success && !a.AddDiscTab("bad", "bad\n", () => { }).Success);
+        using var regular = f.Ui("a").CreateWindow(Window()).Value!;
+        Check(!regular.AddDiscTab("entry", "游戏", () => { }).Success);
+        var empty = new UiSongList(Array.Empty<UiSongRow>(), -1, -1, false);
+        Check(!regular.ShowSongList(empty, _ => { }).Success);
+        Check(!a.ShowSongList(empty with { CanPlay = true }, _ => { }).Success);
+        Check(!a.ShowSongList(empty with { ChartIndex = 0 }, _ => { }).Success);
+        Check(!a.ShowSongList(empty with { Songs = new UiSongRow[129] }, _ => { }).Success);
+        Check(!a.ShowSongList(empty with { Notice = new string('A', 257) }, _ => { }).Success);
+        Check(first.Page is null);
+        var rows = new List<UiSongRow>();
+        Check(a.ShowSongList(empty with { Songs = rows }, _ => { }).Success);
+        rows.Add(null!);
+        Check(first.Page!.Shown.Songs.Count == 0);
+        f.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, c => f.Service.ForPlugin(c));
+        var official = f.Contexts["b"].GetService<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection).Service!;
+        var nav = f.Nav("b");
+        Check(nav.GetTargets().All(target => !target.Available) &&
+            nav.Navigate(NativeUiInputBackend.ActivateSelected).Error?.Code == ErrorCode.NavigationUnavailable &&
+            official.ReadCurrent().Error?.Code == ErrorCode.NavigationUnavailable &&
+            f.Backend.NavigationCalls == 0 && f.Backend.OfficialSelectionReads == 0);
+        Check(b.ShowSongList(empty, _ => { }).Error?.Code == ErrorCode.Conflict);
+        a.HideSongList();
+        Check(first.Page.Disposed && nav.GetTargets().Single().Available);
+        Check(b.ShowSongList(empty, _ => { }).Success);
+    }),
+    ("Modal input, stale projection and a failing handler cannot leak a native song command", () => {
+        using var f = new Fixture();
+        f.Backend.SceneIdentity = "2:LevelList";
+        using var owner = f.Ui("a").CreateWindow(new("song", UiMountIds.SongSelect, "歌曲", new(new(0, 0, 10, 10)))).Value!;
+        var calls = 0;
+        var empty = new UiSongList(Array.Empty<UiSongRow>(), -1, -1, false);
+        Check(owner.ShowSongList(empty, _ => ++calls).Success);
+        var page = f.Backend.Last.Page!;
+        using var popup = f.Ui("b").ShowChoice(new("guard", "Title", "Message"), _ => { }).Value!;
+        page.Pending = new(UiSongCommandKind.Return);
+        f.Service.Tick();
+        Check(popup.Dismiss().Success);
+        f.Service.Tick();
+        Check(calls == 0);
+        page.Pending = new(UiSongCommandKind.Return);
+        Check(owner.ShowSongList(empty with { Notice = "updated" }, _ => ++calls).Success);
+        f.Service.Tick();
+        Check(calls == 0 && !page.Disposed);
+        Check(owner.ShowSongList(empty, _ => throw new InvalidDataException("fault")).Success);
+        page.Pending = new(UiSongCommandKind.Return);
+        f.Service.Tick();
+        Check(page.Disposed && owner.IsAlive && owner.ShowSongList(empty, _ => ++calls).Success);
+    }),
+    ("Author multi-chart selection, return and scores stay on the exact song and difficulty", LocalCatalogScreenRegression.MultiChartCard)
+}).ToArray();
 var failures = 0;
 foreach (var check in checks) try { check.Run(); Console.WriteLine("PASS " + check.Name); } catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + ": " + ex); }
 Console.WriteLine($"UI/input checks: {checks.Length - failures}/{checks.Length} passed."); return failures == 0 ? 0 : 1;
@@ -820,14 +948,22 @@ sealed class Backend : IUiInputBackend
         => Edges!.Add(invocation, 16, _bindingSource(), bindings, null, false, false, (uint)invocation,
             new(CurrentFrame.Context, Frame.ExternalTextEditing, ApplicationFocused, _focusSource()));
     public void LoseGamepad() { GamepadReady = false; NativeUiInputBackend.InvalidateGamepadEdges(Edges!, _bindingSource()); }
+    public bool SongSelectReady = true;
+    public long SongCanvasGeneration = 1;
     public IReadOnlyList<UiMountInfo> GetMounts()
     {
         var scene = SceneIdentity.Split(':', 2)[1];
         var menu = MenuReady && scene is ("MainMenu" or "FakeMainMenu");
+        var song = SongSelectReady && scene == "LevelList";
         return new[] { new UiMountInfo(UiMountIds.Overlay, true, scene, null, 1, "owned"),
-            new UiMountInfo(UiMountIds.MainMenu, menu, menu ? scene : null, menu ? null : "menu absent", 2, "borrowed") };
+            new UiMountInfo(UiMountIds.MainMenu, menu, menu ? scene : null, menu ? null : "menu absent", 2, "borrowed"),
+            new UiMountInfo(UiMountIds.SongSelect, song, song ? scene : null, song ? null : "card absent", SongCanvasGeneration, "borrowed") };
     }
     public IReadOnlyList<InputDeviceInfo> GetDevices() => new[] { new InputDeviceInfo(InputDeviceKind.Keyboard, KeyboardReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "test", "keyboard unavailable"), new InputDeviceInfo(InputDeviceKind.Mouse, InputSupport.RuntimeAvailable, "test", null), new InputDeviceInfo(InputDeviceKind.Gamepad, GamepadReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "synthetic digital gamepad", "fixture unavailable") };
+    public bool ChoiceSupported = true;
+    public FakeGameChoice? Choice;
+    public IStockChoiceWindow OpenChoice(UiChoicePrompt prompt)
+        => ChoiceSupported ? Choice = new(prompt) : throw new NotSupportedException("Not a verified build.");
     public IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition)
     { if (FailCreate) throw new InvalidOperationException("creation fault"); Created++; var window = new NativeWindow(definition); Windows.Add(window); return window; }
     public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings)
@@ -848,6 +984,53 @@ sealed class Backend : IUiInputBackend
     }
     public void Dispose() { Disposed = true; Edges?.Dispose(); }
 }
+sealed class FakeGameChoice : IStockChoiceWindow
+{
+    private readonly UiChoicePrompt _prompt;
+    internal FakeGameChoice(UiChoicePrompt prompt) => _prompt = prompt;
+    public int Disposals;
+    public bool Closed, Opening;
+    public bool Alive => Disposals == 0;
+    public UiChoiceAnswer? Submitted { get; set; }
+    public UiChoicePrompt ReadPrompt() => _prompt;
+    public Result Dismiss()
+    {
+        if (Submitted is not null) return Result.Fail(new(ErrorCode.Conflict, "Player submitted first."));
+        if (Opening) return Result.Fail(new(ErrorCode.NotReady, "Opening.", Retryable: true));
+        Closed = true;
+        return Result.Ok();
+    }
+    public bool HitTest(UiPoint screen) => true;
+    public UiViewport Viewport => throw new NotSupportedException();
+    public void Layout(UiLayout layout) => throw new NotSupportedException();
+    public IUiNativeControl Add(UiControlKind kind, UiControlDefinition definition, int limit) => throw new NotSupportedException();
+    public void Focus() { }
+    public void Dispose() { Disposals++; }
+}
+
+sealed class StockSongPage : IStockSongView
+{
+    public UiSongList Shown { get; private set; } = null!;
+    public UiSongCommand? Pending;
+    public bool Disposed;
+    public void Present(UiSongList list)
+    {
+        ObjectDisposedException.ThrowIf(Disposed, this);
+        if (Shown is null || !NativeUiInputBackend.SameSongView(Shown, list)) Pending = null;
+        Shown = list;
+    }
+
+    public UiSongCommand? TakeCommand()
+    {
+        ObjectDisposedException.ThrowIf(Disposed, this);
+        var command = Pending;
+        Pending = null;
+        return command is null ? null : NativeUiInputBackend.ResolveSongCommand(Shown, command);
+    }
+
+    public void Dispose() { Disposed = true; Pending = null; }
+}
+
 sealed class NativeWindow : IUiNativeWindow
 {
     public bool Expired, ThrowDispose, FailControlRead;
@@ -855,8 +1038,15 @@ sealed class NativeWindow : IUiNativeWindow
     private UiLayout _layout;
     public bool Alive => !_disposed && !Expired;
     public List<NativeControl> Controls { get; } = new();
+    public StockSongPage? Page { get; private set; }
+    public IStockSongView OpenSongs()
+    {
+        if (Page is { Disposed: false }) throw new InvalidOperationException("The stock template was opened twice.");
+        return Page = new StockSongPage();
+    }
     public string MountId { get; }
-    public NativeWindow(UiWindowDefinition definition) => (_layout, MountId) = (definition.Layout, definition.MountId);
+    public UiWindowDefinition Definition { get; }
+    public NativeWindow(UiWindowDefinition definition) => (_layout, MountId, Definition) = (definition.Layout, definition.MountId, definition);
     public UiViewport Viewport => UiCoordinates.Fit(1920, 1080, null, new(0, 0, 1920, 1080), _layout);
     public int Layouts, HitTests;
     public void Layout(UiLayout layout) { Layouts++; _layout = layout; }
@@ -874,8 +1064,9 @@ sealed class NativeControl : IUiNativeControl
     public int DrainCount { get; private set; }
     public int PendingActivations { get; private set; }
     public string Id { get; }
+    public UiControlDefinition Definition { get; }
     public NativeControl(NativeWindow window, UiControlDefinition definition, bool field, bool failRead)
-        => (_window, Id, _text, _field, _failRead) = (window, definition.Id, definition.Text, field, failRead);
+        => (_window, Id, _text, _field, _failRead, Definition) = (window, definition.Id, definition.Text, field, failRead, definition);
     public bool Alive => !_disposed && _window.Alive;
     public bool IsFocused => Focused;
     public string Text { get => _failRead ? throw new InvalidOperationException("read fault") : _text; set => _text = value; }

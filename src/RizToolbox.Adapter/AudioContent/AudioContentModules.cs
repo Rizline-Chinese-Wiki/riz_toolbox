@@ -11,6 +11,8 @@ internal sealed class AudioContentModules
     private readonly Shared _shared;
     private readonly LocalRunProtectionModule? _protection;
     internal IReadOnlyList<IAdapterModule> Modules { get; }
+    // Resolved only while a player is browsing an already published local catalog.
+    internal LocalContentService LocalContent => Modules.OfType<LocalContentModule>().Single().Service;
     internal bool RetainsResultUi => _protection?.RetainsResultUi == true;
 
     private AudioContentModules(Shared shared, IReadOnlyList<IAdapterModule> modules, LocalRunProtectionModule? protection)

@@ -6,7 +6,12 @@ internal enum LocalRunSessionPhase
 { Prepared, PendingCommit, Committed, ResultCapturing, ResultReady, Returning, CleanupUnknown, Closed }
 internal enum LocalBoundaryKind { ControllerRetry, ResultStart, ResultRetry, ResultBack, ControllerLevelOver }
 internal enum LocalRunResultClaimKind { InvokeOnce, InProgress, Cached, Failed, Unavailable }
-internal sealed record LocalRunSessionDescriptor(LocalContentId Song, long SongRevision, string ChartId);
+internal sealed record LocalRunDisplay(string Title, string Artist, string ChartName);
+internal sealed record LocalRunSessionDescriptor(LocalContentId Song, long SongRevision, string ChartId)
+{
+    // Text is pinned at launch, independent of registry identity and future catalog revisions.
+    internal LocalRunDisplay? Display { get; init; }
+}
 internal sealed record LocalRunSessionIdentity(string SessionId, LocalContentId Song, long SongRevision,
     string ChartId, long RunGeneration);
 internal sealed record LocalRunCapturedResult(LocalRunSessionIdentity Session, long NativeResultIdentity, RunFinished Copy);
@@ -70,6 +75,7 @@ internal sealed class LocalRunSessionRegistry
     {
         internal readonly LocalRunSessionRegistry Owner;
         internal readonly object EntryIdentity;
+        internal LocalRunDisplay? Display { get; init; }
         internal SessionHandle(LocalRunSessionRegistry owner, object entry) => (Owner, EntryIdentity) = (owner, entry);
     }
     internal sealed class CommitClaim
@@ -126,7 +132,7 @@ internal sealed class LocalRunSessionRegistry
         var generation = checked(_generation + 1);
         var entry = new Entry { Owner = this, Identity = new(_sessionId, descriptor.Song with { }, descriptor.SongRevision,
             descriptor.ChartId, generation), Metadata = metadataIdentity, Phase = LocalRunSessionPhase.Prepared };
-        var handle = new SessionHandle(this, entry); entry.Handle = handle;
+        var handle = new SessionHandle(this, entry) { Display = descriptor.Display }; entry.Handle = handle;
         _entries.EnsureCapacity(_entries.Count + 1);
         lock (ProcessGate)
         {

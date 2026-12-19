@@ -4,9 +4,9 @@ using RizToolbox.Sdk;
 namespace RizToolbox.Examples;
 
 /// <summary>An opt-in consumer of the independent LOCAL catalog. It never supplies a Workshop ID or calls stock SetInfo.</summary>
-internal sealed class LocalCatalogRuntimeProbe : IDisposable
+internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
 {
-    private const int ProofPageSize = 6, BrowserPageSize = 4, SongRowPitch = 48;
+    private const int ProofPageSize = 6, BrowserPageSize = 7, SongRowPitch = 48;
     private const int MaximumVisibleSongs = 128, MaximumFavorites = 128;
     private const string PreferencesName = "local-catalog-selection";
     private readonly IPluginContext _context;
@@ -16,12 +16,10 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private readonly HashSet<LocalContentId> _favorites = new();
     private IUiWindowHandle? _window;
     private IUiControlHandle? _status, _pageLabel, _details, _chart, _favorite, _filter, _play, _noticeLabel;
-    private IUiControlHandle? _resultLabel;
     private ILocalCatalogSelection? _selection;
     private ILocalCatalogSelection? _queuedPlay;
     private bool _waitForFrame;
     private PendingResult? _pendingResult;
-    private string _resultText = "No LOCAL result yet.";
     private LocalSongSnapshot[] _songs = Array.Empty<LocalSongSnapshot>();
     private readonly Dictionary<LocalContentId, string> _titlePrefixes = new();
     private Preferences _preferences = new();
@@ -56,6 +54,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     {
         _context = context;
         _observeResults = observeResults;
+        if (observeResults) _notice = "";
         _pageSize = observeResults ? BrowserPageSize : ProofPageSize;
     }
 
@@ -71,7 +70,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             Run(() =>
             {
                 if (!ReferenceEquals(queued, _selection) || !queued.IsCurrent || _window?.IsAlive != true)
-                    SetNotice("Play cancelled. Select a current chart in the song list.");
+                    SetNotice("Play cancelled. Select a current chart in the song list.", "曲目已变化，请重新选择");
                 else RequestPlay(prepare: false);
                 if (_window?.IsAlive == true) Render();
             });
@@ -87,7 +86,6 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             EnsurePreferences();
             EnsureWindow();
             if (_window?.IsAlive != true) return;
-            PollResult();
             RefreshCatalog();
             Render();
         }
@@ -96,12 +94,18 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
 
     private void EnsureWindow()
     {
-        if (_window?.IsAlive == true) return;
-        CloseWindow();
+        if (!_observeResults && _window?.IsAlive == true) return;
+        if (!_observeResults) CloseWindow();
         var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service;
-        if (ui is null) return;
+        if (ui is null) { CloseWindow(); LeaveCatalog(); return; }
         var mounts = ui.GetMounts();
         var scene = mounts.FirstOrDefault(x => x.Id == UiMountIds.Overlay)?.Scene;
+        if (_observeResults)
+        {
+            if (CatalogMount(scene) is not null) PollResult();
+            EnsureSongPage(ui, mounts, scene);
+            return;
+        }
         var mountId = CatalogMount(scene);
         if (mountId is null) { LeaveCatalog(); return; }
         var mount = mounts.FirstOrDefault(x => x.Id == mountId && x.Scene == scene);
@@ -143,18 +147,14 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         Button("refresh", "Refresh", new(305, 415 - rowSpace, 135, 42), () => { EnsurePreferences(true); RefreshCatalog(); Render(); });
         _filter = Button("favorites-filter", "All songs", new(450, 415 - rowSpace, 215, 42), () => { _favoritesOnly = !_favoritesOnly; _page = 0; Render(); });
         _pageLabel = Need(_window.AddLabel(new("page", "", new(15, 465 - rowSpace, 650, 30))));
-        var detailSpace = _observeResults ? 23 : 0;
-        _details = Need(_window.AddLabel(new("selection", "", new(15, 505 - rowSpace, 650, 105 - detailSpace))));
-        rowSpace += detailSpace;
+        _details = Need(_window.AddLabel(new("selection", "", new(15, 505 - rowSpace, 650, 105))));
         _chart = Need(_window.AddLabel(new("chart", "", new(15, 620 - rowSpace, 390, 38))));
         Button("previous-chart", "< Chart", new(420, 615 - rowSpace, 115, 42), () => SelectChart(-1));
         Button("next-chart", "Chart >", new(550, 615 - rowSpace, 115, 42), () => SelectChart(1));
         _favorite = Button("favorite", "Favorite", new(15, 675 - rowSpace, 210, 44), ToggleFavorite);
-        _play = Button("play", "Select a chart", new(235, 675 - rowSpace, 210, 44), () => RequestPlay(prepare: _observeResults));
+        _play = Button("play", "Select a chart", new(235, 675 - rowSpace, 210, 44), () => RequestPlay(prepare: false));
         Button("clear-selection", "Clear selection", new(455, 675 - rowSpace, 210, 44), ClearSelection);
         _noticeLabel = Need(_window.AddLabel(new("notice", "", new(15, 730 - rowSpace, 650, 60))));
-        if (_observeResults)
-            _resultLabel = Need(_window.AddLabel(new("result", _resultText, new(15, 677, 650, 118))));
     }
 
     private IUiControlHandle Button(string id, string text, UiRect rect, Action clicked)
@@ -169,6 +169,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
 
     private void RefreshCatalog()
     {
+        _catalogReady = false;
         var lookup = _context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog);
         if (!lookup.Available || lookup.Service is null)
         {
@@ -182,17 +183,37 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             ReleaseSelection("catalog-read-refused"); return;
         }
         var catalog = read.Value;
+        _catalogReady = true;
         _songs = catalog.Songs.Take(MaximumVisibleSongs).ToArray();
         _catalogStatus = $"LOCAL revision {catalog.Revision}: {catalog.Songs.Count} published song(s)" +
             (catalog.Songs.Count > MaximumVisibleSongs ? $"; showing first {MaximumVisibleSongs}" : "");
         if (_lastCatalogRevision != catalog.Revision || _lastPublishedCount != catalog.Songs.Count)
         {
             RefreshTitlePrefixes();
-            Log("CATALOG", new { catalog.Revision, count = catalog.Songs.Count, displayed = _songs.Length });
+            if (_observeResults)
+                Log("CATALOG", new { catalog.Revision, count = catalog.Songs.Count, indexed = _songs.Length });
+            else
+                Log("CATALOG", new { catalog.Revision, count = catalog.Songs.Count, displayed = _songs.Length });
             _lastCatalogRevision = catalog.Revision; _lastPublishedCount = catalog.Songs.Count;
         }
         if (_selection is not null && (!_selection.IsCurrent || !_songs.Any(x => x.Song == _selection.Snapshot.Song.Song && x.Revision == _selection.Snapshot.Song.Revision)))
-        { ReleaseSelection("song-withdrawn-or-revised"); SetNotice("Selected content was withdrawn or revised; select a current row."); }
+        { ReleaseSelection("song-withdrawn-or-revised"); SetNotice("Selected content was withdrawn or revised; select a current row.", "曲目已更新，请重新选择"); }
+        if (_observeResults && !_showSongs) return;
+        if (_observeResults && _selection is null) _chooseFirst = true;
+        // A result-menu retry keeps the original song and chart. Restore that
+        // exact revision even when the optional storage service is absent.
+        if (_observeResults && _restorePlayedChart && _playedChart is { } played)
+        {
+            _restorePlayedChart = false;
+            _playedChart = null;
+            _restorePending = false;
+            _restoreSong = null;
+            if (Visible().Any(song => ReferenceEquals(song, played.Song)))
+            {
+                Select(played.Song, played.Chart, persist: false);
+                return;
+            }
+        }
         if (_restorePending && _preferencesLoaded && _preferences.LastSong is { } id)
         {
             var saved = _songs.SingleOrDefault(x => x.Song == id);
@@ -201,8 +222,10 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
                 _restorePending = false;
                 var expected = _restoreSong; _restoreSong = null;
                 if (expected is not null && !ReferenceEquals(expected, saved))
-                { SetNotice("Saved song was replaced. Select its current revision."); return; }
+                { SetNotice("Saved song was replaced. Select its current revision.", "上次游玩的曲目已更新，请重新选择"); return; }
                 var chart = saved.Charts.FirstOrDefault(x => x.Id == _preferences.LastChart) ?? saved.Charts.First();
+                var index = Array.IndexOf(Visible(), saved);
+                if (index >= 0) _page = index / _pageSize;
                 Select(saved, chart, persist: false);
             }
         }
@@ -242,14 +265,14 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private void SelectRow(int row)
     {
         var visible = Visible(); var index = _page * _pageSize + row;
-        if ((uint)index >= (uint)visible.Length) { SetNotice("No published song in this row."); return; }
+        if ((uint)index >= (uint)visible.Length) { SetNotice("No published song in this row.", "曲目已更新，请重新选择"); return; }
         _restorePending = false;
         Select(visible[index], visible[index].Charts.First(), persist: true);
     }
 
     private void SelectChart(int delta)
     {
-        if (_selection is null || !_selection.IsCurrent) { SetNotice("Select a current song first."); return; }
+        if (_selection is null || !_selection.IsCurrent) { SetNotice("Select a current song first.", "请先选择曲目"); return; }
         var current = _selection.Snapshot; var charts = current.Song.Charts;
         var index = 0; while (index < charts.Count && charts[index].Id != current.Chart.Id) index++;
         var next = (index + delta + charts.Count) % charts.Count;
@@ -259,15 +282,16 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private void Select(LocalSongSnapshot song, LocalSongChartSnapshot chart, bool persist)
     {
         var lookup = _context.GetService<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection);
-        if (!lookup.Available || lookup.Service is null) { SetNotice("Selection unavailable: " + Limit(lookup.Error?.Message, 180)); return; }
+        if (!lookup.Available || lookup.Service is null) { SetNotice("Selection unavailable: " + Limit(lookup.Error?.Message, 180), "暂时无法选择曲目"); return; }
         var result = lookup.Service.SelectRevision(song, chart.Id);
-        if (!result.Success || result.Value is null) { SetNotice(Describe(result.Error)); Log("SELECT REFUSED", result.Error); return; }
+        if (!result.Success || result.Value is null) { SetNotice(Describe(result.Error), "选择失败，请刷新曲库"); Log("SELECT REFUSED", result.Error); return; }
         _queuedPlay = null;
+        _chooseFirst = false;
         var previous = _selection; _selection = result.Value;
         try { previous?.Dispose(); } catch (Exception error) { Log("PREVIOUS SELECTION RELEASE FAILED", error.Message); }
         var selected = _selection.Snapshot;
         Log("SELECTED", new { selected.Song.Song, selected.Song.Revision, chart = selected.Chart.Id, selected.Generation, _selection.IsCurrent });
-        SetNotice("Selected " + Limit(selected.Chart.Name, 60) + ".");
+        SetNotice("Selected " + Limit(selected.Chart.Name, 60) + ".", "");
         if (persist && _preferencesLoaded) SavePreferences(_preferences with { LastSong = selected.Song.Song, LastChart = selected.Chart.Id });
         Render();
     }
@@ -279,30 +303,34 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     {
         if (_queuedPlay is not null) return;
         var selection = _selection;
-        if (selection is null || !selection.IsCurrent) { SetNotice("Select a current song first."); return; }
+        if (selection is null || !selection.IsCurrent) { SetNotice("Select a current song first.", "请先选择曲目"); return; }
         var snapshot = selection.Snapshot;
         if (!snapshot.Chart.HasPlaybackContent)
         {
-            SetNotice(snapshot.Chart.Playback is null ? "This chart has no playback metadata." : "Check the chart's notes and line points for playback.");
+            SetNotice(snapshot.Chart.Playback is null ? "This chart has no playback metadata." : "Check the chart's notes and line points for playback.", "谱面信息不完整，暂时无法游玩");
             return;
         }
         var support = PlaySupport();
         if (support?.Success != true)
         {
-            SetNotice(support?.Error?.Message ?? "LOCAL selection unavailable.");
+            SetNotice(support?.Error?.Message ?? "LOCAL selection unavailable.", "当前环境仅支持浏览");
             return;
         }
-        if (_windowMount != UiMountIds.Overlay || _window?.IsAlive != true)
-        { SetNotice("Open the song list to request play."); return; }
+        var requiredMount = _observeResults ? UiMountIds.SongSelect : UiMountIds.Overlay;
+        if (_windowMount != requiredMount || _window?.IsAlive != true || (_observeResults && !_showSongs))
+        { SetNotice("Open the song list to request play.", "选曲页正在切换，请稍后再试"); return; }
         var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service;
-        if (ui?.GetMounts().Any(x => x.Id == UiMountIds.Overlay && x.Available && x.Scene == "LevelList") != true)
-        { SetNotice("Open the song list to request play."); return; }
+        if (ui?.GetMounts().Any(x => x.Id == requiredMount && x.Available && x.Scene == "LevelList" &&
+                (!_observeResults || x.Generation == _songMountGeneration)) != true)
+        { SetNotice("Open the song list to request play.", "选曲页正在切换，请稍后再试"); return; }
         if (prepare)
         {
             _queuedPlay = selection;
             _waitForFrame = true;
-            SetNotice($"Preparing {SongTitle(snapshot.Song, 30)} / {Limit(snapshot.Chart.Name, 18)}. First launch may take a while.");
-            Text(_play, "Preparing...");
+            if (_observeResults && _preferencesLoaded && (_preferences.LastSong != snapshot.Song.Song ||
+                _preferences.LastChart != snapshot.Chart.Id))
+                SavePreferences(_preferences with { LastSong = snapshot.Song.Song, LastChart = snapshot.Chart.Id });
+            SetNotice($"Preparing {SongTitle(snapshot.Song, 30)} / {Limit(snapshot.Chart.Name, 18)}. First launch may take a while.", $"正在加载 {SongTitle(snapshot.Song, 30)} / {Limit(snapshot.Chart.Name, 18)}");
             return;
         }
         if (_observeResults)
@@ -322,7 +350,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         Log("PLAY RECEIPT", new { snapshot.Song.Song, snapshot.Generation, request.Success, request.Error });
         if (!request.Success || request.Value is null)
         {
-            SetNotice(Describe(request.Error));
+            SetNotice(Describe(request.Error), "暂时无法开局，请稍后重试");
             return;
         }
         if (_disposed)
@@ -332,12 +360,11 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         }
 
         var previous = _pendingResult;
-        var title = $"{SongTitle(snapshot.Song, 34)} / {Limit(snapshot.Chart.Name, 22)}";
-        _pendingResult = new(request.Value, snapshot.Song.Song, snapshot.Song.Revision, snapshot.Chart.Id, title);
-        _resultText = $"{title}\nWaiting for this LOCAL result.";
+        _pendingResult = new(request.Value, snapshot.Song.Song, snapshot.Song.Revision, snapshot.Chart.Id);
+        _playedChart = snapshot;
+        _returnToSongs = true;
         ReleaseResult(previous?.Handle);
-        Text(_resultLabel, _resultText);
-        SetNotice("Play request accepted.");
+        SetNotice("Play request accepted.", "开局中…");
     }
 
     private void FollowPlayerRetry()
@@ -346,7 +373,6 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         var next = pending.Handle.ObservePlayerRetry();
         if (!next.Success || next.Value is null) return;
         _pendingResult = pending with { Handle = next.Value };
-        _resultText = $"{pending.Title}\nRetrying this chart...";
         ReleaseResult(pending.Handle);
     }
 
@@ -362,14 +388,15 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         if (read.Success && read.Value is { } snapshot && snapshot.Result is { } result &&
             snapshot.Song == pending.Song && snapshot.SongRevision == pending.SongRevision && snapshot.ChartId == pending.ChartId)
         {
-            var score = FormattableString.Invariant($"Score {result.Score}   Raw completion {result.RawCompletion:R}");
-            var judgement = FormattableString.Invariant($"Perfect {result.Perfect}   MaxPerfect {result.MaxPerfect}   Bad {result.Bad}   Miss {result.Miss}");
-            _resultText = $"{pending.Title}\n{score}\n{judgement}\nEnd reason {result.EndReason}   Crashed {result.Crashed}   Skipped {result.Skipped}";
+            _lastResult = snapshot;
+            _notice = "";
+            Log("RESULT", new { pending.Song, pending.SongRevision, pending.ChartId, result });
         }
         else
         {
-            var error = read.Error ?? new(ErrorCode.ObservationUnavailable, "The captured result did not match this LOCAL request.");
-            _resultText = $"{pending.Title}\n{error.Code}  {Limit(error.Message, 112)}";
+            Log("RESULT UNAVAILABLE", read.Error ?? new(ErrorCode.ObservationUnavailable,
+                "The captured result did not match this LOCAL request."));
+            SetNotice("Capture unavailable.", "本局未记录成绩");
         }
 
         _pendingResult = null;
@@ -385,12 +412,12 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
 
     private void ToggleFavorite()
     {
-        if (_selection is null || !_selection.IsCurrent) { SetNotice("Select a current song first."); return; }
-        if (!_preferencesLoaded) { SetNotice("Preferences unavailable: " + Limit(_storageFailure, 150)); return; }
+        if (_selection is null || !_selection.IsCurrent) { SetNotice("Select a current song first.", "请先选择曲目"); return; }
+        if (!_preferencesLoaded) { SetNotice("Preferences unavailable: " + Limit(_storageFailure, 150), "暂时无法保存收藏"); return; }
         var id = _selection.Snapshot.Song.Song; var items = _favorites.ToHashSet();
         if (!items.Remove(id))
         {
-            if (items.Count >= MaximumFavorites) { SetNotice($"Favorite limit {MaximumFavorites} reached."); return; }
+            if (items.Count >= MaximumFavorites) { SetNotice($"Favorite limit {MaximumFavorites} reached.", $"最多收藏 {MaximumFavorites} 首"); return; }
             items.Add(id);
         }
         SavePreferences(_preferences with { Favorites = items.OrderBy(x => x.Namespace, StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray() });
@@ -399,7 +426,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
 
     private void ClearSelection()
     {
-        _restorePending = false; ReleaseSelection("clear"); SetNotice("Selection released.");
+        _restorePending = false; ReleaseSelection("clear"); SetNotice("Selection released.", "从右侧选择一首曲目");
         if (_preferencesLoaded) SavePreferences(_preferences with { LastSong = null, LastChart = null });
         Render();
     }
@@ -420,9 +447,9 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private void SavePreferences(Preferences value)
     {
         var storage = _context.GetService<IPluginStorageService>(StorageCapabilityIds.Storage);
-        if (!storage.Available || storage.Service is null) { SetNotice("Preferences unavailable: " + Limit(storage.Error?.Message, 160)); return; }
+        if (!storage.Available || storage.Service is null) { SetNotice("Preferences unavailable: " + Limit(storage.Error?.Message, 160), "暂时无法保存选择"); return; }
         var saved = storage.Service.SaveConfiguration(PreferencesName, 1, value, ValidatePreferences);
-        if (!saved.Success) { SetNotice(Describe(saved.Error)); Log("PREFERENCES SAVE REFUSED", saved.Error); return; }
+        if (!saved.Success) { SetNotice(Describe(saved.Error), "未能保存选择"); Log("PREFERENCES SAVE REFUSED", saved.Error); return; }
         _preferences = value; _favorites.Clear(); foreach (var id in value.Favorites) _favorites.Add(id);
         Log("PREFERENCES SAVED", new { value.LastSong, value.LastChart, favorites = _favorites.Count });
     }
@@ -442,6 +469,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
     private void Render()
     {
         if (_window?.IsAlive != true) return;
+        if (_observeResults) { RenderSongPage(); return; }
         Text(_status, _catalogStatus);
         var visible = Visible(); _page = Math.Clamp(_page, 0, Math.Max(0, (visible.Length - 1) / _pageSize));
         var selected = _selection?.Snapshot;
@@ -464,10 +492,14 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
             : _windowMount == UiMountIds.Overlay ? "Request play" : "Play in song list";
         Text(_play, playLabel);
         Text(_noticeLabel, _notice);
-        Text(_resultLabel, _resultText);
     }
 
-    private void SetNotice(string value) { _notice = Limit(value, 160); Text(_noticeLabel, _notice); }
+    private void SetNotice(string diagnostic, string? player = null)
+    {
+        if (_observeResults && player is null) Log("NOTICE", diagnostic);
+        _notice = _observeResults ? player ?? "操作未完成，请重试" : Limit(diagnostic, 160);
+        Text(_noticeLabel, _notice);
+    }
     private static void Text(IUiControlHandle? control, string value) { if (control is not null) control.SetText(value); }
     private void ReleaseSelection(string reason)
     {
@@ -484,10 +516,22 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         CloseWindow();
         _sceneGeneration = change.SceneGeneration;
         _nextPoll = 0;
-        if (CatalogMount(change.Scene) is null) LeaveCatalog();
+        if (_observeResults)
+        {
+            LeaveCatalog();
+            _showSongs = false;
+            _notice = "";
+            if (change.Scene is "MainMenu" or "FakeMainMenu")
+            {
+                _returnToSongs = _restorePlayedChart = false;
+                _playedChart = null;
+            }
+        }
+        else if (CatalogMount(change.Scene) is null) LeaveCatalog();
     }
     private void LeaveCatalog()
     {
+        _chooseFirst = true;
         if (_selection is null) return;
         var snapshot = _selection.Snapshot;
         _restoreSong = snapshot.Song;
@@ -499,14 +543,16 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         CancelQueuedPlay();
         var previous = _window;
         _window = null; _windowMount = null; _rows.Clear();
-        _status = _pageLabel = _details = _chart = _favorite = _filter = _play = _noticeLabel = _resultLabel = null;
+        _entry = _favoriteTab = null;
+        _chooseFirst = true;
+        _status = _pageLabel = _details = _chart = _favorite = _filter = _play = _noticeLabel = null;
         try { previous?.Dispose(); } catch (Exception error) { Log("WINDOW RELEASE FAILED", error.Message); }
     }
     private void CancelQueuedPlay()
     {
         if (_queuedPlay is null) return;
         _queuedPlay = null;
-        _notice = "Play cancelled. Select a current chart in the song list.";
+        _notice = _observeResults ? "已取消开局" : "Play cancelled. Select a current chart in the song list.";
     }
     public void Dispose()
     {
@@ -530,7 +576,7 @@ internal sealed class LocalCatalogRuntimeProbe : IDisposable
         return value[..length] + "...";
     }
     private static T Need<T>(Result<T> result) => result.Success && result.Value is not null ? result.Value : throw new InvalidOperationException(Describe(result.Error));
-    private sealed record PendingResult(ILocalRunResultHandle Handle, LocalContentId Song, long SongRevision, string ChartId, string Title);
+    private sealed record PendingResult(ILocalRunResultHandle Handle, LocalContentId Song, long SongRevision, string ChartId);
     private sealed record ProbeSettings(bool Enabled = false, bool PublishValidationFixture = false);
     private sealed record Preferences
     {

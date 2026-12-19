@@ -170,10 +170,18 @@ internal static partial class LocalCatalogScreenRegression
                 AudioContentCapabilityIds.LocalCatalog, AudioContentCapabilityIds.LocalCatalogSelection, UiInputCapabilityIds.Windows
             }), "declare demand for the browser's services");
 
+            f.Events.Publish(new FrameUpdate(0));
+            Verify(f.Backend.LiveWindows == 0, "the player plugin does not own the main menu");
             f.Backend.SceneIdentity = "2:LevelList";
+            f.Backend.SongSelectReady = false;
             f.Service.Tick();
             f.Events.Publish(new FrameUpdate(1));
-            Verify(f.Backend.LiveWindows == 1 && f.Backend.Last.MountId == UiMountIds.Overlay, "open without valid proof configuration");
+            Verify(f.Backend.LiveWindows == 0, "no overlay fallback while the stock card is loading");
+            f.Backend.SongSelectReady = true;
+            f.Events.Publish(new FrameUpdate(2));
+            Verify(f.Backend.LiveWindows == 1 && f.Backend.Last.MountId == UiMountIds.SongSelect
+                && f.Backend.Last.Controls.Count == 1,
+                "mount just the entry on the loaded stock card canvas without proof configuration");
             NativeControl Control(string name) => f.Backend.Last.Controls.Single(control => control.Id == name);
             void Click(string name)
             {
@@ -182,20 +190,29 @@ internal static partial class LocalCatalogScreenRegression
                 control.QueueActivations();
                 f.Service.Tick();
             }
-            Verify(batchLookups == 0 && Control("song-0").Text == "Independent author song / Fixture composer",
-                "render the existing song without starting a validation provider");
-            Click("song-0");
+            Verify(Control("open-local").Text == "本地谱" && Control("open-local").Definition.UseDiscTab,
+                "use the game's own tab template and the game-managed layout");
+            Click("open-local");
+            var page = f.Backend.Last.Page ?? throw new InvalidOperationException("Missing stock song list.");
+            Verify(f.Backend.LiveWindows == 1 && f.Backend.Last.Controls.Count == 2 &&
+                f.Backend.Last.Controls.All(x => x.Definition.UseDiscTab) && Control("open-local").Text == "返回",
+                "the original tabs, song rows and card are the only player controls");
+            Verify(batchLookups == 0 && page.Shown.Songs.Single() is { Title: "Independent author song", Song.Artist: "Fixture composer" }
+                && page.Shown.SelectedIndex == 0 && page.Shown.ChartIndex == 0,
+                "present and select the existing author song without starting a validation provider");
             f.Events.Publish(new FrameUpdate(3));
-            Verify(play.Calls == 0 && Control("play").Text == "Request play", "selection never starts a run");
-            Click("play");
-            Click("play");
+            Verify(play.Calls == 0 && page.Shown.CanPlay, "selection never starts a run");
+            page.Pending = new(UiSongCommandKind.Play);
+            f.Service.Tick();
+            page.Pending = new(UiSongCommandKind.Play);
+            f.Service.Tick();
             f.Events.Publish(new FrameUpdate(3.01));
-            Verify(play.Calls == 0 && Control("play").Text == "Preparing...", "let the loading state render");
+            Verify(play.Calls == 0 && !page.Shown.CanPlay && page.Shown.Notice.Contains("正在加载"), "let the loading state render");
             f.Events.Publish(new FrameUpdate(3.02));
             f.Events.Publish(new FrameUpdate(3.03));
             Verify(play.Calls == 1 && play.Last is { } launch && ReferenceEquals(launch.Song, song.Snapshot) && launch.Chart.Id == "easy",
                 "dispatch the exact selection after the player's click");
-            Verify(f.Host.Disable(id).Success && f.Backend.LiveWindows == 0 && song.IsPublished,
+            Verify(f.Host.Disable(id).Success && f.Backend.LiveWindows == 0 && page.Disposed && song.IsPublished,
                 "retire the browser window and preserve content owned by the other plugin");
         }
         finally { root.Delete(true); }

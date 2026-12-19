@@ -8,8 +8,8 @@
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
-| 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度、按需加载和同名保留。已验证[暂停与结算后直接重试](validation/steam-27110683-local-direct-retry-20261218/)，6 次重试均未经过选曲页。3 组继续后采样的最长间隔为 38.71 毫秒。11 局中有 3 局主动中断，其余 8 局生成独立结算。471 条官方最佳成绩摘要不变 | [暂停返回](validation/steam-27110683-local-native-back-20261218/)可直接回原版选曲。[开局协程已延后清理](validation/steam-27110683-local-init-retirement-20261218/)。[减少重复读取后](validation/steam-27110683-local-init-audits-20261219/)，五局开局确认中位数从 124.05 降到 74.84 毫秒，长谱前 8 秒仍有 1 次 ≥50 毫秒的框架停顿。暂停和结算重试分别为 8.48 秒和 8.56 秒。仍需处理加载、离场和 Unity 告警。[可选播放控制](validation/steam-27110683-image-names-20261218/)的首次准备曾用 68.75 秒 |
-| 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。作者包包含 61 项能力、77 个接口、2 种模板、8 个示例和 60 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。上一版已确认真人开局、打击和结算。本版仍待手动复核和长时间试玩 |
+| 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度和同名保留。本地谱已接入[原版曲包栏、选曲卡和确认窗口](validation/steam-27110683-local-stock-ui-20261219/)，已完成静态资源和离线检查。此前版本已实测[暂停与结算直接重试](validation/steam-27110683-local-direct-retry-20261218/)、[暂停返回](validation/steam-27110683-local-native-back-20261218/)、[延后清理开局协程](validation/steam-27110683-local-init-retirement-20261218/)及[减少重复读取](validation/steam-27110683-local-init-audits-20261219/) | 新版待实机确认入口、曲卡布局、键鼠和手柄、结算和返回后的还原。继续跟踪加载、离场、Unity 告警和[可选播放控制](validation/steam-27110683-image-names-20261218/)的首次准备耗时 |
+| 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。当前作者包包含 61 项能力、78 个接口、2 种模板、8 个示例和 60 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。上一版已确认真人开局、打击和结算。本版仍待手动复核和长时间试玩 |
 
 ## 怎样判断某项能力能否使用
 
@@ -71,7 +71,7 @@ $r.changes | Format-Table
 ./scripts/Send-HostCommand.ps1 -GameDirectory $game -Action enable -PluginIds 'sample.local-library,tools.local-catalog' -WaitSeconds 30 -AwaitActivation
 ```
 
-两个模组的 `Succeeded` 都为 `True` 后，在 LOCAL Catalog 里选择《Tide Signal》Easy，点击 Request play。显示 Preparing... 时请等待。暂停菜单里点「重试」或在 LOCAL RESULT 点 Retry，都会直接重开同一张本地谱。重试时需要卸载旧关卡，画面会短暂切换，请勿连点。暂停菜单里点「返回」会直接回选曲页，无需再点一次 Return。正常打完后可在 LOCAL RESULT 点 Return。暂停中重试的上一局没有结算成绩。
+两个模组的 `Succeeded` 都为 `True` 后，进入 **开始 → 选曲页顶部「本地谱」**。选择《Tide Signal》Easy，点 **PLAY**。顶部「收藏」可筛选，顶部「返回」可切回原版曲库。游玩中使用原版暂停菜单。正常打完后，游戏确认窗口显示本地成绩，确认重试，取消返回选曲。重试要重新加载关卡，请勿连点。暂停中重试的上一局没有结算成绩。
 
 自制谱放到 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts/`，一曲一个文件夹。示例文件和多难度填写方法见[作者包说明](../templates/author-kit/README.md#直接放入自制谱)。
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using RizToolbox.Core.Diagnostics;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.AudioContent;
@@ -123,8 +124,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         private readonly NativeLocalRunResultSink _owner;
         internal readonly LocalRunSessionRegistry.SessionHandle Session;
         private readonly LocalRunCapturedResult _result;
-        private readonly IUiControlHandle?[] _controls = new IUiControlHandle?[4];
-        private IUiWindowHandle? _window;
+        private IUiChoiceHandle? _window;
+        private long _popupGeneration;
         private bool _ready, _accepted, _disposeAttempted, _disposed;
         private int _actions;
         internal bool Unknown { get; private set; }
@@ -135,32 +136,75 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         { get { _owner._main.VerifyAccess(); return _disposed && !Unknown && _actions == 0; } }
         internal void Create()
         {
-            var window = _owner._ui().CreateWindow(new("local-result-" + _result.Session.RunGeneration.ToString(CultureInfo.InvariantCulture),
-                UiMountIds.Overlay, "LOCAL RESULT", new(new(460, 160, 1000, 720)), Modal: true));
-            _window = Require(window);
-            var text = Describe(_result);
-            _controls[0] = Require(_window.AddLabel(new("result", text, new(28, 62, 940, 390))));
-            _controls[1] = Require(_window.AddLabel(new("status", "Retry this chart or return to song select. Official scores are unchanged.", new(28, 472, 940, 100))));
-            _controls[2] = Require(_window.AddButton(new("retry", "Retry", new(28, 610, 420, 64)), () => Invoke(LocalRunHostResultAction.Retry)));
-            _controls[3] = Require(_window.AddButton(new("return", "Return", new(488, 610, 420, 64)), () => Invoke(LocalRunHostResultAction.Return)));
-            var focused = _window.Focus(); if (!focused.Success) throw new InvalidOperationException(focused.Error!.Message);
+            // LevelOverControl.Start persists official records. WindowCanvasControl
+            // can show a native, fully interactive result without entering that path.
+            Show();
             _ready = true;
-            if (_owner._log is { } log) ReportDisplayedResult(log, text);
         }
-        // Read the label once after focus. A diagnostic read or log failure must
-        // leave the player's Return and Retry buttons usable.
-        private void ReportDisplayedResult(ILogger log, string expected)
+
+        private void Show(string? warning = null)
+        {
+            var copy = _result.Copy;
+            var song = Session.Display;
+            var progress = copy.RawCompletion is >= 0 and <= 1
+                ? FormattableString.Invariant($"　进度 {copy.RawCompletion * 100:0.##}%") : "";
+            var lines = new[]
+            {
+                Caption(song?.Title, "本地曲目", 14) + " / " + Caption(song?.ChartName, "本地谱", 7),
+                warning ?? Caption(song?.Artist, "", 20),
+                FormattableString.Invariant($"得分 {copy.Score}{progress}"),
+                FormattableString.Invariant($"Perfect {copy.Perfect}　MaxPerfect {copy.MaxPerfect}"),
+                FormattableString.Invariant($"Bad {copy.Bad}　Miss {copy.Miss}"),
+                "确认重试　取消返回选曲"
+            };
+            var prompt = new UiChoicePrompt("local-result-" + _result.Session.RunGeneration.ToString(CultureInfo.InvariantCulture),
+                "本地谱 · " + Outcome(copy), string.Join("\n", lines.Where(line => line.Length != 0)));
+            var generation = ++_popupGeneration;
+            _window?.Dispose();
+            _window = null;
+            var shown = _owner._ui().ShowChoice(prompt, answer =>
+            {
+                if (generation != _popupGeneration || !_ready || _disposeAttempted) return;
+                if (answer == UiChoiceAnswer.Confirm) Invoke(LocalRunHostResultAction.Retry);
+                else if (answer == UiChoiceAnswer.Cancel) Invoke(LocalRunHostResultAction.Return);
+            });
+            _window = shown.Success && shown.Value is not null ? shown.Value :
+                throw new InvalidOperationException(shown.Error?.Message ?? "The stock result prompt is unavailable.");
+            if (warning is null && _owner._log is { } log) ReportDisplayedResult(log, prompt);
+        }
+
+        private static string Caption(string? value, string fallback, int limit)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return fallback;
+            var line = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (line.Length <= limit) return line;
+            if (char.IsHighSurrogate(line[limit - 1])) --limit;
+            return line[..limit] + "…";
+        }
+
+        private static string Outcome(RunFinished result) => result.EndReason switch
+        {
+            RunEndReason.Completed => "已完成",
+            RunEndReason.Failed => "挑战失败",
+            RunEndReason.Skipped => "已跳过",
+            RunEndReason.Aborted => "已退出",
+            _ => result.Skipped ? "已跳过" : result.Crashed ? "挑战失败" : "已结束"
+        };
+
+        // Confirm both strings on the actual popup. Diagnostics cannot disable
+        // its original buttons or claim success for a partial presentation.
+        private void ReportDisplayedResult(ILogger log, UiChoicePrompt expected)
         {
             try
             {
-                var text = _controls[0]!.GetText();
-                if (!text.Success || !string.Equals(text.Value, expected, StringComparison.Ordinal) || !_window!.IsAlive)
-                    throw new InvalidOperationException("The owned result label could not be confirmed.");
+                var read = _window!.ReadPrompt();
+                if (!read.Success || read.Value != expected || !_window.IsAlive)
+                    throw new InvalidOperationException("The native result title or message could not be confirmed.");
                 _owner.RequireExactResult(Session, _result);
                 var run = _result.Session;
                 var copy = _result.Copy;
                 log.Log(LogLevel.Info, "LocalResultDisplayed " + JsonSerializer.Serialize(new {
-                    windowId = _window.Id, localSessionId = run.SessionId, run.Song, run.SongRevision, run.ChartId, run.RunGeneration,
+                    windowId = _window.Id, surface = "WindowCanvasControl.PopupWindow", localSessionId = run.SessionId, run.Song, run.SongRevision, run.ChartId, run.RunGeneration,
                     copy.Score, copy.RawCompletion, copy.Perfect, copy.MaxPerfect, copy.Bad, copy.Miss, copy.Crashed, copy.Skipped,
                     endReason = copy.EndReason.ToString()
                 }));
@@ -169,21 +213,6 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             {
                 try { log.Log(LogLevel.Warning, "LOCAL result label readback unavailable.", error); } catch { }
             }
-        }
-        private static T Require<T>(Result<T> result) where T : class
-            => result.Success && result.Value is not null ? result.Value : throw new InvalidOperationException(result.Error?.Message ?? "Owned result UI returned no handle.");
-        private static string Describe(LocalRunCapturedResult result)
-        {
-            var copy = result.Copy;
-            // Display the actual copied counters verbatim; never invent a RunId,
-            // observed start, normalized completion or replacement best score.
-            var body = $"Song: {result.Session.Song.Namespace}:{result.Session.Song.Id}\nChart: {result.Session.ChartId}\n"
-                + $"Score: {copy.Score.ToString(CultureInfo.InvariantCulture)}\n"
-                + $"Raw completion: {copy.RawCompletion.ToString("R", CultureInfo.InvariantCulture)}\n"
-                + $"Perfect: {copy.Perfect.ToString(CultureInfo.InvariantCulture)}    MaxPerfect: {copy.MaxPerfect.ToString(CultureInfo.InvariantCulture)}\n"
-                + $"Bad: {copy.Bad.ToString(CultureInfo.InvariantCulture)}    Miss: {copy.Miss.ToString(CultureInfo.InvariantCulture)}\n"
-                + $"Crashed: {copy.Crashed}    Skipped: {copy.Skipped}\nEnd reason: {copy.EndReason}";
-            return Bounded(body, 3800);
         }
         internal Result Invoke(LocalRunHostResultAction action)
         {
@@ -199,17 +228,18 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             {
                 if (_window?.IsAlive != true) throw new InvalidOperationException("The host result window is no longer live.");
                 _owner.RequireExactResult(Session, _result);
+                // A player answer has already popped its WindowControl. For
+                // CLI / SDK requests ask that same owner to dismiss the popup
+                // first. Never send a command through a foreign modal.
+                var dismissed = _window.Dismiss();
+                if (!dismissed.Success) return dismissed;
                 var result = _owner._execute(Session, action) ?? throw new InvalidOperationException("The host command returned no result.");
-                if (result.Success)
-                {
-                    _accepted = true;
-                    if (!_disposeAttempted) SetStatus(action == LocalRunHostResultAction.Retry
-                        ? "Restarting this chart..." : "Returning to song select...");
-                }
+                if (result.Success) _accepted = true;
                 else
                 {
                     Failure = result.Error!;
-                    if (!_disposeAttempted) SetStatus(action + " failed [" + result.Error!.Code + "]: " + result.Error.Message);
+                    if (!_disposeAttempted)
+                        Show(action == LocalRunHostResultAction.Retry ? "暂时无法重试，可取消返回选曲" : "未能返回选曲，请稍后重试");
                 }
                 return result;
             }
@@ -217,19 +247,14 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             {
                 var failure = new OperationError(ErrorCode.InternalError, "The result action outcome is unknown: " + error.Message);
                 MarkUnknown(failure);
-                if (!_disposeAttempted) SetStatus("Action outcome unknown: " + error.Message);
+                if (!_disposeAttempted)
+                {
+                    try { Show("操作未完成，请重新启动游戏"); }
+                    catch (Exception notice) { _owner._log?.TryLog(LogLevel.Warning, "Could not reopen the stock result prompt.", notice); }
+                }
                 return Result.Fail(failure);
             }
             finally { --_actions; }
-        }
-        private void SetStatus(string text)
-        {
-            try
-            {
-                var result = _controls[1]?.SetText(Bounded(text, 2000));
-                if (result?.Success != true) MarkUnknown(result?.Error ?? new(ErrorCode.TargetExpired, "The result status control is unavailable."));
-            }
-            catch (Exception error) { MarkUnknown(new(ErrorCode.InternalError, "Result status update failed: " + error.Message)); }
         }
         internal void MarkUnknown(OperationError failure) { Unknown = true; _ready = false; Failure ??= failure; }
         internal void ObserveWindow()
@@ -259,20 +284,15 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 return;
             }
             _disposeAttempted = true; _ready = false;
-            var failures = new List<Exception>();
-            for (var index = _controls.Length - 1; index >= 0; --index)
-                if (_controls[index] is { } control)
-                    try { control.Dispose(); _controls[index] = null; } catch (Exception error) { failures.Add(error); }
-            if (_window is { } window)
-                try { window.Dispose(); _window = null; } catch (Exception error) { failures.Add(error); }
-            if (failures.Count != 0)
+            ++_popupGeneration;
+            try { _window?.Dispose(); _window = null; }
+            catch (Exception error)
             {
-                MarkUnknown(new(ErrorCode.InternalError, "Result UI cleanup failed: " + failures[0].Message));
-                throw new AggregateException("Result UI cleanup is unknown and remains owned without retry.", failures);
+                MarkUnknown(new(ErrorCode.InternalError, "Result UI cleanup failed: " + error.Message));
+                throw new AggregateException("Result UI cleanup is unknown and remains owned without retry.", error);
             }
             _disposed = true;
             if (Unknown) throw new InvalidOperationException("Result presentation responsibility remains unknown after UI cleanup.");
         }
-        private static string Bounded(string text, int limit) => text.Length <= limit ? text : text[..limit];
     }
 }

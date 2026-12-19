@@ -213,7 +213,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             catch (NativeLocalPlayBundleCreationException error) { _bundle = error.Responsibility; throw; }
             traceSteps?.Step("bundle");
             var bundle = _bundle.Read();
-            _session = _host.RegisterPrepared(new(descriptor.LocalId, descriptor.Revision, descriptor.ChartId),
+            _session = _host.RegisterPrepared(new(descriptor.LocalId, descriptor.Revision, descriptor.ChartId)
+                { Display = new(descriptor.Title, descriptor.Artist, descriptor.ChartName) },
                 _bundle.MetadataIdentity, _bundle, resultObservation);
             _claim = _host.Sessions.BeginCommit(_session);
             try { _reservation = NativeLocalRunLaunchReservation.Reserve(_api, _main, _profile, _module,
