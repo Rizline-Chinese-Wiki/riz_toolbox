@@ -33,4 +33,7 @@
       <TfmSpecificPackageFile Include="$(DocumentationFile)" PackagePath="ref/$(TargetFramework)" />
     </ItemGroup>
   </Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RizToolbox.Hosting" />
+  </ItemGroup>
 </Project>

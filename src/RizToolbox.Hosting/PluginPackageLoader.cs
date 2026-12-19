@@ -145,15 +145,6 @@ public static class PluginPackageLoader
     internal static LoadedPluginPackage LoadReplacement(ReloadImage image)
         => Instantiate(image.Candidate, image.Assembly);
 
-    private sealed class CreatorEntry : IRizPlugin
-    {
-        private readonly RizMod _mod;
-        public PluginManifest Manifest { get; }
-        internal CreatorEntry(RizMod mod, PluginManifest manifest) => (_mod, Manifest) = (mod, manifest);
-        public void Enable(IPluginContext context) => _mod.OnEnable(new ModContext(context));
-        public void Disable() => _mod.OnDisable();
-    }
-
     private static LoadedPluginPackage Instantiate(PackageCandidate candidate, byte[]? image)
     {
         PackageLoadContext? context = null;
@@ -164,14 +155,11 @@ public static class PluginPackageLoader
             var assembly = memory is null ? context.LoadFromAssemblyPath(candidate.EntryPath) : context.LoadFromStream(memory);
             var type = assembly.GetType(candidate.Metadata.EntryType, throwOnError: false, ignoreCase: false);
             if (type is null || type.Assembly != assembly || !type.IsClass || type.IsAbstract || !type.IsVisible || type.ContainsGenericParameters ||
-                (!typeof(IRizPlugin).IsAssignableFrom(type) && !typeof(RizMod).IsAssignableFrom(type)) ||
+                !typeof(IRizPlugin).IsAssignableFrom(type) ||
                 type.GetConstructor(Type.EmptyTypes) is null)
                 throw new PackageException("entry-type", "entryType must name a public concrete IRizPlugin or RizMod class with a public parameterless constructor.");
-            var entry = Activator.CreateInstance(type)!;
-            // Existing IRizPlugin packages keep the identity check below. RizMod
-            // has no second manifest to drift apart from the discovery snapshot.
-            IRizPlugin plugin = entry is IRizPlugin classic ? classic :
-                new CreatorEntry((RizMod)entry, candidate.Metadata.Manifest);
+            var plugin = (IRizPlugin)Activator.CreateInstance(type)!;
+            if (plugin is RizMod creator) creator.BindManifest(candidate.Metadata.Manifest);
             if (!PackageManifestReader.Equivalent(plugin.Manifest, candidate.Metadata.Manifest))
                 throw new PackageException("manifest-mismatch", "IRizPlugin.Manifest differs from plugin.json metadata.");
             var loaded = new LoadedPluginPackage(candidate.DirectoryPath, candidate.Metadata, plugin, context, candidate.Fingerprints);

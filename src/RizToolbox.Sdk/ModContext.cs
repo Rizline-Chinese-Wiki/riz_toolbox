@@ -1,8 +1,22 @@
 namespace RizToolbox.Sdk;
 
 /// <summary>Creator entry point. The host takes identity, versions and dependencies solely from plugin.json.</summary>
-public abstract class RizMod
+public abstract class RizMod : IRizPlugin
 {
+    private PluginManifest? _manifest;
+
+    // Keep the actual mod as the host entry, including its collectible assembly
+    // identity. Only discovery can bind the already validated manifest.
+    internal void BindManifest(PluginManifest manifest)
+    {
+        if (_manifest is not null) throw new InvalidOperationException("Mod metadata is already bound.");
+        _manifest = manifest;
+    }
+    PluginManifest IRizPlugin.Manifest => _manifest ??
+        throw new InvalidOperationException("Load this mod from a package with plugin.json.");
+    void IRizPlugin.Enable(IPluginContext context) => OnEnable(new ModContext(context));
+    void IRizPlugin.Disable() => OnDisable();
+
     public abstract void OnEnable(ModContext context);
     public virtual void OnDisable() { }
 }
