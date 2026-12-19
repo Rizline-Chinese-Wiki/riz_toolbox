@@ -9,6 +9,7 @@
     <DebugType>None</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ModInstallPolicy.cs" Link="ModInstallPolicy.cs" />
     <InternalsVisibleTo Include="RizToolbox.Creator.Tests" />
     <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
     <EmbeddedResource Include="../../src/RizToolbox.Adapter/profiles/steam-27110683.json" LogicalName="game-profile.json" />

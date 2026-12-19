@@ -339,6 +339,35 @@ jobs:
             if (Compare-Object $expected $entries -CaseSensitive) { throw 'Unexpected LOCAL demo ZIP contents.' }
           } finally { $archive.Dispose() }
 
+      - name: Publish and verify the self-contained Player with Creator outputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $samples = "$env:RUNNER_TEMP/external-sample-builds"
+          $folder = "$env:RUNNER_TEMP/player"
+          $player = ./scripts/New-Player.ps1 -DistributionDirectory artifacts/basic -CreatorDirectory "$env:RUNNER_TEMP/unpacked-author-kit" -SampleDirectory "$samples/sample-packages" -OutputDirectory $folder
+          $mod = (Get-ChildItem "$samples/sample-packages" -Filter 'sample.timing-report-*.zip').FullName
+          dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $player.BundlePath - $mod "$samples/creator projects/packs/my-song.zip"
+          if ($LASTEXITCODE) { throw 'Installation tests failed.' }
+          & $player.Executable --self-test "$folder/smoke" $mod | Out-Null
+          if ($LASTEXITCODE) {
+            if (Test-Path "$folder/smoke/error.txt") { Get-Content "$folder/smoke/error.txt" }
+            throw 'Single-file Player could not verify its runtime or Creator archive.'
+          }
+          $report = Get-Content "$folder/smoke/verification.json" -Raw | ConvertFrom-Json
+          if ($report.Count -ne $player.Files -or $report.PreviewMod -cne 'sample.timing-report' -or
+              $report.TargetSteamBuildId -ne 27110683 -or $report.Layout.Count -ne 2) { throw 'Player verification mismatch.' }
+          Get-FileHash $player.Executable -Algorithm SHA256
+
+      - name: Upload Player for Steam 27110683
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/player/app/RizToolbox.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Creator for Steam 27110683
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

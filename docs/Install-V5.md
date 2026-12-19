@@ -1,4 +1,4 @@
-> 0.4.0 / SDK 1.8.0 的当前状态见[开发清单](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/ROADMAP-0.4.md)。本文适用于单独构建的 V5 引擎候选包。日常查分、快捷键和界面模组可直接使用普通 Runtime 或 Basic 包。
+> 0.4.0 / SDK 1.8.0 的当前状态见[开发清单](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/ROADMAP-0.4.md)。本文适用于单独构建的 V5 引擎候选包。日常安装与更新请使用 [Player](Player.md)。
 
 # RizToolbox 候选包安装
 

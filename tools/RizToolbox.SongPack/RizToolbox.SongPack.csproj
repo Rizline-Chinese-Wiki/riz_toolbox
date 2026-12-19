@@ -7,12 +7,5 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <!-- Only the CPU readers. This tool never needs a game assembly or the host. -->
-  <ItemGroup>
-    <Compile Include="../../src/RizToolbox.Adapter/PngDecoder.cs" Link="Format/PngDecoder.cs" />
-    <Compile Include="../../src/RizToolbox.Adapter/AudioContent/ChartJsonValidator.cs" Link="Format/ChartJsonValidator.cs" />
-    <Compile Include="../../src/RizToolbox.Adapter/AudioContent/LocalContentFormat.cs" Link="Format/LocalContentFormat.cs" />
-    <Compile Include="../../src/RizToolbox.Adapter/AudioContent/WavDecoder.cs" Link="Format/WavDecoder.cs" />
-    <Compile Include="../../templates/author-kit/samples/LocalLibrary/SongManifest.cs" Link="Format/SongManifest.cs" />
-  </ItemGroup>
+  <Import Project="SongPack.Readers.props" />
 </Project>

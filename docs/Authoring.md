@@ -2,9 +2,11 @@
 
 面向 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。插件只引用 SDK，运行时由宿主提供实现。插件目录中请勿附带 SDK、Core、Runtime、Adapter、Hosting 或 Loader DLL。
 
-## 从作者包开始
+## 从 Creator 开始
 
-解压 `RizToolbox-Author-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。
+第一次开发建议先完成[原版 Fast/Late 结算教程](../templates/author-kit/README.md)，使用 `riz new`、`riz check` 和 `riz pack`。成品 ZIP 可通过 [Player](Player.md) 导入。下方保留底层脚本用法，适合已有工程。
+
+解压 `RizToolbox-Creator-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。
 
 ```powershell
 ./New-RizMod.ps1 -Project ./WikiHello -Id wiki.hello
@@ -23,7 +25,7 @@ $r.capabilities | Where-Object area -eq '游玩' | Format-List id, example, limi
 
 `Declared` 只说明 SDK 声明了服务。预留 ID 标为 `Reserved`，未知 ID 标为 `Missing`。进入目标场景后再用 `-GameDirectory` 或 `-StatusPath` 查看提供者及操作状态。
 
-六个示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
+九个独立示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
 
 ## 从源码仓库构建
 

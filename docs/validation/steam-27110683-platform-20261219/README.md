@@ -45,3 +45,31 @@ Creator.Tests 的七个重载用例在真实临时文件上模拟宿主回执。
 ```powershell
 dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$out/result-packages/sample.timing-report"
 ```
+
+## Player 单文件与 Creator 交付
+
+目标为 Windows x64、Steam 27110683、Player 0.4.0、SDK 1.8.0。Player 使用现有运行时组件、固定的 be.789 依赖、同一次 Creator 构建的托管模组。清单将每个相对路径绑定到 SHA-256，启动组件和运行时文件均来自锁定的输入。Creator 引用的 SDK 实现与 Player 的 SDK DLL 逐字节相同。
+
+在仓库根目录打开 PowerShell 7.2+，安装开发依赖后执行以下命令。选择全新的输出路径。例子使用不包含游戏文件的固定配置。
+
+```powershell
+$d = Join-Path $env:TEMP ("player-" + [guid]::NewGuid().ToString('N'))
+./scripts/Build.ps1 -SkipTests -Steam27110683Profile -PackageKind Runtime,Basic,Author -DistributionOutputDirectory "$d/dist"
+$kit = ./scripts/New-AuthorKit.ps1 -DistributionDirectory "$d/dist/author" -OutputDirectory "$d/creator"
+./scripts/Test-AuthorKit.ps1 -ArchivePath $kit.ArchivePath -OutputDirectory "$d/external"
+$app = ./scripts/New-Player.ps1 -DistributionDirectory "$d/dist/basic" -CreatorDirectory "$d/creator/kit" -SampleDirectory "$d/external/sample-packages" -OutputDirectory "$d/player"
+$mod = (Get-ChildItem "$d/external/sample-packages" -Filter 'sample.timing-report-*.zip').FullName
+dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $app.BundlePath - $mod "$d/external/creator projects/packs/my-song.zip"
+& $app.Executable --self-test "$d/smoke" $mod | Out-Null
+if ($LASTEXITCODE) { throw "Player startup check failed." }
+Get-Content "$d/smoke/verification.json"
+```
+
+本次隔离验证使用了 218 个载荷文件和 6 个独立模组。安装检查 41/41。真实游戏程序集的本地副本仅用于校验安装条件，临时目录中的 `Rizline.exe` 是文本标记，没有运行游戏。CI 用短横线代替私有游戏文件，复用同一文件事务。
+
+- 通过 Steam 多库查找、版本不匹配拒绝、路径和压缩包异常检查、安装中途失败回滚、升级和修复。查看旧开关配置不会触发写盘迁移。
+- 使用临时 be.789 标记环境验证备份、再次升级后保留原备份、备份损坏时停止、卸载还原和外部改动保留。原脚本安装器的 13 项中断恢复测试通过。
+- 使用实际 Creator 生成的独立模组和单曲 ZIP 验证导入、启用、同 ID 拒绝、同曲自动编号、卸载保留用户内容。安装器读取元数据和程序集引用，未实例化任何导入模组。
+- 通过成品 EXE 的内嵌文件校验、独立模组检查及两种窗口大小的离屏绘制，覆盖未安装、已安装、运行中、未知版本和中断恢复状态。没有发起 Steam 或游戏启动。
+
+当前 Player 采用常规运行时。尚未将候选 LOCAL 引擎或 BepInEx 兼容链加载进正式启动路径。上述结果不代表同局运行、用户输入或性能验收。

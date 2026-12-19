@@ -47,30 +47,7 @@ internal static partial class Program
     private static void CheckDependencies(PluginManifest m, string game)
     {
         var mods = Data(game, "mods");
-        var installed = new Dictionary<string,PluginManifest>(StringComparer.Ordinal);
-        if (Directory.Exists(mods))
-        {
-            foreach (var directory in Directory.EnumerateDirectories(mods))
-            {
-                var path = Ordinary(Path.Combine(directory, "plugin.json"));
-                if (!File.Exists(path)) continue;
-                var existing = PluginPackageLoader.ReadManifest(path).Manifest;
-                Require(installed.TryAdd(existing.Id, existing), "Duplicate installed ID: " + existing.Id);
-                if (existing.Id == m.Id)
-                    Require(Path.GetFileName(directory) == m.Id, $"ID {m.Id} also belongs to {directory}.");
-            }
-        }
-        foreach (var dep in m.Dependencies!)
-            Require(installed.TryGetValue(dep.Id, out var found) && found.Version >= dep.MinVersion &&
-                (dep.MaxVersionExclusive is null || found.Version < dep.MaxVersionExclusive),
-                $"Missing or incompatible required mod {dep.Id}.");
-        static bool Conflicts(PluginManifest owner, PluginManifest candidate) => owner.Conflicts!.Any(x =>
-            x.Id == candidate.Id && (x.MinVersion is null || candidate.Version >= x.MinVersion) &&
-            (x.MaxVersionExclusive is null || candidate.Version < x.MaxVersionExclusive));
-        foreach (var other in installed.Values)
-            if (other.Id != m.Id)
-                Require(!Conflicts(other, m) && !Conflicts(m, other),
-                    $"Declared conflict between {m.Id} and {other.Id}.");
+        ModInstallPolicy.Check(m, mods, path => Ordinary(path), allowUpdate: true);
     }
 
     private static string VerifyGame(string game)
