@@ -7,10 +7,14 @@ param(
     [string]$Language,
     [ValidateRange(0,300)][int]$WaitSeconds = 0,
     [switch]$AwaitActivation,
+    [string]$ExpectedSessionId,
     [string[]]$PluginIds
 )
 $ErrorActionPreference='Stop'
 $Action=$Action.ToLowerInvariant()
+if ($ExpectedSessionId -and ($WaitSeconds -le 0 -or $PSBoundParameters.ContainsKey('PluginIds'))) {
+    throw 'Session binding requires a single command with a positive timeout.'
+}
 if ($AwaitActivation -and ($Action -cne 'enable' -or $WaitSeconds -le 0)) {
     throw 'AwaitActivation requires enable and a positive WaitSeconds.'
 }
@@ -182,6 +186,9 @@ try {
         if ($WaitSeconds -gt 0) {
             $status = Get-ActiveMailboxStatus
             $session = $status['diagnostics']['SessionId']
+            if ($ExpectedSessionId -and $session -cne $ExpectedSessionId) {
+                throw 'Developer session changed. No command was sent.'
+            }
             $before = $status['revision']
         }
         $elapsed = [Diagnostics.Stopwatch]::StartNew()

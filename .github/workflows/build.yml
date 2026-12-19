@@ -283,6 +283,8 @@ jobs:
           ./scripts/Test-AuthorKit.ps1 -ArchivePath $zip -OutputDirectory (Join-Path $env:RUNNER_TEMP 'external-sample-builds')
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-result-packages "$env:RUNNER_TEMP/external-sample-builds/result-packages"
           if ($LASTEXITCODE) { throw 'Independent Creator results failed.' }
+          dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$env:RUNNER_TEMP/external-sample-builds/result-packages/sample.timing-report"
+          if ($LASTEXITCODE) { throw 'Creator install or reload checks failed.' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked-author-kit'
           [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
           $hive = Join-Path $env:RUNNER_TEMP 'author-template-hive'
@@ -337,10 +339,10 @@ jobs:
             if (Compare-Object $expected $entries -CaseSensitive) { throw 'Unexpected LOCAL demo ZIP contents.' }
           } finally { $archive.Dispose() }
 
-      - name: Upload plugin author kit
+      - name: Upload Creator for Steam 27110683
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ runner.temp }}/author-kit/RizToolbox-Author-1.8.0-Steam27110683.zip
+          path: ${{ runner.temp }}/author-kit/RizToolbox-Creator-1.8.0-Steam27110683.zip
           archive: false
           if-no-files-found: error
           retention-days: 14

@@ -3,23 +3,14 @@ using RizToolbox.Sdk;
 namespace RizModProject;
 
 /// <summary>A read-only scene probe. The host owns its subscriptions for each activation.</summary>
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest => new("wiki.hello", new(0, 1, 0), new(1, 8, 0),
-        MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[] { GameCapabilityIds.Scenes });
-
-    public void Enable(IPluginContext context)
+    public override void OnEnable(ModContext ctx)
     {
-        context.MainThread.VerifyAccess();
-        var scenes = context.GetService<IGameStateService>(GameCapabilityIds.Scenes);
-        if (!scenes.Available || scenes.Service is null)
-            throw new InvalidOperationException(scenes.Error?.Message);
-        var state = scenes.Service.GetSnapshot();
+        var state = ctx.Game.GetSnapshot();
         if (!state.Success || state.Value is null) throw new InvalidOperationException(state.Error?.Message);
-        context.Log.Log(LogLevel.Info, $"{context.PluginId}: current scene {state.Value.Scene}");
-        context.Events.Subscribe<GameSceneChanged>(changed =>
-            context.Log.Log(LogLevel.Info, $"{context.PluginId}: scene {changed.PreviousScene} -> {changed.Scene}"));
+        ctx.Log.Log(LogLevel.Info, $"{ctx.Id}: current scene {state.Value.Scene}");
+        ctx.Events.Subscribe<GameSceneChanged>(change =>
+            ctx.Log.Log(LogLevel.Info, $"{ctx.Id}: scene {change.PreviousScene} -> {change.Scene}"));
     }
-
-    public void Disable() { }
 }

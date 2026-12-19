@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>riz</AssemblyName>
+    <RootNamespace>RizToolbox.Creator</RootNamespace>
+    <LangVersion>12.0</LangVersion>
+    <UseAppHost>false</UseAppHost>
+    <DebugType>None</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RizToolbox.Creator.Tests" />
+    <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
+    <EmbeddedResource Include="../../src/RizToolbox.Adapter/profiles/steam-27110683.json" LogicalName="game-profile.json" />
+  </ItemGroup>
+</Project>

@@ -6,6 +6,17 @@ namespace RizToolbox.Hosting;
 /// <summary>Loads independent SDK plugin packages. Loading trusted local DLLs is not a security sandbox.</summary>
 public static class PluginPackageLoader
 {
+    /// <summary>Creator and Player use the same version, dependency and entry declaration checks as discovery.</summary>
+    public static PluginPackageMetadata ReadManifest(string manifestPath) => PackageManifestReader.Read(manifestPath);
+
+    /// <summary>Checks a single staged package without executing any plugin code.</summary>
+    public static DiscoveredPluginPackage InspectDirectory(string path)
+    {
+        var package = InspectPackage(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+        if (package.Metadata.Reloadable) _ = ReadManagedImage(package);
+        return new(package);
+    }
+
     public static PluginLoadResult LoadDirectory(string modsRoot, ILogger log)
         => LoadDiscovered(DiscoverDirectory(modsRoot, log), log);
 
