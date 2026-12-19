@@ -20,22 +20,27 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState
     }
     private bool InitializationHealthy(bool passiveTick = false)
     {
+        if (!passiveTick) return ReadInitializationActivity().Known;
         if (Volatile.Read(ref _initializationFault) != 0) return false;
-        if (_initializationBinding is null) return !_backend.RequiresInitializationIsolation;
-        if (passiveTick) return _initializationBinding.RetainsObservation();
-        return _initializationBinding.IsActive && _initializationBinding.Describe().UnknownObserved == 0;
+        var binding = _initializationBinding;
+        return (binding is null ? !_backend.RequiresInitializationIsolation : binding.RetainsObservation())
+            && ReferenceEquals(binding, _initializationBinding) && Volatile.Read(ref _initializationFault) == 0;
     }
     private (long InFlight, long UnknownInFlight, bool Known) ReadInitializationActivity()
     {
-        if (_initializationBinding is null) return (0, 0, !_backend.RequiresInitializationIsolation);
-        var value = _initializationBinding.Read(null);
-        return (value.InFlight, value.UnknownInFlight, value.Known && InitializationHealthy());
+        if (Volatile.Read(ref _initializationFault) != 0) return (0, 0, false);
+        var binding = _initializationBinding;
+        if (binding is null) return (0, 0, !_backend.RequiresInitializationIsolation);
+        if (!binding.IsActive) return (0, 0, false);
+        // Read already checks the native entries, the original Play publication
+        // and the policy's sticky faults. Describe would repeat that audit and
+        // discard its counts. Never carry this observation across host calls.
+        var value = binding.Read();
+        return (value.InFlight, value.UnknownInFlight, value.Known && binding.IsActive
+            && ReferenceEquals(binding, _initializationBinding) && Volatile.Read(ref _initializationFault) == 0);
     }
     private bool InitializationDrained()
-    {
-        var value = ReadInitializationActivity();
-        return InitializationHealthy() && value.Known && value.InFlight == 0 && value.UnknownInFlight == 0;
-    }
+        => ReadInitializationActivity() is { Known: true, InFlight: 0, UnknownInFlight: 0 };
     private void PublishInitializationController(Record entry)
     {
         if (!ReferenceEquals(_records[entry.Slot], entry) || entry.Controller == 0 || entry.Launch is null

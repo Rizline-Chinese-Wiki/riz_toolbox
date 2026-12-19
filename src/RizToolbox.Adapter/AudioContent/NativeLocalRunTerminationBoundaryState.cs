@@ -204,7 +204,7 @@ internal sealed partial class NativeLocalRunTerminationBoundaryState : ILocalRun
     private bool IsHostReadyCore(LocalRunSessionRegistry registry)
     {
         if (!ReferenceEquals(registry, _host.Sessions) || _unknown || _backend.CleanupUnknown || _stopped || _stopAttempted
-            || _binding is null || !_binding.IsActive || !InitializationHealthy()) return false;
+            || _binding is null || !_binding.IsActive) return false;
         var progress = _binding.Describe();
         if (progress.UnknownObserved != 0 || progress.UnknownInFlight != 0) return false;
         var initialization = ReadInitializationActivity();
