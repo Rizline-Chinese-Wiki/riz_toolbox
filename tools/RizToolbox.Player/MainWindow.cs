@@ -1,3 +1,4 @@
+using RizToolbox.Community;
 using RizToolbox.Installation;
 
 namespace RizToolbox.Player;
@@ -19,6 +20,7 @@ internal sealed class MainWindow : Form
     private readonly Button _install = ActionButton("安装", primary: true);
     private readonly Button _repair = ActionButton("修复");
     private readonly Button _remove = ActionButton("卸载");
+    private readonly Button _review = ActionButton("检查旧插件");
     private readonly Button _import = ActionButton("导入 ZIP");
     private readonly Panel _list = new() { BackColor=Color.White, AutoScroll=true, TabStop=false };
     private readonly ProgressBar _busyBar = new() { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=25, Visible=false };
@@ -48,11 +50,12 @@ internal sealed class MainWindow : Form
         _result.AutoEllipsis = true;
         _result.UseMnemonic = false;
         _tips.SetToolTip(_scan,"重新检测当前目录和游戏状态，重置未保存的选择。");
+        _tips.SetToolTip(_review,"查看 BepInEx 旧插件的版本、依赖与冲突。不会加载插件。");
         _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
         _tips.SetToolTip(_import,"导入一个可信的模组 ZIP 或本地谱 ZIP。");
         _tips.SetToolTip(_remove,"保留自行导入的内容和模组配置。");
         Controls.AddRange([_banner,_title,_target,_path,_choose,_scan,_summary,_count,_list,_busyBar,
-            _result,_import,_repair,_remove,_install]);
+            _result,_import,_repair,_remove,_review,_install]);
         int order = 0;
         foreach (Control control in Controls) control.TabIndex = order++;
         foreach (var mod in info.Mods)
@@ -73,6 +76,7 @@ internal sealed class MainWindow : Form
         _install.Click += async (_,_) => await ApplyChanges(false);
         _repair.Click += async (_,_) => await ApplyChanges(true);
         _remove.Click += async (_,_) => await RemovePlayer();
+        _review.Click += async (_,_) => await ReviewPlugins(false);
         _import.Click += async (_,_) => await ImportArchive();
         FormClosing += (_,e) => { if (_busy && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
         if (!preview) Shown += async (_,_) => await RefreshGame(null);
@@ -90,12 +94,12 @@ internal sealed class MainWindow : Form
         base.Dispose(disposing);
     }
     private int D(int value) => LogicalToDeviceUnits(value);
-    private static Label Caption(string text,int size,bool bold=false) => new()
+    internal static Label Caption(string text,int size,bool bold=false) => new()
     {
         Text=text, Font=Design.Type(size,bold), ForeColor=Design.Ink, AutoSize=false,
         TextAlign=ContentAlignment.MiddleLeft, UseMnemonic=false, AutoEllipsis=true
     };
-    private static Button ActionButton(string text,bool primary=false)
+    internal static Button ActionButton(string text,bool primary=false)
     {
         var control = new Button
         {
@@ -147,6 +151,7 @@ internal sealed class MainWindow : Form
         _import.SetBounds(pad,bottom,D(116),D(40));
         _repair.SetBounds(_import.Right+gap,bottom,D(88),D(40));
         _remove.SetBounds(_repair.Right+gap,bottom,D(88),D(40));
+        _review.SetBounds(_remove.Right+gap,bottom,D(122),D(40));
         _install.SetBounds(right-D(182),bottom,D(182),D(40));
     }
 
@@ -184,6 +189,8 @@ internal sealed class MainWindow : Form
         _repair.Enabled=!_busy && ready && state!.Installed;
         _remove.Enabled=!_busy && state is { Running:false, Installed:true, NeedsRecovery:false };
         _import.Enabled=!_busy && ready && state!.Installed && match;
+        _review.Visible=state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
+        _review.Enabled=!_busy && state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
         _install.Enabled=!_busy && (ready || state is { NeedsRecovery:true, Running:false });
         _install.Text=state switch
         {
@@ -238,7 +245,7 @@ internal sealed class MainWindow : Form
         _busy=true;
         _busyBar.Visible=true;
         UseWaitCursor=true;
-        _choose.Enabled=_scan.Enabled=_install.Enabled=_repair.Enabled=_remove.Enabled=_import.Enabled=_list.Enabled=false;
+        _choose.Enabled=_scan.Enabled=_install.Enabled=_repair.Enabled=_remove.Enabled=_import.Enabled=_review.Enabled=_list.Enabled=false;
         Notice(text);
         try { Notice(await perform()); }
         catch (Exception error)
@@ -259,6 +266,23 @@ internal sealed class MainWindow : Form
         }
     }
 
+    private async Task<bool> ReviewPlugins(bool migrate)
+    {
+        if (_status is not { } state) return false;
+        var accepted=false;
+        await RunBusy("正在读取旧插件的声明…",async ()=>
+        {
+            var report=await Task.Run(()=>CommunityCatalog.Inspect(Path.Combine(state.Directory,"BepInEx")));
+            UseWaitCursor=false;
+            _busyBar.Visible=false;
+            using var dialog=new CommunityWindow(report,migrate);
+            accepted=dialog.ShowDialog(this)==DialogResult.OK && migrate;
+            return migrate && !accepted ? "已取消迁移，原有文件保持不变。" :
+                $"识别了 {report.Recognized} 个旧插件入口，未加载任何旧插件。";
+        },keepSelection:true);
+        return accepted;
+    }
+
     private async Task ApplyChanges(bool repair)
     {
         if (_status is not { } status) return;
@@ -267,8 +291,7 @@ internal sealed class MainWindow : Form
             await Change("正在恢复上次安装…",()=>{ _installer.Recover(status.Directory); return "已恢复到操作前的状态。"; });
             return;
         }
-        if (status.CanMigrate && !Confirm("备份并迁移 BepInEx",
-            "安装器会先备份冲突的启动文件。原有插件和配置将保留，但在当前预览版中暂不加载。\n\n卸载 Player 可恢复先前的 BepInEx。继续吗？")) return;
+        if (status.CanMigrate && !await ReviewPlugins(true)) return;
         if (repair && !Confirm("修复安装","将备份有改动的运行文件，并按当前模组选择修复。继续吗？")) return;
         var choices = _rows.ToDictionary(x=>x.Key,x=>x.Value.Checked,StringComparer.Ordinal);
         await Change("正在验证安装文件并应用选择…",()=>
@@ -338,7 +361,7 @@ internal sealed class MainWindow : Form
         {
             ClientSize=new(D(w),D(h));
             PerformLayout();
-            if (_list.Bottom > _result.Top || _install.Left<=_remove.Right ||
+            if (_list.Bottom > _result.Top || _install.Left<=_review.Right || _review.Left<=_remove.Right ||
                 _install.Bottom>ClientSize.Height || _path.Right>_choose.Left || _list.HorizontalScroll.Visible ||
                 _rows.Values.Any(row=>row.Width>_list.Width || row.Height<D(35)))
                 throw new InvalidOperationException("Player controls overlap.");
@@ -352,6 +375,10 @@ internal sealed class MainWindow : Form
         var fresh = _status!;
         if (!_install.Enabled || _remove.Enabled || _import.Enabled || _repair.Enabled)
             throw new InvalidOperationException("Fresh installation controls are not ready.");
+        SetStatus(fresh with { HasBepInEx=true, CanMigrate=true });
+        if (!_review.Enabled || !_install.Enabled) throw new InvalidOperationException("Cannot review a migration.");
+        SetStatus(fresh with { HasBepInEx=true, CanMigrate=false });
+        if (!_review.Enabled || _install.Enabled) throw new InvalidOperationException("Unsafe migration action.");
         var installed = fresh with { Installed=true, Fingerprint=_bundle.Fingerprint };
         SetStatus(installed);
         if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_repair.Enabled)

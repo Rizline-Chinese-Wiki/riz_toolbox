@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RizToolbox.Community;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 
@@ -18,6 +19,7 @@ internal static partial class Program
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --game <Rizline> [--once]
         riz doctor [--game <Rizline>]
+        riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
         Only build trusted projects. check reads the package manifest without running the mod.
         """;
@@ -67,7 +69,7 @@ internal static partial class Program
             {
                 "new" => new[] { "--template", "--id" },
                 "check" => ["--game", "--audio", "--mono"],
-                "doctor" => ["--game"],
+                "doctor" => ["--game", "--bepinex"],
                 "build" => ["--audio", "--mono"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
@@ -84,6 +86,16 @@ internal static partial class Program
                 if (arg is "--keep-both" or "--once" or "--mono") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
+            }
+
+            if (cmd == "doctor" && options.TryGetValue("--bepinex", out var legacy))
+            {
+                Require(options.Count == 1, "Use --bepinex separately from --game.");
+                // Allow inspecting the original BepInEx installation before a Player exists.
+                // Do not implicitly select or change an environment via RIZ_GAME.
+                var report = CommunityCatalog.Inspect(legacy);
+                Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
             }
 
             string? game = options.GetValueOrDefault("--game");

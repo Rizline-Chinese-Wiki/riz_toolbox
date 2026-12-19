@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <BepRoot>$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Resolve only the verified be.789 libraries on opt-in. Never ship them beside Player. -->
+    <Reference Include="$(BepRoot)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepRoot)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepRoot)/Mono.Cecil.dll" Private="false" />
+    <Reference Include="$(BepRoot)/SemanticVersioning.dll" Private="false" />
+    <InternalsVisibleTo Include="RizToolbox.Community.Tests" />
+  </ItemGroup>
+</Project>

@@ -11,7 +11,7 @@ function Build-Probe([string]$Project,[string]$Label){
     if($LASTEXITCODE){Get-Content "$work/$Label.log" -Tail 14;throw "Building $Label failed"}
 }
 Build-Probe "$source/RizToolbox.Compatibility.Tests.csproj" 'runner'
-foreach($id in 'Config','Dependency','Events','Sdk'){Build-Probe "$source/$id/$id.csproj" $id}
+foreach($id in 'Config','Dependency','Events','Sdk','Review'){Build-Probe "$source/$id/$id.csproj" $id}
 foreach($scenario in 'shared','missing','wrong-root'){
     $root=Join-Path $work $scenario
     foreach($name in 'BepInEx/plugins/Community','BepInEx/config','mods/fixture.riz.sdk'){
@@ -34,3 +34,8 @@ foreach($scenario in 'shared','missing','wrong-root'){
         throw "$scenario failed with exit $code"
     }
 }
+
+$repo=Split-Path $PSScriptRoot -Parent
+Build-Probe "$repo/tests/RizToolbox.Community.Tests/RizToolbox.Community.Tests.csproj" 'inspector'
+& dotnet "$work/build/inspector/RizToolbox.Community.Tests.dll" "$repo/.tools/bepinex-789/BepInEx/core" "$work/build" $work
+if($LASTEXITCODE){throw "Community inventory failed with exit $LASTEXITCODE"}

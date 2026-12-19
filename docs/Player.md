@@ -31,6 +31,12 @@
 - 本地谱使用 `song.json`、PCM WAV、PNG 和谱面 JSON。重复导入时自动使用 `-2`、`-3` 等后缀。原文件保留。
 - 模组安装在 `BepInEx/RizToolbox/mods`，曲目位于 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts`。单个 ZIP 最多 64 MiB，曲库仍受资源配额限制。
 
+## 已有 BepInEx 的电脑
+
+检测到旧环境时点「检查旧插件」。选择某一行可以查看 DLL 路径、插件 ID、版本、必需及可选依赖、冲突原因和文件摘要。识别结果只说明读到了声明，引用 Unity 或 IL2CPP 的插件还需要匹配游戏版本的类型绑定。
+
+当前只接受 Windows x64 的 BepInEx 6 IL2CPP `6.0.0-be.789`。安装器会核对旧版核心文件并在迁移前再次显示检查结果。点「取消」时不改动安装。确认「备份并迁移」后由 Player 接管启动，旧插件和配置保留在原位置，**本预览版暂不运行旧插件**。仍需使用旧插件时可暂缓迁移，已迁移的玩家可卸载 Player 恢复原入口。
+
 ## 更新与恢复
 
 - **更新**　运行新版 Player，确认游戏和模组选择，再点「更新并保存」。用户更改过的运行文件会阻止普通更新。

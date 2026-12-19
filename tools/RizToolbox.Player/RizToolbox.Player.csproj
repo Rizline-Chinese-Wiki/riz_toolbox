@@ -21,6 +21,7 @@
     <Product>RizToolbox Player</Product>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../RizToolbox.Community/RizToolbox.Community.csproj" />
     <ProjectReference Include="../RizToolbox.Installation/RizToolbox.Installation.csproj" />
     <EmbeddedResource Include="$(PlayerBundlePath)" LogicalName="player.zip" Condition="'$(PlayerBundlePath)' != ''" />
   </ItemGroup>
