@@ -114,6 +114,7 @@ try {
 
     Add-PlayerFile 'BepInEx/RizToolbox/settings.json' $utf8.GetBytes('{"enableExamples":false,"runSelfValidation":false}')
     Add-PlayerFile 'BepInEx/RizToolbox/runtime.json' $utf8.GetBytes('{"schemaVersion":1,"mode":"Standard","logLevel":"Info","fullAuditEachTick":false,"enableProofPlugins":false}')
+    Add-PlayerMod 'riz.mod-manager' '模组管理' '选曲页打开设置，点「模组」查看依赖、启停和诊断。' $true
     Add-PlayerMod 'sample.local-library' '本地曲库' '识别导入的自制谱，整理曲目和难度。' $true
     Add-PlayerMod 'tools.local-catalog' '本地谱入口' '在选曲页显示曲卡。此预览版仅浏览，暂不支持开局。' $true
     Add-PlayerMod 'sample.play-keys' '游玩快捷键' '按 F6 暂停或继续，按 F7 重试。' $true

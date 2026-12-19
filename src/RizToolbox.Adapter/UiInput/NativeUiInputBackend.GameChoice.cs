@@ -14,14 +14,20 @@ internal sealed partial class NativeUiInputBackend
 
     private StockChoice? _closingChoice;
 
-    public IStockChoiceWindow OpenChoice(UiChoicePrompt prompt)
+    public IStockChoiceWindow OpenChoice(UiChoicePrompt prompt) => OpenStockPopup(prompt, null);
+
+    public IStockChoiceWindow OpenMenu(UiMenuPrompt menu) =>
+        OpenStockPopup(new(menu.Id, menu.Title, string.Join("\n", menu.Items)), menu);
+
+    private StockChoice OpenStockPopup(UiChoicePrompt prompt, UiMenuPrompt? menu)
     {
         _main.VerifyAccess();
         if (_disposed || !HasGamePageProfile) throw new NotSupportedException("No verified native popup profile.");
         DrainClosingChoice();
         if (_closingChoice is not null)
             throw new UiBackendException(ErrorCode.Conflict, "The previous game popup has not closed.");
-        return new StockChoice(this, prompt);
+        if (menu is not null) RequireOfficialScene();
+        return new StockChoice(this, prompt, menu);
     }
 
     public void DrainClosingChoice()
@@ -44,7 +50,7 @@ internal sealed partial class NativeUiInputBackend
 
     // WindowCanvasControl owns the actual Canvas, keyboard/gamepad hints, button
     // events and destruction animation. No managed delegate escapes into IL2CPP.
-    private sealed class StockChoice : IStockChoiceWindow
+    private sealed partial class StockChoice : IStockChoiceWindow
     {
         private readonly NativeUiInputBackend _owner;
         private NativeRuntime Api => _owner._api;
@@ -53,7 +59,7 @@ internal sealed partial class NativeUiInputBackend
         private Root? _popup;
         private bool _disposed, _dismissAttempted;
 
-        internal StockChoice(NativeUiInputBackend owner, UiChoicePrompt prompt)
+        internal StockChoice(NativeUiInputBackend owner, UiChoicePrompt prompt, UiMenuPrompt? menu = null)
         {
             _owner = owner;
             _id = prompt.Id;
@@ -95,6 +101,7 @@ internal sealed partial class NativeUiInputBackend
                 Api.Call(title.Target, "set_supportRichText", A.Value(false));
                 Api.Call(body.Target, "set_supportRichText", A.Value(false));
                 if (ReadPrompt() != prompt) throw new InvalidOperationException("Game popup did not retain its title and message.");
+                if (menu is not null) MountMenu(body, menu);
             }
             catch { Dispose(); throw; }
         }
@@ -107,7 +114,8 @@ internal sealed partial class NativeUiInputBackend
             if (!Alive || Submitted is not null) throw new TargetExpiredException("The game popup is no longer visible.");
             using var title = Label("titleText");
             using var body = Label("tipTextText");
-            return new(_id, Api.Text(Api.Call(title.Target, "get_text")), Api.Text(Api.Call(body.Target, "get_text")));
+            return new(_id, Api.Text(Api.Call(title.Target, "get_text")), _menu is null
+                ? Api.Text(Api.Call(body.Target, "get_text")) : string.Join("\n", _menu.Items));
         }
 
         // Submitted and choice belong to the same rooted managed instance even
@@ -163,6 +171,7 @@ internal sealed partial class NativeUiInputBackend
         {
             if (_disposed) return;
             _disposed = true;
+            ReleaseMenu();
             try
             {
                 if (!TryRelease()) _owner._closingChoice = this;

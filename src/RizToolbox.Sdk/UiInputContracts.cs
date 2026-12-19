@@ -28,6 +28,8 @@ public sealed record UiControlDefinition(string Id, string Text, UiRect Rect)
     /// <summary>Use the original DiscTabControl template and layout. Only a button
     /// on a SongSelect window may request this. The game places the tab.</summary>
     public bool UseDiscTab { get; init; }
+    /// <summary>Put this button in LevelList's original settings selector instead of the disc bar.</summary>
+    public bool UseSettingsTab { get; init; }
 }
 public sealed record UiMountInfo(string Id, bool Available, string? Scene, string? Reason,
     long Generation, string Ownership, ErrorCode? FailureCode = null);
@@ -80,6 +82,9 @@ public interface IUiWindowHandle : IDisposable
 /// <summary>Plain text in the game's two-choice popup. The original game owns the
 /// layout, submit animation, input mapping, and confirm and cancel icons.</summary>
 public sealed record UiChoicePrompt(string Id, string Title, string Message);
+/// <summary>One to four plain-text rows in the game's title and two-choice popup.
+/// Confirmation reports the zero-based selection. Cancel reports null.</summary>
+public sealed record UiMenuPrompt(string Id, string Title, IReadOnlyList<string> Items, int Selected = 0);
 public enum UiChoiceAnswer { Cancel, Confirm }
 public interface IUiChoiceHandle : IDisposable
 {
@@ -98,6 +103,12 @@ public interface IOwnedUiService
     /// lasts until disposed or the mod is disabled. No fallback window is created.</summary>
     OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock song buttons are unavailable.");
+    /// <summary>Attach to the stock settings selector inside LevelList, without changing the game's page array.</summary>
+    OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock settings buttons are unavailable.");
+    /// <summary>A transient list in a game-owned dialog. No answer is sent on release or scene change.</summary>
+    Result<IUiChoiceHandle> ShowMenu(UiMenuPrompt menu, Action<int?> answered)
+        => Result<IUiChoiceHandle>.Fail(new(ErrorCode.OperationUnsupported, "Stock menus are unavailable."));
     /// <summary>Single-line extension of a real result. Registration belongs to this enable scope.</summary>
     OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");

@@ -227,3 +227,10 @@ dotnet run --project tests/RizToolbox.UiInput.Tests/RizToolbox.UiInput.Tests.csp
 2026-10-20：**39/39 通过**。检查使用真正的 UiInputService、InputActionBroker、PluginHost 和 scoped DispatchProxy；仅 native backend 为 fake。覆盖双插件局部 ID、双挂载点的可用/缺失拒绝、独立设备拒绝、冲突所有者、重绑原子性、嵌套焦点和文本抑制、回调重入/故障、鼠标窗口层级、场景和对象重建、清理异常、重复释放、坐标/布局、模块帧订阅，以及精确 Vector3 ABI 和任意同形结构拒绝。新增 6 项覆盖原生激活队列的一次性消费、几何去重、旧窗口/场景隔离、模态丢弃、回调中打开模态及队列上限。
 
 元数据候选、工具限制及 Evidence→Finding→Path 见 [初次实现证据](validation/ui-input-20261020/metadata-evidence.md)及[原生按钮静态证据](validation/runtime-unified-20261020/owned-button-static-proof.json)。最新实机证据单独绑定包清单。剩余真实验收包括两个插件在 actual menu Canvas 与 overlay 上共存、焦点归还、游戏原生弹层与所有独立设备范围、分辨率/DPI、20 轮场景与启停资源趋势。没有完整证据，不勾选 B14。
+
+## 原版设置和列表弹窗
+
+- `ctx.Menu.AddSettingsButton` 仅在 Steam 27110683 原版选曲场景中挂载。设置面板平常处于隐藏状态。沿 `LevelListControl.settingsControl` 找到实际设置栏，核对所属画布、原版四个页签和横向布局，再从无监听的原版按钮模板创建自己的入口。保留原有页签和页面数组。
+- `ctx.UI.ShowMenu` 在游戏双选弹窗内提供 1 至 4 行。`UiMenuPrompt.Selected` 与回调下标均从零开始，点击行或使用原版上下动作改变选择。只有原版确认才提交下标，原版取消传入 `null`。释放和切场景会丢弃待处理的回答。菜单在调用回调前移除自己的行和输入焦点。
+- 弹窗切换时先等待原动画退出。`Conflict` 也可能表示其他窗口占用，不能强行关闭别人的弹窗。普通 `ShowChoice` 句柄由调用者在回答后释放。无原版挂点时不生成替代面板。
+- 静态检查见 `scripts/diagnostics/check_stock_local_ui.py`。它只核对指定版本的序列化资源，不替代真实分辨率、焦点和手柄验证。

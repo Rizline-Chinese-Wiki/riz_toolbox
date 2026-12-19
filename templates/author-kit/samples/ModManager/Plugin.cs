@@ -1,0 +1,230 @@
+using RizToolbox.Sdk;
+using Activation = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.ModActivationReceipt>;
+
+namespace ModManager;
+
+/// <summary>Stock Settings tab and popups only. No filesystem, loader, or Unity reference.</summary>
+public sealed class Plugin : RizMod
+{
+    private ModContext _context = null!;
+    private IPluginScope? _frames;
+    private Func<OperationError?>? _next;
+    private Task<Activation>? _activation;
+    private double? _since;
+    private int _page;
+
+    public override void OnEnable(ModContext context)
+    {
+        _context = context;
+        var tab = context.Menu.AddSettingsButton("manager", "模组", () =>
+        {
+            if (_frames is null) Home();
+        });
+        if (!tab.Success) throw new InvalidOperationException(tab.Error!.Message);
+        context.Events.Subscribe<GameSceneChanged>(_ => Stop());
+    }
+
+    public override void OnDisable() => Stop();
+
+    private void Stop()
+    {
+        _frames?.Dispose();
+        _frames = null;
+        _next = null;
+        _activation = null;
+        _since = null;
+    }
+
+    // Original windows leave the stack after their exit animation. Retry only
+    // during a transition, never while idle or after changing scenes.
+    private void Schedule(Func<OperationError?> next)
+    {
+        _next = next;
+        _since = null;
+        if (_frames is null)
+        {
+            _frames = _context.CreateScope("transition", ScopeLifetime.Scene);
+            _frames.Events.Subscribe<FrameUpdate>(Tick);
+        }
+    }
+
+    private void Tick(FrameUpdate frame)
+    {
+        if (_activation is { } pending)
+        {
+            if (!pending.IsCompleted) return;
+            _activation = null;
+            var result = pending.GetAwaiter().GetResult();
+            if (result.Success)
+            {
+                var current = result.Value!.Current;
+                Info("模组管理", $"{Name(current.Id)}\n{Status(current)}", () => Installed(_page));
+            }
+            else if (result.Error!.Code == ErrorCode.Cancelled) Installed(_page);
+            else Error(result.Error);
+            return;
+        }
+        if (_next is not { } next) { Stop(); return; }
+        _since ??= frame.ElapsedSeconds;
+        var error = next();
+        if (!ReferenceEquals(_next, next) || _activation is not null) return;
+        if (error is not null && (error.Code is ErrorCode.Conflict or ErrorCode.NotReady) &&
+            frame.ElapsedSeconds - _since.Value < 2) return;
+        Stop();
+        if (error is not null) _context.Log.Log(LogLevel.Warning, error.Message);
+    }
+
+    private void Menu(string title, string[] items, Action<int?> answer)
+        => Schedule(() => _context.UI.ShowMenu(new("manage", title, items), answer).Error);
+
+    private void Info(string title, string message, Action back)
+    {
+        IUiChoiceHandle? handle = null;
+        Schedule(() =>
+        {
+            var popup = _context.UI.ShowChoice(new("info", title, message), _ =>
+            {
+                handle?.Dispose();
+                back();
+            });
+            handle = popup.Value;
+            return popup.Error;
+        });
+    }
+
+    private void Home() => Menu("模组", new[] { "已安装", "本地内容", "获取模组", "关于与诊断" }, choice =>
+    {
+        switch (choice)
+        {
+            case 0: Installed(0); break;
+            case 1: Local(0); break;
+            case 2: Info("获取模组", "退出游戏，打开 RizToolbox.exe。\n选择「导入 ZIP」，选中模组或曲包 ZIP。\n重新启动游戏后查看「已安装」或「本地内容」。", Home); break;
+            case 3: About(); break;
+        }
+    });
+
+    private void Installed(int page)
+    {
+        var result = _context.InstalledMods.Read();
+        if (!result.Success) { Error(result.Error!); return; }
+        var all = result.Value!;
+        if (all.Count == 0) { Info("已安装", "没有已注册的模组。", Home); return; }
+        _page = Page("已安装", all, page, x => $"{Status(x)}  {Name(x.Id)}", Installed, item =>
+        {
+            if (item.Id == _context.Id)
+            {
+                Info("模组管理", $"v{item.Version}\n如需停用此入口，请退出游戏并使用安装器。", () => Installed(_page));
+                return;
+            }
+            bool enable = !item.DesiredEnabled && item.State != InstalledModState.Enabled;
+            var action = enable ? "启用" : "停用";
+            var actions = new List<string> { action, "查看依赖与状态" };
+            if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
+            Menu(Short(Name(item.Id), 32) + " · " + Status(item), actions.ToArray(), selected =>
+            {
+                if (selected is null) { Installed(_page); return; }
+                if (selected == 1)
+                {
+                    string required = item.Requires.Count == 0 ? "无" : string.Join("、", item.Requires);
+                    Info("模组详情", $"{Short(item.Id, 40)}  v{item.Version}\n状态    {Status(item)}\n依赖    {Short(required, 46)}" +
+                        (item.Failure is { } code ? "\n原因    " + code : ""), () => Installed(_page));
+                    return;
+                }
+                Schedule(() =>
+                {
+                    var pending = _context.InstalledMods.RequestActivationAsync(item, enable || selected == 2);
+                    if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
+                        return pending.Result.Error;
+                    _activation = pending;
+                    return null;
+                });
+            });
+        });
+    }
+
+    private void Local(int page)
+    {
+        var catalog = _context.Optional<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog);
+        var songs = catalog.Service?.Read().Value?.Songs;
+        if (songs is not { Count: > 0 })
+        {
+            Info("本地内容", songs is null ? "本地目录不可用，请检查曲库模组。" :
+                "暂时没有本地曲目。\n可从安装器导入曲包 ZIP。", Home);
+            return;
+        }
+        Page("本地内容", songs, page, song => $"{song.Title} · {song.Artist}", Local,
+            song => Info(Short(song.Title, 36), $"{Short(song.Artist, 46)}\n谱面    {song.Charts.Count}\n" +
+                $"来源    {Short(song.Song.Namespace, 40)}\n从选曲页的本地谱入口浏览。", () => Local(page)));
+    }
+
+    private int Page<T>(string title, IReadOnlyList<T> items, int page, Func<T,string> label,
+        Action<int> navigate, Action<T> select)
+    {
+        int size = items.Count <= 4 ? 4 : 3;
+        int pages = (items.Count + size - 1) / size;
+        page = Math.Clamp(page, 0, pages - 1);
+        var rows = items.Skip(page * size).Take(size).ToArray();
+        var names = rows.Select(item => Short(label(item), 38)).ToList();
+        if (pages > 1) names.Add(page + 1 == pages ? "回到第一页" : "下一页");
+        Menu($"{title}    {page+1}/{pages}", names.ToArray(), index =>
+        {
+            if (index is null) Home();
+            else if (index.Value == rows.Length) navigate((page + 1) % pages);
+            else select(rows[index.Value]);
+        });
+        return page;
+    }
+
+    private void About()
+    {
+        var snapshot = _context.InstalledMods.Read();
+        if (!snapshot.Success) { Error(snapshot.Error!); return; }
+        var mods = snapshot.Value!;
+        Info("关于与诊断", $"RizToolbox 0.4.0    SDK {SdkInfo.Version}\n游戏    {Short(_context.Build.GameVersion, 32)}\n" +
+            $"运行中 {mods.Count(m => m.State == InstalledModState.Enabled)}/{mods.Count}    " +
+            $"等待 {mods.Count(m => m.State == InstalledModState.Waiting)}    异常 {mods.Count(m => m.State == InstalledModState.Faulted)}\n" +
+            "可在「已安装」查看原因。退出游戏后可用安装器修复。", Home);
+    }
+
+    private void Error(OperationError reason)
+    {
+        _context.Log.Log(LogLevel.Warning, reason.Message);
+        string message = reason.Code switch
+        {
+            ErrorCode.TargetExpired => "模组或场景已变化，请重新选择。",
+            ErrorCode.DependencyUnsatisfied => "无法启用，请检查依赖。",
+            ErrorCode.Conflict => "存在冲突，请先关闭冲突的模组。",
+            _ => "操作未完整完成，请检查实时状态和安装器诊断。"
+        };
+        Info("模组管理", message + "\n" + reason.Code, Home);
+    }
+
+    private static string Short(string text, int limit)
+    {
+        string plain = new(text.Where(c => !char.IsControl(c) && c is not ('<' or '>')).ToArray());
+        if (string.IsNullOrWhiteSpace(plain)) return "未命名";
+        return plain.Length <= limit ? plain : plain[..(char.IsHighSurrogate(plain[limit-2]) ? limit-2 : limit-1)] + "…";
+    }
+
+    private static string Status(InstalledMod item) => item.State switch
+    {
+        InstalledModState.Enabled => "已启用",
+        InstalledModState.Waiting => "等待中",
+        InstalledModState.Faulted => "异常",
+        InstalledModState.Disabled => "已停用",
+        _ => "切换中"
+    };
+
+    private static string Name(string id) => id switch
+    {
+        "riz.mod-manager" => "模组管理",
+        "riz.song-scores" => "成绩工具",
+        "sample.local-library" => "本地曲库",
+        "tools.local-catalog" => "本地谱入口",
+        "sample.play-keys" => "游玩快捷键",
+        "riz.background-play" => "后台播放",
+        "sample.judgement-analysis" => "判定分析",
+        "basic.theme" => "自定义主题",
+        _ => id
+    };
+}

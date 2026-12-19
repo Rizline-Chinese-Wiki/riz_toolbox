@@ -19,6 +19,7 @@ internal sealed partial class ToolboxHost
     private readonly MainThreadDispatcher _main = new();
     private readonly CapabilityRegistry _capabilities;
     private readonly PluginHost _plugins;
+    private readonly InstalledModManager? _modManager;
     private readonly EventHub _events;
     private readonly IGameAdapter _adapter;
     private PluginLoadResult _packages;
@@ -150,6 +151,13 @@ internal sealed partial class ToolboxHost
                 else log.Log(LogLevel.Error, "Activation choices were not restored; plugins remain disabled: " + binding.Error!.Message);
             }
             else log.Log(LogLevel.Error, "Cannot initialize activation choices: " + initialized.Error!.Message);
+        }
+        if (_activationBinding is not null)
+        {
+            _modManager = new(_plugins, () => _activationSaveFailure);
+            _capabilities.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed, _modManager.ForPlugin);
+            DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation",
+                "Registered managed packages. State changes require the original player confirmation in LevelList.");
         }
         var commands = runValidation
             ? ReadJson(Path.Combine(Bootstrap.DataRoot, "validation-plan.json"), Array.Empty<ValidationCommand>())
@@ -481,6 +489,8 @@ internal sealed partial class ToolboxHost
         // A command such as Retry can create a new boundary while running.
         // Consume it before sampling services or publishing the frame event.
         TimedPhase("after-command-boundaries", _adapter, static adapter => adapter.FlushBoundaryObservations());
+        _modManager?.Pump();
+        if (_stopped) return;
         TimedPhase("capability-demand", this, static host => host.ApplyCapabilityDemand());
         TimedPhase("adapter-tick", (Adapter: _adapter, Sequence: hostTickSequence),
             static phase => phase.Adapter.Tick(phase.Sequence));

@@ -285,6 +285,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Independent Creator results failed.' }
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-score-package "$env:RUNNER_TEMP/external-sample-builds/score-package"
           if ($LASTEXITCODE) { throw 'Independent stock score plugin failed.' }
+          dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-manager-package "$env:RUNNER_TEMP/external-sample-builds/manager-package"
+          if ($LASTEXITCODE) { throw 'Independent stock mod manager failed.' }
           dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$env:RUNNER_TEMP/external-sample-builds/result-packages/sample.timing-report"
           if ($LASTEXITCODE) { throw 'Creator install or reload checks failed.' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked-author-kit'

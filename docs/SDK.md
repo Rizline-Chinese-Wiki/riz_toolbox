@@ -8,6 +8,8 @@
 
 SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集生成，服务用途和限制见[能力说明源表](../scripts/SdkCapabilityGuide.csv)。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
 
+[ModManager 示例](../templates/author-kit/samples/ModManager/Plugin.cs)通过 `ctx.Menu.AddSettingsButton` 和 `ctx.UI.ShowMenu` 在选曲设置中增加入口。服务 `ctx.InstalledMods` 对应 `riz.mods.installed`。`Read()` 返回注册快照，`RequestActivationAsync` 使用原版确认框，回执区分等待和运行。启停还要求 `riz.scenes` 和 `riz.ui.windows`。不要同步等待，也不要用旧快照对同 ID 的新包操作。
+
 在仓库根目录运行以下命令，可以用保存的能力快照检查这个模组声明的 SDK 范围、必需能力和原版操作。作者包也带有同名脚本和 `samples`，请在解压目录运行。`-Overview` 还能在同一份宿主状态中展示模组与场景，实际启用仍由宿主检查依赖和互斥关系。
 
 ```powershell

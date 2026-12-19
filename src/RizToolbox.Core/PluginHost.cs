@@ -35,6 +35,7 @@ public sealed class PluginHost : IDisposable
     private sealed class Entry
     {
         public IRizPlugin Plugin = null!;
+        public Guid InstanceId = Guid.NewGuid();
         public PluginManifest Manifest = null!;
         public PluginState State;
         public PluginScope? Scope;
@@ -177,6 +178,23 @@ public sealed class PluginHost : IDisposable
             try { ((Action)callback)(); } catch (Exception ex) { _log.Log(LogLevel.Error, "Cannot persist plugin activation intent.", ex); }
     }
 
+    internal IReadOnlyList<InstalledMod> ReadInstalled()
+    {
+        _dispatcher.VerifyAccess();
+        return Array.AsReadOnly(_plugins.Values.OrderBy(x => x.Manifest.Id, StringComparer.Ordinal)
+            .Select(x => new InstalledMod(x.Manifest.Id, x.Manifest.Version, x.InstanceId, x.State switch
+            {
+                PluginState.Enabled => InstalledModState.Enabled,
+                PluginState.Waiting => InstalledModState.Waiting,
+                PluginState.Faulted => InstalledModState.Faulted,
+                PluginState.Enabling => InstalledModState.Enabling,
+                PluginState.Disabling => InstalledModState.Disabling,
+                PluginState.Disabled => InstalledModState.Disabled,
+                _ => throw new InvalidOperationException("Unknown plugin lifecycle state.")
+            }, x.DesiredEnabled, x.ExplicitlyDisabled,
+            Array.AsReadOnly(x.Manifest.Dependencies!.Select(d => d.Id).ToArray()), x.Error?.Code)).ToArray());
+    }
+
     public IReadOnlyList<PluginStatus> Statuses
     {
         get
@@ -282,7 +300,11 @@ public sealed class PluginHost : IDisposable
     {
         ArgumentNullException.ThrowIfNull(replacement);
         var ready = CheckReplacement(id, expected);
-        if (ready.Success) _plugins[id].Plugin = replacement;
+        if (ready.Success)
+        {
+            _plugins[id].Plugin = replacement;
+            _plugins[id].InstanceId = Guid.NewGuid();
+        }
         return ready;
     }
 

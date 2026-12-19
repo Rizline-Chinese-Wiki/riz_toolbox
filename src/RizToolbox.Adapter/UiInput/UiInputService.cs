@@ -44,6 +44,8 @@ internal interface IUiNativeWindow : IDisposable
 internal interface IStockChoiceWindow : IUiNativeWindow
 {
     UiChoicePrompt ReadPrompt();
+    int? MenuSelection => null;
+    void UpdateMenu() { }
     UiChoiceAnswer? Submitted { get; }
     Result Dismiss();
 }
@@ -51,6 +53,7 @@ internal interface IStockChoiceWindow : IUiNativeWindow
 internal interface IUiInputBackend : IDisposable
 {
     IStockChoiceWindow OpenChoice(UiChoicePrompt prompt) => throw new NotSupportedException("No game popup on this build.");
+    IStockChoiceWindow OpenMenu(UiMenuPrompt menu) => throw new NotSupportedException("No stock list popup on this build.");
     void DrainClosingChoice() { }
     string SceneIdentity { get; }
     IReadOnlyList<UiMountInfo> GetMounts();
@@ -244,7 +247,34 @@ internal sealed partial class UiInputService : IDisposable
                 ? Result<IUiChoiceHandle>.Ok(handle) : Result<IUiChoiceHandle>.Fail(window.Error!);
         }
 
-        private Result<IUiWindowHandle> Open(UiWindowDefinition definition, UiChoicePrompt? prompt, Action<UiChoiceAnswer>? answered)
+        public Result<IUiChoiceHandle> ShowMenu(UiMenuPrompt menu, Action<int?> answered)
+        {
+            if (Check() is { } expired) return Result<IUiChoiceHandle>.Fail(expired);
+            if (menu?.Items is not { Count: >= 1 and <= 4 } || answered is null || !UiLocalIds.IsValid(menu.Id) ||
+                string.IsNullOrWhiteSpace(menu.Title) || menu.Title.Length > 48 || menu.Title.Any(char.IsControl))
+                return Fail<IUiChoiceHandle>(ErrorCode.InvalidArgument, "A local ID, title and 1–4 choices are required.");
+            var labels = menu.Items.Take(5).ToArray();
+            if (labels.Length is < 1 or > 4 || (uint)menu.Selected >= (uint)labels.Length ||
+                labels.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 40 || x.Any(char.IsControl)))
+                return Fail<IUiChoiceHandle>(ErrorCode.InvalidArgument, "Unknown selection or invalid stock menu labels.");
+            if (_owner._input.GetFocusStack().Any(entry => entry.Modal))
+                return Fail<IUiChoiceHandle>(ErrorCode.Conflict, "A modal window already owns input.");
+            var copy = menu with { Items = Array.AsReadOnly(labels) };
+            var prompt = new UiChoicePrompt(menu.Id, menu.Title, string.Join("\n", labels));
+            Window? local = null;
+            var result = Open(new(menu.Id, UiMountIds.Overlay, menu.Title, new(new(0,0,1,1)), Modal: true),
+                prompt, answer =>
+                {
+                    if (answer == UiChoiceAnswer.Cancel) answered(null);
+                    else if (local?.SubmittedIndex is int index && (uint)index < (uint)labels.Length) answered(index);
+                    else _owner.Report(LogLevel.Warning, "Ignoring an invalid menu selection.");
+                }, copy);
+            local = result.Value as Window;
+            return local is not null ? Result<IUiChoiceHandle>.Ok(local) : Result<IUiChoiceHandle>.Fail(result.Error!);
+        }
+
+        private Result<IUiWindowHandle> Open(UiWindowDefinition definition, UiChoicePrompt? prompt,
+            Action<UiChoiceAnswer>? answered, UiMenuPrompt? menu = null)
         {
             if (Check() is { } expired) return Result<IUiWindowHandle>.Fail(expired);
             if (definition is null || !UiLocalIds.IsValid(definition.Id) || !UiCoordinates.Valid(definition.Layout) || string.IsNullOrWhiteSpace(definition.Title) || definition.Title.Length > 512)
@@ -270,8 +300,9 @@ internal sealed partial class UiInputService : IDisposable
             try
             {
                 if (_owner._windows.Count == 0) _owner.SynchronizeScene();
-                native = prompt is null ? _owner._backend.Create(id, definition) : _owner._backend.OpenChoice(prompt);
-                window = new(_owner, this, id, definition, native) { Answered = answered };
+                native = menu is not null ? _owner._backend.OpenMenu(menu) :
+                    prompt is null ? _owner._backend.Create(id, definition) : _owner._backend.OpenChoice(prompt);
+                window = new(_owner, this, id, definition, native) { Answered = answered, ReleaseOnAnswer = menu is not null };
                 native = null;
                 _owner._windows.Add(id, window); Own(window);
                 if (definition.Modal) { var focused = window.Focus(); if (!focused.Success) { window.Dispose(); return Result<IUiWindowHandle>.Fail(focused.Error!); } }
@@ -383,6 +414,8 @@ internal sealed partial class UiInputService : IDisposable
         internal bool HitTest(UiPoint point) => IsAlive && _native.HitTest(point);
         internal OperationError? Check() => View.Check() ?? (!IsAlive ? new(ErrorCode.TargetExpired, "UI window expired.", UiInputCapabilityIds.Windows, Id) : null);
         internal Action<UiChoiceAnswer>? Answered;
+        internal bool ReleaseOnAnswer { get; init; }
+        internal int? SubmittedIndex { get; private set; }
         internal bool ChoicePending => Answered is not null;
 
         public Result<UiChoicePrompt> ReadPrompt()
@@ -414,6 +447,9 @@ internal sealed partial class UiInputService : IDisposable
             Answered = null;
             _focus?.Dispose();
             _focus = null;
+            // A menu is one-shot. Drop the cloned rows and release its local
+            // id before an author opens the next page with the same id.
+            if (ReleaseOnAnswer) Dispose();
         }
 
         private IStockSongView? _songView;
@@ -481,9 +517,12 @@ internal sealed partial class UiInputService : IDisposable
             if (definition is null || !UiLocalIds.IsValid(definition.Id) || !UiCoordinates.Valid(definition.Rect) || definition.Text is null || definition.Text.Length > 4096 ||
                 definition.Rect.X < 0 || definition.Rect.Y < 0 || definition.Rect.X + definition.Rect.Width > _layout.Rect.Width || definition.Rect.Y + definition.Rect.Height > _layout.Rect.Height ||
                 (kind == UiControlKind.TextField && (limit is < 1 or > 4096 || definition.Text.Length > limit))) return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "Control ID, text, limit or local rectangle is invalid.");
-            if (_definition.MountId == UiMountIds.SongSelect && !definition.UseDiscTab)
+            bool stockTab = definition.UseDiscTab || definition.UseSettingsTab;
+            if (definition.UseDiscTab && definition.UseSettingsTab)
+                return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "Choose a single stock tab location.");
+            if (_definition.MountId == UiMountIds.SongSelect && !stockTab)
                 return Fail<IUiControlHandle>(ErrorCode.OperationUnsupported, "This native slot only accepts game disc tabs.");
-            if (definition.UseDiscTab && (kind != UiControlKind.Button || _definition.MountId != UiMountIds.SongSelect ||
+            if (stockTab && (kind != UiControlKind.Button || _definition.MountId != UiMountIds.SongSelect ||
                 !ValidTabTitle(definition.Text)))
                 return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "A short disc tab title and an inline song-list button are required.");
             if (_controls.ContainsKey(definition.Id)) return Fail<IUiControlHandle>(ErrorCode.Conflict, "Control ID already exists in " + Id);
@@ -491,7 +530,7 @@ internal sealed partial class UiInputService : IDisposable
             IUiNativeControl? native = null;
             try
             {
-                native = _native.Add(kind, definition, limit); var control = new Control(this, native, definition.Id, kind, clicked, changed, limit, definition.Rect, definition.UseDiscTab);
+                native = _native.Add(kind, definition, limit); var control = new Control(this, native, definition.Id, kind, clicked, changed, limit, definition.Rect, stockTab);
                 _controls.Add(definition.Id, control); return Result<IUiControlHandle>.Ok(control);
             }
             catch (Exception ex) { native?.Dispose(); return Fail<IUiControlHandle>(FailureCode(ex), ex.Message); }
@@ -531,8 +570,11 @@ internal sealed partial class UiInputService : IDisposable
             if (!IsAlive) return;
             if (_native is IStockChoiceWindow choice)
             {
-                if (Answered is { } answered && _owner.MayInteract(this) && choice.Submitted is { } selected)
+                if (Answered is not { } answered || !_owner.MayInteract(this)) return;
+                choice.UpdateMenu();
+                if (choice.Submitted is { } selected)
                 {
+                    SubmittedIndex = choice.MenuSelection;
                     EndChoice(); // A callback may open another popup or dispose this scope.
                     try { answered(selected); }
                     catch (Exception error)

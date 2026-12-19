@@ -20,7 +20,9 @@ public sealed class Plugin : RizMod
             ? Summary(song)
             : new UiChoicePrompt("records", "查分", "暂时无法读取这张曲卡，请等选曲页加载完成后重试。");
         if (!current.Success) ctx.Log.Log(LogLevel.Warning, current.Error!.Message);
-        var popup = ctx.UI.ShowChoice(prompt, _ => { });
+        IUiChoiceHandle? currentPopup = null;
+        var popup = ctx.UI.ShowChoice(prompt, _ => currentPopup?.Dispose());
+        currentPopup = popup.Value;
         if (!popup.Success) ctx.Log.Log(LogLevel.Warning, popup.Error!.Message);
     }
 

@@ -66,6 +66,7 @@ public sealed class ModContext
     public ILocalContentProviderService Content => Get<ILocalContentProviderService>(AudioContentCapabilityIds.LocalContent);
     public IPluginStorageService Storage => Get<IPluginStorageService>(StorageCapabilityIds.Storage);
     public IPluginLocalizationService Localization => Get<IPluginLocalizationService>(StorageCapabilityIds.Localization);
+    public IInstalledModService InstalledMods => Get<IInstalledModService>(ModManagementCapabilityIds.Installed);
     public IPluginServices Mods => Get<IPluginServices>(InterPluginCapabilityIds.Services);
     public IPerformanceService Diagnostics => Get<IPerformanceService>(PerformanceCapabilityIds.Read);
     public IHookService Hooks => Get<IHookService>(HookCapabilityIds.Observe);
@@ -114,6 +115,14 @@ public sealed class ModMenu
     /// <summary>Register a button in the song selection disc bar. Requires riz.scenes and
     /// riz.ui.windows. Success means registered. The tab appears when LevelList is ready.</summary>
     public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+        => Add(id, title, clicked, settings: false);
+
+    /// <summary>Register a button alongside the original settings tabs in LevelList.
+    /// Requires riz.scenes and riz.ui.windows. The game owns opening and closing settings.</summary>
+    public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+        => Add(id, title, clicked, settings: true);
+
+    private OperationResult<IDisposable> Add(string id, string title, Action clicked, bool settings)
     {
         if (!_context.MainThread.IsMainThread)
             return OperationResult<IDisposable>.Fail(ErrorCode.WrongThread, "Register song buttons on the main thread.");
@@ -121,6 +130,6 @@ public sealed class ModMenu
         if (!ui.Available || ui.Service is null)
             return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
                 "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
-        return ui.Service.AddSongSelectButton(id, title, clicked);
+        return settings ? ui.Service.AddSettingsButton(id, title, clicked) : ui.Service.AddSongSelectButton(id, title, clicked);
     }
 }
