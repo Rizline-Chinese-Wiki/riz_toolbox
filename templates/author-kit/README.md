@@ -34,7 +34,28 @@ public sealed class Plugin : RizMod
 
 每个回调处理一个不可变快照，返回单行纯文本或 `null`。原版结算区合计容纳 64 个 UTF-16 代码单元，本地弹窗容纳 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
 
-想看 30、60、90 ms 区间，再打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务，将上述两项写在 `optionalCapabilities`。即使结算扩展不可用，仍然记录有效的逐音符偏差。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+想看 30、60、90 ms 区间，再打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务，将上述两项和模组开关服务写在 `optionalCapabilities`。即使结算扩展不可用，仍然记录有效的逐音符偏差。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+
+### 让玩家控制是否显示统计
+
+在 `plugin.json` 中添加 `"optionalCapabilities": ["riz.mods.installed"]`。在 `OnEnable` 中将原来的结算注册替换为以下代码。
+
+```csharp
+var show = ctx.Settings.AddToggle("showTiming", "结算显示 Fast / Late", true).Value;
+var registration = ctx.Results.AddSection("timing", result =>
+{
+    if (show?.Value == false) return null;
+    return result.Timing is { } t
+        ? $"Fast {t.Fast}    Late {t.Late}"
+        : "本局未采集到判定数据";
+});
+if (!registration.Success)
+    ctx.Log.Log(LogLevel.Warning, registration.Error!.Message);
+```
+
+在选曲页打开「设置 → 模组 → 已安装」，选择已启用的模组，打开「模组设置」。玩家确认后，宿主将值写到这个模组的配置目录。结算回调每次读取开关的当前值，无需轮询。停用会移除菜单项，再启用时读回保存值。没有管理服务时，这个示例仍会显示统计。若选项必须可用，检查 `AddToggle` 的 `Success` 与 `Error` 后再决定是否启用相应功能。
+
+每个模组最多公开 32 个开关。ID 在模组内忽略大小写，请保持稳定，只用 1 到 40 个英文字母、数字、短横线和下划线。中文标签最多 40 个字符，可以更改。`toggle-` 前缀留给自动保存的开关。游戏原生音量等读数仍用 `ctx.Settings.Read`，需要另行声明 `riz.settings.read`。
 
 ### 常用入口
 
@@ -90,7 +111,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
-| 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏、原版确认弹窗和宿主启停流程 |
+| 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏与确认框，管理启停和模组公开的开关 |
 | 在选曲页查分 | [SongScores](samples/SongScores/Plugin.cs) | 使用原版曲包栏和弹窗，只在点击时读取当前曲目 |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |

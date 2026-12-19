@@ -10,6 +10,8 @@ public sealed class Plugin : RizMod
     private IPluginScope? _frames;
     private Func<OperationError?>? _next;
     private Task<Activation>? _activation;
+    private Task<OperationResult<ModToggleSnapshot>>? _option;
+    private Action? _refreshOptions;
     private double? _since;
     private int _page;
 
@@ -32,6 +34,8 @@ public sealed class Plugin : RizMod
         _frames = null;
         _next = null;
         _activation = null;
+        _option = null;
+        _refreshOptions = null;
         _since = null;
     }
 
@@ -50,6 +54,17 @@ public sealed class Plugin : RizMod
 
     private void Tick(FrameUpdate frame)
     {
+        if (_option is { } edit)
+        {
+            if (!edit.IsCompleted) return;
+            _option = null;
+            var refresh = _refreshOptions!;
+            _refreshOptions = null;
+            var changed = edit.GetAwaiter().GetResult();
+            if (changed.Success || changed.Error!.Code == ErrorCode.Cancelled) refresh();
+            else Error(changed.Error);
+            return;
+        }
         if (_activation is { } pending)
         {
             if (!pending.IsCompleted) return;
@@ -67,7 +82,7 @@ public sealed class Plugin : RizMod
         if (_next is not { } next) { Stop(); return; }
         _since ??= frame.ElapsedSeconds;
         var error = next();
-        if (!ReferenceEquals(_next, next) || _activation is not null) return;
+        if (!ReferenceEquals(_next, next) || _activation is not null || _option is not null) return;
         if (error is not null && (error.Code is ErrorCode.Conflict or ErrorCode.NotReady) &&
             frame.ElapsedSeconds - _since.Value < 2) return;
         Stop();
@@ -119,10 +134,14 @@ public sealed class Plugin : RizMod
             bool enable = !item.DesiredEnabled && item.State != InstalledModState.Enabled;
             var action = enable ? "启用" : "停用";
             var actions = new List<string> { action, "查看依赖与状态" };
-            if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
+            bool configurable = item.State == InstalledModState.Enabled &&
+                _context.InstalledMods.ReadToggles(item).Value is { Count: > 0 };
+            if (configurable) actions.Add("模组设置");
+            else if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
             Menu(Short(Name(item.Id), 32) + " · " + Status(item), actions.ToArray(), selected =>
             {
                 if (selected is null) { Installed(_page); return; }
+                if (selected == 2 && configurable) { Options(item, 0); return; }
                 if (selected == 1)
                 {
                     string required = item.Requires.Count == 0 ? "无" : string.Join("、", item.Requires);
@@ -140,6 +159,26 @@ public sealed class Plugin : RizMod
                 });
             });
         });
+    }
+
+    private void Options(InstalledMod item, int page)
+    {
+        var options = _context.InstalledMods.ReadToggles(item);
+        if (!options.Success) { Error(options.Error!); return; }
+        if (options.Value is not { Count: > 0 } rows) { Installed(_page); return; }
+        Page("模组设置 · " + Short(Name(item.Id), 28), rows, page,
+            row => (row.Value ? "开    " : "关    ") + row.Label, next => Options(item, next), row =>
+            {
+                Schedule(() =>
+                {
+                    var pending = _context.InstalledMods.RequestToggleAsync(row);
+                    if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
+                        return pending.Result.Error;
+                    _refreshOptions = () => Options(item, page);
+                    _option = pending;
+                    return null;
+                });
+            });
     }
 
     // Optional peer integration. No filesystem access or dependency on
@@ -239,7 +278,8 @@ public sealed class Plugin : RizMod
         {
             ErrorCode.TargetExpired => "模组或场景已变化，请重新选择。",
             ErrorCode.DependencyUnsatisfied => "无法启用，请检查依赖。",
-            ErrorCode.Conflict => "存在冲突，请先关闭冲突的模组。",
+            ErrorCode.ConfigInvalid => "配置读取或保存失败，已保留当前设置。",
+            ErrorCode.Conflict => "设置或模组状态发生冲突，请重新打开页面。",
             _ => "操作未完整完成，请检查实时状态和安装器诊断。"
         };
         Info("模组管理", message + "\n" + reason.Code, Home);

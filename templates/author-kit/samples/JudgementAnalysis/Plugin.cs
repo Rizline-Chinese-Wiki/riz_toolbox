@@ -6,7 +6,7 @@ public sealed class Plugin : IRizPlugin
 {
     public PluginManifest Manifest => new("sample.judgement-analysis", new(0, 1, 0), new(1, 8, 0), new(2, 0, 0),
         RequiredCapabilities: new[] { "riz.gameplay.judgements" })
-    { OptionalCapabilities = new[] { GameCapabilityIds.Runs, UiInputCapabilityIds.Windows } };
+    { OptionalCapabilities = new[] { GameCapabilityIds.Runs, UiInputCapabilityIds.Windows, ModManagementCapabilityIds.Installed } };
     private string? _run;
     private int _count, _measured, _unknownUnit;
     private readonly int[] _magnitudes = new int[4];
@@ -17,12 +17,14 @@ public sealed class Plugin : IRizPlugin
         // Show the original final counters where supported. The detailed diagnostic
         // report below still works on hosts that do not offer this result area.
         var ctx = new ModContext(context);
-        ctx.Results.AddSection("timing", result => result.Timing is { } t
+        var show = ctx.Settings.AddToggle("showTiming", "结算显示 Fast / Late", true).Value;
+        var detail = ctx.Settings.AddToggle("logDistribution", "记录偏差分布到日志", true).Value;
+        ctx.Results.AddSection("timing", result => show?.Value == false ? null : result.Timing is { } t
             ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据");
         var source = context.GetService<IGameplayJudgementService>(JudgementCapabilityIds.Observe).Service!;
         var sub = source.Subscribe(item =>
         {
-            if (!item.OriginalReturned || item.RuntimeNote is not { } note) return;
+            if (detail?.Value == false || !item.OriginalReturned || item.RuntimeNote is not { } note) return;
             if (note.ObservedRunId != _run) { Reset(); _run = note.ObservedRunId; }
             _count++;
             if (item.CountersAfter is { } after) _totals = after;
@@ -40,6 +42,7 @@ public sealed class Plugin : IRizPlugin
         void Report()
         {
             if (_run is null) return;
+            if (detail?.Value == false) { Reset(); return; }
             context.Log.Log(LogLevel.Info, $"Judgement analysis {_run}: {_count} associated returns, " +
                 $"early {_totals?.Early}, late {_totals?.Late}, {_measured} timed, {_unknownUnit} uncalibrated. " +
                 $"Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): {string.Join(" / ", _magnitudes)}");

@@ -156,8 +156,8 @@ internal sealed partial class ToolboxHost
         {
             _modManager = new(_plugins, () => _activationSaveFailure);
             _capabilities.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed, _modManager.ForPlugin);
-            DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation",
-                "Registered managed packages. State changes require the original player confirmation in LevelList.");
+            DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation-and-options",
+                "Installed packages and mod toggles. Changes require the original player confirmation in LevelList.");
         }
         var commands = runValidation
             ? ReadJson(Path.Combine(Bootstrap.DataRoot, "validation-plan.json"), Array.Empty<ValidationCommand>())

@@ -13,8 +13,10 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     Check(loaded.Diagnostics.Count == 0 && loaded.Plugins.Count == 2);
     var timing = loaded.Plugins.Single(p => p.Manifest.Id == "sample.timing-report");
     var detailed = loaded.Plugins.Single(p => p.Manifest.Id == "sample.judgement-analysis");
-    Check(detailed.Manifest.OptionalCapabilities!.SequenceEqual(timing.Manifest.RequiredCapabilities!));
-    using var owner = new Fixture();
+    Check(detailed.Manifest.OptionalCapabilities!.SequenceEqual(
+        timing.Manifest.RequiredCapabilities!.Append(ModManagementCapabilityIds.Installed)));
+    using var data = new OptionTestData();
+    using var owner = new Fixture(data.Root);
     owner.Backend.HasPendingInput = false;
     owner.Registry.Register<object>(GameCapabilityIds.Runs, new());
     Check(owner.Host.Register(timing).Success);
@@ -33,7 +35,34 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     Equal(20, owner.Backend.ResultMounts);
     Equal(20, owner.Backend.ResultReleases);
     Equal(0, owner.Backend.Created);
-    Console.WriteLine("PASS Both independent Creator packages loaded. Fast/Late: 20 stock-area mount and release cycles.");
+    var manager = owner.InstallManagement(out _);
+    var settings = new ModContext(owner.Contexts["a"]).InstalledMods;
+    var events = new OptionJudgements();
+    owner.Registry.Register<IGameplayJudgementService>(JudgementCapabilityIds.Observe, events);
+    Check(owner.Host.Register(detailed).Success && owner.Host.Enable(detailed.Manifest.Id).Success);
+    var mod = settings.Read().Value!.Single(x => x.Id == detailed.Manifest.Id);
+    var rows = settings.ReadToggles(mod).Value!;
+    Equal(2, rows.Count);
+    var request = settings.RequestToggleAsync(rows.Single(x => x.Id == "showTiming"));
+    owner.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+    owner.Service.Tick(); manager.Pump();
+    Check(request.IsCompletedSuccessfully && request.Result.Value is { Value:false });
+    Check(owner.Host.Disable(mod.Id).Success && owner.Host.Enable(mod.Id).Success);
+    var after = settings.ReadToggles(settings.Read().Value!.Single(x => x.Id == mod.Id)).Value!;
+    Check(!after.Single(x => x.Id=="showTiming").Value && after.Single(x => x.Id=="logDistribution").Value);
+    owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false) { Timing = new(4, 9) };
+    owner.Service.Tick();
+    Equal(null, owner.Backend.Label);
+    owner.Result = null; owner.Service.Tick();
+    var next = settings.RequestToggleAsync(after.Single(x => x.Id == "showTiming"));
+    owner.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+    owner.Service.Tick(); manager.Pump();
+    Check(next.IsCompletedSuccessfully && next.Result.Success);
+    owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false) { Timing = new(7, 3) };
+    owner.Service.Tick();
+    Equal("Fast 7    Late 3", owner.Backend.Label);
+    Check(owner.Host.Disable(mod.Id).Success && events.Active == 0);
+    Console.WriteLine("PASS Creator results: 20 stock-area cycles, configurable Fast/Late, saved off on reload, live on, clean unsubscribe.");
     return 0;
 }
 
@@ -43,7 +72,8 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
     Check(loaded.Diagnostics.Count==0 && loaded.Plugins.Count==1);
     var plugin=loaded.Plugins.Single();
     Equal("riz.mod-manager",plugin.Manifest.Id);
-    using var f=new Fixture();
+    using var data = new OptionTestData();
+    using var f=new Fixture(data.Root);
     var manager=f.InstallManagement(out _);
     using var services=new RizToolbox.Core.Services.InterPluginServiceRegistry(f.Main,f.Log);
     f.Registry.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services,c=>services.ForPlugin(c));
@@ -124,6 +154,15 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
             Equal(retained,now);
             Check(now.Scopes==1 && tab.Alive && f.Backend.LiveWindows==1 && !f.Input("a").GetFocusStack().Any());
         }
+        var setting = new ModContext(f.Contexts["b"]).Settings.AddToggle("timing", "显示判定", true).Value!;
+        Open(); Answer("模组",0); Answer("已安装",1); Answer("b",2);
+        Equal("开    显示判定", f.Backend.LastMenu!.Items.Single());
+        Answer("模组设置",0); Answer("确认更改设置",cancel:true);
+        Check(setting.Value);
+        Answer("模组设置",0); Answer("确认更改设置");
+        Equal("关    显示判定", f.Backend.LastMenu!.Items.Single());
+        Check(!setting.Value);
+        Answer("模组设置",cancel:true); Answer("模组",cancel:true);
         var theme=new ManagerThemes();
         Check(f.Host.Register(new Plugin("basic.theme",c=>
         {
@@ -148,7 +187,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Check(!tab.Alive && closing.Disposals==1 && f.Backend.LiveWindows==0);
         Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
         Equal(1, f.Backend.Created);
-        Console.WriteLine($"PASS Creator ModManager, 4 pages, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
+        Console.WriteLine($"PASS Creator ModManager, 4 pages, saved options, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
     }
     finally { File.Delete(file); }
     return 0;
@@ -201,6 +240,121 @@ if (args.Length == 2 && args[0] == "--creator-score-package")
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Mod settings need no game setting reader, validate labels, reject duplicate IDs and stay scoped", () => {
+        using var data = new OptionTestData();
+        using var f = new Fixture(data.Root);
+        var b = new ModContext(f.Contexts["b"]);
+        Check(!b.Settings.AddToggle("test", "Test").Success);
+        f.InstallManagement(out _);
+        var a = new ModContext(f.Contexts["a"]);
+        Equal(ErrorCode.WrongThread,Task.Run(() => b.Settings.AddToggle("showTiming","Test")).Result.Error!.Code);
+        foreach (var id in new[] {"","a/b","a.b"," a",new string('x',41)})
+            Equal(ErrorCode.InvalidArgument, b.Settings.AddToggle(id,"Label").Error!.Code);
+        foreach (var label in new[] {" ","a\nb","<b>", "A\u202eB",new string('x',41)})
+            Equal(ErrorCode.InvalidArgument, b.Settings.AddToggle("test",label).Error!.Code);
+        var registration = b.Settings.AddToggle("showTiming","显示判定",true);
+        Check(registration.Success && registration.Value is { IsActive:true, Value:true });
+        Equal(ErrorCode.Conflict,b.Settings.AddToggle("SHOWtiming","Again").Error!.Code);
+        Check(a.Settings.AddToggle("showTiming","Other mod").Success);
+        var mod = a.InstalledMods.Read().Value!.Single(m => m.Id=="b");
+        Equal(1,a.InstalledMods.ReadToggles(mod).Value!.Count);
+        for (int i=1; i<32; i++) Check(b.Settings.AddToggle("label"+i,"Label "+i).Success);
+        Equal(ErrorCode.QuotaExceeded,b.Settings.AddToggle("extra","Overflow").Error!.Code);
+        registration.Value!.Dispose(); registration.Value.Dispose();
+        Check(!registration.Value.IsActive);
+        Check(b.Settings.AddToggle("showTiming","显示判定").Success);
+        Check(f.Host.Disable("b").Success);
+        Equal(ErrorCode.ScopeExpired,b.Settings.AddToggle("test","Late").Error!.Code);
+        Equal(ErrorCode.TargetExpired,a.InstalledMods.ReadToggles(mod).Error!.Code);
+        Check(!Directory.Exists(data.Root) || !File.Exists(data.FileFor("b","showtiming")));
+    }),
+    ("Only a confirmed live toggle changes, survives reload and rejects old receipts over 20 edits", () => {
+        using var data=new OptionTestData();
+        using var f=new Fixture(data.Root);
+        var manager=f.InstallManagement(out var scene);
+        var a=new ModContext(f.Contexts["a"]).InstalledMods;
+        var mod=a.Read().Value!.Single(x=>x.Id=="b");
+        var b=new ModContext(f.Contexts["b"]);
+        var option=b.Settings.AddToggle("showTiming","显示判定",true).Value!;
+        var row=a.ReadToggles(mod).Value!.Single();
+        Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(row with {Label="Forged"}).Result.Error!.Code);
+        Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(row with {PluginId="a"}).Result.Error!.Code);
+        scene.Scene="Game";
+        Equal(ErrorCode.InvalidGameState,a.RequestToggleAsync(row).Result.Error!.Code);
+        scene.Scene="LevelList";
+        var original=row;
+        for(int i=1;i<=20;i++)
+        {
+            var pending=a.RequestToggleAsync(row);
+            Check(!pending.IsCompleted && option.Value==row.Value);
+            Equal(ErrorCode.Conflict,a.RequestActivationAsync(mod,false).Result.Error!.Code);
+            var prompt=f.Backend.Choice!;
+            Check(prompt.ReadPrompt().Message.Contains(row.Label));
+            prompt.Submitted=UiChoiceAnswer.Confirm;
+            f.Service.Tick();
+            Check(!pending.IsCompleted && row.Value==option.Value);
+            manager.Pump(); manager.Pump();
+            Check(pending.IsCompletedSuccessfully && pending.Result.Success);
+            row=pending.Result.Value!;
+            Equal((long)i,row.Revision);
+            Equal(i%2==0,option.Value);
+            Equal(option.Value,bool.Parse(File.ReadAllText(data.FileFor("b","showtiming"))));
+            Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(original).Result.Error!.Code);
+        }
+        Check(f.Host.Disable("b").Success && f.Host.Enable("b").Success);
+        Check(!option.IsActive);
+        var renewed=new ModContext(f.Contexts["b"]).Settings.AddToggle("showTiming","显示判定",false);
+        Check(renewed.Value!.Value);
+        Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(row).Result.Error!.Code);
+    }),
+    ("Option confirmation expires on scene change, owner withdrawal, disable or manager unload", () => {
+        foreach(var scenario in new[]{"scene","dispose","disable","manager","cancel"})
+        {
+            using var data=new OptionTestData();
+            using var f=new Fixture(data.Root);
+            var manager=f.InstallManagement(out var scene);
+            var a=new ModContext(f.Contexts["a"]).InstalledMods;
+            var b=new ModContext(f.Contexts["b"]).Settings.AddToggle("demo","Demo").Value!;
+            var pending=a.RequestToggleAsync(a.ReadToggles(a.Read().Value![1]).Value!.Single());
+            var popup=f.Backend.Choice!;
+            if(scenario=="dispose") b.Dispose();
+            if(scenario=="disable") Check(f.Host.Disable("b").Success);
+            if(scenario=="manager") Check(f.Host.Disable("a").Success);
+            if(scenario=="scene") scene.Generation++;
+            popup.Submitted=scenario=="cancel"?UiChoiceAnswer.Cancel:UiChoiceAnswer.Confirm;
+            f.Service.Tick(); manager.Pump();
+            Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
+            Equal(1,popup.Disposals);
+            Check(!File.Exists(data.FileFor("b","demo")) && !b.Value);
+        }
+    }),
+    ("Invalid, replaced or unwritable option files cannot change the live value", () => {
+        using var data=new OptionTestData();
+        using var f=new Fixture(data.Root);
+        var manager=f.InstallManagement(out _);
+        var a=new ModContext(f.Contexts["a"]).InstalledMods;
+        var b=new ModContext(f.Contexts["b"]);
+        string path=data.FileFor("b","demo");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path,"{");
+        Equal(ErrorCode.ConfigInvalid,b.Settings.AddToggle("demo","Demo").Error!.Code);
+        File.WriteAllText(path,"false");
+        var option=b.Settings.AddToggle("demo","Demo",true).Value!;
+        var row=a.ReadToggles(a.Read().Value![1]).Value!.Single();
+        foreach (string replacement in new[]{"true","{","blocked"})
+        {
+            var pending=a.RequestToggleAsync(row);
+            if (replacement=="blocked") { File.Delete(path); Directory.CreateDirectory(path); }
+            else File.WriteAllText(path,replacement);
+            try
+            {
+                f.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm; f.Service.Tick(); manager.Pump();
+                Check(pending.IsCompletedSuccessfully && !pending.Result.Success && !option.Value);
+                if(replacement!="blocked") Equal(replacement,File.ReadAllText(path));
+            }
+            finally { if(Directory.Exists(path)) Directory.Delete(path); }
+        }
+    }),
     ("Activation consent cancels cleanly, blocks competing requests and commits only at the host boundary", () => {
         using var f = new Fixture();
         var manager = f.InstallManagement(out var game);
@@ -1388,6 +1542,38 @@ sealed class Plugin : IRizPlugin
     { Manifest = new(id, new(1, 0), new(1, 0), Dependencies:dependencies, RequiredCapabilities:required); _capture = capture; }
     public void Enable(IPluginContext context) => _capture(context);
     public void Disable() { }
+}
+sealed class OptionTestData : IDisposable
+{
+    public string Root { get; } = Path.Combine(Path.GetTempPath(), "rtb-options-" + Guid.NewGuid().ToString("N"));
+    public string FileFor(string plugin, string name)
+        => Path.Combine(Root, "config", "plugin-" + plugin, "config-toggle-" + name + ".json");
+    public void Dispose()
+    {
+        if (!Directory.Exists(Root)) return;
+        var config = Path.Combine(Root, "config");
+        if (Directory.Exists(config))
+        {
+            foreach (var dir in Directory.GetDirectories(config))
+            {
+                foreach (var file in Directory.GetFiles(dir, "config-toggle-*.json")) File.Delete(file);
+                Directory.Delete(dir);
+            }
+            Directory.Delete(config);
+        }
+        Directory.Delete(Root);
+    }
+}
+sealed class OptionJudgements : IGameplayJudgementService, IDisposable
+{
+    internal int Active;
+    public Result<JudgementObserverStatus> GetStatus() => throw new NotSupportedException();
+    public Result<IDisposable> Subscribe(Action<GameplayJudgementObservation> observer, int priority = 0)
+    {
+        Active++;
+        return Result<IDisposable>.Ok(this);
+    }
+    public void Dispose() => Active--;
 }
 sealed class ManagerThemes : IPluginDataService
 {
