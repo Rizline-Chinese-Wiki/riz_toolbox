@@ -4,6 +4,7 @@
     <LangVersion>12.0</LangVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../examples/RizToolbox.BasicPlugins/ThemeContent.cs" Link="Format/ThemeContent.cs" />
     <Compile Include="../Shared/ModInstallPolicy.cs" Link="ModInstallPolicy.cs" />
     <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
     <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />

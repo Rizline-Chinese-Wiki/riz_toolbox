@@ -232,23 +232,30 @@ public sealed partial class PlayerInstaller
 
     private void PlanActivation(string root, Transaction tx, IReadOnlyDictionary<string,bool>? choices,
         string? importedId = null)
+        => PlanActivationChanges(root, tx, states =>
+        {
+            if (importedId != null)
+                states[importedId] = new(importedId, true);
+            else foreach (var mod in Manifest.Mods)
+            {
+                if (choices == null || !choices.TryGetValue(mod.Id, out var enabled))
+                {
+                    if (states.ContainsKey(mod.Id)) continue;
+                    enabled = mod.Enabled;
+                }
+                states[mod.Id] = new(mod.Id, enabled, !enabled);
+            }
+        });
+
+    private static void PlanActivationChanges(string root, Transaction tx,
+        Action<Dictionary<string,PluginActivationIntent>> change)
     {
         var activation = Under(root, Activation);
         var hash = Hash(activation);
         var loaded = new PluginActivationStore(activation).Inspect();
         if (!loaded.Success) throw new InvalidDataException(loaded.Error!.Message);
         var states = loaded.Value!.ToDictionary(x => x.Id, StringComparer.Ordinal);
-        if (importedId != null)
-            states[importedId] = new(importedId, true);
-        else foreach (var mod in Manifest.Mods)
-        {
-            if (choices == null || !choices.TryGetValue(mod.Id, out var enabled))
-            {
-                if (states.ContainsKey(mod.Id)) continue;
-                enabled = mod.Enabled;
-            }
-            states[mod.Id] = new(mod.Id, enabled, !enabled);
-        }
+        change(states);
         var stage = tx.Stage(Activation);
         var saved = new PluginActivationStore(stage).Save(states.Values);
         if (!saved.Success) throw new InvalidDataException(saved.Error!.Message);

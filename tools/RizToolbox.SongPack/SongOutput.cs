@@ -39,6 +39,9 @@ internal static class SongOutput
     }
 
     internal static string Archive(PreparedSong song, string path, string id)
+        => ArchiveFiles(path, song.Files.Select(pair => ($"{Library}/{id}/{pair.Key}", pair.Value)));
+
+    internal static string ArchiveFiles(string path, IEnumerable<(string Name, byte[] Bytes)> files)
     {
         if (!string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("-ArchivePath must end with .zip.");
@@ -49,9 +52,9 @@ internal static class SongOutput
         {
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
             {
-                foreach (var (name, payload) in song.Files)
+                foreach (var (name, payload) in files)
                 {
-                    using var item = zip.CreateEntry($"{Library}/{id}/{name}", CompressionLevel.Fastest).Open();
+                    using var item = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
                     item.Write(payload);
                 }
             }

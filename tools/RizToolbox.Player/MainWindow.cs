@@ -52,7 +52,7 @@ internal sealed class MainWindow : Form
         _tips.SetToolTip(_scan,"重新检测当前目录和游戏状态，重置未保存的选择。");
         _tips.SetToolTip(_review,"查看 BepInEx 旧插件的版本、依赖与冲突。不会加载插件。");
         _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
-        _tips.SetToolTip(_import,"导入一个可信的模组 ZIP 或本地谱 ZIP。");
+        _tips.SetToolTip(_import,"导入可信的模组、主题或本地谱 ZIP。");
         _tips.SetToolTip(_remove,"保留自行导入的内容和模组配置。");
         Controls.AddRange([_banner,_title,_target,_path,_choose,_scan,_summary,_count,_list,_busyBar,
             _result,_import,_repair,_remove,_review,_install]);
@@ -327,19 +327,21 @@ internal sealed class MainWindow : Form
     private async Task ImportArchive()
     {
         if (_status is not { } state) return;
-        using var dialog = new OpenFileDialog { Filter="RizToolbox 模组或曲谱 (*.zip)|*.zip",
-            Title="导入单个模组或曲谱", CheckFileExists=true };
+        using var dialog = new OpenFileDialog { Filter="RizToolbox 模组、主题或曲谱 (*.zip)|*.zip",
+            Title="导入模组、主题或曲谱", CheckFileExists=true };
         if (dialog.ShowDialog(this)!=DialogResult.OK) return;
         var file = dialog.FileName;
         await RunBusy("正在检查 ZIP 文件…",async ()=>
         {
             var item=await Task.Run(()=>PlayerInstaller.InspectArchive(file));
-            var question=item.IsMod ? "模组可以执行本机代码，请仅安装信任的模组。导入并启用此模组吗？" :
+            var question=item.IsTheme ? "将启用「自定义主题」并切换到此主题。保留已导入的其他主题，确认导入吗？" :
+                item.IsMod ? "模组可以执行本机代码，请仅安装信任的模组。导入并启用此模组吗？" :
                 "同名曲目会自动编号并保留两份。确认导入吗？";
             var dependencies=item.Dependencies.Length>0 ? "\n依赖 " + string.Join("、",item.Dependencies) : "";
             if (!Confirm("导入 " + item.Id, item.Title + dependencies + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
                 return "已取消导入。";
             var installed=await Task.Run(()=>_installer.Import(state.Directory,item));
+            if (item.IsTheme) return "已导入主题「" + item.Title + "」，下次启动游戏时生效。";
             return "已导入 " + Path.GetFileName(installed) + "，下次从 Steam 启动时生效。";
         },keepSelection:true);
     }

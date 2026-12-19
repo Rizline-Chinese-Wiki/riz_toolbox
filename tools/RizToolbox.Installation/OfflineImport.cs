@@ -7,7 +7,10 @@ using static RizToolbox.Installation.Files;
 
 namespace RizToolbox.Installation;
 
-public sealed record OfflineItem(string Archive, string Sha256, string Id, string Title, bool IsMod, string[] Dependencies);
+public sealed record OfflineItem(string Archive, string Sha256, string Id, string Title, bool IsMod, string[] Dependencies)
+{
+    public bool IsTheme { get; init; }
+}
 
 public sealed partial class PlayerInstaller
 {
@@ -22,6 +25,11 @@ public sealed partial class PlayerInstaller
         var hash = Hash(input);
         input.Position = 0;
         using var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+        if (zip.Entries.Any(e=>e.FullName.Equals("theme.json",StringComparison.OrdinalIgnoreCase)))
+        {
+            var theme=ThemePackage.Read(zip);
+            return new(archive, hash, theme.Id, theme.Title, false, ["自定义主题"]) { IsTheme=true };
+        }
         if (!zip.Entries.Any(e => e.Name.Equals("plugin.json", StringComparison.OrdinalIgnoreCase)))
         {
             var song = SongArchive.Read(archive, out string songId);
@@ -49,7 +57,7 @@ public sealed partial class PlayerInstaller
         var stream = File.OpenRead(archive);
         if (stream.Length is > 0 and <= 64L * MiB) return stream;
         stream.Dispose();
-        throw new InvalidDataException("请选择不超过 64 MiB 的单曲或模组 ZIP。");
+        throw new InvalidDataException("请选择不超过 64 MiB 的单曲、主题或模组 ZIP。");
     }
 
     // Creator writes a single <id>/ directory with plain files. Limit actual decompressed
@@ -104,6 +112,14 @@ public sealed partial class PlayerInstaller
     {
         using var input = OpenArchive(item.Archive);
         Require(Hash(input) == item.Sha256, "确认后 ZIP 已经变化，请重新选择。");
+        if (item.IsTheme)
+        {
+            input.Position=0;
+            using var themeZip = new ZipArchive(input,ZipArchiveMode.Read,leaveOpen:true);
+            var theme=ThemePackage.Read(themeZip);
+            Require(!item.IsMod && theme.Id==item.Id,"主题标识不匹配。");
+            return ImportTheme(root,theme);
+        }
         if (!item.IsMod)
         {
             var song = SongArchive.Read(item.Archive, out var id);

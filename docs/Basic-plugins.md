@@ -35,7 +35,7 @@
 
 配置文件相对游戏目录位于 `BepInEx/RizToolbox/config/plugin-<模组ID>/config-<名称>.json`。名称分别为 `song-scores`、`theme`、`quick-panel`。首次使用只读取内存默认值；点击保存才写配置。无效配置会保留并报告原因。
 
-配置样例在 `examples/RizToolbox.BasicPlugins/configuration/`。歌曲和快捷面板有 Reload settings 按钮；主题须先停用、编辑 `config-theme.json`，再启用。主题默认选择当前菜单按钮颜色，最多 16 个目标；也可配置 `TargetKeys`。撤回颜色层后，由宿主恢复基线或剩余层，实际画面恢复仍需验证。
+配置样例在 `examples/RizToolbox.BasicPlugins/configuration/`。歌曲和快捷面板有 Reload settings 按钮；未导入主题包时，主题须先停用、编辑 `config-theme.json`，再启用。主题默认选择当前菜单按钮颜色，最多 16 个目标；也可配置 `TargetKeys`。撤回颜色层后，由宿主恢复基线或剩余层，实际画面恢复仍需验证。
 
 ## 查成绩和切换官方谱面
 
@@ -66,3 +66,9 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-basic.quick-panel/data/audio/ow
 ## 验收记录
 
 `New-PreviewAcceptanceRecord.ps1` 只读记录当前 Runtime 清单、载荷、安装归属、所选模组/WAV 与会话声明。`Test-PreviewAcceptanceRecord.ps1` 再核对同一候选和来源，写独立结果目录。用户报告的游戏场景与文件一致性分开；记录始终为 `preview/unverified`。倍率、Seek 和完整 B01–B19 继续保留各自未完成状态。
+
+## 从主题包切换外观
+
+使用 [Creator 的主题模板](../templates/author-kit/README.md) 生成 `theme.json`。安装器将清单记录在 `basic.theme` 的数据目录 `Themes/index.json`，图片按主题 ID 分目录保存。停用期间不运行主题代码。启用时通过存储服务异步读取索引，索引不存在时沿用该模组的配色配置，索引损坏时保留原版外观。
+
+主题模组使用 `riz.services` 发布 `basic.theme.library` 1.0。管理模组按当前服务实例请求主题列表和切换。只读列表返回当前 ID 和已安装的 ID、名称。切换时只接受已有 ID，保存选择后交还旧场景的颜色、图片和字体。目标对象仅由当前场景及原版 UGUI 名称定位，重名或缺失时不写入。切换成功表示已记录选择，各资源仍需在相应场景中匹配。未开放外部字体或运行脚本。

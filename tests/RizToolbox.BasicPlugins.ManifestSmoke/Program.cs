@@ -19,6 +19,10 @@ foreach (var plugin in entries)
         path, "dependencies");
     Check((manifest.RequiredCapabilities ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal)
         .SequenceEqual(json.GetProperty("requiredCapabilities").EnumerateArray().Select(x => x.GetString()).OrderBy(x => x, StringComparer.Ordinal)), path, "capabilities");
+    var expectedOptional = json.TryGetProperty("optionalCapabilities", out var optional)
+        ? optional.EnumerateArray().Select(x => x.GetString()) : Array.Empty<string>();
+    Check((manifest.OptionalCapabilities ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal)
+        .SequenceEqual(expectedOptional.OrderBy(x => x, StringComparer.Ordinal)), path, "optional capabilities");
     Check(type.Assembly.GetReferencedAssemblies().All(x => x.Name is "RizToolbox.Sdk" || x.Name?.StartsWith("System.", StringComparison.Ordinal) == true), path, "managed-only references");
     Console.WriteLine($"PASS {manifest.Id} manifest and managed references");
     Version ReadVersion(string name) => Version.Parse(json.GetProperty(name).GetString()!);

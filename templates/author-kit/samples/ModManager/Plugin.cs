@@ -97,8 +97,8 @@ public sealed class Plugin : RizMod
         switch (choice)
         {
             case 0: Installed(0); break;
-            case 1: Local(0); break;
-            case 2: Info("获取模组", "退出游戏，打开 RizToolbox.exe。\n选择「导入 ZIP」，选中模组或曲包 ZIP。\n重新启动游戏后查看「已安装」或「本地内容」。", Home); break;
+            case 1: Content(); break;
+            case 2: Info("获取模组", "退出游戏，打开 RizToolbox.exe。\n选择「导入 ZIP」，选中模组、曲包或主题 ZIP。\n重新启动游戏后查看「已安装」或「本地内容」。", Home); break;
             case 3: About(); break;
         }
     });
@@ -140,6 +140,52 @@ public sealed class Plugin : RizMod
                 });
             });
         });
+    }
+
+    // Optional peer integration. No filesystem access or dependency on
+    // the other plugin's assembly, and no stale provider after a reload.
+    private ServiceResolution<IPluginDataService>? ThemeService()
+    {
+        var services = _context.Optional<IPluginServices>(InterPluginCapabilityIds.Services);
+        var lookup = services.Service?.Lookup<IPluginDataService>(new("basic.theme.library",new(1,0),new(2,0)));
+        return lookup is { Available:true, Descriptor.ProviderId:"basic.theme" } ? lookup : null;
+    }
+
+    private void Content()
+    {
+        if (ThemeService() is null) { Local(0); return; }
+        Menu("本地内容", new[]{"本地曲目","切换主题"}, choice =>
+        {
+            if (choice == 0) Local(0);
+            else if (choice == 1) Themes(0);
+            else Home();
+        });
+    }
+
+    private void Themes(int page)
+    {
+        var service = ThemeService();
+        var result = service?.Service?.Invoke(new("list"));
+        if (result?.Value?.Fields is not { Count:>0 } entries)
+        {
+            Info("切换主题",result?.Error?.Code==ErrorCode.NotReady ? "主题正在加载，请稍后重试。" :
+                "请先从安装器导入主题 ZIP 并启用「自定义主题」。",Home);
+            return;
+        }
+        var rows = entries.OrderBy(x=>x.Value,StringComparer.Ordinal).ThenBy(x=>x.Key,StringComparer.Ordinal).ToArray();
+        Page("切换主题",rows,page,item=>(item.Key==result.Value.Value ? "当前  " : "")+item.Value+" · "+item.Key,
+            Themes, item=>
+            {
+                var live=ThemeService();
+                if (live?.Service is null || live.Descriptor?.Generation!=service!.Descriptor!.Generation)
+                {
+                    Info("切换主题","主题模组已停用或重载，请重新打开主题列表。",Home);
+                    return;
+                }
+                var selected=live.Service.Invoke(new("select",new Dictionary<string,string>{{"id",item.Key}}));
+                if (!selected.Success) { Error(selected.Error!); return; }
+                Info("已选择主题", Short(item.Value,40)+"\n匹配的场景将使用此主题。",Home);
+            });
     }
 
     private void Local(int page)

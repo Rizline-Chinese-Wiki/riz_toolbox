@@ -3,8 +3,17 @@
   "version": "0.4.0",
   "entryAssembly": "RizToolbox.BasicPlugins.dll",
   "entryType": "RizToolbox.BasicPlugins.ThemePlugin",
-  "minSdk": "1.2.0",
+  "minSdk": "1.8.0",
   "maxSdkExclusive": "2.0.0",
   "dependencies": [],
-  "requiredCapabilities": ["riz.game-resources", "riz.scenes"]
+  "requiredCapabilities": [
+    "riz.game-resources",
+    "riz.scenes"
+  ],
+  "optionalCapabilities": [
+    "riz.plugin-storage",
+    "riz.services",
+    "riz.visual.sprites",
+    "riz.visual.fonts"
+  ]
 }

@@ -17,6 +17,13 @@ void Assert(bool ok, string label)
     Console.WriteLine($"PASS {label}");
     checks++;
 }
+static string CreateThemeSource(string root,byte[] json,byte[] png)
+{
+    var path=Directory.CreateDirectory(Path.Combine(root,"source-theme")).FullName;
+    File.WriteAllBytes(Path.Combine(path,"theme.json"),json);
+    File.WriteAllBytes(Path.Combine(path,"sky.png"),png);
+    return path;
+}
 static bool Reject(Action command)
 {
     try { command(); return false; }
@@ -224,7 +231,73 @@ try
             var copy = Import(song);
             Assert(File.Exists(Path.Combine(track,"song.json")) && copy==track+"-2" &&
                 File.Exists(Path.Combine(copy,"song.json")), "keep both LOCAL charts");
+            string ThemeArchive(string name,params (string Path,byte[] Data)[] payload)
+            {
+                var path=Path.Combine(directory.FullName,name+".zip");
+                using var zip=ZipFile.Open(path,ZipArchiveMode.Create);
+                foreach(var row in payload)
+                {
+                    using var file=zip.CreateEntry(row.Path).Open();
+                    file.Write(row.Data);
+                }
+                return path;
+            }
+            var color=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"winter\",\"targetSteamBuildId\":27110683,\"name\":\"冬\",\"color\":\"#4168CD99\",\"menuButtons\":true}");
+            var theme=PlayerInstaller.InspectArchive(ThemeArchive("winter",("theme.json",color)));
+            Assert(theme.IsTheme && !theme.IsMod && theme.Id=="winter" && theme.Title=="冬","recognize a data-only theme");
+            Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("extra-code",("theme.json",color),("bad.dll",color)))) &&
+                   Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("two-manifests",("theme.json",color),("theme.json",color)))) &&
+                   Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("traversal",("theme.json",color),("../other.png",color)))),
+                "reject executable, duplicate and traversal theme entries");
+            Assert(Reject(()=>Import(theme with{Sha256=new string('0',64)})) && !installer.Inspect(target).Choices["basic.theme"],
+                "changed theme cannot enable its host");
+            var index=Import(theme);
+            var firstTheme=Hash(index);
+            Assert(File.Exists(index) && installer.Inspect(target).Choices["basic.theme"] &&
+                JsonDocument.Parse(File.ReadAllText(index)).RootElement.GetProperty("selected").GetString()=="winter",
+                "theme and explicit host activation commit together");
+            Assert(Reject(()=>Import(theme)) && Hash(index)==firstTheme,"duplicate theme ID preserves the active library");
+            var skin=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"sky\",\"name\":\"冬\",\"targetSteamBuildId\":27110683,\"background\":{\"scene\":\"MainMenu\",\"name\":\"Background\",\"png\":\"sky.png\"}}");
+            Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("bad-image",("theme.json",skin),("sky.png",color)))) &&
+                Hash(index)==firstTheme,"invalid PNG cannot affect the active theme");
+            var png=File.ReadAllBytes(Path.Combine(track,"cover.png"));
+            var picture=PlayerInstaller.InspectArchive(ThemeArchive("sky",("theme.json",skin),("sky.png",png)));
+            var image=Path.Combine(Path.GetDirectoryName(index)!,"sky","sky.png");
+            using (var tx = new Transaction(target,count=>{if(count==2)throw new IOException("injected theme interruption");}))
+            {
+                var prepared=ThemePackage.FromFolder(CreateThemeSource(directory.FullName,skin,png));
+                prepared.Stage(target,tx);
+                Assert(Reject(tx.Commit) && Hash(index)==firstTheme && !File.Exists(image),
+                    "a failed theme transaction restores the original choice and files");
+            }
+            Import(picture);
+            using var activeThemes=JsonDocument.Parse(File.ReadAllText(index));
+            Assert(File.ReadAllBytes(image).SequenceEqual(png) &&
+                activeThemes.RootElement.GetProperty("selected").GetString()=="sky" &&
+                activeThemes.RootElement.GetProperty("items").GetArrayLength()==2,"same title with distinct IDs preserves both themes");
+            if (args[1]!="-" && args.Length>=6)
+            {
+                string cli=args[5];
+                string project=Path.Combine(directory.FullName,"creator-sample");
+                int RunCreator(params string[] arguments)
+                {
+                    var info=new System.Diagnostics.ProcessStartInfo("dotnet"){ UseShellExecute=false, CreateNoWindow=true };
+                    info.ArgumentList.Add(cli);
+                    foreach(var arg in arguments) info.ArgumentList.Add(arg);
+                    using var child=System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("Creator startup failed.");
+                    child.WaitForExit();
+                    return child.ExitCode;
+                }
+                Assert(RunCreator("new",project,"--template","theme")==0 &&
+                    RunCreator("install",project,"--game",target)==0 &&
+                    JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",
+                    "Creator CLI installs through the Player transaction in an isolated root");
+                var afterCli=Hash(index);
+                Assert(RunCreator("install",project,"--game",target)!=0 && Hash(index)==afterCli,
+                    "Creator install refuses to overwrite the same theme ID");
+            }
             installer.Uninstall(target);
+            Assert(File.Exists(index) && File.Exists(image),"uninstall preserves user themes");
             Assert(File.Exists(Path.Combine(third,"plugin.json")) && File.Exists(Path.Combine(copy,"song.json")),
                 "removal preserves imported content");
         }
