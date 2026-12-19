@@ -12,7 +12,7 @@ internal static class PackageManifestReader
         if (new FileInfo(path).Length > 65536) throw new PackageException("manifest-invalid", "plugin.json exceeds 64 KiB.");
         using var json = JsonDocument.Parse(File.ReadAllBytes(path), new() { MaxDepth = 16 });
         var root = json.RootElement;
-        CheckProperties(root, "id", "version", "entryAssembly", "entryType", "minSdk", "maxSdkExclusive", "dependencies", "requiredCapabilities", "optionalDependencies", "conflicts", "loadAfter", "reloadable");
+        CheckProperties(root, "id", "version", "entryAssembly", "entryType", "minSdk", "maxSdkExclusive", "dependencies", "requiredCapabilities", "optionalCapabilities", "optionalDependencies", "conflicts", "loadAfter", "reloadable");
         bool reloadable = false;
         if (root.TryGetProperty("reloadable", out var optIn))
         {
@@ -69,8 +69,20 @@ internal static class PackageManifestReader
                 capabilities.Add(value);
             }
         }
+        var optionalCaps = new List<string>();
+        if (root.TryGetProperty("optionalCapabilities", out var soft))
+        {
+            if (soft.ValueKind != JsonValueKind.Array) Invalid("optionalCapabilities must be an array.");
+            var seen = new HashSet<string>(capabilities, StringComparer.Ordinal);
+            foreach (var item in soft.EnumerateArray())
+            {
+                var value = Text(item, "capability");
+                if (!seen.Add(value)) Invalid($"Capability '{value}' was repeated or declared as both required and optional.");
+                optionalCaps.Add(value);
+            }
+        }
         return new(new PluginManifest(id, version, minSdk, maxSdk, Array.AsReadOnly(dependencies.ToArray()),
-            Array.AsReadOnly(capabilities.ToArray())) { OptionalDependencies = Array.AsReadOnly(optional), Conflicts = Array.AsReadOnly(conflicts), LoadAfter = Array.AsReadOnly(loadAfter.ToArray()) },
+            Array.AsReadOnly(capabilities.ToArray())) { OptionalCapabilities = optionalCaps.AsReadOnly(), OptionalDependencies = Array.AsReadOnly(optional), Conflicts = Array.AsReadOnly(conflicts), LoadAfter = Array.AsReadOnly(loadAfter.ToArray()) },
             Required(root, "entryAssembly"), Required(root, "entryType")) { Reloadable = reloadable };
     }
 
@@ -85,6 +97,8 @@ internal static class PackageManifestReader
         if (!SameById(actual.OptionalDependencies, expected.OptionalDependencies, x => x.Id) ||
             !SameById(actual.Conflicts, expected.Conflicts, x => x.Id) ||
             !(actual.LoadAfter ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual((expected.LoadAfter ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal))) return false;
+        if (!(actual.OptionalCapabilities ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal)
+            .SequenceEqual((expected.OptionalCapabilities ?? Array.Empty<string>()).OrderBy(x => x, StringComparer.Ordinal))) return false;
         var actualCaps = actual.RequiredCapabilities ?? Array.Empty<string>();
         var expectedCaps = expected.RequiredCapabilities ?? Array.Empty<string>();
         return actualCaps.Count == expectedCaps.Count && actualCaps.OrderBy(x => x, StringComparer.Ordinal)

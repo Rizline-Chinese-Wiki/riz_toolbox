@@ -7,8 +7,90 @@ using RizToolbox.Core.Input;
 using RizToolbox.Sdk;
 using RizToolbox.Examples;
 
+if (args.Length == 2 && args[0] == "--creator-result-packages")
+{
+    using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
+    Check(loaded.Diagnostics.Count == 0 && loaded.Plugins.Count == 2);
+    var timing = loaded.Plugins.Single(p => p.Manifest.Id == "sample.timing-report");
+    var detailed = loaded.Plugins.Single(p => p.Manifest.Id == "sample.judgement-analysis");
+    Check(detailed.Manifest.OptionalCapabilities!.SequenceEqual(timing.Manifest.RequiredCapabilities!));
+    using var owner = new Fixture();
+    owner.Backend.HasPendingInput = false;
+    owner.Registry.Register<object>(GameCapabilityIds.Runs, new());
+    Check(owner.Host.Register(timing).Success);
+    Check(owner.Host.Enable(timing.Manifest.Id).Success);
+    for (int index = 1; index <= 20; ++index)
+    {
+        owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false)
+            { Timing = index == 1 ? null : new(index, index + 1) };
+        owner.Service.Tick();
+        Equal(index == 1 ? "本局未采集到判定数据" : $"Fast {index}    Late {index + 1}", owner.Backend.Label);
+        owner.Result = null;
+        owner.Service.Tick();
+        Equal(null, owner.Backend.Label);
+    }
+    Check(owner.Host.Disable(timing.Manifest.Id).Success);
+    Equal(20, owner.Backend.ResultMounts);
+    Equal(20, owner.Backend.ResultReleases);
+    Equal(0, owner.Backend.Created);
+    Console.WriteLine("PASS Both independent Creator packages loaded. Fast/Late: 20 stock-area mount and release cycles.");
+    return 0;
+}
+
 var checks = new (string Name, Action Run)[]
 {
+    ("Result sections use actual counts, share one stock label and release on disable", () => {
+        using var f = new Fixture();
+        var author = new ModContext(f.Contexts["a"]);
+        var other = new ModContext(f.Contexts["b"]);
+        Check(!author.Results.AddSection("timing", _ => "no source").Success);
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        int reads = 0;
+        var first = author.Results.AddSection("timing", r => {
+            reads++;
+            return r.Timing is { } t ? $"Fast {t.Fast}  Late {t.Late}" : "No timing";
+        });
+        Check(first.Success);
+        Check(!author.Results.AddSection("timing", _ => "duplicate").Success);
+        Check(other.Results.AddSection("timing", r => $"Score {r.Score}").Success);
+        f.Backend.HasPendingInput = false;
+        f.Service.Tick(); Equal(0, reads);
+        f.Result = new(null, "test", 800, .9, 8, 1, 0, 1, false, false)
+            { Timing = RizToolbox.Adapter.ResultTimingReader.FromCounts(3, 0) };
+        for (int i = 0; i < 30; ++i) f.Service.Tick();
+        Equal(1, reads); Equal(1, f.Backend.ResultMounts); Equal(0, f.Backend.Created);
+        Equal("Fast 3  Late 0   Score 800", f.Backend.Label);
+        f.Result = null; f.Service.Tick(); Equal(null, f.Backend.Label);
+        f.Result = new(null, "test", 900, 1, 9, 1, 0, 0, false, false)
+            { Timing = RizToolbox.Adapter.ResultTimingReader.FromCounts(0, -1) };
+        f.Service.Tick(); Equal("No timing   Score 900", f.Backend.Label);
+        Equal(2, reads);
+        f.Host.Disable("a"); Equal(null, f.Backend.Label);
+        f.Service.Tick(); Equal("Score 900", f.Backend.Label);
+        Check(!author.Results.AddSection("z", _ => "stale").Success);
+        first.Value!.Dispose();
+        f.Host.Disable("b"); Equal(null, f.Backend.Label); Equal(f.Backend.ResultMounts, f.Backend.ResultReleases);
+    }),
+    ("Summary formatter failures, reentrancy and unsupported layouts are isolated without a window", () => {
+        using var f = new Fixture();
+        var a = f.Ui("a");
+        f.Backend.SupportsResultSections = false;
+        Equal(ErrorCode.OperationUnsupported, a.AddResultSection("bad", _ => "x").Error!.Code);
+        f.Backend.SupportsResultSections = true;
+        Check(a.AddResultSection("broken", _ => throw new Exception("formatter")).Success);
+        Check(a.AddResultSection("invalid", _ => "<b>hidden</b>").Success);
+        Check(a.AddResultSection("control", _ => "x\ny").Success);
+        IDisposable? once = null;
+        once = a.AddResultSection("reentrant", _ => { once!.Dispose(); return "removed"; }).Value;
+        Check(f.Ui("b").AddResultSection("ok", _ => "ok").Success);
+        f.Result = new(null, null, 0, 0, 0, 0, 0, 0, false, false);
+        f.Service.Tick(); f.Service.Tick();
+        Equal("ok", f.Backend.Label); Equal(0, f.Backend.Created);
+        Equal(1, f.Log.Messages.Count(m => m.Contains("broken")));
+        var view = f.Service.ForPlugin(f.Contexts["b"]);
+        Equal("ok", view.LocalSummary(f.Result));
+        f.Service.Dispose(); Equal(null, f.Backend.Label);
+    }),
     ("An idle UI without windows skips scene probes and opens its first window in the current scene", () => {
         using var f = new Fixture(); var ui = f.Ui("a");
         f.Backend.HasPendingInput = false;
@@ -897,12 +979,13 @@ sealed class Fixture : IDisposable
     public Backend Backend { get; } = new();
     public CapabilityRegistry Registry { get; } = new(new("test", "test", "test", "test"));
     public Dictionary<string, IScopedPluginContext> Contexts { get; } = new();
+    public RunFinished? Result;
     public UiInputService Service { get; }
     public PluginHost Host { get; }
     public EventHub Events { get; }
     public Fixture(string? dataRoot = null)
     {
-        var events = Events = new EventHub(Log); Service = new(Main, Log, Backend);
+        var events = Events = new EventHub(Log); Service = new(Main, Log, Backend) { CurrentResult = () => Result };
         Registry.RegisterScoped<IOwnedUiService>(UiInputCapabilityIds.Windows, c => Service.ForPlugin(c));
         Registry.RegisterScoped<IInputActionService>(UiInputCapabilityIds.Actions, c => Service.ForPlugin(c));
         Registry.RegisterScoped<IGameNavigationService>(UiInputCapabilityIds.Navigation, c => Service.ForPlugin(c));
@@ -916,8 +999,23 @@ sealed class Fixture : IDisposable
     public void Mouse(bool down, bool up, UiPoint point) { Backend.Frame = new(down ? new[] { new InputBinding(InputDeviceKind.Mouse, "Left") } : Array.Empty<InputBinding>(), point, down, up, false, InputActionContext.Menu); Service.Tick(); }
     public void Dispose() { Host.Dispose(); Service.Dispose(); Main.Dispose(); }
 }
-sealed class Backend : IUiInputBackend
+sealed class Backend : IUiInputBackend, IStockResultBackend
 {
+    public bool SupportsResultSections { get; set; } = true;
+    public string? Label;
+    public int ResultMounts, ResultReleases;
+    public IDisposable MountResultText(string text)
+    {
+        if (Label is not null) throw new Exception("Result label was not released.");
+        Label = text; ++ResultMounts;
+        return new LabelOwner(this);
+    }
+    private sealed class LabelOwner : IDisposable
+    {
+        private readonly Backend _backend;
+        public LabelOwner(Backend backend) => _backend = backend;
+        public void Dispose() { _backend.Label = null; _backend.ResultReleases++; }
+    }
     private string _scene = "1:MainMenu";
     public int SceneReads;
     public string SceneIdentity { get { SceneReads++; return _scene; } set => _scene = value; }

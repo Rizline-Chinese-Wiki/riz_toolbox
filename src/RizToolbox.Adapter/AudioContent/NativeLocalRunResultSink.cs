@@ -148,6 +148,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             var song = Session.Display;
             var progress = copy.RawCompletion is >= 0 and <= 1
                 ? FormattableString.Invariant($"　进度 {copy.RawCompletion * 100:0.##}%") : "";
+            var ui = _owner._ui();
+            var summary = (ui as UiInput.UiInputService.View)?.LocalSummary(copy) ?? "";
             var lines = new[]
             {
                 Caption(song?.Title, "本地曲目", 14) + " / " + Caption(song?.ChartName, "本地谱", 7),
@@ -155,6 +157,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 FormattableString.Invariant($"得分 {copy.Score}{progress}"),
                 FormattableString.Invariant($"Perfect {copy.Perfect}　MaxPerfect {copy.MaxPerfect}"),
                 FormattableString.Invariant($"Bad {copy.Bad}　Miss {copy.Miss}"),
+                summary,
                 "确认重试　取消返回选曲"
             };
             var prompt = new UiChoicePrompt("local-result-" + _result.Session.RunGeneration.ToString(CultureInfo.InvariantCulture),
@@ -162,7 +165,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             var generation = ++_popupGeneration;
             _window?.Dispose();
             _window = null;
-            var shown = _owner._ui().ShowChoice(prompt, answer =>
+            var shown = ui.ShowChoice(prompt, answer =>
             {
                 if (generation != _popupGeneration || !_ready || _disposeAttempted) return;
                 if (answer == UiChoiceAnswer.Confirm) Invoke(LocalRunHostResultAction.Retry);

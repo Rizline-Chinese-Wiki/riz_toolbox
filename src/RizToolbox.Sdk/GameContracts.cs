@@ -28,6 +28,8 @@ public sealed record RunFinished(string? RunId, string? ChartId, long Score, dou
     public string? SessionId { get; init; }
     public long Revision { get; init; }
     public long SceneGeneration { get; init; }
+    /// <summary>Original final fast/late counters. Null when no validated final record was available.</summary>
+    public ResultTiming? Timing { get; init; }
     public bool AssociatedWithObservedStart { get; init; }
     public RunEndReason EndReason { get; init; }
 }

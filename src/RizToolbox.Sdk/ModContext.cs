@@ -1,0 +1,90 @@
+namespace RizToolbox.Sdk;
+
+/// <summary>Creator entry point. The host takes identity, versions and dependencies solely from plugin.json.</summary>
+public abstract class RizMod
+{
+    public abstract void OnEnable(ModContext context);
+    public virtual void OnDisable() { }
+}
+
+/// <summary>A typed view of the existing enable scope. No lookup happens before a property is read.
+/// Declare services you need in requiredCapabilities. Use Optional for an optional operation.</summary>
+public sealed class ModContext
+{
+    private readonly IPluginContext _context;
+    public ModContext(IPluginContext context)
+    {
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        Results = new(context);
+    }
+    public string Id => _context.PluginId;
+    public ILogger Log => _context.Log;
+    public IEventBus Events => _context.Events;
+    public GameBuildDescriptor Build => _context.GameBuild;
+    public IMainThreadDispatcher MainThread => _context.MainThread;
+    public IPluginConfiguration Configuration => _context.Configuration;
+    public CancellationToken Lifetime => (_context as IScopedPluginContext)?.Lifetime ?? CancellationToken.None;
+    public T Own<T>(T value) where T : IDisposable => _context.Own(value);
+    public ServiceLookup<T> Optional<T>(string id) where T : class => _context.GetService<T>(id);
+    public IPluginScope CreateScope(string name, ScopeLifetime lifetime = ScopeLifetime.Manual)
+        => (_context as IScopedPluginContext ?? throw new NotSupportedException("This host has no child scopes."))
+            .CreateScope(name, lifetime);
+    public IGameStateService Game => Get<IGameStateService>(GameCapabilityIds.Scenes);
+    public IGameStateService Run => Get<IGameStateService>(GameCapabilityIds.Runs);
+    public IGameLifecycleService Lifecycle => Get<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle);
+    public ICatalogService Songs => Get<ICatalogService>(CapabilityIds.Catalog);
+    public IOfficialChartSelectionService Selection => Get<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection);
+    public IScoreService Scores => Get<IScoreService>(CapabilityIds.Scores);
+    public IGameplayControlService Gameplay => Get<IGameplayControlService>(GameplayCapabilityIds.Controls);
+    public IGameplayClockService Clock => Get<IGameplayClockService>(GameplayCapabilityIds.Clock);
+    public IGameplayJudgementService Judgements => Get<IGameplayJudgementService>(JudgementCapabilityIds.Observe);
+    public ModResults Results { get; }
+    public IOwnedUiService UI => Get<IOwnedUiService>(UiInputCapabilityIds.Windows);
+    public IGameNavigationService Navigation => Get<IGameNavigationService>(UiInputCapabilityIds.Navigation);
+    public IInputActionService Input => Get<IInputActionService>(UiInputCapabilityIds.Actions);
+    public IAudioPlaybackService Audio => Get<IAudioPlaybackService>(AudioContentCapabilityIds.Playback);
+    public IGameAppearanceService Visuals => Get<IGameAppearanceService>(GameAppearanceCapabilityIds.Appearance);
+    public IGameCameraService Camera => Get<IGameCameraService>(GameCameraCapabilityIds.Camera);
+    public IGameSettingsReadService Settings => Get<IGameSettingsReadService>(GameSettingsCapabilityIds.Read);
+    public ILocalCatalogSelectionService LocalSongs => Get<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection);
+    public ILocalContentProviderService Content => Get<ILocalContentProviderService>(AudioContentCapabilityIds.LocalContent);
+    public IPluginStorageService Storage => Get<IPluginStorageService>(StorageCapabilityIds.Storage);
+    public IPluginLocalizationService Localization => Get<IPluginLocalizationService>(StorageCapabilityIds.Localization);
+    public IPluginServices Mods => Get<IPluginServices>(InterPluginCapabilityIds.Services);
+    public IPerformanceService Diagnostics => Get<IPerformanceService>(PerformanceCapabilityIds.Read);
+    public IHookService Hooks => Get<IHookService>(HookCapabilityIds.Observe);
+    private T Get<T>(string id) where T : class
+    {
+        var result = _context.GetService<T>(id);
+        return result.Available && result.Service is not null ? result.Service :
+            throw new InvalidOperationException($"Cannot use {id}: {result.Error?.Message ?? "declare the capability in plugin.json"}");
+    }
+}
+
+/// <summary>Counts copied from the game's InsideLevelResult.early and late. These are not inferred from input timing.</summary>
+public sealed record ResultTiming(int Fast, int Late);
+
+public sealed class ModResults
+{
+    private readonly IPluginContext _context;
+    internal ModResults(IPluginContext context) => _context = context;
+
+    /// <summary>Register one short line in the stock result area. Requires riz.runs and riz.ui.windows.
+    /// The host releases it on disable. The formatter should be fast and side-effect free.</summary>
+    public OperationResult<IDisposable> AddSection(string id, Func<RunFinished, string?> format)
+    {
+        if (_context is IScopedPluginContext scope && scope.Lifetime.IsCancellationRequested)
+            return OperationResult<IDisposable>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
+        if (!_context.MainThread.IsMainThread)
+            return OperationResult<IDisposable>.Fail(ErrorCode.WrongThread, "Register result sections on the main thread.");
+        var runs = _context.GetCapability(GameCapabilityIds.Runs);
+        if (!runs.Available)
+            return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable, runs.UnavailableReason ??
+                "Declare riz.runs in plugin.json.", GameCapabilityIds.Runs);
+        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
+        if (!ui.Available || ui.Service is null)
+            return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
+                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
+        return ui.Service.AddResultSection(id, format);
+    }
+}

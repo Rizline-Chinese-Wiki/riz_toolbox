@@ -6,6 +6,53 @@
 
 ---
 
+## 第一个模组 · 在原版结算页显示 Fast / Late
+
+打开 [TimingReport](samples/TimingReport/Plugin.cs)。项目只引用公开 SDK。模组的 ID、版本和依赖只写在 [plugin.json](samples/TimingReport/plugin.json) 里。
+
+```csharp
+using RizToolbox.Sdk;
+
+namespace TimingReport;
+
+public sealed class Plugin : RizMod
+{
+    public override void OnEnable(ModContext ctx)
+    {
+        var registration = ctx.Results.AddSection("timing", result =>
+            result.Timing is { } t ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据");
+        if (!registration.Success)
+            ctx.Log.Log(LogLevel.Warning, registration.Error!.Message);
+    }
+}
+```
+
+1. 在解压后的 Creator 目录运行 `./New-RizMod.ps1 -Project ./samples/TimingReport`。成品在 `samples/TimingReport/bin/packages`。
+2. 可以在命令末尾加 `-GameDirectory 'D:\SteamLibrary\steamapps\common\Rizline'` 安装到已装同版 Player 的游戏。使用自己的 Steam 路径。
+3. 启用 `sample.timing-report`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地曲目复用游戏原有的确认弹窗。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
+4. 切换到下一局检查数据是否更新。停用模组就会释放注册，也可以在主线程调用 `registration.Value?.Dispose()` 提前移除。
+
+`riz.runs` 提供原版结算快照，`riz.ui.windows` 提供原版界面挂载。两项均写入 `requiredCapabilities`。只看汇总无需逐音符采集。计数来自游戏最终的 `early` 和 `late`，缺失或异常时 `Timing` 为空。重试或退出没有产生原版结算时不会补造一份。
+
+每个回调处理一个不可变快照，返回单行纯文本或 `null`。原版结算区合计容纳 64 个 UTF-16 代码单元，本地弹窗容纳 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
+
+想看 30、60、90 ms 区间，再打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务，将上述两项写在 `optionalCapabilities`。即使结算扩展不可用，仍然记录有效的逐音符偏差。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+
+### 常用入口
+
+| 需求 | 入口 |
+| --- | --- |
+| 场景、单局、生命周期 | `ctx.Game`、`ctx.Run`、`ctx.Lifecycle` |
+| 曲库、选曲、查分 | `ctx.Songs`、`ctx.Selection`、`ctx.Scores` |
+| 原版控制、时钟、判定 | `ctx.Gameplay`、`ctx.Clock`、`ctx.Judgements` |
+| 原版界面、导航、输入 | `ctx.UI`、`ctx.Navigation`、`ctx.Input` |
+| 声音、视觉、相机、设置 | `ctx.Audio`、`ctx.Visuals`、`ctx.Camera`、`ctx.Settings` |
+| 本地选曲和内容 | `ctx.LocalSongs`、`ctx.Content` |
+| 存储、多语言、插件服务 | `ctx.Storage`、`ctx.Localization`、`ctx.Mods` |
+| 性能和原版调用 | `ctx.Diagnostics`、`ctx.Hooks` |
+
+这些属性按需取得已有服务。先在清单声明所需能力，再调用对应属性。可选功能使用 `ctx.Optional<T>(id)` 判断 `Available`。场景或单局资源可登记到 `ctx.CreateScope("name", ScopeLifetime.Scene)` 或 `ScopeLifetime.Run`。插件级资源用 `ctx.Own(...)`。
+
 ## 先查 SDK 能力
 
 打开 [sdk/API.md](sdk/API.md) 查看各项能力的用途、使用条件、C# 服务查询示例和接口成员。机器可读索引在 `sdk/sdk-contracts.json`。以下命令需要 PowerShell 7.2 或更高版本，无需启动游戏。

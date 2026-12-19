@@ -192,7 +192,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
                 CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
                 "Caller-driven official chart ID independent of focus, with separate UGUI and EventSystem facts for a uniquely observed stock Play button.") });
         var uiInput = new UiInputModule(api, main, log, events, developerDiagnostics, profile,
-            () => _audioContent!.LocalContent);
+            () => _audioContent!.LocalContent) { CurrentResult = () => runs.ReadCurrentResult().Result };
         RegisterModule(uiInput);
         foreach (var operation in new[] {
             (AudioContentCapabilityIds.Playback, "load-play", "Bounded synchronous cancellable PCM16 WAV upload and owned AudioSource playback; no streaming or latency promise."),

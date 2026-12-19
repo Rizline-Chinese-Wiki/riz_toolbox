@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using RizToolbox.Hosting;
+using RizToolbox.Core;
 using RizToolbox.Sdk;
 
 if (args.Length == 2 && args[0] == "--official-cli-packages")
@@ -9,6 +10,7 @@ if (args.Length == 2 && args[0] == "--official-cli-packages")
 
 var checks = new (string Name, Action Test)[]
 {
+    ("RizMod uses one package manifest with optional demand and clean re-enable", CreatorPackage),
     ("same-named entry and private libraries coexist in independent contexts with shared SDK", Isolation),
     ("directory order is deterministic and entry constructors run once", Determinism),
     ("metadata discovery runs no plugin code and deferred load consumes the same candidates once", MetadataDiscovery),
@@ -48,6 +50,40 @@ static string Proof(IRizPlugin plugin) => (string)plugin.GetType().GetProperty("
 static void Error(PluginLoadResult result, string code, int count = 1)
     => Check(result.Diagnostics.Count(x => x.Code == code) == count,
         $"Expected {count} {code}; actual: {string.Join("; ", result.Diagnostics.Select(x => x.Code + ":" + x.Message))}");
+
+static void CreatorPackage()
+{
+    using var root = new TempRoot();
+    var dir = root.Package("creator.only-json", 1);
+    void Manifest(string[] required, string[] optional) =>
+        File.WriteAllText(Path.Combine(dir, "plugin.json"), JsonSerializer.Serialize(new
+        {
+            id = "creator.only-json", version = "2.1.0", entryAssembly = "IsolationPlugin.dll",
+            entryType = "IsolationFixture.CreatorPlugin", minSdk = "1.8.0",
+            requiredCapabilities = required, optionalCapabilities = optional
+        }));
+    var runs = new[] { GameCapabilityIds.Runs };
+    Manifest(runs, runs);
+    using (var invalid = root.Load()) Check(invalid.Plugins.Count == 0, "Conflicting capabilities were accepted.");
+    Manifest(Array.Empty<string>(), runs.Concat(runs).ToArray());
+    using (var invalid = root.Load()) Check(invalid.Plugins.Count == 0, "Repeated optional capabilities were accepted.");
+    Manifest(Array.Empty<string>(), runs);
+    using var loaded = root.Load();
+    Check(loaded.Diagnostics.Count == 0, string.Join("; ", loaded.Diagnostics.Select(d => d.Message)));
+    var plugin = loaded.Plugins.Single();
+    Check(plugin.Manifest.Id == "creator.only-json" && plugin.Manifest.Version == new Version(2,1,0), "Source duplicated identity.");
+    using var main = new MainThreadDispatcher();
+    var log = new SilentLogger();
+    using var host = new PluginHost(new CapabilityRegistry(new("test", "test", "test", "test")), main, new EventHub(log), log);
+    Check(host.Register(plugin).Success, "Failed to register creator.");
+    for (var i = 0; i < 20; ++i)
+    {
+        Check(host.Enable(plugin.Manifest.Id).Success, "Optional capability blocked enable or owned resources leaked.");
+        Check(host.GetRequiredCapabilityDemand().Contains(GameCapabilityIds.Runs), "Optional module not requested.");
+        Check(host.Disable(plugin.Manifest.Id).Success, "Failed to disable creator.");
+        Check(!host.GetRequiredCapabilityDemand().Contains(GameCapabilityIds.Runs), "Optional module demand leaked.");
+    }
+}
 
 static void Isolation()
 {

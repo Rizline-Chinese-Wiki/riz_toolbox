@@ -79,7 +79,7 @@ internal interface IUiInputBackend : IDisposable
 }
 
 /// <summary>Shared production ownership/dispatch path. The native backend is the only part that touches Unity objects.</summary>
-internal sealed class UiInputService : IDisposable
+internal sealed partial class UiInputService : IDisposable
 {
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
@@ -102,6 +102,7 @@ internal sealed class UiInputService : IDisposable
     {
         _main.VerifyAccess(); if (_disposed) return;
         _backend.DrainClosingChoice();
+        TickResult();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
         SynchronizeScene();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
@@ -187,10 +188,12 @@ internal sealed class UiInputService : IDisposable
     public void Dispose()
     {
         _main.VerifyAccess(); if (_disposed) return; _disposed = true;
+        foreach (var item in _sections.Values.ToArray()) item.Dispose();
+        ClearResult();
         foreach (var window in _windows.Values.ToArray()) Cleanup(window);
         try { _input.Dispose(); } finally { _backend.Dispose(); }
     }
-    internal sealed class View : IOwnedUiService, IInputActionService, IGameNavigationService, IOfficialChartSelectionService, IDisposable
+    internal sealed partial class View : IOwnedUiService, IInputActionService, IGameNavigationService, IOfficialChartSelectionService, IDisposable
     {
         private readonly UiInputService _owner;
         private readonly IPluginContext _context;
