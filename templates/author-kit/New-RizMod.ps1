@@ -5,11 +5,25 @@ param(
     [ValidatePattern('^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$')][string]$Id,
     [ValidateSet('riz-plugin','riz-song')][string]$Template='riz-plugin',
     [string]$GameDirectory,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$CreateOnly,
+    [switch]$BuildOnly,
+    [string]$Receipt
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $kit=$PSScriptRoot
+if (($CreateOnly -and ($BuildOnly -or $GameDirectory -or $OutputDirectory -or $Receipt)) -or ($BuildOnly -and ($GameDirectory -or $OutputDirectory))) {
+    throw 'Select just one operation for this project.'
+}
+function Write-BuildReceipt([string]$Payload,$Archive) {
+    if (!$Receipt) { return }
+    $file=[IO.File]::Open($Receipt, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $json=ConvertTo-Json -Compress -InputObject @{Payload=$Payload;Archive=$Archive}
+        $file.Write([Text.Encoding]::UTF8.GetBytes($json))
+    } finally { $file.Dispose() }
+}
 function Invoke-DotNetTool {
     & dotnet @args | Out-Host
     if ($LASTEXITCODE) { throw "dotnet $($args[0]) failed ($LASTEXITCODE)." }
@@ -59,6 +73,7 @@ if ($manifest.id -cnotmatch '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' -or ($Id -an
     throw 'Project name, entry point and plugin ID must match the template manifest.'
 }
 $Id=$manifest.id
+if ($CreateOnly) {return}
 # Separate caches for different preview builds sharing the same SDK version.
 $packages=Join-Path $projectDir "obj/riz-feed-$($sdk.sha256.Substring(0,12))"
 Invoke-DotNetTool restore $projectFile --configfile $config --packages $packages '-p:NuGetAudit=false' --nologo
@@ -77,12 +92,14 @@ foreach ($file in $files) {
         throw "Unexpected payload: $relative. Host and SDK binaries must stay out of a mod."
     }
 }
+if ($BuildOnly) {Write-BuildReceipt $payload $null;return}
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $projectDir 'bin/packages' }
 $folder=[IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))
 $stamp=(Get-FileHash -LiteralPath "$payload/$name.dll").Hash.Substring(0,10).ToLowerInvariant()
 $destination=Join-Path $folder.FullName "$Id-$stamp.zip"
 if (Test-Path -LiteralPath $destination) { $destination=Join-Path $folder.FullName "$Id-$stamp-$([guid]::NewGuid().ToString('N').Substring(0,8)).zip" }
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $destination)
+Write-BuildReceipt $payload $destination
 $deployed=$null
 if ($GameDirectory) {
     $game=(Resolve-Path -LiteralPath $GameDirectory).Path

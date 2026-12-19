@@ -1,0 +1,101 @@
+using System.Text.RegularExpressions;
+using RizToolbox.Hosting;
+
+namespace RizToolbox.Creator;
+
+internal static partial class Program
+{
+    private static void Create(string path, string? template, string? id)
+    {
+        if (template == null && !Console.IsInputRedirected)
+        {
+            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider] (1): ");
+            template = Console.ReadLine() switch
+            {
+                "2" => "mod", "3" => "song", "4" => "provider", "1" or "" or null => "timing",
+                _ => throw new ArgumentException("Select 1, 2, 3 or 4.")
+            };
+        }
+        template ??= "timing";
+        Require(!File.Exists(path) && (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any()),
+            "Choose an empty folder. Your files were not changed.");
+        var name = Path.GetFileName(path);
+        if (template == "song")
+        {
+            Require(id == null, "The song ID comes from the folder name.");
+            Require(Regex.IsMatch(name, @"^[a-z0-9][a-z0-9-]{0,47}\z"), "Use a simple song ID such as my-song.");
+            Directory.CreateDirectory(path);
+            foreach (var file in new[] { "song.json","cover.png","chart.json","song.wav" })
+                File.Copy(Tool("samples/LocalLibrary/Charts/tide-signal/" + file), Path.Combine(path, file));
+        }
+        else
+        {
+            Require(Regex.IsMatch(name, @"^[A-Za-z_][A-Za-z_0-9]{0,62}\z"), "Use a C# project name such as TimingDemo.");
+            id ??= "local." + name.Replace('_','-').Trim('-').ToLowerInvariant();
+            Require(id.Length <= 128 && Regex.IsMatch(id, @"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+\z"),
+                "Specify --id followed by a dotted ID such as studio.timing.");
+            if (template == "timing")
+            {
+                Directory.CreateDirectory(path);
+                foreach (var file in new[] { "plugin.json","Plugin.cs","TimingReport.csproj" })
+                {
+                    var data = File.ReadAllText(Tool("samples/TimingReport/" + file))
+                        .Replace("sample.timing-report", id, StringComparison.Ordinal)
+                        .Replace("TimingReport", name, StringComparison.Ordinal);
+                    using var stream = new StreamWriter(File.Open(Path.Combine(path, file.Replace("TimingReport", name)),
+                        FileMode.CreateNew, FileAccess.Write, FileShare.None));
+                    stream.Write(data);
+                }
+            }
+            else
+            {
+                Require(template is "mod" or "provider", Usage);
+                Script("New-RizMod", "-Project", path, "-Id", id, "-Template", template == "provider" ? "riz-song" : "riz-plugin", "-CreateOnly");
+            }
+        }
+        Console.WriteLine($"Created {path}\nNext: riz check \"{path}\"");
+    }
+
+    private static void Song(string cmd, string source, Dictionary<string,string> options, string? game)
+    {
+        Require(cmd != "dev", "A song is data. Reimport the checked song instead of reloading code.");
+        var args = new List<string> { Tool("tools/song-pack/RizToolbox.SongPack.dll"), "--source", source };
+        if (options.TryGetValue("--audio", out var audio)) args.AddRange(["--audio", Ordinary(audio)]);
+        if (options.ContainsKey("--mono")) args.AddRange(["--mono","true"]);
+        if (cmd == "pack")
+        {
+            var output = Ordinary(options.GetValueOrDefault("--output") ?? Path.GetDirectoryName(source)!);
+            Directory.CreateDirectory(output);
+            args.AddRange(["--archive", Ordinary(Path.Combine(output, Path.GetFileName(source) + ".zip"))]);
+        }
+        if (cmd == "install")
+        {
+            args.AddRange(["--game", game!]);
+            if (options.ContainsKey("--keep-both")) args.AddRange(["--keep-both","true"]);
+        }
+        Run("dotnet", args.ToArray());
+    }
+
+    private static (string Payload,string? Archive) Build(string source, bool buildOnly, string? output)
+    {
+        var resultPath = Path.Combine(Path.GetTempPath(), "riz-" + Guid.NewGuid().ToString("N") + ".json");
+        var args = new List<string> { "-Project", source, "-Receipt", resultPath };
+        if (buildOnly) args.Add("-BuildOnly");
+        if (output != null) args.AddRange(["-OutputDirectory", output]);
+        try
+        {
+            Script("New-RizMod", args.ToArray());
+            var result = Document(resultPath);
+            var payload = Ordinary(result.GetProperty("Payload").GetString()!);
+            var stage = Path.GetDirectoryName(payload)!;
+            Require(string.Equals(Path.GetDirectoryName(stage), Path.Combine(source, "obj", "riz-stage"),
+                StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(Path.GetFileName(stage), "N", out _),
+                "Build output is outside the project stage.");
+            var built = PluginPackageLoader.InspectDirectory(payload);
+            Require(built.Metadata.Manifest.Id == Path.GetFileName(payload) &&
+                Hash(Path.Combine(source, "plugin.json")) == Hash(Path.Combine(payload,"plugin.json")), "Build manifest changed.");
+            return (payload, result.GetProperty("Archive").GetString());
+        }
+        finally { if (File.Exists(resultPath)) File.Delete(resultPath); }
+    }
+}

@@ -29,7 +29,7 @@ dotnet build -c Release --no-restore
 
 ## 3. 修改与开发注意事项
 
-- **改插件 ID 或版本号**：必须同时改 `Plugin.cs` 里的 `Manifest` 和 `plugin.json`，保持两边一致。
+- 模组 ID、版本、依赖和能力只需在 `plugin.json` 中填写。宿主通过 `RizMod.OnEnable` 提供当前模组的上下文。
 - **构造函数别碰游戏**：无参构造函数里不要调用宿主或游戏接口，所有初始化和取服务都写在 `Enable(IPluginContext)` 里。
 - **不要跨次缓存句柄**：每次 `Enable` 都重新获取服务和订阅，停用后旧句柄会自动失效。
 - **按错误码判断失败**：SDK 失败结果统一返回 `OperationError`（包含 `Code`、`Message`、`CapabilityId`、`TargetId`、`Retryable`）。写分支逻辑请判断 `Code` / `KnownCode`，`Message` 只用来展示，不要靠解析文字判断原因。自己构造失败结果请用带错误码的 `Fail(code, message)`，或直接透传已有错误对象；值契约允许空值时 `Ok(null)` 依然算成功。

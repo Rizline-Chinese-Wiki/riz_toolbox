@@ -71,6 +71,8 @@ static void CreatorPackage()
     using var loaded = root.Load();
     Check(loaded.Diagnostics.Count == 0, string.Join("; ", loaded.Diagnostics.Select(d => d.Message)));
     var plugin = loaded.Plugins.Single();
+    Check(plugin is RizMod && AssemblyLoadContext.GetLoadContext(plugin.GetType().Assembly)?.IsCollectible == true,
+        "Creator entry lost its package assembly identity.");
     Check(plugin.Manifest.Id == "creator.only-json" && plugin.Manifest.Version == new Version(2,1,0), "Source duplicated identity.");
     using var main = new MainThreadDispatcher();
     var log = new SilentLogger();

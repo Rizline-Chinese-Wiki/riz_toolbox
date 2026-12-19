@@ -1,8 +1,6 @@
-# RizToolbox 插件作者包使用说明
+# RizToolbox Creator 1.8.0
 
-这个压缩包里已经放好了当前版本的 SDK（1.8.0）、项目模板、示例源码和 NuGet 源配置，不用编译宿主仓库就能直接写插件或做自制谱曲包。
-
-**前置要求**：安装 [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0)。
+Creator 为 Steam 27110683 的 Player 0.4.0 提供 SDK、模板、源码和开发命令。作者需要 [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0) 和 PowerShell 7.2 或更高版本。玩家只安装 Player。
 
 ---
 
@@ -27,9 +25,9 @@ public sealed class Plugin : RizMod
 }
 ```
 
-1. 在解压后的 Creator 目录运行 `./New-RizMod.ps1 -Project ./samples/TimingReport`。成品在 `samples/TimingReport/bin/packages`。
-2. 可以在命令末尾加 `-GameDirectory 'D:\SteamLibrary\steamapps\common\Rizline'` 安装到已装同版 Player 的游戏。使用自己的 Steam 路径。
-3. 启用 `sample.timing-report`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地曲目复用游戏原有的确认弹窗。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
+1. 在解压后的 Creator 目录运行 `.\riz.cmd new TimingDemo --template timing --id wiki.timing`，再执行 `.\riz.cmd pack TimingDemo`。成品在 `TimingDemo/bin/packages`。
+2. 关闭游戏，执行 `.\riz.cmd install TimingDemo --game 'D:\SteamLibrary\steamapps\common\Rizline'`，替换成自己的游戏目录。
+3. 启用 `wiki.timing`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地曲目复用游戏原有的确认弹窗。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
 4. 切换到下一局检查数据是否更新。停用模组就会释放注册，也可以在主线程调用 `registration.Value?.Dispose()` 提前移除。
 
 `riz.runs` 提供原版结算快照，`riz.ui.windows` 提供原版界面挂载。两项均写入 `requiredCapabilities`。只看汇总无需逐音符采集。计数来自游戏最终的 `early` 和 `late`，缺失或异常时 `Timing` 为空。重试或退出没有产生原版结算时不会补造一份。
@@ -96,23 +94,40 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |
 
-## 一条命令创建、编译和打包
+## 用 riz 创建、验证和部署
 
-在解压目录打开 PowerShell 7.2 或更新版本，安装 .NET SDK 8。SDK 包随工具包提供。第一次还原 .NET 6 目标包时可能需要联网。
+在解压后的 Creator 目录打开 PowerShell 7.2 或更高版本。下面的命令使用 Windows 自带的 `cmd` 入口和 Creator 附带的工具。将目录加入 PATH 后可直接输入 `riz`。首次还原 .NET 6 目标包时可能需要联网。
 
 ```powershell
-./New-RizMod.ps1 -Project ./MyMod -Id wiki.my-mod
-./New-RizMod.ps1 -Project ./MySong -Id wiki.my-song -Template riz-song
-./New-RizMod.ps1 -Project ./samples/LiveInfo
+.\riz.cmd doctor
+.\riz.cmd new TimingDemo --template timing --id wiki.timing
+.\riz.cmd check TimingDemo
+.\riz.cmd build TimingDemo
+.\riz.cmd pack TimingDemo --output .\packages
 ```
 
-编辑源码后，重新调用 `./New-RizMod.ps1 -Project ./MyMod` 即可。压缩包输出到项目的 `bin/packages`。需要部署时加 `-GameDirectory $game`，其中 `$game` 指向已安装框架的游戏目录。命令会保留已有同名模组。按模板保留项目名、程序集名和入口类，附加资源放在 `assets/` 下。
+- `new` 省略 `--template` 会提供选择。除了 `timing`，还有监听原版场景的 `mod`、无需 C# 的 `song` 和以代码注册内容的 `provider`。目标目录必须为空。
+- `check` 检查清单、SDK 范围、项目名和能力声明。给出 `--game` 后还检查已安装的依赖和版本冲突。可选能力缺失会提示。实际场景能否使用由运行时决定。
+- `build` 编译并检查产物的托管引用。对曲目文件夹执行素材检查。只对可信项目执行编译和打包。
+- `pack` 生成玩家可导入的 ZIP。未指定输出目录时模组保存在工程的 `bin/packages`，曲包保存在曲目文件夹的上一级。
+- `doctor` 检查开发环境，指定游戏目录后核对游戏指纹、SDK 和最近一份宿主快照。
 
-在作者包根目录试用 `./New-RizMod.ps1 -Project ./samples/SongBrowser`。SongBrowser 和 Theme 直接包含 Basic 版的对应实现源码。启用前先停用对应的 `basic.song-scores` 或 `basic.theme`，两份实现会互斥。前者可以用 `diff:ez sort:score` 搜索，输入当前页行号后点 **Select row**，核对原版卡片再点 **Play EZ**。后者演示按作用域覆盖并恢复原版菜单颜色。
+关闭游戏后安装到已部署同一版本 Player 的目录。首次安装不会覆盖已经存在的模组。玩家收到 ZIP 后无需安装 Creator。
+
+```powershell
+$env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
+.\riz.cmd doctor
+.\riz.cmd install TimingDemo
+.\riz.cmd new my-song --template song
+.\riz.cmd pack my-song
+.\riz.cmd install my-song --keep-both
+```
+
+`install` 和 `dev` 可以改用 `--game <游戏目录>`。自制谱导入需要本地曲库插件。编辑 `my-song/song.json` 和素材后再次检查，验证通过才交给玩家。已有的 `New-RizMod.ps1` 和 `New-RizSong.ps1` 仍可单独用于脚本。
 
 其他示例也在 `samples`。LiveInfo 读取游戏显示值，JudgementAnalysis 排除无效偏差，HookMonitor 关联原版调用前后，PlayKeys 注册 F6 暂停或继续、F7 重试。启用前确认按键没有被其他模组占用。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的八个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的九个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
 
 ## 直接放入自制谱
 
@@ -231,6 +246,17 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 
 ## 开发中替换托管代码
 
+首次安装后，在游戏关闭时将 `BepInEx/RizToolbox/runtime.json` 中的 `mode` 设为 `Developer`，保留其他个人设置并关闭 `enableProofPlugins`，再从 Steam 启动游戏。要自动应用修改，请在已设置 `RIZ_GAME` 的终端运行以下命令。
+
+```powershell
+.\riz.cmd dev TimingDemo
+```
+
+命令会先构建一次，然后监听源码变化。使用 `--once` 只处理当前版本，Ctrl+C 结束监听。编译失败时旧版继续运行。DLL 改变后，工具备份旧文件，只在原先已启用时执行停用和重新启用。宿主明确拒绝替换时恢复旧 DLL。若没收到可靠回执，检查 `BepInEx/RizToolbox/command-result.json` 和 `creator-backups`，确认会话状态后再操作。首次安装、变更清单和非托管扩展需要重启。
+
+### 手动控制重载
+
+
 在 Developer 模式下关闭验证插件。普通插件模板在 `plugin.json` 里设置了 `"reloadable": true`。这个选项只用于目录名等于插件 ID、文件只有原始清单和一个不超过 32 MiB 的托管 DLL 的外部插件。程序集从内存加载。资源文件、第三方私有库或依赖清单有变化时，移除这个选项，关闭游戏后按常规方式重新部署。
 
 先备份旧 DLL。每一步都检查返回对象的 `Succeeded`，失败时停下并查看 `Message`。使用 `-AwaitActivation` 时，`Message` 给出最终错误，`Receipt` 保留命令刚送达时的状态。运行中重载会被拒绝。**清单和入口保持不变**，只更新已经停用的模组自己的 DLL。
@@ -244,7 +270,7 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 
 重载只更换内存中的托管实例，磁盘文件由作者管理。校验失败会保留旧实例。成功后旧加载上下文进入卸载流程，新实例保持停用，直到明确启用。若收到超时，先查 `command-result.json`，避免重复请求。示例中的命令在作者包根目录运行，源码仓库中脚本位于 `scripts/`。
 
-## 一、写出你的第一个插件
+## 使用 dotnet 模板手动创建项目
 
 1. 解压本包，在**包含本 README 的目录**打开 PowerShell。
 2. 依次执行下面 4 条命令，创建一个叫 `WikiHello` 的示例插件（启用后会读取当前场景并监听场景切换）：
@@ -272,7 +298,7 @@ dotnet build ./WikiHello/WikiHello.csproj -c Release --no-restore
 
 ---
 
-## 二、制作和浏览 LOCAL 自制谱曲包
+## 从 C# 发布 LOCAL 曲包
 
 ### 导入成品示例曲
 

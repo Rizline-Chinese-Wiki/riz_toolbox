@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using RizToolbox.Hosting;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.Creator;
+
+internal static partial class Program
+{
+    private const string Usage = """
+        RizToolbox Creator  |  Steam 27110683
+        riz new <folder> [--template timing|mod|song|provider] [--id my.mod]
+        riz check <folder> [--game <Rizline>]
+        riz build <folder>
+        riz pack <folder> [--output <folder>]
+        riz install <folder> --game <Rizline> [--keep-both]
+        riz dev <folder> --game <Rizline> [--once]
+        riz doctor [--game <Rizline>]
+        Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
+        Only build trusted projects. check reads the package manifest without running the mod.
+        """;
+
+    private static readonly string Kit = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));
+    private static string Tool(string name) => Path.Combine(Kit, name);
+    private static string Hash(string file)
+    {
+        using var data = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+    }
+
+    private static JsonElement Document(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (file.Length > 8 * 1024 * 1024) throw new InvalidDataException($"Unexpected document size: {path}");
+        using var doc = JsonDocument.Parse(file);
+        return doc.RootElement.Clone();
+    }
+
+    private static void Require(bool ok, string reason)
+    {
+        if (!ok) throw new InvalidDataException(reason);
+    }
+
+    private static string Ordinary(string path)
+    {
+        path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        for (var p = path; p != null; p = Path.GetDirectoryName(p))
+        {
+            var file = new FileInfo(p);
+            if (file.LinkTarget != null || ((File.Exists(p) || Directory.Exists(p)) &&
+                (file.Attributes & FileAttributes.ReparsePoint) != 0))
+                throw new IOException($"Linked path refused: {p}");
+        }
+        return path;
+    }
+
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = new UTF8Encoding(false);
+        try
+        {
+            if (args.Length == 0 || args[0] is "help" or "-h" or "--help") { Console.WriteLine(Usage); return 0; }
+            var cmd = args[0];
+            var allowed = cmd switch
+            {
+                "new" => new[] { "--template", "--id" },
+                "check" => ["--game", "--audio", "--mono"],
+                "doctor" => ["--game"],
+                "build" => ["--audio", "--mono"],
+                "pack" => ["--output", "--audio", "--mono"],
+                "install" => ["--game", "--keep-both", "--audio", "--mono"],
+                "dev" => ["--game", "--once"],
+                _ => throw new ArgumentException(Usage)
+            };
+            string? folder = null;
+            var options = new Dictionary<string,string>(StringComparer.Ordinal);
+            for (int i = 1; i < args.Length; ++i)
+            {
+                var arg = args[i];
+                if (!arg.StartsWith('-') && folder == null && cmd != "doctor") { folder = Ordinary(arg); continue; }
+                Require(allowed.Contains(arg) && !options.ContainsKey(arg), $"Unexpected or duplicate argument {arg}.");
+                if (arg is "--keep-both" or "--once" or "--mono") { options.Add(arg, "true"); continue; }
+                Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
+                options.Add(arg, args[i]);
+            }
+
+            string? game = options.GetValueOrDefault("--game");
+            if (cmd is "install" or "dev" or "doctor") game ??= Environment.GetEnvironmentVariable("RIZ_GAME");
+            if (cmd is "install" or "dev") Require(!string.IsNullOrWhiteSpace(game), "Supply --game <Rizline> or set RIZ_GAME.");
+            var sdk = CheckSdk();
+            if (game != null) game = VerifyGame(game);
+            if (cmd == "doctor")
+            {
+                Console.WriteLine($"SDK {SdkInfo.Version} verified | {sdk.Count} declared services");
+                Run("dotnet", "--version");
+                Run("pwsh", "-NoProfile", "-Command", "if ($PSVersionTable.PSVersion -lt [version]'7.2') { exit 1 }; $PSVersionTable.PSVersion.ToString()");
+                if (game == null) Console.WriteLine("Pass --game <Rizline> to inspect Player and the latest session.");
+                else Doctor(game);
+                return 0;
+            }
+            if (folder == null) throw new ArgumentException(Usage);
+            if (cmd == "new") { Create(folder, options.GetValueOrDefault("--template"), options.GetValueOrDefault("--id")); return 0; }
+            bool song = File.Exists(Path.Combine(folder, "song.json"));
+            bool mod = File.Exists(Path.Combine(folder, "plugin.json"));
+            Require(song != mod, "Choose one project containing either song.json or plugin.json.");
+            if (song) { Song(cmd, folder, options, game); return 0; }
+            Require(!options.Keys.Any(k => k is "--keep-both" or "--audio" or "--mono"), "Audio and keep-both options apply to songs.");
+            var metadata = CheckMod(folder, sdk, game);
+            var identity = Hash(Path.Combine(folder, "plugin.json"));
+            if (cmd == "check") return 0;
+            if (cmd == "dev") { Develop(folder, game!, metadata, options.ContainsKey("--once")); return 0; }
+            var output = options.TryGetValue("--output", out var directory) ? Ordinary(directory) : null;
+            var built = Build(folder, cmd == "build", output);
+            Require(Hash(Path.Combine(built.Payload, "plugin.json")) == identity, "Project metadata changed during build.");
+            if (cmd == "install") Install(built.Payload, metadata, game!);
+            Console.WriteLine(built.Archive ?? built.Payload);
+            return 0;
+        }
+        catch (Exception error) { Console.Error.WriteLine("riz: " + error.Message); return 1; }
+    }
+
+    private static void Run(string exe, params string[] args)
+    {
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        using var process = Process.Start(start) ?? throw new IOException($"Could not start {exe}.");
+        process.WaitForExit();
+        if (process.ExitCode == 23 && args.Contains(Tool("Reload-RizMod.ps1"))) throw new ExplicitRejection();
+        if (process.ExitCode != 0) throw new IOException($"{exe} exited with code {process.ExitCode}.");
+    }
+
+    private static void Script(string name, params string[] args)
+        => Run("pwsh", ["-NoProfile", "-NonInteractive", "-File", Tool(name + ".ps1"), .. args]);
+}

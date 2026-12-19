@@ -9,6 +9,7 @@ $kit=Join-Path $out 'isolated kit'
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ArchivePath).Path, $kit)
 & "$PSScriptRoot/diagnostics/Test-SampleResult.ps1" -ReportPath "$kit/Get-RizRunReport.ps1"
 & "$PSScriptRoot/diagnostics/Test-LocalSongPack.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'song pack regression')
+& "$PSScriptRoot/diagnostics/Test-CreatorCommands.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'creator projects')
 $game=Join-Path $out 'test game'
 $null=[IO.Directory]::CreateDirectory("$game/BepInEx/plugins/RizToolbox")
 [IO.File]::WriteAllText("$game/BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll", 'fixture')

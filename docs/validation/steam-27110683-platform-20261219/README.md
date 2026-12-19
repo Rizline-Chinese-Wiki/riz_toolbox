@@ -35,3 +35,13 @@ level7 对应 LevelOver。BottomCanvas/ShortcutHint 下的 BackButton 与 RetryB
 ./scripts/Test-AuthorKit.ps1 -ArchivePath $zip -OutputDirectory $out
 dotnet run --project tests/RizToolbox.UiInput.Tests -c Release -- --creator-result-packages "$out/result-packages"
 ```
+
+## Creator 命令与交付
+
+从当前源码生成 Steam 27110683 Runtime、Basic、Author 内部组件和 Creator。使用外部临时目录中的 Creator 检查第一篇教程、普通模组、无代码单曲、九个独立样例、版本和目录拒绝、已有本地曲目保留。用同一版 SDK 与 Steam 27110683 的 GameAssembly 文件副本核对 doctor 和 install，目标目录只新增独立模组清单与 DLL。主机不存在时 dev 拒绝替换文件。
+
+Creator.Tests 的七个重载用例在真实临时文件上模拟宿主回执。分别检查启用、停用、拒绝后恢复、超时保留备份、启用和停用失败、外部写入保护。第八项检查使用独立 TimingReport 产物安装两次，第二次拒绝且保留原件。实际 Developer 会话的端到端监听、游戏画面和连续换曲仍待验证。
+
+```powershell
+dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$out/result-packages/sample.timing-report"
+```

@@ -57,6 +57,9 @@ foreach ($asset in 'cover.png','chart.json','song.wav') {
 $sdk=Get-Content -LiteralPath "$kit/sdk/sdk-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
 if ($sdk.sdkContractVersion -cne '1.8.0' -or (Get-DistributionHash "$kit/sdk/$($sdk.package)") -cne $sdk.sha256) { throw 'SDK mismatch.' }
 & "$PSScriptRoot/Export-SdkContracts.ps1" -SdkDirectory "$kit/sdk"
-$zip=Join-Path $dest 'RizToolbox-Author-1.8.0-Steam27110683.zip'
+& dotnet publish "$repo/tools/RizToolbox.Creator/RizToolbox.Creator.csproj" -c Release --no-self-contained -o "$kit/tools/creator" --nologo | Out-Host
+if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$kit/tools/creator/riz.dll")) {throw 'Creator CLI build failed.'}
+Copy-Item -LiteralPath "$repo/templates/author-kit/riz.cmd","$repo/templates/author-kit/Reload-RizMod.ps1" -Destination $kit
+$zip=Join-Path $dest 'RizToolbox-Creator-1.8.0-Steam27110683.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($kit, $zip)
 [pscustomobject]@{ArchivePath=$zip; SHA256=Get-DistributionHash $zip; Kit=$kit}
