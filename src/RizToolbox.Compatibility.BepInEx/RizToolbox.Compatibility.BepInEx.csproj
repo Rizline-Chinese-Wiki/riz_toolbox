@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <BepCore>$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../RizToolbox.Sdk/RizToolbox.Sdk.csproj" />
+    <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <InternalsVisibleTo Include="RizToolbox.Compatibility.Tests" />
+    <InternalsVisibleTo Include="RizToolbox.Loader" />
+  </ItemGroup>
+</Project>

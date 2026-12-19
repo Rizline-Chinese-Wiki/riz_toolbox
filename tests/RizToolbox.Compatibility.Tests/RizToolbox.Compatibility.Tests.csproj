@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <BepCore>$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <ProjectReference Include="../../src/RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
+    <Reference Include="$(BepCore)/*.dll" Exclude="$(BepCore)/dobby.dll" Private="true" />
+  </ItemGroup>
+</Project>
