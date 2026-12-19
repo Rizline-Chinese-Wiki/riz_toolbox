@@ -45,6 +45,8 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
     Equal("riz.mod-manager",plugin.Manifest.Id);
     using var f=new Fixture();
     var manager=f.InstallManagement(out _);
+    using var services=new RizToolbox.Core.Services.InterPluginServiceRegistry(f.Main,f.Log);
+    f.Registry.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services,c=>services.ForPlugin(c));
     Check(f.Host.Register(plugin).Success);
     var file=Path.Combine(Path.GetTempPath(),"rtb-activation-"+Guid.NewGuid().ToString("N")+".json");
     var store=new PluginActivationStore(file);
@@ -122,6 +124,23 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
             Equal(retained,now);
             Check(now.Scopes==1 && tab.Alive && f.Backend.LiveWindows==1 && !f.Input("a").GetFocusStack().Any());
         }
+        var theme=new ManagerThemes();
+        Check(f.Host.Register(new Plugin("basic.theme",c=>
+        {
+            var view=c.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
+            Check(view.Publish<IPluginDataService>("basic.theme.library",new(1,0),theme).Success);
+        })).Success);
+        Check(f.Host.Enable("basic.theme").Success);
+        Open(); Answer("模组",1); Answer("本地内容",1);
+        Check(f.Backend.LastMenu!.Items.SequenceEqual(new[]{"当前  Mint · mint","Sky · sky"}));
+        Answer("切换主题",1);
+        Equal("sky",theme.Selected); Equal(1,theme.Changes);
+        Answer("已选择主题"); Answer("模组",1); Answer("本地内容",1);
+        Check(f.Host.Disable("basic.theme").Success && f.Host.Enable("basic.theme").Success);
+        Answer("切换主题",0);
+        Check(Visible("切换主题").ReadPrompt().Message.Contains("已停用或重载"));
+        Equal("sky",theme.Selected); Equal(1,theme.Changes);
+        Answer("切换主题"); Answer("模组",cancel:true);
         Open(); Answer("模组",0); Answer("已安装",1); Answer("b",0);
         var closing=Visible("确认停用模组");
         Check(f.Host.Disable(plugin.Manifest.Id).Success);
@@ -129,7 +148,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Check(!tab.Alive && closing.Disposals==1 && f.Backend.LiveWindows==0);
         Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
         Equal(1, f.Backend.Created);
-        Console.WriteLine($"PASS Creator ModManager, 4 pages, 20 confirmed toggles with read-back, cancel, unload. {retained}");
+        Console.WriteLine($"PASS Creator ModManager, 4 pages, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
     }
     finally { File.Delete(file); }
     return 0;
@@ -1369,6 +1388,20 @@ sealed class Plugin : IRizPlugin
     { Manifest = new(id, new(1, 0), new(1, 0), Dependencies:dependencies, RequiredCapabilities:required); _capture = capture; }
     public void Enable(IPluginContext context) => _capture(context);
     public void Disable() { }
+}
+sealed class ManagerThemes : IPluginDataService
+{
+    public string Selected = "mint";
+    public int Changes;
+    public OperationResult<ServiceData> Invoke(ServiceRequest request)
+    {
+        if (request.Operation == "select")
+        {
+            Selected=request.Arguments!["id"];
+            Changes++;
+        }
+        return OperationResult<ServiceData>.Ok(new(Selected,new Dictionary<string,string>{{"mint","Mint"},{"sky","Sky"}}));
+    }
 }
 sealed class ManagerScene : IGameStateService
 {

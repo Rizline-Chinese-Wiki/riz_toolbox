@@ -108,10 +108,10 @@ $r.plugin.required | Format-Table id,state,verification,reason
 .\riz.cmd pack TimingDemo --output .\packages
 ```
 
-- `new` 省略 `--template` 会提供选择。除了 `timing`，还有监听原版场景的 `mod`、无需 C# 的 `song` 和以代码注册内容的 `provider`。目标目录必须为空。
+- `new` 省略 `--template` 会提供选择。除了 `timing`，还有监听原版场景的 `mod`、无需 C# 的 `song`、`theme` 和用代码注册内容的 `provider`。目标目录必须为空。
 - `check` 检查清单、SDK 范围、项目名和能力声明。给出 `--game` 后还检查已安装的依赖和版本冲突。可选能力缺失会提示。实际场景能否使用由运行时决定。
-- `build` 编译并检查产物的托管引用。对曲目文件夹执行素材检查。只对可信项目执行编译和打包。
-- `pack` 生成玩家可导入的 ZIP。未指定输出目录时模组保存在工程的 `bin/packages`，曲包保存在曲目文件夹的上一级。
+- `build` 编译并检查产物的托管引用。对曲目和主题文件夹执行素材检查。只对可信项目执行编译和打包。
+- `pack` 生成玩家可导入的 ZIP。未指定输出目录时模组保存在工程的 `bin/packages`，曲包和主题包保存在项目文件夹的上一级。
 - `doctor` 检查开发环境，指定游戏目录后核对游戏指纹、SDK 和最近一份宿主快照。
 - `.\riz.cmd doctor --bepinex "D:\SteamLibrary\steamapps\common\Rizline\BepInEx"` 可在安装 Player 之前单独执行。它忽略 `RIZ_GAME`，向标准输出写入与安装器相同的 JSON 插件报告。可重定向到文件。命令成功表示检查已完成，具体问题见 `Items[].Issues`。
 
@@ -147,6 +147,34 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 ```
 
 注册成功后，框架会等原版曲卡就绪再显示按钮。离开场景时撤下按钮，下次进入自动重建。停用模组后释放注册。`Best` 为空代表没有原版记录，请保留已记录的零分。此操作不会开局或写入成绩。
+
+## 不写代码制作主题
+
+```powershell
+.\riz.cmd new mint-sky --template theme
+.\riz.cmd check mint-sky
+.\riz.cmd pack mint-sky --output .\packages
+```
+
+修改生成的 `theme.json` 后重新检查。保留 `schemaVersion`、`targetSteamBuildId` 和唯一的 `id`，把 `name` 改成显示名。`color` 接受 `#RRGGBB` 或 `#RRGGBBAA`，`menuButtons: true` 把它应用到已登记的原版菜单按钮。也可以用 `targets` 数组指定至多 16 个准确的 `game.ui/` 或 `game.menu/` 颜色键。省略颜色和对应目标则不改动颜色。
+
+需要替换原版 UGUI 图片或字体时，可按以下结构编写。示例中的 `Background` 和 `Title` 仅说明格式，实际填写目标场景中已验证的游戏对象名称。
+
+```json
+{
+  "schemaVersion": 1,
+  "targetSteamBuildId": 27110683,
+  "id": "sky",
+  "name": "晴空",
+  "priority": 10,
+  "background": { "scene": "MainMenu", "name": "Background", "png": "sky.png" },
+  "fonts": [{ "scene": "MainMenu", "name": "Title", "builtin": "Arial.ttf" }]
+}
+```
+
+- PNG 与清单放在同一层，文件名使用小写字母、数字或短横线。单张最大 1 MiB、2048 × 2048，限非交错 RGB/RGBA 8 位。`sprites` 是与 `background` 同结构的数组，二者总计最多 8 个目标。只打包清单和被引用的图片。
+- 字体只能引用原版可用的 `Arial.ttf` 或 `LegacyRuntime.ttf`。场景名与对象名区分大小写。缺失或同名冲突时不强行覆盖。优先级从 -1000 到 1000，离开场景或停用时交还原版资源。
+- 用 Player 的「导入 ZIP」安装，或者退出游戏后执行 `.\riz.cmd install mint-sky --game "<游戏目录>"`。安装新主题会启用「自定义主题」。同名可共存，同 ID 不覆盖。在选曲页「设置 → 模组 → 本地内容 → 切换主题」选择已导入的项目。可在「已安装」停用「自定义主题」。
 
 ## 在原版设置中加一个菜单
 

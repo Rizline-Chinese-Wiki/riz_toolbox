@@ -97,7 +97,7 @@ $lines=@(
     ''
     "此引用包声明了 $($rows.Count) 项能力和 $($interfaces.Count) 个公共接口。运行时请查询目标游戏中的服务，核对当前场景、操作与可用原因。"
     ''
-    '在 plugin.json 和入口的 PluginManifest 中声明相同的必需能力。在 Enable 中按下例查询服务，停用后重新启用时须再次获取。'
+    '使用 RizMod 的作者只需在 plugin.json 中声明能力。在 OnEnable 中通过 ctx.Optional<T>(id) 或强类型属性获取服务。以下为 IPluginContext 查询示例，重新启用后需再次获取。'
     ''
     '~~~csharp'
     'var lookup = context.GetService<IGameSettingsChangeService>(GameSettingsCapabilityIds.Changes);'

@@ -3,7 +3,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.BasicPlugins;
 
 /// <summary>Priority color layers owned by one scene scope. Removing the scope delegates baseline restoration to the host.</summary>
-public sealed class ThemePlugin : IRizPlugin
+public sealed partial class ThemePlugin : IRizPlugin
 {
     private const int MaximumThemeTargets = 16;
     private PluginRuntime? _runtime;
@@ -31,13 +31,19 @@ public sealed class ThemePlugin : IRizPlugin
             _configurationReady = runtime.Load("theme", () => new ThemeSettings(), SettingsValidation.Theme, out var settings);
             if (_configurationReady && settings is not null) _settings = settings with { TargetKeys = settings.TargetKeys.ToArray() };
         });
+        runtime.Run("theme-library-load", () => LoadLibrary(runtime));
         runtime.Start(Pulse, OnSceneChanged, ReleaseTheme);
     }
 
     private void Pulse()
     {
         var runtime = _runtime!;
-        if (!_configurationReady || !_settings.Enabled || !runtime.HasScene || _cleanupUnconfirmed) return;
+        if (!Ready(runtime) || !_configurationReady || !_settings.Enabled || !runtime.HasScene || _cleanupUnconfirmed) return;
+        if (_library?.Current is { } pack)
+        {
+            if (_assets is not { IsActive:true }) BindAssets(runtime,pack);
+            if (pack.Color is null) return;
+        }
         if (_themeScope is { IsActive: false }) ReleaseTheme();
         if (_cleanupUnconfirmed || runtime.Now < _nextTargetRead) return;
         _nextTargetRead = runtime.Now + 5;
@@ -140,8 +146,13 @@ public sealed class ThemePlugin : IRizPlugin
 
     private void ReleaseTheme()
     {
-        if (_themeScope is null) return;
         var runtime = _runtime!;
+        if (_assets is not null)
+        {
+            if (!runtime.Release(_assets,"theme-assets-release")) _cleanupUnconfirmed=true;
+            _assets = null;
+        }
+        if (_themeScope is null) return;
         bool confirmed = true;
         foreach (var lease in _applied.Values)
             if (!runtime.Release(lease, "theme-layer-release")) confirmed = false;
@@ -164,5 +175,9 @@ public sealed class ThemePlugin : IRizPlugin
     {
         _runtime?.Dispose();
         _runtime = null;
+        _storage = null;
+        _library = null;
+        _load = null;
+        _assets = null;
     }
 }

@@ -22,7 +22,7 @@
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
 | 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分只读取当前曲卡 | 按模组编辑配置、练习工具及实机验证 |
 | 5 进阶作者 | 现有诊断和只读扩展点 | 绑定生成、原生依赖、独立游玩策略和开发面板 |
-| 6 内容与发行 | Player EXE 可离线导入 Creator 模组和单曲 ZIP，支持升级、修复、恢复和卸载。Actions 以同一次构建生成 Player 和 Creator | 无代码主题包、目录接口、发布验收 |
+| 6 内容与发行 | Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。主题可从游戏内切换，停用交还颜色、图片和字体。Actions 以同一次构建生成 Player 和 Creator | 主题实机匹配、目录接口、发布验收 |
 
 ## 怎样判断某项能力能否使用
 

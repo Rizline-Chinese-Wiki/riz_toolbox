@@ -12,7 +12,7 @@ internal static partial class Program
 {
     private const string Usage = """
         RizToolbox Creator  |  Steam 27110683
-        riz new <folder> [--template timing|mod|song|provider] [--id my.mod]
+        riz new <folder> [--template timing|mod|song|provider|theme] [--id my.mod]
         riz check <folder> [--game <Rizline>]
         riz build <folder>
         riz pack <folder> [--output <folder>]
@@ -116,7 +116,9 @@ internal static partial class Program
             if (cmd == "new") { Create(folder, options.GetValueOrDefault("--template"), options.GetValueOrDefault("--id")); return 0; }
             bool song = File.Exists(Path.Combine(folder, "song.json"));
             bool mod = File.Exists(Path.Combine(folder, "plugin.json"));
-            Require(song != mod, "Choose one project containing either song.json or plugin.json.");
+            bool theme = File.Exists(Path.Combine(folder, "theme.json"));
+            Require((song?1:0)+(mod?1:0)+(theme?1:0)==1, "Choose a project with exactly one song.json, plugin.json or theme.json.");
+            if (theme) { Theme(cmd,folder,options,game); return 0; }
             if (song) { Song(cmd, folder, options, game); return 0; }
             Require(!options.Keys.Any(k => k is "--keep-both" or "--audio" or "--mono"), "Audio and keep-both options apply to songs.");
             var metadata = CheckMod(folder, sdk, game);

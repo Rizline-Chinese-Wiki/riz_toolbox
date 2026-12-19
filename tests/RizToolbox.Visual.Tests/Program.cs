@@ -7,6 +7,7 @@ using RizToolbox.Sdk;
 using static Assert;
 
 var tests=new (string Name,Action Run)[]{
+    ("No-code theme uses stock bindings, switches twenty times, refuses ambiguity and restores scopes",ThemePackageChecks.Run),
     ("Visual failures carry explicit codes capability targets and retry policy without interpreting message prefixes",()=>{
         using var f=new Fixture();var target=f.Add();f.Refresh();using var c=f.Context();var view=f.Service.ForPlugin(c);
         var texture=Need(view.LoadPng(new(VisualFileArea.Package,"skin.png")));var sprite=Need(view.CreateSprite(texture.Asset));var bound=f.Target(view);
@@ -622,8 +623,8 @@ sealed class Fixture:IDisposable
 {
     public MainThreadDispatcher Main=new();public Backend Backend;public VisualFileAccess Files;public VisualResourceService Service;public VisualResourceBudget Budget=new();public VisualResourceRetirement Retirement;private readonly string _directory;private double _time;private int _fileRootRequests;
     public string FilePath=>Path.Combine(_directory,"skin.png");
-    public Fixture(VisualTargetKind kind=VisualTargetKind.Sprite)
-    {_directory=Path.Combine(Path.GetTempPath(),"RizToolbox.Visual.Tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(_directory);File.WriteAllBytes(Path.Combine(_directory,"skin.png"),Png(2,2));Backend=new(kind);Files=new(ReadFileRoot,ReadFileRoot);Retirement=new(Main,new Logger());Service=new(Main,new Logger(),kind,Backend,Files,Budget,Retirement);}
+    public Fixture(VisualTargetKind kind=VisualTargetKind.Sprite, Func<string,string?>? data=null)
+    {_directory=Path.Combine(Path.GetTempPath(),"RizToolbox.Visual.Tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(_directory);File.WriteAllBytes(Path.Combine(_directory,"skin.png"),Png(2,2));Backend=new(kind);Files=new(ReadFileRoot,data??ReadFileRoot);Retirement=new(Main,new Logger());Service=new(Main,new Logger(),kind,Backend,Files,Budget,Retirement);}
     private string ReadFileRoot(string owner){_fileRootRequests++;return _directory;}
     public (int Backend,int Created,int FileRoots,int Reads,int Writes,int AliveReads) AccessSnapshot()=>(Backend.Calls,Backend.Created.Count,_fileRootRequests,Backend.Targets.Sum(x=>x.Reads),Backend.Targets.Sum(x=>x.Writes),Backend.Created.Sum(x=>x.AliveReads)+Backend.Targets.Sum(x=>x.Original.AliveReads)+Backend.Font.AliveReads);
     public void VerifyNoAccess((int Backend,int Created,int FileRoots,int Reads,int Writes,int AliveReads) before,(int Assets,long Bytes,int Reservations) allocations,string batch)

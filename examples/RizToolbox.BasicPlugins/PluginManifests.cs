@@ -8,7 +8,12 @@ internal static class PluginManifests
         CapabilityIds.Catalog, CapabilityIds.Scores, UiInputCapabilityIds.Windows, GameCapabilityIds.Scenes) with { MinSdk = new(1, 8, 0) };
 
     internal static PluginManifest Theme { get; } = Create("basic.theme",
-        GameCapabilityIds.Resources, GameCapabilityIds.Scenes);
+        GameCapabilityIds.Resources, GameCapabilityIds.Scenes) with
+    {
+        MinSdk = new(1,8,0),
+        OptionalCapabilities = new[] { StorageCapabilityIds.Storage, InterPluginCapabilityIds.Services,
+            VisualCapabilityIds.Sprites, VisualCapabilityIds.Fonts }
+    };
 
     internal static PluginManifest QuickPanel { get; } = Create("basic.quick-panel",
         UiInputCapabilityIds.Windows, UiInputCapabilityIds.Actions, AudioContentCapabilityIds.Playback,

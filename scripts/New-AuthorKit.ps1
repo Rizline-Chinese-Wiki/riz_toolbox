@@ -26,7 +26,7 @@ Copy-Item -LiteralPath "$PSScriptRoot/diagnostics/Measure-SampleResult.ps1" -Des
 $shared=@('PluginRuntime.cs','Settings.cs','PluginManifests.cs')
 $basicSources=@{
     SongBrowser=$shared+@('SongScoresPlugin.cs','SongScoresPlugin.Browser.cs')
-    Theme=$shared+@('ThemePlugin.cs')
+    Theme=$shared+@('ThemePlugin.cs','ThemeContent.cs','ThemePlugin.Library.cs')
 }
 foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/samples" -Directory) {
     $path=Join-Path $kit "samples/$($sample.Name)"

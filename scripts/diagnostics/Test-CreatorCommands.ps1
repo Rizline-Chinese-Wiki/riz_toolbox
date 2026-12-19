@@ -52,5 +52,34 @@ try {
     Invoke-Creator @('check',$song)
     Invoke-Creator @('pack',$song,'--output',"$out/packs")
     if (!(Test-Path "$out/packs/my-song.zip")) {throw 'Missing song archive.'}
+    $theme=Join-Path $out 'mint-sky'
+    Invoke-Creator @('new',$theme,'--template','theme')
+    Invoke-Creator @('check',$theme)
+    Invoke-Creator @('build',$theme)
+    $manifest=Get-Content "$theme/theme.json" -Raw
+    foreach($invalid in @($manifest.Replace('#3BCFC9','wrong'), $manifest.Replace('27110683','100'),
+        $manifest.Replace('mint-sky','../escape'),$manifest.Replace('{','{"unexpected": true,'),
+        $manifest.Replace('{','{"id":"another",'))) {
+        [IO.File]::WriteAllText("$theme/theme.json",$invalid)
+        Invoke-Creator @('check',$theme) -Reject
+    }
+    [IO.File]::WriteAllText("$theme/theme.json",$manifest)
+    Invoke-Creator @('pack',$theme,'--output',"$out/packs")
+    Invoke-Creator @('pack',$theme,'--output',"$out/packs") -Reject
+    $themeJson=$manifest|ConvertFrom-Json
+    $themeJson.id='night-sky'
+    $themeJson|Add-Member -NotePropertyName background -NotePropertyValue @{scene='MainMenu';name='Background';png='sky.png'}
+    $themeJson|Add-Member -NotePropertyName fonts -NotePropertyValue @(@{scene='MainMenu';name='Label';builtin='Arial.ttf'})
+    $themeJson|ConvertTo-Json -Depth 6|Set-Content "$theme/theme.json" -Encoding utf8
+    Invoke-Creator @('check',$theme) -Reject
+    Copy-Item "$song/cover.png" "$theme/sky.png"
+    Invoke-Creator @('pack',$theme,'--output',"$out/packs")
+    $zip=[IO.Compression.ZipFile]::OpenRead("$out/packs/night-sky.zip")
+    try {
+        if(Compare-Object @($zip.Entries.FullName) @('theme.json','sky.png') -CaseSensitive){throw 'Unexpected theme contents.'}
+    } finally { $zip.Dispose() }
+    [IO.File]::WriteAllText("$theme/extra.dll","inert")
+    Invoke-Creator @('check',$theme) -Reject
+    Write-Output 'PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code'
     Write-Output 'PASS Creator SDK and no-code projects, single manifest, validation and version guards'
 } finally { $env:RIZ_GAME=$prior }

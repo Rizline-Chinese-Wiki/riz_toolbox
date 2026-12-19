@@ -14,5 +14,11 @@
     {
       "id": "basic.theme"
     }
+  ],
+  "optionalCapabilities": [
+    "riz.plugin-storage",
+    "riz.services",
+    "riz.visual.sprites",
+    "riz.visual.fonts"
   ]
 }

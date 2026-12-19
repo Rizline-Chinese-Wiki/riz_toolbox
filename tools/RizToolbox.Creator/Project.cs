@@ -9,18 +9,29 @@ internal static partial class Program
     {
         if (template == null && !Console.IsInputRedirected)
         {
-            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider] (1): ");
+            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme] (1): ");
             template = Console.ReadLine() switch
             {
-                "2" => "mod", "3" => "song", "4" => "provider", "1" or "" or null => "timing",
-                _ => throw new ArgumentException("Select 1, 2, 3 or 4.")
+                "2" => "mod", "3" => "song", "4" => "provider", "5" => "theme", "1" or "" or null => "timing",
+                _ => throw new ArgumentException("Select 1, 2, 3, 4 or 5.")
             };
         }
         template ??= "timing";
         Require(!File.Exists(path) && (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any()),
             "Choose an empty folder. Your files were not changed.");
         var name = Path.GetFileName(path);
-        if (template == "song")
+        if (template == "theme")
+        {
+            id ??= name.ToLowerInvariant();
+            Require(Regex.IsMatch(id, @"^[a-z0-9][a-z0-9-]{0,47}\z") &&
+                !Regex.IsMatch(id, @"^(con|aux|prn|nul|com[0-9]|lpt[0-9])\z"),
+                "Use a simple theme ID such as mint-sky.");
+            Directory.CreateDirectory(path);
+            var data = new { schemaVersion=1, targetSteamBuildId=27110683, id, name=id, color="#3BCFC9", menuButtons=true };
+            using var stream=File.Open(Path.Combine(path,"theme.json"),FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            System.Text.Json.JsonSerializer.Serialize(stream,data,new System.Text.Json.JsonSerializerOptions { WriteIndented=true });
+        }
+        else if (template == "song")
         {
             Require(id == null, "The song ID comes from the folder name.");
             Require(Regex.IsMatch(name, @"^[a-z0-9][a-z0-9-]{0,47}\z"), "Use a simple song ID such as my-song.");
@@ -54,6 +65,23 @@ internal static partial class Program
             }
         }
         Console.WriteLine($"Created {path}\nNext: riz check \"{path}\"");
+    }
+
+    private static void Theme(string cmd, string source, Dictionary<string,string> options, string? game)
+    {
+        Require(cmd != "dev" && !options.Keys.Any(k => k is "--keep-both" or "--audio" or "--mono"),
+            "Use check, build, pack or install with a theme folder.");
+        var theme = Installation.ThemePackage.FromFolder(source);
+        Console.WriteLine($"Theme {theme.Id} | {theme.Title} | {theme.ImageCount} PNG");
+        if (cmd == "pack")
+        {
+            var output = Ordinary(options.GetValueOrDefault("--output") ?? Path.GetDirectoryName(source)!);
+            var file=Ordinary(Path.Combine(output,theme.Id+".zip"));
+            Require(!file.StartsWith(source+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase),
+                "Choose an output folder outside the theme.");
+            Console.WriteLine(theme.Pack(file));
+        }
+        if (cmd == "install") Console.WriteLine(Installation.PlayerInstaller.InstallTheme(game!,theme));
     }
 
     private static void Song(string cmd, string source, Dictionary<string,string> options, string? game)
