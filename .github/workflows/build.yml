@@ -370,6 +370,8 @@ jobs:
           if (($report.Community | ConvertTo-Json -Depth 8 -Compress) -cne ($catalog | ConvertTo-Json -Depth 8 -Compress)) {
             throw 'Player and Creator produced different BepInEx diagnostics.'
           }
+          if ((Get-FileHash $player.Executable).Hash -ne $player.ExecutableSha256 -or
+              (Get-FileHash $player.BundlePath).Hash -ne $player.BundleSha256) { throw 'Player SHA-256 mismatch.' }
           Get-FileHash $player.Executable -Algorithm SHA256
 
       - name: Upload Player for Steam 27110683

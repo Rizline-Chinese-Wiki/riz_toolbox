@@ -137,4 +137,11 @@ if (!$BundleOnly) {
     $exe = Join-Path $output 'app/RizToolbox.exe'
     if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing single-file Player.' }
 }
-[pscustomobject]@{ BundlePath=$bundle; Executable=$exe; Files=$index.Count; Mods=$mods.Count; Sha256=(Get-DistributionHash $bundle) }
+[pscustomobject]@{
+    BundlePath=$bundle
+    Executable=$exe
+    Files=$index.Count
+    Mods=$mods.Count
+    BundleSha256=(Get-DistributionHash $bundle)
+    ExecutableSha256=if ($exe) { Get-DistributionHash $exe } else { $null }
+}

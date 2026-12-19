@@ -87,7 +87,7 @@ dotnet run --project tools/RizToolbox.Creator -c Release -- doctor --bepinex ./a
 - 使用校验过的 [be.789 属性读取逻辑](https://github.com/BepInEx/BepInEx/blob/6cea286d204eb3754d3b8363a5a1fd6640164a49/BepInEx.Core/Contract/Attributes.cs) 读取直接继承 IL2CPP BasePlugin 的顶层入口。只读 DLL 声明。文件限 32 MiB，插件树限 4096 项。无法识别的文件单独显示。不会通过插件路径查找外部引用或加载原生库。未实现完整的 Unity 绑定或第三方插件实机运行。
 - 从本批源码构建 Runtime、Basic、Author、Creator 和 Player，以独立目录验证九个作者示例。仅保留 EXE 的自检与 Creator 报告逐项一致，错误核心版本被拒绝。主窗口和旧插件弹窗分别通过两种尺寸的布局检查。
 - 安装验证 50 项通过。在临时目录使用 27110683 的 GameAssembly 文件副本和不可执行的 Rizline.exe 占位文件。核验 be.789 原版 Doorstop 配置、代理库、版本文件、IL2CPP 入口、Dobby 和 CoreCLR 文件的迁移与卸载还原，保留插件和用户配置。未启动游戏或修改实际安装。
-- 本地候选 Player 的 SHA-256 为 `e6046e494aa561e9741aa19e9fd861f4fd267cb388207ec6b6251a9a5018c3d5`，Creator 为 `096434f472fa53df878961e79d251dc0f286b267612d1eb844fe642f4b3a158a`。仅用于本次本地构建的身份核对。
+- 本地候选 EXE 的 SHA-256 为 `60c81337c13bf0e621f2adaa173f665fb26d6f5c9e0eb720684b44eaa8a9609d`，内部 player.zip 为 `e6046e494aa561e9741aa19e9fd861f4fd267cb388207ec6b6251a9a5018c3d5`，Creator 为 `096434f472fa53df878961e79d251dc0f286b267612d1eb844fe642f4b3a158a`。仅用于本次本地构建的身份核对。
 
 ## 原版选曲页查分与作者按钮
 
@@ -97,4 +97,4 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 随包提供七项模组，Cr
 - 与原版选曲及本地曲库共用的窗口、按钮和输入回调仍由 UI 服务管理。查分未请求全曲库服务。已有本地列表占用时不读官方成绩。
 - UI 与输入 140 项通过。包含挂点延迟、场景迁移、按钮重建、重复注册、跨线程、服务过期、不同曲目的成绩串用、缺失记录和真实零分。
 - 从独立 Creator 解压目录生成 ZIP，加载其中的 `riz.song-scores`，以真实 PluginHost 和替代 UI 后端完成 20 轮启用、点击、关闭或停用。每轮读取一次，普通导航调用为零，未注册全曲库服务。还需实机验证原版标签排列、键鼠和手柄。
-- 安装与恢复 50 项通过。仅带 EXE 的正常自检通过，变更核心库的测试环境被拒绝。Player 的 220 个安装文件指纹为 `73a59e56ed31974ec791b6190a9ad7ac4c146da59710bdbd7a4d08ec07eb47ff`。本地 EXE 的 SHA-256 为 `9b314f1f89e03d44d0e05aa9a459dd79e035d5323338581172a6978629e397ae`，Creator 为 `0c7467538617e3ea9324f9d2ef3ea435832b4979cf6bd537e072e2c4b101bfff`。
+- 安装与恢复 50 项通过。仅带 EXE 的正常自检通过，变更核心库的测试环境被拒绝。Player 的 220 个安装文件指纹为 `73a59e56ed31974ec791b6190a9ad7ac4c146da59710bdbd7a4d08ec07eb47ff`。本地 EXE 的 SHA-256 为 `3d72ee0bf113c4bb64339127b8a525bdb4bee5f618357aa17123c8c57cb75698`，内部 player.zip 为 `9b314f1f89e03d44d0e05aa9a459dd79e035d5323338581172a6978629e397ae`，Creator 为 `0c7467538617e3ea9324f9d2ef3ea435832b4979cf6bd537e072e2c4b101bfff`。
