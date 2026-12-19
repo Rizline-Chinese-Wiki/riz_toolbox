@@ -6,7 +6,7 @@ namespace RizToolbox.Adapter.AudioContent;
 
 internal sealed record NativeLocalResultSource(long Controller, long Information, long Parameters, long Metadata);
 internal sealed record NativeLocalResultValues(long Metadata, long Score, double RawCompletion,
-    int Perfect, int MaxPerfect, int Bad, int Miss, bool Crashed, bool Skipped);
+    int Perfect, int MaxPerfect, int Bad, int Miss, bool Crashed, bool Skipped, ResultTiming? Timing = null);
 internal interface INativeLocalResultCaptureBackend
 {
     bool CleanupUnknown { get; }
@@ -142,7 +142,7 @@ internal sealed partial class NativeLocalResultCapture : IDisposable
             // null/AssociatedWithObservedStart false until the separate lifecycle source proves it.
             var copy = new RunFinished(null, null, values.Score, values.RawCompletion,
                 values.Perfect, values.MaxPerfect, values.Bad, values.Miss, values.Crashed, values.Skipped)
-            { EndReason = GameEventState.CapturedEndReason(values.Crashed, values.Skipped) };
+            { EndReason = GameEventState.CapturedEndReason(values.Crashed, values.Skipped), Timing = values.Timing };
             var captured = _registry.CompleteResult(claim, _roots[2]!.Target.ToInt64(), values.Metadata, copy, _roots[2]!);
             _roots[2] = null; return captured; // Registry now owns the exact root.
         }
@@ -301,6 +301,7 @@ internal sealed class NativeLocalResultCaptureBackend : INativeLocalResultCaptur
         return new(_api.ReadWithPublication<IntPtr>(pointer, "metadata").ToInt64(), _api.InvokeValueWithPublication<int>(_score, pointer),
             _api.InvokeValueWithPublication<float>(_completion, pointer), _api.ReadWithPublication<int>(pointer, "perfect"),
             _api.ReadWithPublication<int>(pointer, "maxPerfect"), _api.ReadWithPublication<int>(pointer, "bad"), _api.ReadWithPublication<int>(pointer, "miss"),
-            _api.ReadWithPublication<bool>(pointer, "crashed"), _api.ReadWithPublication<bool>(pointer, "skip"));
+            _api.ReadWithPublication<bool>(pointer, "crashed"), _api.ReadWithPublication<bool>(pointer, "skip"),
+            ResultTimingReader.Read(_api, pointer, published: true));
     }
 }

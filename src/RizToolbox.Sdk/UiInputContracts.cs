@@ -94,6 +94,9 @@ public interface IUiChoiceHandle : IDisposable
 
 public interface IOwnedUiService
 {
+    /// <summary>Single-line extension of a real result. Registration belongs to this enable scope.</summary>
+    OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
+        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");
     /// <summary>Ask once on an idle game popup stack. The caller owns the handle until
     /// disposal. An answer is dispatched once on the main thread while the scope is live.</summary>
     Result<IUiChoiceHandle> ShowChoice(UiChoicePrompt prompt, Action<UiChoiceAnswer> answered)

@@ -17,6 +17,8 @@ public sealed record PluginManifest(
 {
     /// <summary>Missing, disabled or incompatible optional providers do not prevent activation.</summary>
     public IReadOnlyList<PluginDependency>? OptionalDependencies { get; init; }
+    /// <summary>Requests lazy providers when present. Unavailable optional capabilities never block activation.</summary>
+    public IReadOnlyList<string>? OptionalCapabilities { get; init; }
     /// <summary>Conflicts are symmetric at runtime even if only one plugin declares the rule.</summary>
     public IReadOnlyList<PluginConflict>? Conflicts { get; init; }
     /// <summary>Orders already requested packages; does not request or require the named package.</summary>

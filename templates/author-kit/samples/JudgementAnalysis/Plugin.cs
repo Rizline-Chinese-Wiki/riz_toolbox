@@ -5,7 +5,8 @@ namespace JudgementAnalysis;
 public sealed class Plugin : IRizPlugin
 {
     public PluginManifest Manifest => new("sample.judgement-analysis", new(0, 1, 0), new(1, 8, 0), new(2, 0, 0),
-        RequiredCapabilities: new[] { "riz.gameplay.judgements" });
+        RequiredCapabilities: new[] { "riz.gameplay.judgements" })
+    { OptionalCapabilities = new[] { GameCapabilityIds.Runs, UiInputCapabilityIds.Windows } };
     private string? _run;
     private int _count, _measured, _unknownUnit;
     private readonly int[] _magnitudes = new int[4];
@@ -13,6 +14,11 @@ public sealed class Plugin : IRizPlugin
 
     public void Enable(IPluginContext context)
     {
+        // Show the original final counters where supported. The detailed diagnostic
+        // report below still works on hosts that do not offer this result area.
+        var ctx = new ModContext(context);
+        ctx.Results.AddSection("timing", result => result.Timing is { } t
+            ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据");
         var source = context.GetService<IGameplayJudgementService>(JudgementCapabilityIds.Observe).Service!;
         var sub = source.Subscribe(item =>
         {

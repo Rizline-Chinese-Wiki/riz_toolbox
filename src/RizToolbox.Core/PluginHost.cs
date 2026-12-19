@@ -97,7 +97,10 @@ public sealed class PluginHost : IDisposable
                 planRequiredCapabilities: true);
             if (error is not null) continue;
             foreach (var participant in order)
+            {
                 capabilities.UnionWith(participant.Manifest.RequiredCapabilities!);
+                capabilities.UnionWith(participant.Manifest.OptionalCapabilities!);
+            }
         }
         if (!capabilities.SequenceEqual(_requiredCapabilityDemand))
             _requiredCapabilityDemand = Array.AsReadOnly(capabilities.ToArray());
@@ -246,6 +249,7 @@ public sealed class PluginHost : IDisposable
             {
                 Dependencies = source.Dependencies?.ToArray() ?? Array.Empty<PluginDependency>(),
                 RequiredCapabilities = source.RequiredCapabilities?.ToArray() ?? Array.Empty<string>(),
+                OptionalCapabilities = source.OptionalCapabilities?.ToArray() ?? Array.Empty<string>(),
                 OptionalDependencies = source.OptionalDependencies?.ToArray() ?? Array.Empty<PluginDependency>(),
                 Conflicts = source.Conflicts?.ToArray() ?? Array.Empty<PluginConflict>(),
                 LoadAfter = source.LoadAfter?.ToArray() ?? Array.Empty<string>()
@@ -661,6 +665,9 @@ public sealed class PluginHost : IDisposable
         foreach (var predecessor in manifest.LoadAfter ?? Array.Empty<string>())
             if (!ValidId(predecessor) || predecessor == manifest.Id || !after.Add(predecessor)) return "loadAfter reference is invalid or repeated.";
         if (manifest.RequiredCapabilities?.Any(string.IsNullOrWhiteSpace) == true) return "Capability ID is empty.";
+        var seenCapabilities = new HashSet<string>(manifest.RequiredCapabilities ?? Array.Empty<string>(), StringComparer.Ordinal);
+        foreach (var optional in manifest.OptionalCapabilities ?? Array.Empty<string>())
+            if (string.IsNullOrWhiteSpace(optional) || !seenCapabilities.Add(optional)) return "Invalid or repeated optional capability.";
         return null;
     }
 

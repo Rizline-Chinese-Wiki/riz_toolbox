@@ -8,5 +8,9 @@
   "dependencies": [],
   "requiredCapabilities": [
     "riz.gameplay.judgements"
+  ],
+  "optionalCapabilities": [
+    "riz.runs",
+    "riz.ui.windows"
   ]
 }

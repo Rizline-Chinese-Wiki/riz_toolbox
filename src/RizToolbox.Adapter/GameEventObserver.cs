@@ -337,7 +337,8 @@ internal sealed partial class GameEventObserver : IGameStateService, IGameLifecy
             api.Unbox<int>(api.Call(result, "get_Score")), api.Unbox<float>(api.Call(result, "get_RawCompleteRate")),
             api.Read<int>(result, "perfect"), api.Read<int>(result, "maxPerfect"),
             api.Read<int>(result, "bad"), api.Read<int>(result, "miss"),
-            api.Read<bool>(result, "crashed"), api.Read<bool>(result, "skip"));
+            api.Read<bool>(result, "crashed"), api.Read<bool>(result, "skip"))
+        { Timing = ResultTimingReader.Read(api, result) };
     }
 
     private static string? ChartId(NativeRuntime api, IntPtr metadata)

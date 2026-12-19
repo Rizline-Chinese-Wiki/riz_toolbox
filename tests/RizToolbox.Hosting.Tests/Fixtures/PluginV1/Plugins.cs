@@ -59,3 +59,22 @@ public class ExtendedManifestPlugin : Plugin
         LoadAfter = new[] { "package.two" }
     };
 }
+
+public sealed class CreatorPlugin : RizMod
+{
+    private IDisposable? _owned;
+    public override void OnEnable(ModContext ctx)
+    {
+        if (ctx.Id != "creator.only-json" || ctx.Optional<IGameStateService>(GameCapabilityIds.Runs).Available
+            || _owned is not null)
+            throw new InvalidOperationException("Manifest or optional dependency differs from host context.");
+        _owned = ctx.Own(new Release(() => _owned = null));
+    }
+
+    private sealed class Release : IDisposable
+    {
+        private readonly Action _callback;
+        public Release(Action callback) => _callback = callback;
+        public void Dispose() => _callback();
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "sample.timing-report",
+  "version": "0.1.0",
+  "entryAssembly": "TimingReport.dll",
+  "entryType": "TimingReport.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.runs",
+    "riz.ui.windows"
+  ],
+  "reloadable": true
+}

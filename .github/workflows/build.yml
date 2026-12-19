@@ -281,6 +281,8 @@ jobs:
           $bundle = ./scripts/New-AuthorKit.ps1 -DistributionDirectory 'artifacts/author' -OutputDirectory (Join-Path $env:RUNNER_TEMP 'author-kit')
           $zip = $bundle.ArchivePath
           ./scripts/Test-AuthorKit.ps1 -ArchivePath $zip -OutputDirectory (Join-Path $env:RUNNER_TEMP 'external-sample-builds')
+          dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-result-packages "$env:RUNNER_TEMP/external-sample-builds/result-packages"
+          if ($LASTEXITCODE) { throw 'Independent Creator results failed.' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked-author-kit'
           [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
           $hive = Join-Path $env:RUNNER_TEMP 'author-template-hive'

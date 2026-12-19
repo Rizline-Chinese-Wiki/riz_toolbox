@@ -180,24 +180,28 @@ function Get-PluginRequirements([string]$Path, $Snapshot) {
         $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $known=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         foreach ($row in $Snapshot.capabilities) { $known.Add($row.id,$row) }
-        $requirements=@(
-            if ($fields.ContainsKey('requiredCapabilities')) {
-                foreach ($item in $fields['requiredCapabilities'].EnumerateArray()) {
-                    $key=$item.GetString()
-                    if ([string]::IsNullOrWhiteSpace($key) -or !$seen.Add($key)) { throw 'Empty or repeated capability ID.' }
-                    if ($known.ContainsKey($key)) { $known[$key] }
-                    else {
-                        [pscustomobject]@{id=$key; state='Missing'; provider=$null; verification=$null
-                            operations=@(); reason=if ($Snapshot.kind -ceq 'RizToolbox.Sdk/2') {'Not declared by this SDK.'} else {'No provider in this snapshot.'}}
+        $groups=@{}
+        foreach ($category in 'requiredCapabilities','optionalCapabilities') {
+            $groups[$category]=@(
+                if ($fields.ContainsKey($category)) {
+                    foreach ($item in $fields[$category].EnumerateArray()) {
+                        $key=$item.GetString()
+                        if ([string]::IsNullOrWhiteSpace($key) -or !$seen.Add($key)) { throw 'Empty or repeated capability ID.' }
+                        if ($known.ContainsKey($key)) { $known[$key] }
+                        else {
+                            [pscustomobject]@{id=$key; state='Missing'; provider=$null; verification=$null
+                                operations=@(); reason=if ($Snapshot.kind -ceq 'RizToolbox.Sdk/2') {'Not declared by this SDK.'} else {'No provider in this snapshot.'}}
+                        }
                     }
                 }
-            }
-        )
+            )
+        }
         [pscustomobject][ordered]@{
             id=$id; sdk=$Snapshot.sdk; minSdk=$min.ToString()
             maxSdkExclusive=if ($max) { $max.ToString() }
             sdkInRange=($sdk -ge $min -and (!$max -or $sdk -lt $max))
-            required=$requirements
+            required=$groups.requiredCapabilities
+            optional=$groups.optionalCapabilities
         }
     } finally { $doc.Dispose() }
 }
@@ -302,6 +306,9 @@ if ($Overview) {
             "Plugin  $($requirements.id)  SDK $($requirements.sdk)  in range=$($requirements.sdkInRange)"
             foreach ($row in $requirements.required) {
                 "  $(Format-OverviewValue $row.id)  $(Format-OverviewValue $row.state)  $(Format-OverviewValue $row.reason)"
+            }
+            foreach ($row in $requirements.optional) {
+                "  Optional  $(Format-OverviewValue $row.id)  $(Format-OverviewValue $row.state)  $(Format-OverviewValue $row.reason)"
             }
         }
         Show-HostOverview $view
