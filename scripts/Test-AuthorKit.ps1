@@ -80,7 +80,7 @@ foreach ($name in $names) {
     if (!$view.sdkInRange -or $view.id -cne $manifest.id -or !$view.required.Count -or
         ($view.required.id -join ',') -cne ($manifest.requiredCapabilities -join ',') -or
         @($view.required | Where-Object state -cne 'Missing').Count) {throw "Incorrect offline capability report for $name."}
-    if ($name -ceq 'JudgementAnalysis' -and (($offline.optional.id -join ',') -cne 'riz.runs,riz.ui.windows' -or
+    if ($name -ceq 'JudgementAnalysis' -and (($offline.optional.id -join ',') -cne 'riz.runs,riz.ui.windows,riz.mods.installed' -or
         @($offline.optional | Where-Object state -cne 'Declared').Count)) { throw 'Missing optional result requirements.' }
     $plugin=& $make -Project "$kit/samples/$name"
     if ($name -ceq 'ModManager') {

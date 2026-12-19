@@ -31,6 +31,7 @@ public sealed class ModContext
         _context = context ?? throw new ArgumentNullException(nameof(context));
         Results = new(context);
         Menu = new(context);
+        Settings = new(this);
     }
     public string Id => _context.PluginId;
     public ILogger Log => _context.Log;
@@ -61,7 +62,8 @@ public sealed class ModContext
     public IAudioPlaybackService Audio => Get<IAudioPlaybackService>(AudioContentCapabilityIds.Playback);
     public IGameAppearanceService Visuals => Get<IGameAppearanceService>(GameAppearanceCapabilityIds.Appearance);
     public IGameCameraService Camera => Get<IGameCameraService>(GameCameraCapabilityIds.Camera);
-    public IGameSettingsReadService Settings => Get<IGameSettingsReadService>(GameSettingsCapabilityIds.Read);
+    public ModSettings Settings { get; }
+    internal IGameSettingsReadService GameSettings => Get<IGameSettingsReadService>(GameSettingsCapabilityIds.Read);
     public ILocalCatalogSelectionService LocalSongs => Get<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection);
     public ILocalContentProviderService Content => Get<ILocalContentProviderService>(AudioContentCapabilityIds.LocalContent);
     public IPluginStorageService Storage => Get<IPluginStorageService>(StorageCapabilityIds.Storage);
@@ -80,6 +82,33 @@ public sealed class ModContext
 
 /// <summary>Counts copied from the game's InsideLevelResult.early and late. These are not inferred from input timing.</summary>
 public sealed record ResultTiming(int Fast, int Late);
+
+/// <summary>Player options for this mod and read-only access to game settings are
+/// independently available. Adding a mod option does not activate game setting readers.</summary>
+public sealed class ModSettings : IGameSettingsReadService
+{
+    private readonly ModContext _context;
+    internal ModSettings(ModContext context) => _context = context;
+
+    /// <summary>Requires riz.mods.installed. A missing manager leaves optional features free
+    /// to use their own defaults. Only the owning mod can register a control under its ID.</summary>
+    public OperationResult<IModToggle> AddToggle(string id, string label, bool defaultValue = false)
+    {
+        if (!_context.MainThread.IsMainThread)
+            return OperationResult<IModToggle>.Fail(ErrorCode.WrongThread, "Register settings on the game thread.");
+        if (_context.Lifetime.IsCancellationRequested)
+            return OperationResult<IModToggle>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
+        var manager = _context.Optional<IInstalledModService>(ModManagementCapabilityIds.Installed);
+        return manager.Available && manager.Service is not null
+            ? manager.Service.AddToggle(id, label, defaultValue)
+            : OperationResult<IModToggle>.Fail(manager.Error ?? new(ErrorCode.CapabilityUnavailable,
+                "Declare riz.mods.installed in plugin.json.", ModManagementCapabilityIds.Installed));
+    }
+
+    public Result<IReadOnlyList<GameFloatSettingDescriptor>> Describe() => _context.GameSettings.Describe();
+    public Result<IReadOnlyList<GameFloatSettingValue>> GetSettings() => _context.GameSettings.GetSettings();
+    public Result<GameFloatSettingValue> Read(string id) => _context.GameSettings.Read(id);
+}
 
 public sealed class ModResults
 {

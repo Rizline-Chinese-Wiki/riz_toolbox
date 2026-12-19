@@ -234,3 +234,9 @@ dotnet run --project tests/RizToolbox.UiInput.Tests/RizToolbox.UiInput.Tests.csp
 - `ctx.UI.ShowMenu` 在游戏双选弹窗内提供 1 至 4 行。`UiMenuPrompt.Selected` 与回调下标均从零开始，点击行或使用原版上下动作改变选择。只有原版确认才提交下标，原版取消传入 `null`。释放和切场景会丢弃待处理的回答。菜单在调用回调前移除自己的行和输入焦点。
 - 弹窗切换时先等待原动画退出。`Conflict` 也可能表示其他窗口占用，不能强行关闭别人的弹窗。普通 `ShowChoice` 句柄由调用者在回答后释放。无原版挂点时不生成替代面板。
 - 静态检查见 `scripts/diagnostics/check_stock_local_ui.py`。它只核对指定版本的序列化资源，不替代真实分辨率、焦点和手柄验证。
+
+### 模组自己的开关
+
+`ctx.Settings.AddToggle(id, label, defaultValue)` 使用 `riz.mods.installed`，不需要原版设置读取服务。返回的 `IModToggle` 在所属作用域结束时撤回，模组也可主动 `Dispose`。仅在需要执行功能时读 `Value`。完整示例见 [JudgementAnalysis](../templates/author-kit/samples/JudgementAnalysis/Plugin.cs)。
+
+管理端先读取 `ReadToggles(item)`，只显示当前注册的选项。把选中行原样交给 `RequestToggleAsync(row)`。宿主展示真实的目标、ID、变更方向和请求方，沿用启停共用的确认流程。原版弹窗回调只记录答案，在之后的宿主帧检查场景、实例、注册号、修订和保存值。取消、选项撤回、保存失败或过期时不改变本次开关。只有成功写入目标模组自己的配置后才更新值并返回新快照。不要在游戏线程阻塞等待。

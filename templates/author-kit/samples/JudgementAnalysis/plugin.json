@@ -11,6 +11,7 @@
   ],
   "optionalCapabilities": [
     "riz.runs",
-    "riz.ui.windows"
+    "riz.ui.windows",
+    "riz.mods.installed"
   ]
 }

@@ -16,10 +16,32 @@ public sealed record InstalledMod(string Id, Version Version, Guid InstanceId, I
 /// Storage or cleanup failures are returned as operation failures. Read again to see the live state.</summary>
 public sealed record ModActivationReceipt(InstalledMod Current, bool RequestedEnabled);
 
+/// <summary>A live, read-only switch owned by the registering scope. Read it when the
+/// feature is used. Dispose to withdraw it early. Disabled switches do not lose their saved value.</summary>
+public interface IModToggle : IDisposable
+{
+    bool IsActive { get; }
+    bool Value { get; }
+}
+
+/// <summary>An immutable menu row. RegistrationId changes on re-enable. Revision protects
+/// against a second click on an old menu, even when the value has since changed back.</summary>
+public sealed record ModToggleSnapshot(string PluginId, string Id, string Label, bool Value,
+    Guid RegistrationId, long Revision);
+
 /// <summary>Player-facing management of registered packages on the main thread. Does not install files.</summary>
 public interface IInstalledModService
 {
     OperationResult<IReadOnlyList<InstalledMod>> Read();
+
+    /// <summary>Expose one persistent switch for the calling mod. No UI or file paths required.
+    /// IDs use 1–40 ASCII letters, digits, hyphens or underscores and ignore letter case.</summary>
+    OperationResult<IModToggle> AddToggle(string id, string label, bool defaultValue = false);
+    /// <summary>Only returns controls explicitly registered by this running instance.</summary>
+    OperationResult<IReadOnlyList<ModToggleSnapshot>> ReadToggles(InstalledMod expected);
+    /// <summary>Ask the player to invert one current option in LevelList. Same confirmation,
+    /// scene and cancellation rules as activation. A successful receipt includes the saved value.</summary>
+    Task<OperationResult<ModToggleSnapshot>> RequestToggleAsync(ModToggleSnapshot expected);
 
     /// <summary>Request a stock confirmation in LevelList. Requires riz.scenes and riz.ui.windows.
     /// The host alone handles the player's answer. The task finishes at a later host boundary, or
