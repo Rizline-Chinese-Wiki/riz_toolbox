@@ -10,6 +10,11 @@ internal sealed partial class UiInputService
     internal sealed partial class View
     {
         public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+            => RegisterTab(id, title, clicked, settings: false);
+        public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+            => RegisterTab(id, title, clicked, settings: true);
+
+        private OperationResult<IDisposable> RegisterTab(string id, string title, Action clicked, bool settings)
         {
             if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
             if (!UiLocalIds.IsValid(id) || title is null || !Window.ValidTabTitle(title) || clicked is null)
@@ -24,7 +29,7 @@ internal sealed partial class UiInputService
                 return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "Song button ID already in use.");
             if (_owner._songButtons.Count >= 8)
                 return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The song tab limit is reached.");
-            var item = Own(new SongButton(_owner, this, key, id, title, clicked));
+            var item = Own(new SongButton(_owner, this, key, id, title, clicked, settings));
             _owner._songButtons.Add(key, item);
             try
             {
@@ -48,12 +53,13 @@ internal sealed partial class UiInputService
         private readonly Action _clicked;
         private IDisposable? _scenes, _frames;
         private Window? _window;
+        private readonly bool _settings;
         private bool _inList, _disposed;
         private ErrorCode? _reported;
         private double _next;
 
-        internal SongButton(UiInputService owner, View view, string key, string id, string title, Action clicked)
-            => (_owner, _view, _key, _id, _title, _clicked) = (owner, view, key, id, title, clicked);
+        internal SongButton(UiInputService owner, View view, string key, string id, string title, Action clicked, bool settings)
+            => (_owner, _view, _key, _id, _title, _clicked, _settings) = (owner, view, key, id, title, clicked, settings);
 
         internal void Start(IEventBus events)
         {
@@ -81,7 +87,9 @@ internal sealed partial class UiInputService
             var window = (Window)result.Value!;
             try
             {
-                var control = ((IUiWindowHandle)window).AddDiscTab(Button, _title, () =>
+                var definition = new UiControlDefinition(Button, _title, new(0, 0, 1, 1))
+                    { UseDiscTab = !_settings, UseSettingsTab = _settings };
+                var control = window.AddButton(definition, () =>
                 {
                     // Popup, scope and scene ownership are also checked by the normal UI dispatcher.
                     if (!_disposed && _view.Active && ReferenceEquals(window, _window) && _owner._songs is null)

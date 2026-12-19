@@ -841,9 +841,10 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             {
                 if (IsSongList)
                 {
-                    if (kind != UiControlKind.Button || !definition.UseDiscTab)
+                    if (kind != UiControlKind.Button || definition.UseDiscTab == definition.UseSettingsTab)
                         throw new NotSupportedException("Only game disc tabs belong to this mount.");
-                    var tab = owner.InstantiateDiscTab(_canvas, definition.Text);
+                    var tab = definition.UseSettingsTab ? owner.InstantiateSettingsTab(_canvas, definition.Text) :
+                        owner.InstantiateDiscTab(_canvas, definition.Text);
                     var item = new NativeControl(this, tab.Go, null, tab.Button, tab.Text, kind, definition.Rect);
                     _controls.Add(item);
                     try { item.InitializeActivation(); return item; } catch { item.Dispose(); throw; }

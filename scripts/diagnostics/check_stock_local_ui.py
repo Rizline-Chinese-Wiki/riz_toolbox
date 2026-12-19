@@ -93,6 +93,23 @@ def inspect(game):
     component(prefab, "DiscTabItem", "Text")
     component(tabs, "DiscSelector/Discs", "HorizontalLayoutGroup")
 
+    settings = tree(level, 433)
+    settings_control = component(settings, "Settings", "LevelListSettingsControl")
+    canvas = level[14].read()
+    require(pointer(controller, 44) == settings_control.path_id and not level[433].read().m_IsActive and
+            settings["Settings"][0].read().m_Father.m_PathID == canvas.m_Component[0].component.m_PathID,
+            "LevelList owns initially closed Settings under its canvas")
+    group = "Settings/Window/TopBar/SettingSelector/Setting"
+    component(settings, group, "HorizontalLayoutGroup")
+    members = ("GameplayTabItem", "VisualTabItem", "DisplayTabItem", "SoundTabItem")
+    require(len(settings[group][0].read().m_Children) == len(members), "original settings page count")
+    for item in members:
+        tab = group + "/" + item
+        component(settings, tab, "Text")
+        component(settings, tab, "Button")
+        require(settings[tab][0].read().m_SizeDelta.y == prefab["DiscTabItem"][0].read().m_SizeDelta.y == 60,
+                "matching tab height")
+
     def row(nodes, path, group, main=False):
         for child in ("Title", "Artist"):
             text = component(nodes, path + "/" + child, "TextScrollControl")
@@ -154,6 +171,10 @@ def inspect(game):
     for field, offset in (("Title", 32), ("Text", 44)):
         label = component(popup, "WindowCanvas (1)/Window/" + field, "Text")
         require(pointer(window, offset) == label.path_id, "popup " + field)
+    body = popup["WindowCanvas (1)/Window/Text"][0].read()
+    require((body.m_SizeDelta.x, body.m_SizeDelta.y) == (700, 250) and not body.m_Children and
+            abs(body.m_AnchoredPosition.x - 470) < .01 and abs(body.m_AnchoredPosition.y + 15) < .01 and
+            (body.m_Pivot.x, body.m_Pivot.y) == (.5, .5), "empty original popup message layout")
     for name, answer in (("Button", 1), ("Button (1)", 0)):
         button = component(popup, "WindowCanvas (1)/Window/ButtonPanel/" + name, "Button")
         require(pointer(button, 312) == window.path_id and b"Submit" in button.get_raw_data() and
@@ -161,6 +182,7 @@ def inspect(game):
     return {"steamBuild": 27110683, "status": "PASS", "evidence": "serialized game UI only",
             "files": FILES, "tabPersistentActions": 0, "rowOffsets": list(range(-3, 7)),
             "cardDifficultySlots": 3, "originalActions": sorted(actions),
+            "settingsTabs": list(members), "popupBody": [700, 250],
             "popupType": 1, "confirm": 1, "cancel": 0}
 
 

@@ -46,7 +46,7 @@ public sealed class Plugin : RizMod
 | 原版界面、导航、输入 | `ctx.UI`、`ctx.Navigation`、`ctx.Input` |
 | 声音、视觉、相机、设置 | `ctx.Audio`、`ctx.Visuals`、`ctx.Camera`、`ctx.Settings` |
 | 本地选曲和内容 | `ctx.LocalSongs`、`ctx.Content` |
-| 存储、多语言、插件服务 | `ctx.Storage`、`ctx.Localization`、`ctx.Mods` |
+| 存储、多语言、插件服务 | `ctx.Storage`、`ctx.Localization`、`ctx.Mods`、`ctx.InstalledMods` |
 | 性能和原版调用 | `ctx.Diagnostics`、`ctx.Hooks` |
 
 这些属性按需取得已有服务。先在清单声明所需能力，再调用对应属性。可选功能使用 `ctx.Optional<T>(id)` 判断 `Available`。场景或单局资源可登记到 `ctx.CreateScope("name", ScopeLifetime.Scene)` 或 `ScopeLifetime.Run`。插件级资源用 `ctx.Own(...)`。
@@ -90,6 +90,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
+| 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏、原版确认弹窗和宿主启停流程 |
 | 在选曲页查分 | [SongScores](samples/SongScores/Plugin.cs) | 使用原版曲包栏和弹窗，只在点击时读取当前曲目 |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |
@@ -147,7 +148,25 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 注册成功后，框架会等原版曲卡就绪再显示按钮。离开场景时撤下按钮，下次进入自动重建。停用模组后释放注册。`Best` 为空代表没有原版记录，请保留已记录的零分。此操作不会开局或写入成绩。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+## 在原版设置中加一个菜单
+
+`ModManager` 和玩家包使用同一个独立项目。先声明 `riz.scenes` 和 `riz.ui.windows`。以下代码放在 `OnEnable` 中，宿主会在离开选曲页时移除按钮，重新进入时按当前画布重建。
+
+```csharp
+ctx.Menu.AddSettingsButton("tools", "工具", () =>
+{
+    ctx.UI.ShowMenu(new("page", "工具", new[] { "曲目信息", "诊断" }), index =>
+    {
+        if (index is int value) ctx.Log.Log(LogLevel.Info, $"选中了第 {value + 1} 项");
+    });
+});
+```
+
+菜单支持 1 至 4 个选项，按上下方向切换或用鼠标点选，再由原版确认键提交。取消返回 `null`，场景切换和停用不会产生玩家回答。上个弹窗仍在播放退出动画时，新请求可能返回 `Conflict`。完整示例用场景作用域等待动画结束，空闲时没有翻页监听。
+
+管理其他托管模组还要声明 `riz.mods.installed`。用 `ctx.InstalledMods.Read()` 取出当前快照，再把其中的一项交给 `RequestActivationAsync(item, enable)`。宿主会显示带有请求方、目标和版本的原版确认框。请在后续帧读取已完成的任务，避免阻塞游戏线程。`Waiting` 表示启用请求已记录，缺少的依赖或能力就绪后才会运行。原版入口不可用时应报告失败。
+
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十一个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
 
 ## 直接放入自制谱
 

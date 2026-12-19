@@ -37,6 +37,104 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     return 0;
 }
 
+if (args.Length == 2 && args[0] == "--creator-manager-package")
+{
+    using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
+    Check(loaded.Diagnostics.Count==0 && loaded.Plugins.Count==1);
+    var plugin=loaded.Plugins.Single();
+    Equal("riz.mod-manager",plugin.Manifest.Id);
+    using var f=new Fixture();
+    var manager=f.InstallManagement(out _);
+    Check(f.Host.Register(plugin).Success);
+    var file=Path.Combine(Path.GetTempPath(),"rtb-activation-"+Guid.NewGuid().ToString("N")+".json");
+    var store=new PluginActivationStore(file);
+    try
+    {
+        Check(store.Save(f.Host.CaptureActivationIntents()).Success);
+        using var binding=store.Bind(f.Host).Value!;
+        Check(f.Host.Enable(plugin.Manifest.Id).Success);
+        double seconds=0;
+        void Frame()
+        {
+            manager.Pump();
+            f.Service.Tick();
+            f.Events.Publish(new FrameUpdate(seconds+=.1));
+        }
+        Frame();
+        var tab=f.Backend.Last.Controls.Single();
+        Check(tab.Definition.UseSettingsTab && tab.Text=="模组");
+        tab.UsesNativeActivation=true;
+        FakeGameChoice Visible(string title)
+        {
+            var popup=f.Backend.Choice!;
+            if (popup is null || !popup.Alive || !popup.ReadPrompt().Title.StartsWith(title,StringComparison.Ordinal))
+                throw new InvalidOperationException($"Expected active {title}, got {popup?.ReadPrompt().Title}. " +
+                    string.Join(" ",f.Log.Messages.TakeLast(4)));
+            return popup;
+        }
+        void Answer(string title,int? index=null,bool cancel=false)
+        {
+            var popup=Visible(title);
+            if (index.HasValue) popup.MenuSelection=index;
+            popup.Submitted=cancel ? UiChoiceAnswer.Cancel : UiChoiceAnswer.Confirm;
+            Frame(); Frame(); Frame();
+            Equal(1,popup.Disposals);
+        }
+        void Open()
+        {
+            tab.QueueActivations(); Frame();
+            Visible("模组");
+            Check(f.Backend.LastMenu!.Items.SequenceEqual(new[]{"已安装","本地内容","获取模组","关于与诊断"}));
+        }
+        Open();
+        Answer("模组",1);
+        Check(Visible("本地内容").ReadPrompt().Message.Contains("不可用"));
+        Answer("本地内容"); Answer("模组",2);
+        Check(Visible("获取模组").ReadPrompt().Message.Contains("导入 ZIP"));
+        Answer("获取模组"); Answer("模组",3);
+        Check(Visible("关于与诊断").ReadPrompt().Message.Contains("SDK 1.8.0"));
+        Answer("关于与诊断"); Answer("模组",0);
+        Answer("已安装",1); Answer("b",0);
+        Answer("确认停用模组",cancel:true);
+        Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
+        Answer("已安装",cancel:true); Answer("模组",cancel:true);
+
+        PluginResourceCounts? retained=null;
+        for(int i=0;i<20;i++)
+        {
+            var enable=i%2==1;
+            Open();
+            Answer("模组",0);
+            Check(f.Backend.LastMenu!.Items[1].EndsWith("  b",StringComparison.Ordinal));
+            Answer("已安装",1);
+            Equal(enable?"启用":"停用",f.Backend.LastMenu!.Items[0]);
+            Answer("b",0);
+            var confirm=Visible(enable?"确认启用模组":"确认停用模组");
+            Check(confirm.ReadPrompt().Message.Contains("b  v1.0") && confirm.ReadPrompt().Message.Contains(plugin.Manifest.Id));
+            Answer("确认");
+            Check(Visible("模组管理").ReadPrompt().Message.Contains(enable?"已启用":"已停用"));
+            Check((f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled)==enable);
+            var persisted=store.Inspect().Value!.Single(x=>x.Id=="b");
+            Check(persisted.DesiredEnabled==enable && persisted.ExplicitlyDisabled!=enable);
+            Answer("模组管理"); Answer("已安装",cancel:true); Answer("模组",cancel:true);
+            var now=f.Host.GetResourceCounts().Single(x=>x.PluginId==plugin.Manifest.Id);
+            retained??=now;
+            Equal(retained,now);
+            Check(now.Scopes==1 && tab.Alive && f.Backend.LiveWindows==1 && !f.Input("a").GetFocusStack().Any());
+        }
+        Open(); Answer("模组",0); Answer("已安装",1); Answer("b",0);
+        var closing=Visible("确认停用模组");
+        Check(f.Host.Disable(plugin.Manifest.Id).Success);
+        Frame();
+        Check(!tab.Alive && closing.Disposals==1 && f.Backend.LiveWindows==0);
+        Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
+        Equal(1, f.Backend.Created);
+        Console.WriteLine($"PASS Creator ModManager, 4 pages, 20 confirmed toggles with read-back, cancel, unload. {retained}");
+    }
+    finally { File.Delete(file); }
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--creator-score-package")
 {
     using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
@@ -84,6 +182,172 @@ if (args.Length == 2 && args[0] == "--creator-score-package")
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Activation consent cancels cleanly, blocks competing requests and commits only at the host boundary", () => {
+        using var f = new Fixture();
+        var manager = f.InstallManagement(out var game);
+        var a = new ModContext(f.Contexts["a"]).InstalledMods;
+        var b = new ModContext(f.Contexts["b"]).InstalledMods;
+        var mods = a.Read().Value!;
+        Check(mods.Select(x=>x.Id).SequenceEqual(new[]{"a","b"}));
+        Equal(ErrorCode.OperationUnsupported,a.RequestActivationAsync(mods[0],false).Result.Error!.Code);
+        Equal(ErrorCode.WrongThread,Task.Run(()=>a.Read()).Result.Error!.Code);
+        game.Scene="Game";
+        Equal(ErrorCode.InvalidGameState,a.RequestActivationAsync(mods[1],false).Result.Error!.Code);
+        game.Scene="LevelList";
+        var cancelled=a.RequestActivationAsync(mods[1],false);
+        Check(!cancelled.IsCompleted);
+        Equal(ErrorCode.Conflict,b.RequestActivationAsync(mods[0],false).Result.Error!.Code);
+        var dialog=f.Backend.Choice!;
+        Check(dialog.ReadPrompt().Message.Contains("b  v1.0") && dialog.ReadPrompt().Message.Contains("请求来自 a"));
+        manager.Pump(); Check(!cancelled.IsCompleted);
+        dialog.Submitted=UiChoiceAnswer.Cancel;
+        f.Service.Tick(); manager.Pump();
+        Check(cancelled.IsCompletedSuccessfully && cancelled.Result.Error!.Code==ErrorCode.Cancelled);
+        Equal(1,dialog.Disposals);
+        var pending=a.RequestActivationAsync(mods[1],false);
+        f.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm;
+        f.Service.Tick();
+        Check(!pending.IsCompleted && b.Read().Success);
+        manager.Pump(); manager.Pump();
+        Check(pending.IsCompletedSuccessfully && pending.Result.Value!.Current is
+            { State:InstalledModState.Disabled, ExplicitlyDisabled:true, DesiredEnabled:false });
+        Equal(ErrorCode.ScopeExpired,b.Read().Error!.Code);
+        Equal(ErrorCode.TargetExpired,a.RequestActivationAsync(mods[1],true).Result.Error!.Code);
+    }),
+    ("Stale scene, new installation, removed requester and destroyed window cannot replay a player answer", () => {
+        foreach(var mode in new[]{"scene","changed","disabled","closed"})
+        {
+            using var f = new Fixture();
+            var manager=f.InstallManagement(out var game);
+            var a=new ModContext(f.Contexts["a"]).InstalledMods;
+            var pending=a.RequestActivationAsync(a.Read().Value![1],false);
+            var dialog=f.Backend.Choice!;
+            if (mode=="closed") f.Backend.SceneIdentity="3:MainMenu";
+            else dialog.Submitted=UiChoiceAnswer.Confirm;
+            f.Service.Tick();
+            if(mode=="changed") Check(f.Host.Register(new Plugin("c",_=>{})).Success);
+            if(mode=="disabled") Check(f.Host.Disable("a").Success);
+            if(mode=="scene") game.Generation++;
+            manager.Pump();
+            Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
+            Equal(mode switch { "disabled"=>ErrorCode.ScopeExpired, "closed"=>ErrorCode.Cancelled, _=>ErrorCode.TargetExpired },
+                pending.Result.Error!.Code);
+            Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled && dialog.Disposals==1);
+        }
+    }),
+    ("Player activation retains required dependency intent, wakes waiters, and reports persistence failure", () => {
+        using var f = new Fixture();
+        OperationError? save=null;
+        var manager=f.InstallManagement(out _, ()=>save);
+        var a=new ModContext(f.Contexts["a"]).InstalledMods;
+        var dependent=new Plugin("dependent",_=>{},new[]{new PluginDependency("b",new(1,0))});
+        Check(f.Host.Register(dependent).Success && f.Host.Enable("dependent").Success);
+        var snapshot=a.Read().Value!;
+        Check(snapshot.Single(x=>x.Id=="dependent").Requires.SequenceEqual(new[]{"b"}));
+        var off=a.RequestActivationAsync(snapshot[1],false);
+        Check(f.Backend.Choice!.ReadPrompt().Message.Contains("1 个运行中的模组"));
+        f.Backend.Choice.Submitted=UiChoiceAnswer.Confirm; f.Service.Tick(); manager.Pump();
+        Check(off.IsCompletedSuccessfully && off.Result.Success);
+        Check(a.Read().Value!.Single(x=>x.Id=="dependent") is { State:InstalledModState.Waiting, DesiredEnabled:true });
+        f.Host.ActivationIntentsChanged += ()=>save=new(ErrorCode.ConfigInvalid,"disk fault");
+        var on=a.RequestActivationAsync(a.Read().Value![1],true);
+        f.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm; f.Service.Tick(); manager.Pump();
+        Check(on.IsCompletedSuccessfully && on.Result.Error!.Code==ErrorCode.ConfigInvalid);
+        Check(a.Read().Value!.All(x=>x.State==InstalledModState.Enabled));
+    }),
+    ("Activation reports waiting separately from enabled and never fabricates a fallback confirmation", () => {
+        using var f = new Fixture();
+        var manager=f.InstallManagement(out _);
+        var a=new ModContext(f.Contexts["a"]).InstalledMods;
+        Check(f.Host.Register(new Plugin("waiting",_=>{},required:new[]{"fixture.wait"})).Success);
+        var target=a.Read().Value!.Single(x=>x.Id=="waiting");
+        f.Backend.ChoiceSupported=false;
+        Check(!a.RequestActivationAsync(target,true).Result.Success && f.Backend.Choice is null);
+        f.Backend.ChoiceSupported=true;
+        var request=a.RequestActivationAsync(target,true);
+        f.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm; f.Service.Tick(); manager.Pump();
+        Check(request.IsCompletedSuccessfully && request.Result.Value?.Current is
+            { State:InstalledModState.Waiting, DesiredEnabled:true });
+        f.Registry.Register<object>("fixture.wait",new());
+        Equal(InstalledModState.Enabled,a.Read().Value!.Single(x=>x.Id=="waiting").State);
+    }),
+    ("Settings button borrows LevelList without becoming a disc or a persistent page", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+        var calls = 0;
+        var menu = new ModContext(f.Contexts["a"]).Menu;
+        using var registration = menu.AddSettingsButton("manage","模组",()=>calls++).Value!;
+        f.Events.Publish(new FrameUpdate(0));
+        Equal(0, f.Backend.Created);
+        f.Backend.SceneIdentity = "2:LevelList";
+        f.Events.Publish(new GameSceneChanged("MainMenu","LevelList"));
+        f.Events.Publish(new FrameUpdate(1));
+        var tab = f.Backend.Last.Controls.Single();
+        Check(!tab.Definition.UseDiscTab && tab.Definition.UseSettingsTab && tab.Text=="模组");
+        tab.UsesNativeActivation = true;
+        tab.QueueActivations();
+        f.Service.Tick();
+        Equal(1, calls);
+        tab.QueueActivations();
+        registration.Dispose();
+        f.Service.Tick();
+        Check(calls==1 && !tab.Alive && f.Backend.LiveWindows==0);
+    }),
+    ("Stock menu takes a snapshot, confirms one selection and releases before callbacks", () => {
+        using var f = new Fixture();
+        var labels = new[] { "已安装", "本地内容", "获取模组", "关于与诊断" };
+        var values = new List<int?>();
+        var ui = f.Ui("a");
+        var original = new UiMenuPrompt("mods", "模组", labels, 1);
+        using var menu = ui.ShowMenu(original, answer => {
+            Check(!f.Input("a").GetFocusStack().Any());
+            values.Add(answer);
+        }).Value!;
+        labels[0]="mutated";
+        Equal("已安装",f.Backend.LastMenu!.Items[0]);
+        Equal("已安装\n本地内容\n获取模组\n关于与诊断",menu.ReadPrompt().Value!.Message);
+        Equal(1, f.Backend.Choice!.MenuSelection);
+        Equal(ErrorCode.Conflict,f.Ui("b").ShowMenu(original,values.Add).Error!.Code);
+        f.Backend.Choice.MenuSelection=3;
+        f.Service.Tick(); Equal(0, values.Count);
+        f.Backend.Choice.Submitted = UiChoiceAnswer.Confirm;
+        f.Service.Tick(); f.Service.Tick();
+        Check(values.SequenceEqual(new int?[]{3}) && !menu.IsAlive && f.Backend.Created==0);
+        using var cancel = ui.ShowMenu(original,values.Add).Value!;
+        f.Backend.Choice!.Submitted = UiChoiceAnswer.Cancel;
+        f.Service.Tick();
+        Check(values.SequenceEqual(new int?[]{3,null}) && !cancel.IsAlive);
+    }),
+    ("Stock menu rejects malformed or unsupported prompts and ignores stale selections", () => {
+        using var f = new Fixture();
+        var ui = f.Ui("a");
+        var item = new UiMenuPrompt("menu","模拟",new[]{"ok"});
+        int called = 0;
+        foreach(var invalid in new[]{item with{Selected=-1},item with{Selected=1},item with{Title="a\nb"},
+            item with{Items=Array.Empty<string>()},item with{Items=new[]{"a","b","c","d","e"}},
+            item with{Items=new[]{"\r"}},item with{Items=new[]{new string('a',41)}}})
+            Equal(ErrorCode.InvalidArgument,ui.ShowMenu(invalid, _=>called++).Error!.Code);
+        Equal(ErrorCode.WrongThread, Task.Run(()=>ui.ShowMenu(item,_=>called++).Error!.Code).Result);
+        f.Backend.ChoiceSupported=false;
+        Check(!ui.ShowMenu(item, _=>called++).Success && f.Backend.Created==0);
+        f.Backend.ChoiceSupported=true;
+        using var first=ui.ShowMenu(item, _=>called++).Value!;
+        f.Backend.Choice!.MenuSelection=2;
+        f.Backend.Choice.Submitted=UiChoiceAnswer.Confirm;
+        f.Service.Tick();
+        using var second=ui.ShowMenu(item, _=>called++).Value!;
+        f.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm;
+        f.Host.Disable("a");
+        f.Service.Tick();
+        Check(called==0 && !second.IsAlive && !f.Input("b").GetFocusStack().Any());
+    }),
+    ("Original directional menu input wraps and cancels opposite edges", () => {
+        Equal(3,NativeUiInputBackend.MoveMenu(0,4,true,false));
+        Equal(0,NativeUiInputBackend.MoveMenu(3,4,false,true));
+        Equal(2,NativeUiInputBackend.MoveMenu(2,3,true,true));
+        Equal(1,NativeUiInputBackend.MoveMenu(1,3,false,false));
+        Equal(0,NativeUiInputBackend.MoveMenu(0,1,true,false));
+    }),
     ("Song button registration validates build, scope, identity, thread and capabilities", () => {
         using var f = new Fixture();
         var menu = new ModContext(f.Contexts["a"]).Menu;
@@ -1101,9 +1365,17 @@ sealed class Plugin : IRizPlugin
 {
     private readonly Action<IPluginContext> _capture;
     public PluginManifest Manifest { get; }
-    public Plugin(string id, Action<IPluginContext> capture) { Manifest = new(id, new(1, 0), new(1, 0)); _capture = capture; }
+    public Plugin(string id, Action<IPluginContext> capture, PluginDependency[]? dependencies=null, string[]? required=null)
+    { Manifest = new(id, new(1, 0), new(1, 0), Dependencies:dependencies, RequiredCapabilities:required); _capture = capture; }
     public void Enable(IPluginContext context) => _capture(context);
     public void Disable() { }
+}
+sealed class ManagerScene : IGameStateService
+{
+    public string Scene="LevelList";
+    public long Generation=2;
+    public OperationResult<GameStateSnapshot> GetSnapshot() =>
+        OperationResult<GameStateSnapshot>.Ok(new(Scene,null,null,false){SceneGeneration=Generation,SessionId="fixture"});
 }
 sealed class Fixture : IDisposable
 {
@@ -1124,6 +1396,15 @@ sealed class Fixture : IDisposable
         Registry.RegisterScoped<IGameNavigationService>(UiInputCapabilityIds.Navigation, c => Service.ForPlugin(c));
         Host = new(Registry, Main, events, Log, dataRoot);
         foreach (var id in new[] { "a", "b" }) { Host.Register(new Plugin(id, c => Contexts[id] = (IScopedPluginContext)c)); if (!Host.Enable(id).Success) throw new InvalidOperationException("Enable failed."); }
+    }
+    public InstalledModManager InstallManagement(out ManagerScene game, Func<OperationError?>? saveFailure=null)
+    {
+        game = new ManagerScene();
+        Backend.SceneIdentity="2:LevelList";
+        Registry.Register<IGameStateService>(GameCapabilityIds.Scenes,game);
+        var manager = new InstalledModManager(Host,saveFailure);
+        Registry.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed,manager.ForPlugin);
+        return manager;
     }
     public IOwnedUiService Ui(string owner) => Contexts[owner].GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service!;
     public IInputActionService Input(string owner) => Contexts[owner].GetService<IInputActionService>(UiInputCapabilityIds.Actions).Service!;
@@ -1201,6 +1482,13 @@ sealed class Backend : IUiInputBackend, IStockResultBackend
     public IReadOnlyList<InputDeviceInfo> GetDevices() => new[] { new InputDeviceInfo(InputDeviceKind.Keyboard, KeyboardReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "test", "keyboard unavailable"), new InputDeviceInfo(InputDeviceKind.Mouse, InputSupport.RuntimeAvailable, "test", null), new InputDeviceInfo(InputDeviceKind.Gamepad, GamepadReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "synthetic digital gamepad", "fixture unavailable") };
     public bool ChoiceSupported = true;
     public FakeGameChoice? Choice;
+    public UiMenuPrompt? LastMenu;
+    public IStockChoiceWindow OpenMenu(UiMenuPrompt menu)
+    {
+        if (!ChoiceSupported) throw new NotSupportedException("Not a verified build.");
+        LastMenu = menu;
+        return Choice = new(new(menu.Id,menu.Title,string.Join("\n",menu.Items))) { MenuSelection = menu.Selected };
+    }
     public IStockChoiceWindow OpenChoice(UiChoicePrompt prompt)
         => ChoiceSupported ? Choice = new(prompt) : throw new NotSupportedException("Not a verified build.");
     public IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition)
@@ -1227,6 +1515,7 @@ sealed class FakeGameChoice : IStockChoiceWindow
 {
     private readonly UiChoicePrompt _prompt;
     internal FakeGameChoice(UiChoicePrompt prompt) => _prompt = prompt;
+    public int? MenuSelection { get; set; }
     public int Disposals;
     public bool Closed, Opening;
     public bool Alive => Disposals == 0;

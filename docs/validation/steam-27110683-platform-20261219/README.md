@@ -98,3 +98,13 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 随包提供七项模组，Cr
 - UI 与输入 140 项通过。包含挂点延迟、场景迁移、按钮重建、重复注册、跨线程、服务过期、不同曲目的成绩串用、缺失记录和真实零分。
 - 从独立 Creator 解压目录生成 ZIP，加载其中的 `riz.song-scores`，以真实 PluginHost 和替代 UI 后端完成 20 轮启用、点击、关闭或停用。每轮读取一次，普通导航调用为零，未注册全曲库服务。还需实机验证原版标签排列、键鼠和手柄。
 - 安装与恢复 50 项通过。仅带 EXE 的正常自检通过，变更核心库的测试环境被拒绝。Player 的 220 个安装文件指纹为 `73a59e56ed31974ec791b6190a9ad7ac4c146da59710bdbd7a4d08ec07eb47ff`。本地 EXE 的 SHA-256 为 `3d72ee0bf113c4bb64339127b8a525bdb4bee5f618357aa17123c8c57cb75698`，内部 player.zip 为 `9b314f1f89e03d44d0e05aa9a459dd79e035d5323338581172a6978629e397ae`，Creator 为 `0c7467538617e3ea9324f9d2ef3ea435832b4979cf6bd537e072e2c4b101bfff`。
+
+## 原版设置入口与模组管理
+
+Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 由 SDK 引用程序集生成 62 项能力、79 个公开接口，独立构建 11 个示例。
+
+- `scripts/diagnostics/check_stock_local_ui.py` 核对同版六个文件。序列化的 LevelListControl 指向同画布下默认隐藏的 Settings。Setting 下的四个页签都带有 60 单位高的 Text 和 Button。DiscTabItem 预制体没有持久点击事件。双按钮原版弹窗的正文尺寸为 700 × 250，保留原有取消和确认动作。
+- UI 与输入 148/148。覆盖确认前后状态、取消、重复请求、换场景、停用请求方、依赖停用与恢复、缺少能力时等待、保存失败和未知入口。菜单提交后先释放焦点和行，再通知调用方，允许下一页复用同一 ID。
+- 将独立 ZIP 解压到隔离目录，以 `--creator-manager-package` 运行四个页面，20 次确认切换均读回 activation.json。每次返回后管理模组均为 1 个作用域、6 个托管资源和 3 个服务视图。确认时卸载管理模组不改变目标。`--creator-score-package` 的 20 次启停也通过。两个 ZIP 的清单和 DLL 均与 Player 字节一致。
+- 隔离安装与恢复 50/50。仅带 EXE 的布局与环境自检通过，修改过核心库的测试环境被拒绝。未安装到 Steam 目录，未运行真实游戏。此处不证明 Unity 运行时位置、手柄导航或连续换曲表现。
+- Player 222 个安装文件的指纹为 `88b7c80b54969723121af9f8538bdf240a5155bee08ce3c355088410dc7be6d3`。本地 EXE 的 SHA-256 为 `9555bc78e1e9c84666d4f5c1fdeea93ac286330feab84ff25dcfc95bab5791d0`，内部 player.zip 为 `e5d39b723d0abe81d645addfa4d04d4106df487d542ec60b053ce1455d09e547`，Creator 为 `2ccbdc5917133c745b5b3174addd648c1823701c4b72468c66e3347c1c6119be`。

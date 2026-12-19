@@ -1,0 +1,16 @@
+{
+  "id": "riz.mod-manager",
+  "version": "0.1.0",
+  "entryAssembly": "ModManager.dll",
+  "entryType": "ModManager.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.scenes",
+    "riz.ui.windows",
+    "riz.mods.installed"
+  ],
+  "optionalCapabilities": ["riz.content.local.catalog"],
+  "reloadable": true
+}
