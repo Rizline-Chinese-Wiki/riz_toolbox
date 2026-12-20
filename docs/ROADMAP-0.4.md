@@ -22,7 +22,7 @@
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
 | 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分只读取当前曲卡。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停 | 实际判定、暂停、重试和模组共存验证 |
 | 5 进阶作者 | [Creator 开发面板](../templates/author-kit/README.md#打开开发面板)支持 F10 和设置入口，七页查看会话、模组、能力、适配、UI、原版回调及耗时，支持在选曲页从[原版弹窗确认启停和重载](../templates/author-kit/README.md#在-f10-面板重载自己的模组)，卸载面板时恢复运行配置 | 开发面板实机验证、绑定生成、原生依赖、独立游玩策略和更多交互式诊断 |
-| 6 内容与发行 | Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。带同版引擎验证的 [LOCAL 构建](Install-V5.md#打包本地游玩版-player)使用相同安装器。主题可从游戏内切换，停用交还颜色、图片和字体。[本地收件箱与待办](Player.md#在游戏里安排导入更新或卸载)通过 SDK 申请导入、更新和移除，由安装器独立复核。Actions 以同一次构建生成 Player 和 Creator | 本地游玩版、主题和待办实机验证，发布验收。在线目录托管方式未定 |
+| 6 内容与发行 | Creator 可[按难度建立曲目](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)，转换音频、导出试听目录和单曲 ZIP。Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。带同版引擎验证的 [LOCAL 构建](Install-V5.md#打包本地游玩版-player)使用相同安装器。主题可从游戏内切换，停用交还颜色、图片和字体。[本地收件箱与待办](Player.md#在游戏里安排导入更新或卸载)通过 SDK 申请导入、更新和移除，由安装器独立复核。Actions 以同一次构建生成 Player 和 Creator | 本地游玩版、主题和待办实机验证，发布验收。在线目录托管方式未定 |
 
 ## 怎样判断某项能力能否使用
 

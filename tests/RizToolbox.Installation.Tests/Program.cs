@@ -394,6 +394,24 @@ try
             var copy = Import(song);
             Assert(File.Exists(Path.Combine(track,"song.json")) && copy==track+"-2" &&
                 File.Exists(Path.Combine(copy,"song.json")), "keep both LOCAL charts");
+            using (var zip = ZipFile.OpenRead(song.Archive))
+            {
+                bool MatchesImportedSong(string path)
+                {
+                    var entries = zip.Entries.Where(e => e.Name.Length != 0).ToArray();
+                    if (Directory.GetFiles(path).Length != entries.Length) return false;
+                    foreach (var entry in entries)
+                    {
+                        using var input = entry.Open();
+                        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+                        if (!expected.Equals(Hash(Path.Combine(path, entry.Name)), StringComparison.OrdinalIgnoreCase))
+                            return false;
+                    }
+                    return true;
+                }
+                Assert(MatchesImportedSong(track) && MatchesImportedSong(copy),
+                    "Player preserves every difficulty, audio, cover and manifest across duplicate imports");
+            }
             string ThemeArchive(string name,params (string Path,byte[] Data)[] payload)
             {
                 var path=Path.Combine(directory.FullName,name+".zip");
@@ -456,6 +474,19 @@ try
                     RunCreator("install",project,"--game",target)==0 &&
                     JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",
                     "Creator CLI installs through the Player transaction in an isolated root");
+                string sourceSong = Path.Combine(directory.FullName, "creator-three");
+                string installedSong = Path.Combine(Path.GetDirectoryName(track)!, "creator-three");
+                Assert(RunCreator("new", sourceSong, "--template", "song", "--charts", "easy,hard,insane") == 0 &&
+                    RunCreator("install", sourceSong, "--game", target) == 0 &&
+                    File.Exists(Path.Combine(installedSong, "insane.json")),
+                    "Creator installs three difficulties in one LOCAL folder");
+                var authored = Hash(Path.Combine(installedSong, "song.wav"));
+                Assert(RunCreator("install", sourceSong, "--game", target) != 0 &&
+                    RunCreator("install", sourceSong, "--game", target, "--keep-both") == 0 &&
+                    Directory.GetFiles(sourceSong).All(input =>
+                        Hash(input) == Hash(Path.Combine(installedSong + "-2", Path.GetFileName(input)))) &&
+                    Hash(Path.Combine(installedSong, "song.wav")) == authored,
+                    "Creator refuses duplicate installation unless both complete songs can be retained");
                 var settingsBefore=Get(target,Data+"runtime.json");
                 Assert(RunCreator("dev","--game",target,"--panel","on")==0 &&
                     Get(target,Data+"runtime.json")!.Contains("Developer") &&

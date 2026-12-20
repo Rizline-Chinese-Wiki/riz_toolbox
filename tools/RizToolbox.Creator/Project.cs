@@ -5,8 +5,10 @@ namespace RizToolbox.Creator;
 
 internal static partial class Program
 {
-    private static void Create(string path, string? template, string? id)
+    private static void Create(string path, Dictionary<string,string> options)
     {
+        var template = options.GetValueOrDefault("--template");
+        var id = options.GetValueOrDefault("--id");
         if (template == null && !Console.IsInputRedirected)
         {
             Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme] (1): ");
@@ -17,6 +19,8 @@ internal static partial class Program
             };
         }
         template ??= "timing";
+        Require(template == "song" || !options.Keys.Any(k => k is "--charts" or "--audio"),
+            "Use --charts and --audio with --template song.");
         Require(!File.Exists(path) && (!Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any()),
             "Choose an empty folder. Your files were not changed.");
         var name = Path.GetFileName(path);
@@ -34,10 +38,10 @@ internal static partial class Program
         else if (template == "song")
         {
             Require(id == null, "The song ID comes from the folder name.");
-            Require(Regex.IsMatch(name, @"^[a-z0-9][a-z0-9-]{0,47}\z"), "Use a simple song ID such as my-song.");
-            Directory.CreateDirectory(path);
-            foreach (var file in new[] { "song.json","cover.png","chart.json","song.wav" })
-                File.Copy(Tool("samples/LocalLibrary/Charts/tide-signal/" + file), Path.Combine(path, file));
+            Require(Regex.IsMatch(name, @"^[a-z0-9][a-z0-9-]{0,47}\z") &&
+                !Regex.IsMatch(name, @"^(con|aux|prn|nul|com[0-9]|lpt[0-9])\z"),
+                "Use a simple song ID such as my-song.");
+            CreateSong(path, options.GetValueOrDefault("--charts"), options.GetValueOrDefault("--audio"));
         }
         else
         {
@@ -88,8 +92,12 @@ internal static partial class Program
     {
         Require(cmd != "dev", "A song is data. Reimport the checked song instead of reloading code.");
         var args = new List<string> { Tool("tools/song-pack/RizToolbox.SongPack.dll"), "--source", source };
-        if (options.TryGetValue("--audio", out var audio)) args.AddRange(["--audio", Ordinary(audio)]);
-        if (options.ContainsKey("--mono")) args.AddRange(["--mono","true"]);
+        var mono = options.ContainsKey("--mono");
+        var convert = SongAudio(source, options.GetValueOrDefault("--audio"), mono);
+        if (convert != null) args.AddRange(["--audio", convert]);
+        if (mono) args.AddRange(["--mono","true"]);
+        if (cmd == "build" && options.TryGetValue("--output", out var preview))
+            args.AddRange(["--folder", Ordinary(Path.Combine(preview, Path.GetFileName(source)))]);
         if (cmd == "pack")
         {
             var output = Ordinary(options.GetValueOrDefault("--output") ?? Path.GetDirectoryName(source)!);

@@ -13,8 +13,9 @@ internal static partial class Program
     private const string Usage = """
         RizToolbox Creator  |  Steam 27110683
         riz new <folder> [--template timing|mod|song|provider|theme] [--id my.mod]
+        riz new <folder> --template song [--audio <file>] [--charts easy,hard,insane]
         riz check <folder> [--game <Rizline>]
-        riz build <folder>
+        riz build <folder> [--output <parent> for a ready-to-play song folder]
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --game <Rizline> [--once | --stage]
@@ -24,7 +25,8 @@ internal static partial class Program
         riz doctor [--game <Rizline>]
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
-        Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
+        Songs use song.wav directly or convert music.ogg/.mp3/.flac/.wav with FFmpeg.
+        Select one file via --audio <file>. Add --mono for downmixing. Set RIZ_GAME for doctor, install or dev.
         Only build trusted projects. check reads the package manifest without running the mod.
         """;
 
@@ -71,10 +73,10 @@ internal static partial class Program
             var cmd = args[0];
             var allowed = cmd switch
             {
-                "new" => new[] { "--template", "--id" },
+                "new" => new[] { "--template", "--id", "--charts", "--audio" },
                 "check" => ["--game", "--audio", "--mono"],
                 "doctor" => ["--game", "--bepinex", "--capability"],
-                "build" => ["--audio", "--mono"],
+                "build" => ["--audio", "--mono", "--output"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
                 "dev" => ["--game", "--once", "--stage", "--panel", "--bepinex", "--from"],
@@ -163,11 +165,12 @@ internal static partial class Program
                 return 0;
             }
             if (folder == null) throw new ArgumentException(Usage);
-            if (cmd == "new") { Create(folder, options.GetValueOrDefault("--template"), options.GetValueOrDefault("--id")); return 0; }
+            if (cmd == "new") { Create(folder, options); return 0; }
             bool song = File.Exists(Path.Combine(folder, "song.json"));
             bool mod = File.Exists(Path.Combine(folder, "plugin.json"));
             bool theme = File.Exists(Path.Combine(folder, "theme.json"));
             Require((song?1:0)+(mod?1:0)+(theme?1:0)==1, "Choose a project with exactly one song.json, plugin.json or theme.json.");
+            Require(cmd != "build" || song || !options.ContainsKey("--output"), "Only song projects support build --output.");
             if (theme) { Theme(cmd,folder,options,game); return 0; }
             if (song) { Song(cmd, folder, options, game); return 0; }
             Require(!options.Keys.Any(k => k is "--keep-both" or "--audio" or "--mono"), "Audio and keep-both options apply to songs.");
