@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
-    <BepCore>$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepCore>
+    <BepCore Condition="'$(BepCore)' == ''">$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepCore>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../RizToolbox.Sdk/RizToolbox.Sdk.csproj" />

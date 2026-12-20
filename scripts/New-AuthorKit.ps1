@@ -39,6 +39,20 @@ foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/sampl
     }
 }
 Copy-Item -LiteralPath "$repo/templates/author-kit/samples/LocalLibrary/SongManifest.cs" -Destination "$kit/samples/LocalLibrary"
+# Ship source plus a reference assembly. The optional vendor dependencies are local inputs.
+$advanced=Join-Path $kit 'advanced/be789'
+$null=[IO.Directory]::CreateDirectory("$advanced/ref")
+Copy-Item -LiteralPath "$repo/templates/author-kit/advanced/be789/Directory.Build.props" -Destination $advanced
+$bridge="$repo/src/RizToolbox.Compatibility.BepInEx"
+& dotnet build "$bridge/RizToolbox.Compatibility.BepInEx.csproj" --configuration Release --nologo -v:q | Out-Host
+if ($LASTEXITCODE) {throw 'BepInEx observer reference build failed.'}
+Copy-Item -LiteralPath "$bridge/obj/Release/net6.0/ref/RizToolbox.Compatibility.BepInEx.dll" -Destination "$advanced/ref"
+foreach ($id in 'Settings','Sessions','Summary') {
+    $null=[IO.Directory]::CreateDirectory("$advanced/$id")
+    foreach ($file in 'Plugin.cs',"$id.csproj") {
+        Copy-Item -LiteralPath "$repo/src/RizToolbox.Compatibility.Samples/$id/$file" -Destination "$advanced/$id"
+    }
+}
 # Publish only the offline CPU checker, with no host or private game libraries.
 $packer=Join-Path $kit 'tools/song-pack'
 & dotnet publish "$repo/tools/RizToolbox.SongPack/RizToolbox.SongPack.csproj" --configuration Release --no-self-contained --output "$packer" --nologo | Out-Host

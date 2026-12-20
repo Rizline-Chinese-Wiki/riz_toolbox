@@ -5,6 +5,12 @@ using RizToolbox.Core;
 using RizToolbox.Installation;
 using static RizToolbox.Installation.Files;
 
+if (args is ["--observer-child", var sampleGame, var independentSdk, var scenario])
+{
+    ObserverChecks.RunChild(sampleGame, independentSdk, scenario);
+    return;
+}
+
 const string chain = "BepInEx/core/BepInEx.Unity.IL2CPP.dll";
 const string mod = "demo.mod";
 const string code = "BepInEx/RizToolbox/mods/demo.mod/Entry.dll";
@@ -79,6 +85,30 @@ static PlayerBundle Fixture(string revision, bool altered = false, string varian
 
 try
 {
+    if (args is ["--be789", var player, var vendor, var panel, var independent])
+    {
+        var fast = Directory.Exists(player);
+        using var package = fast ? Fixture("1") : new PlayerBundle(File.OpenRead(player));
+        var folder = directory.CreateSubdirectory("observer game").FullName;
+        var installer = new PlayerInstaller(package);
+        installer.ApplyFiles(folder, null, false, false);
+        if (fast)
+        {
+            // Targeted pre-packaging run. The ZIP path below uses the unmodified Player.
+            var owner = Read<Ownership>(Under(folder,Owner));
+            foreach (var name in new[] { PlayerBundle.Loader, PlayerBundle.Sdk })
+            {
+                var file = Under(folder,name);
+                File.Copy(Path.Combine(player,Path.GetFileName(name)),file,true);
+                var index = Array.FindIndex(owner.Files,x => x.Path == name);
+                owner.Files[index] = new(name,Hash(file)!);
+            }
+            Save(Under(folder,Owner),owner);
+        }
+        ObserverChecks.Run(folder, installer, vendor, panel, independent, Assert);
+        Console.WriteLine($"{checks} be.789 installer and host checks passed. source={(fast ? "targeted" : "player-zip")}");
+        return;
+    }
     Assert(Reject(() => Fixture("1", variant:"LOCAL").Dispose()), "LOCAL needs a verified startup payload");
     Assert(Reject(() => Fixture("1", marker:true).Dispose()), "regular Player cannot ship a LOCAL request");
     using var first = Fixture("1");
@@ -427,6 +457,14 @@ try
                     Get(target,Data+"runtime.json")!.Contains("Developer") &&
                     File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
                     installer.Inspect(target).Choices["riz.developer-panel"], "Creator CLI arms the panel on the installed Player");
+                var observerReceipt=Under(target, RizToolbox.Loader.Be789Files.Receipt);
+                Assert(RunCreator("dev","--game",target,"--bepinex","on","--from",Path.Combine(args[4],"BepInEx"))==0 &&
+                    File.Exists(observerReceipt), "Creator CLI installs only the verified be.789 observers");
+                Assert(RunCreator("dev","--game",target,"--panel","off","--bepinex","off")!=0 &&
+                    File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)), "Creator rejects combined switches");
+                Assert(RunCreator("dev","--game",target,"--bepinex","off")==0 &&
+                    !File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)),
+                    "Creator CLI removes observers separately from the panel");
                 Assert(RunCreator("dev","--panel","off","--game",target)==0 &&
                     Get(target,Data+"runtime.json")==settingsBefore &&
                     !File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&

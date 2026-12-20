@@ -22,7 +22,11 @@ public sealed record DeveloperSnapshot(long Revision, long HostTick, string? Sce
     string? RunId, string? ChartId, RunLifecyclePhase? Phase, bool? Paused, bool? ControllerObserved,
     bool? InformationObserved, long TruncatedValues, IReadOnlyList<DeveloperModInfo> Mods,
     IReadOnlyList<DeveloperCapabilityInfo> Capabilities, IReadOnlyList<DeveloperModuleInfo> Modules,
-    IReadOnlyList<DeveloperLifecycleInfo> Changes);
+    IReadOnlyList<DeveloperLifecycleInfo> Changes)
+{
+    /// <summary>Null when no be.789 observer set was requested at startup.</summary>
+    public string? ObserverStatus { get; init; }
+}
 
 public interface IDeveloperDiagnosticsService
 {

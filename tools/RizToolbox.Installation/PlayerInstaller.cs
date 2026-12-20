@@ -188,6 +188,9 @@ public sealed partial class PlayerInstaller
                 "已安装 LOCAL 启动组件，请使用同类型的 Player，防止降级。");
 
         using var tx = new Transaction(root, afterWrite);
+        // Embedded observer identities are scoped to the exact loader build.
+        if (current != null && owned.GetValueOrDefault(PlayerBundle.Loader) != payload[PlayerBundle.Loader].Sha256)
+            PlanObserverRemoval(root, tx);
         // A temporary Developer mode does not transfer ownership of the original
         // runtime.json to the user when the Player is upgraded in between.
         string? panelOriginal = File.Exists(Under(root, DeveloperReceipt)) ?

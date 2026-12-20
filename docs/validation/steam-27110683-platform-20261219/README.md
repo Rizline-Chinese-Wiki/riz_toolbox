@@ -157,3 +157,10 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - 本次快照 Audio/Content 1144/1144，六组件及两个隔离映像进程验证通过。常规与 LOCAL 的全包安装分别通过 68 和 76 项。在隔离目录复核 Creator 命令、单文件 EXE、两种待办窗口尺寸、三个同名曲目与五个模组的独立 ZIP 内容。Creator 索引为 64 项能力、82 个公共接口和 63 条查询表达式。
 - 未启动游戏，未验证实际原版界面。收件箱只接收本机文件，安装器需在退出游戏后逐项确认。
 - Player 9 项模组、226 个安装文件，指纹为 `5187a56295a9ffaebf6aee8aa96d776f6012b64fe8a45e6f8816f1da820c90d5`。本地 EXE 的 SHA-256 为 `350e2ae539be5be4c07b0d4d6aa7f4404629e412d89cf7f95e70a1104e498040`，内部 player.zip 为 `7ecf359bc28d668526248c40397e28f5f86c145d021b5cadb3b53ae671567904`，Creator 为 `9db40a77e75601e8d32e33ba51b83fab6466de99aa5b644f3d96b3587bb26246`。
+
+## Creator 的 be.789 只读观察插件
+
+- Developer 模式下可以通过 `riz dev --bepinex on` 显式加载三个随包示例。复用现有宿主和事件总线，配置、场景与单局、依赖汇总由同一 be.789 Chainloader 处理。默认关闭，标准玩家模式不会加载，未引入第二个 Doorstop。
+- 从普通版及 LOCAL 版成品分别执行 21 项安装和宿主检查。两版还在 Player 随附的 .NET 6.0.7 下独立复测，均完成 20 轮模拟开局和结束，SDK 模组共收到 41 个通知，重复启动被拒绝。安装器自测分别通过 71 和 79 项。解决方案 Release 构建 0 错误，LOCAL 冻结流程通过 1144 项音频与内容检查。
+- 以上验证使用隔离文件和模拟游戏事件。尚未验证在真实游戏同局运行、生成游戏类型绑定或加载一般第三方插件。Creator 提供三个示例的源码和引用，be.789 依赖由作者从本地提供。
+- Player 9 项模组、226 个安装文件，指纹为 `71492c1993b926d266c796015abddb5b06f774a2e0c467dfc7438056b43d2ea4`。本地 EXE 的 SHA-256 为 `af408f53699bbccf24a87e89e93f91b8b3c65aeeef6c0350c7bbe7118507f75d`，内部 player.zip 为 `74c7aba2fb7a7932d1c317334fbb8fd93e2274bbca149deb942cffaf2d144001`，Creator 为 `928388a0ff8aba326af4a93d59729e82a8870c5aea40bb13e5abc62db584d291`。

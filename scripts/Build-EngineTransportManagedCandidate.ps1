@@ -30,8 +30,19 @@ $manifest=[ordered]@{schemaVersion=1;kind='engine-transport-production-managed-c
     sourceSnapshot=[ordered]@{manifestPath=$snapshotManifestPath;sha256=Hash $snapshotManifestPath};files=@();sources=@();failure=$null
     productionAdmissionGranted=$admitted;executionWindowProved=$admitted;gameExecuted=$false;installed=$false}
 try{
-    $paths=@(@($sourceSnapshot.snapshotFiles|ForEach-Object{$_.path})+@($native.files|ForEach-Object{$_.path})+@($nativeManifestPath,$snapshotManifestPath,$profilePath,$PSCommandPath)|Sort-Object -Unique)
+    # These are compile-time references only. Include the exact external inputs in
+    # the candidate manifest without copying vendor assemblies into the source ZIP.
+    $bepCore=Join-Path (Split-Path $PSScriptRoot -Parent) '.tools/bepinex-789/BepInEx/core'
+    $observerRefs=@{
+        'BepInEx.Core.dll'='26d79570fc2a491ed18f9d4557ae6caa34882591219d55e3d236a5f04e7107f2'
+        'BepInEx.Unity.IL2CPP.dll'='82b34446c073b50f0c7ae9a3007fe61daf1114c12daa94084764a4b10ee16ae7'
+    }
+    $refPaths=@($observerRefs.Keys|ForEach-Object{Join-Path $bepCore $_})
+    $paths=@($refPaths+@($sourceSnapshot.snapshotFiles|ForEach-Object{$_.path})+@($native.files|ForEach-Object{$_.path})+@($nativeManifestPath,$snapshotManifestPath,$profilePath,$PSCommandPath)|Sort-Object -Unique)
     foreach($path in $paths){$locks.Add([IO.File]::Open($path,'Open','Read','Read'))}
+    foreach($ref in $refPaths){
+        if((Hash $ref) -cne $observerRefs[[IO.Path]::GetFileName($ref)]){throw "Unexpected be.789 reference: $ref"}
+    }
     if((Hash $profilePath) -cne $profileHash){throw 'The generated V5 profile changed before it could be held for compilation.'}
     foreach($row in @($sourceSnapshot.snapshotFiles)+@($native.files)){if((Hash $row.path) -ne $row.sha256){throw "A declared frozen candidate input changed: $($row.path)"}}
     $manifest.sources=@($paths|ForEach-Object{[ordered]@{path=$_;sha256=Hash $_;bytes=(Get-Item -LiteralPath $_).Length}})
@@ -39,7 +50,7 @@ try{
     WriteJson $manifest.sources (Join-Path $output 'source-before.json')
     $project=Join-Path $snapshotRoot 'src/RizToolbox.Loader/RizToolbox.Loader.csproj'
     & (Get-RizDotnetPath) build $project -c Release --nologo -m:1 -p:RestoreIgnoreFailedSources=true -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers -v:minimal `
-        "-p:RizEngineTransportProfileSource=$profilePath" -o (Join-Path $output 'managed') 2>&1|
+        "-p:RizEngineTransportProfileSource=$profilePath" "-p:BepCore=$bepCore" -o (Join-Path $output 'managed') 2>&1|
         Tee-Object -FilePath (Join-Path $output 'managed-build.log')
     $manifest.buildExitCode=$LASTEXITCODE
     if($manifest.buildExitCode -ne 0){throw "The actual V5 managed production candidate build failed: $($manifest.buildExitCode)"}

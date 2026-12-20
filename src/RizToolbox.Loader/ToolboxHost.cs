@@ -53,6 +53,8 @@ internal sealed partial class ToolboxHost
     private long _hostTickSequence;
     private IReadOnlyCollection<string>? _lastCapabilityDemand;
     private bool _capabilityDemandApplied;
+    private readonly IDisposable? _beObservers;
+    private IReadOnlyCollection<string>? _pluginDemand;
 
     private sealed record PackageUpdateView(string PluginId, bool? RestartRequired,
         IReadOnlyList<string> ChangedFiles, string Message);
@@ -174,6 +176,11 @@ internal sealed partial class ToolboxHost
             pluginId => packageDirectories.ContainsKey(pluginId) ? storage.GetDataDirectory(pluginId) : null,
             developerDiagnostics: configuration.Mode == RuntimeMode.Developer && configuration.IsValid)
             : new SafeObservationAdapter(_capabilities.GameBuild);
+        if (_developer is not null)
+        {
+            _beObservers = Be789Observers.Start(Environment.ProcessPath!, configuration, _events, _main, log, out var observerStatus);
+            _developer.ObserverStatus = observerStatus;
+        }
         ApplyCapabilityDemand();
         WriteStatus();
         _ = Task.Run(WatchCommands);
@@ -558,8 +565,12 @@ internal sealed partial class ToolboxHost
         // Proof packages may exercise optional providers not listed as hard
         // requirements. The all-modules plan belongs only to that opt-in mode.
         var demand = _configuration.EnableProofPlugins ? null : _plugins.GetRequiredCapabilityDemand();
-        if (_capabilityDemandApplied && ReferenceEquals(_lastCapabilityDemand, demand)) return;
+        if (_capabilityDemandApplied && ReferenceEquals(_pluginDemand, demand)) return;
+        var original = demand;
+        if (_beObservers != null && demand != null)
+            demand = demand.Union(new[] { GameCapabilityIds.Scenes, GameCapabilityIds.Runs }, StringComparer.Ordinal).ToArray();
         _adapter.SetCapabilityDemand(demand);
+        _pluginDemand = original;
         _lastCapabilityDemand = demand;
         _capabilityDemandApplied = true;
     }
@@ -588,6 +599,7 @@ internal sealed partial class ToolboxHost
         {
             Attempt("cancel command loop", _shutdown.Cancel);
             Attempt("activation binding", () => _activationBinding?.Dispose());
+            Attempt("be.789 observers", () => _beObservers?.Dispose());
             Attempt("plugin host", _plugins.Dispose);
             _pluginServices.ProviderFaulted -= OnServiceProviderFault;
             Attempt("inter-plugin services", _pluginServices.Dispose);

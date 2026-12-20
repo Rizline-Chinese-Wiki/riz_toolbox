@@ -207,6 +207,7 @@ public sealed class Plugin : RizMod
                 yield return "模组重载请使用 Creator 的 riz dev 命令。";
                 break;
             case 1:
+                if (snapshot.ObserverStatus is { } status) yield return status;
                 foreach (var x in snapshot.Mods)
                 {
                     yield return $"{x.State}    {x.Id}" + (x.RestartRequired == true ? "    需重启" : "");
