@@ -4,6 +4,8 @@
 
 ## 从 Creator 开始
 
+只需要在保存时检查编译结果，可以对新建的 Fast/Late 模组运行 `riz dev TimingDemo --offline`。它与[连接游戏时的重载](../templates/author-kit/README.md#开发中替换托管代码)共用文件监听和构建步骤。离线模式忽略游戏路径，修改清单会结束监听。详见[自动编译](../templates/author-kit/README.md#保存代码时自动编译)。
+
 制作自制谱可直接阅读[三难度曲包教程](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)。`riz new my-song --template song --charts easy,hard,insane --audio "D:\Music\demo.ogg"` 生成可编辑的曲目目录。谱师只需修改清单和素材，使用 `riz pack my-song` 生成单曲 ZIP。
 
 第一次开发建议先完成[原版 Fast/Late 结算教程](../templates/author-kit/README.md)，使用 `riz new`、`riz check` 和 `riz pack`。成品 ZIP 可通过 [Player](Player.md) 导入。下方保留底层脚本用法，适合已有工程。

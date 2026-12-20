@@ -80,66 +80,118 @@ internal static partial class Program
         Require(target.Metadata.Reloadable && target.Metadata.Manifest.Id == id, "Game package is not reloadable.");
         string expected = Hash(current);
         var manifest = Hash(Ordinary(Path.Combine(installed, "plugin.json")));
-        using var requests = new AutoResetEvent(false);
-        using var changes = new FileSystemWatcher(project)
+        WatchBuilds(project, initial, manifest, once, (next, nextHash) =>
         {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
-        };
-        bool Relevant(string path)
-        {
-            var parts = Path.GetRelativePath(project, path).Split(Path.DirectorySeparatorChar);
-            if (parts.Any(p => p is "obj" or "bin" or ".git" or ".vs")) return false;
-            return Path.GetExtension(path).ToLowerInvariant() is ".cs" or ".csproj" or ".props" or ".targets" ||
-                   parts[^1] == "plugin.json";
-        }
-        void Change(object sender, FileSystemEventArgs args) { if (Relevant(args.FullPath)) requests.Set(); }
-        changes.Created += Change;
-        changes.Deleted += Change;
-        changes.Changed += Change;
-        changes.Renamed += (_, e) => { if (Relevant(e.FullPath) || Relevant(e.OldFullPath)) requests.Set(); };
-        changes.Error += (_, _) => requests.Set();
-        changes.EnableRaisingEvents = !once;
+            Require(Hash(Ordinary(current)) == expected && Hash(Ordinary(Path.Combine(installed, "plugin.json"))) == manifest,
+                "The installed files changed outside this session.");
+            if (nextHash == expected) { Console.WriteLine("No DLL change."); return; }
 
-        do
+            var state = Status(game, id);
+            Require(state.Session == session, "The game restarted. Start a new development session.");
+            Require(!stageOnly || state.Disabled, "The mod is no longer disabled.");
+            Require(Hash(Ordinary(Path.Combine(installed, "plugin.json"))) == manifest,
+                "The installed manifest changed during the build.");
+            Reload(game, id, session, state.Enabled, current, expected, next, nextHash, stageOnly:stageOnly);
+            expected = nextHash;
+        });
+    }
+
+    private static void WatchOffline(string project, PluginPackageMetadata initial)
+    {
+        Require(initial.Reloadable, "Offline watching requires a single-DLL project with reloadable set to true.");
+        string? previous = null;
+        Console.WriteLine("Offline watch. No installation, game connection or live reload.");
+        WatchBuilds(project, initial, Hash(Ordinary(Path.Combine(project, "plugin.json"))), false, (_, hash) =>
         {
-            Require(Hash(Ordinary(Path.Combine(project, "plugin.json"))) == manifest,
-                "Manifest changes require reinstall and restart.");
-            string? payload = null;
+            Console.WriteLine(previous == hash ? "No DLL change." : $"Compiled {initial.Manifest.Id} | SHA-256 {hash}");
+            previous = hash;
+        });
+    }
+
+    // Live and offline development build the same isolated two-file payload. Only the
+    // live caller above can change an installation. Never retry a failed host action.
+    private static void WatchBuilds(string project, PluginPackageMetadata initial, string manifest, bool once,
+        Action<string, string> accept)
+    {
+        var entry = initial.EntryAssembly;
+        var id = initial.Manifest.Id;
+        void CheckManifest() => Require(Hash(Ordinary(Path.Combine(project, "plugin.json"))) == manifest,
+            "Manifest changed. Restart the watcher. Reinstall and restart the game for live development.");
+        void Compile()
+        {
+            CheckManifest();
+            string payload;
             try { payload = Build(project, true, null).Payload; }
-            catch (Exception ex) when (!once) { Console.Error.WriteLine("Build failed. The active mod is unchanged. " + ex.Message); }
-            if (payload != null)
+            catch (Exception ex) when (!once)
             {
-                var built = PluginPackageLoader.InspectDirectory(payload);
-                Require(built.Metadata.Reloadable && built.Metadata.Manifest.Id == id && built.Fingerprints.Count == 2 &&
-                    built.Fingerprints.ContainsKey(entry) && Hash(Path.Combine(payload, "plugin.json")) == manifest,
-                    "Changed mod contract or extra files. Install and restart.");
-                var next = Path.Combine(payload, entry);
-                var nextHash = Hash(next);
-                Require(Hash(current) == expected && Hash(Path.Combine(installed, "plugin.json")) == manifest,
-                    "The installed files changed outside this session.");
-                if (nextHash == expected) Console.WriteLine("No DLL change.");
-                else
-                {
-                    var state = Status(game, id);
-                    Require(state.Session == session, "The game restarted. Start a new development session.");
-                    Require(!stageOnly || state.Disabled, "The mod is no longer disabled.");
-                    Require(Hash(Ordinary(Path.Combine(installed, "plugin.json"))) == manifest,
-                        "The installed manifest changed during the build.");
-                    Reload(game, id, session, state.Enabled, current, expected, next, nextHash, stageOnly:stageOnly);
-                    expected = nextHash;
-                }
-                // The build owns these two files. Do not retain a fresh DLL on every edit.
+                Console.Error.WriteLine("Build failed. No DLL was deployed. " + ex.Message);
+                return;
+            }
+            var built = PluginPackageLoader.InspectDirectory(payload);
+            Require(built.Metadata.Reloadable && built.Metadata.Manifest.Id == id && built.Fingerprints.Count == 2 &&
+                built.Fingerprints.ContainsKey(entry) && Hash(Path.Combine(payload, "plugin.json")) == manifest,
+                "Changed mod contract or extra files. Install and restart.");
+            var next = Path.Combine(payload, entry);
+            try
+            {
+                CheckManifest();
+                accept(next, Hash(next));
+            }
+            finally
+            {
+                // Build validated the random stage and both files. Leave unrelated files alone.
                 File.Delete(next);
                 File.Delete(Path.Combine(payload, "plugin.json"));
                 Directory.Delete(payload);
                 Directory.Delete(Path.GetDirectoryName(payload)!);
             }
-            if (once) return;
-            Console.WriteLine("Watching source changes. Ctrl+C stops this session.");
-            requests.WaitOne();
-            while (requests.WaitOne(350)) { }
-        } while (true);
+        }
+        if (once) { Compile(); return; }
+
+        using var requests = new AutoResetEvent(false);
+        using var changes = new FileSystemWatcher(project)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+        };
+        static bool Ignored(string part) => part.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals("bin", StringComparison.OrdinalIgnoreCase) || part.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals(".vs", StringComparison.OrdinalIgnoreCase);
+        bool Relevant(string path)
+        {
+            var parts = Path.GetRelativePath(project, path).Split(Path.DirectorySeparatorChar);
+            if (parts.Any(Ignored)) return false;
+            // Moving a directory can add or remove an entire source tree with just one event.
+            return Path.GetExtension(path).ToLowerInvariant() is "" or ".cs" or ".csproj" or ".props" or ".targets" ||
+                   parts[^1].Equals("plugin.json", StringComparison.OrdinalIgnoreCase);
+        }
+        bool stopped = false;
+        void Signal()
+        {
+            lock (requests) { if (!stopped) requests.Set(); }
+        }
+        void Change(object sender, FileSystemEventArgs args) { if (Relevant(args.FullPath)) Signal(); }
+        changes.Created += Change;
+        changes.Deleted += Change;
+        changes.Changed += Change;
+        changes.Renamed += (_, e) => { if (Relevant(e.FullPath) || Relevant(e.OldFullPath)) Signal(); };
+        changes.Error += (_, _) => Signal();
+        changes.EnableRaisingEvents = true;
+        try
+        {
+            while (true)
+            {
+                Compile();
+                Console.WriteLine("Watching source changes. Ctrl+C stops this session.");
+                requests.WaitOne();
+                while (requests.WaitOne(350)) { }
+            }
+        }
+        finally
+        {
+            // A filesystem notification may have been queued just before disposal.
+            lock (requests) stopped = true;
+        }
     }
 
     internal static void Reload(string game, string id, string session, bool enabled, string current,

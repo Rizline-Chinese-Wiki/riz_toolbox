@@ -81,7 +81,21 @@ $restored=Join-Path $packages "riztoolbox.sdk/$($sdk.sdkContractVersion)/$($sdk.
 if ((Get-FileHash -LiteralPath $restored).Hash -ine $sdk.sha256) {throw 'Restore selected another SDK.'}
 $stage=Join-Path $projectDir "obj/riz-stage/$([guid]::NewGuid().ToString('N'))"
 $payload=Join-Path $stage $Id
-Invoke-DotNetTool build $projectFile --no-restore -c Release --nologo '-v:q' '-m:1' -o $payload '-p:DebugType=None' '-p:DebugSymbols=false'
+try {
+    Invoke-DotNetTool build $projectFile --no-restore -c Release --nologo '-v:q' '-m:1' -o $payload '-p:DebugType=None' '-p:DebugSymbols=false'
+} catch {
+    # The compiler may create both stage directories before reporting a syntax error.
+    # Only remove empty directories for this invocation. Preserve any partial output.
+    foreach ($dir in @($payload, $stage)) {
+        try {
+            Assert-OrdinaryPath $dir
+            if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir, $false) }
+        } catch {
+            Write-Verbose "Keeping build output at $dir"
+        }
+    }
+    throw
+}
 $built = Get-Content -LiteralPath "$payload/plugin.json" -Raw | ConvertFrom-Json
 if ($built.id -cne $Id -or $built.entryAssembly -cne "$name.dll" -or !(Test-Path -LiteralPath "$payload/$name.dll") -or
     (Get-FileHash "$payload/plugin.json").Hash -ne (Get-FileHash "$projectDir/plugin.json").Hash) { throw 'The build output is not the expected plugin.' }

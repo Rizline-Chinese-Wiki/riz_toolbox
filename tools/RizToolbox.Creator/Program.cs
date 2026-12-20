@@ -18,6 +18,7 @@ internal static partial class Program
         riz build <folder> [--output <parent> for a ready-to-play song folder]
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
+        riz dev <folder> --offline    (watch and compile without a game or installation)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)
@@ -79,7 +80,7 @@ internal static partial class Program
                 "build" => ["--audio", "--mono", "--output"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--once", "--stage", "--panel", "--bepinex", "--from"],
+                "dev" => ["--game", "--offline", "--once", "--stage", "--panel", "--bepinex", "--from"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -89,7 +90,7 @@ internal static partial class Program
                 var arg = args[i];
                 if (!arg.StartsWith('-') && folder == null && cmd != "doctor") { folder = Ordinary(arg); continue; }
                 Require(allowed.Contains(arg) && !options.ContainsKey(arg), $"Unexpected or duplicate argument {arg}.");
-                if (arg is "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
+                if (arg is "--offline" or "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
             }
@@ -119,6 +120,16 @@ internal static partial class Program
                 // Do not implicitly select or change an environment via RIZ_GAME.
                 var report = CommunityCatalog.Inspect(legacy);
                 Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
+
+            // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
+            if (options.ContainsKey("--offline"))
+            {
+                Require(folder != null && options.Count == 1, "Use riz dev <project> --offline by itself.");
+                Require(!File.Exists(Path.Combine(folder!, "song.json")) && !File.Exists(Path.Combine(folder!, "theme.json")),
+                    "Offline development watches a managed mod. Use check and pack for content.");
+                WatchOffline(folder!, CheckMod(folder!, CheckSdk(), null));
                 return 0;
             }
 

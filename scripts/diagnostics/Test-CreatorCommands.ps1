@@ -51,6 +51,10 @@ try {
     [IO.File]::WriteAllText("$clock/plugin.json",$manifest)
     Invoke-Creator @('install',$clock,'--game',"$out/missing") -Reject
     Invoke-Creator @('dev',$clock,'--once','--game',"$out/missing") -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--game',"$out/missing") -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--stage') -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--once') -Reject
+    & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchDemo"
     if (Test-Path "$out/missing") {throw 'Unsupported game directory was changed.'}
     Invoke-Creator @('new',"$out/SceneDemo",'--template','mod')
     Invoke-Creator @('check',"$out/SceneDemo")
