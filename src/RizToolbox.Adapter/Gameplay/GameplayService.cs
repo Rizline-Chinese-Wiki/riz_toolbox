@@ -770,6 +770,9 @@ internal sealed partial class GameplayService : IDisposable
         public Result<GameplayControlSnapshot> GetState(CancellationToken cancellationToken = default) => _owner.State(_context, cancellationToken);
         public Result<IGameplayControlSubscription> Subscribe(Action<GameplayControlObservationSnapshot> handler,
             CancellationToken cancellationToken = default) => _owner.SubscribeControls(_context, handler, cancellationToken);
+        public Result<IGameplayControlCommand> Request(GameplayControlAction action, GameplayControlSnapshot expected,
+            bool allowExperimental = false, CancellationToken cancellationToken = default)
+            => _owner.RequestControl(_context, action, expected, allowExperimental, cancellationToken);
         public Result<IGameplayControlLease> Acquire(bool allowExperimental = false, CancellationToken cancellationToken = default)
             => _owner.Acquire(_context, allowExperimental, cancellationToken);
     }
@@ -777,6 +780,7 @@ internal sealed partial class GameplayService : IDisposable
     {
         private readonly GameplayService _owner; internal readonly IPluginContext Context;
         internal bool Active { get; private set; } = true;
+        internal bool OneShot { get; set; }
         internal string PluginId => Context.PluginId;
         public long ControllerGeneration { get; }
         public string? ObservedRunId { get; }

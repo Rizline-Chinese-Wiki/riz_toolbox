@@ -119,7 +119,9 @@ internal static class DeveloperPanelChecks
         Require(Contains("not yet") && Find("footer").Text.StartsWith("1 / 3"), "capabilities");
         Click("refresh");
         Require(Contains("riz.gameplay.controls") && Contains("Conditional") && Contains("not yet") &&
-            Contains("任意跳转关闭") && Find("refresh").Text == "列表", "static and live capability details");
+            Contains("Request 自动绑定当前局次") && Contains("RequiredLocalAttempt") && Contains("任意跳转关闭") &&
+            Contains("变速默认关闭") && Contains("释放控制权") && Find("body").Text.Split('\n').Length == 10 &&
+            Find("refresh").Text == "列表", "static and live capability details, full limits and recovery");
         Click("next");
         Require(Contains("cap.01") && Contains("未列入"), "unknown provider stays explicit");
         Click("refresh");

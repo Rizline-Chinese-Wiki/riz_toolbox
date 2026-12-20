@@ -18,9 +18,9 @@
 | 阶段 | 进度 | 剩余验收 |
 | --- | --- | --- |
 | 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789](validation/steam-27110683-platform-20261219/)已接到 Developer 模式。[三个只读示例](../templates/author-kit/README.md#bepinex-只读示例)复用单一宿主的配置、依赖、场景、开局与结算通知。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、第三方插件准入和实机同局回调 |
-| 2 开发体验 | RizMod、ModContext、可选能力和单一清单可用。Creator 已提供 [Fast/Late 教程和七个 riz 命令](../templates/author-kit/README.md)，共用[能力目录](SDK.md#查找原版能力)，提供 49 个强类型入口和 14 个细分查询。安装器预检必需、可选和开发专用能力，F10 可对照运行状态 | 真实 Developer 会话的文件监听、热重载和实机画面 |
+| 2 开发体验 | RizMod、ModContext、可选能力和单一清单可用。Creator 已提供 [Fast/Late 教程和七个 riz 命令](../templates/author-kit/README.md)，共用[能力目录](SDK.md#查找原版能力)，提供 49 个强类型入口和 14 个细分查询。安装器预检必需、可选和开发专用能力，F10 可对照运行状态。[单次控制](../templates/author-kit/README.md#排队调用原版暂停)绑定当前局次并提供异步回执 | 真实 Developer 会话的文件监听、热重载和实机画面 |
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)支持持久化开关和 2 至 4 项单选，均使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
-| 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分仅在点击时读取一次当前曲卡，可选全部难度、当前难度或未通关与无记录。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停 | 实际判定、暂停、重试和模组共存验证 |
+| 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分仅在点击时读取一次当前曲卡，可选全部难度、当前难度或未通关与无记录。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停。它与 PlayKeys 共用单次请求，已各通过 20 轮模拟验证 | 实际判定、暂停、重试和模组共存验证 |
 | 5 进阶作者 | [Creator 开发面板](../templates/author-kit/README.md#打开开发面板)支持 F10 和设置入口，七页查看会话、模组、能力、适配、UI、原版回调及耗时，支持在选曲页从[原版弹窗确认启停和重载](../templates/author-kit/README.md#在-f10-面板重载自己的模组)，卸载面板时恢复运行配置 | 开发面板实机验证、绑定生成、原生依赖、独立游玩策略和更多交互式诊断 |
 | 6 内容与发行 | Creator 可[按难度建立曲目](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)，转换音频、导出试听目录和单曲 ZIP。Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。带同版引擎验证的 [LOCAL 构建](Install-V5.md#打包本地游玩版-player)使用相同安装器。主题可从游戏内切换，停用交还颜色、图片和字体。[本地收件箱与待办](Player.md#在游戏里安排导入更新或卸载)通过 SDK 申请导入、更新和移除，由安装器独立复核。Actions 以同一次构建生成 Player 和 Creator | 本地游玩版、主题和待办实机验证，发布验收。在线目录托管方式未定 |
 

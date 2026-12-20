@@ -34,9 +34,50 @@ internal sealed partial class GameplayService
             || request.ControllerGeneration != lease.ControllerGeneration || request.ObservedRunId != _observedRunId
             || request.ObservedRunId != lease.ObservedRunId)
             return ControlError(new(ErrorCode.TargetExpired, "The control lease, observed run or controller generation has ended."), request.Action);
-        if (request.RequiredLocalAttempt is { } expected && expected != CurrentLocalAttempt())
+        if ((lease.OneShot || request.RequiredLocalAttempt is not null) && request.RequiredLocalAttempt != CurrentLocalAttempt())
             return ControlError(new(ErrorCode.TargetExpired, "The protected LOCAL attempt is no longer current."), request.Action);
         return null;
+    }
+
+    // One original command uses the same ownership, queue and final checks as an explicit
+    // lease. Automatic release belongs only to this path. No event loop or live polling.
+    private Result<IGameplayControlCommand> RequestControl(IPluginContext context, GameplayControlAction action,
+        GameplayControlSnapshot expected, bool allowExperimental, CancellationToken cancellation)
+    {
+        Result<IGameplayControlCommand> Fail(OperationError error)
+            => Result<IGameplayControlCommand>.Fail(ControlError(error, action));
+        if (Guard(context, cancellation) is { } denied) return Fail(denied);
+        if (expected is null || action is not (GameplayControlAction.Pause or GameplayControlAction.Resume or
+            GameplayControlAction.Retry or GameplayControlAction.Skip or GameplayControlAction.Back))
+            return Fail(new(ErrorCode.InvalidArgument, "Read the current state and choose an original action without a value."));
+        if (!allowExperimental) return Fail(new(ErrorCode.OperationUnsupported, "Gameplay commands require allowExperimental:true."));
+        var publication = CurrentControlObservation();
+        if (publication.State is not { } state) return Fail(publication.Error!);
+        if (!ReferenceEquals(state, expected))
+            return Fail(new(ErrorCode.TargetExpired, "Read the current host sample again before requesting an action."));
+        if (string.IsNullOrWhiteSpace(state.ObservedRunId))
+            return Fail(new(ErrorCode.NotReady, "The host has not associated this controller with a run."));
+        var available = state.Operations.FirstOrDefault(op => op.Action == action);
+        if (available is not { Supported:true })
+            return Fail(available?.Error ?? new(ErrorCode.OperationUnsupported, "This controller does not provide the requested action."));
+        if (available.StateReadiness is not { Success:true })
+            return Fail(available.StateReadiness?.Error ?? new(ErrorCode.InvalidGameState, "This action is not ready."));
+        var acquired = Acquire(context, allowExperimental, cancellation);
+        if (!acquired.Success) return Result<IGameplayControlCommand>.Fail(acquired.Error!);
+        var lease = (ControlLease)acquired.Value!;
+        lease.OneShot = true;
+        bool queued = false;
+        try
+        {
+            var request = new GameplayControlRequest(action, state.ControllerGeneration, state.ObservedRunId)
+                { RequiredLocalAttempt = state.LocalAttempt };
+            var reserved = ReserveControlCommand(lease, request, cancellation);
+            if (!reserved.Success) return Result<IGameplayControlCommand>.Fail(reserved.Error!);
+            var command = reserved.Value!;
+            queued = true;
+            return Result<IGameplayControlCommand>.Ok(command);
+        }
+        finally { if (!queued) lease.Dispose(); }
     }
 
     private Result<ControlCommand> ReserveControlCommand(ControlLease lease, GameplayControlRequest request, CancellationToken cancellation)
@@ -123,6 +164,9 @@ internal sealed partial class GameplayService
         GameplayControlReceipt? receipt = null, OperationError? error = null)
     {
         if (ReferenceEquals(_controlCommand, command)) _controlCommand = null;
+        // Release after removing the queue slot. Dispose can cancel a queued command,
+        // so reversing these steps would re-enter this method.
+        if (command.Lease is { OneShot:true } lease) lease.Dispose();
         command.Update(state, receipt, error);
         command.Detach();
     }
@@ -152,6 +196,9 @@ internal sealed partial class GameplayService
         internal ControlLease? Lease { get; private set; }
         internal CancellationToken Cancellation { get; private set; }
         internal bool WriteStarted, Restored;
+        private readonly TaskCompletionSource<GameplayControlCommandSnapshot> _done =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<GameplayControlCommandSnapshot> Completion => _done.Task;
 
         internal ControlCommand(GameplayService service, ControlLease lease, GameplayControlRequest request, CancellationToken cancellation)
         {
@@ -174,6 +221,7 @@ internal sealed partial class GameplayService
             Lease = null;
             Cancellation = default;
             Volatile.Write(ref _service, null);
+            _done.TrySetResult(Snapshot);
         }
     }
 }

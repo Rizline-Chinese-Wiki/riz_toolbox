@@ -5,6 +5,10 @@ internal static class ControlCommandChecks
 {
     internal static IEnumerable<(string Name, Action Run)> All => new (string, Action)[]
     {
+        ("One-shot stock commands return one terminal record and release exactly their own control", OneShotStock),
+        ("One-shot requests reject stale, fabricated and unsupported state without live writes", OneShotGates),
+        ("One-shot cancellation, withdrawal and unknown dispatch do not leak or repeat the command", OneShotTerminal),
+        ("Retries cannot inherit a one-shot command from another protected attempt", OneShotLocal),
         ("Queued rate commands expose immutable state and reserve the session before probe and capture", ExecutesOnce),
         ("Queue cancellation, scope expiry and stale target cannot dispatch a rate command", CancelAndExpire),
         ("An executing command distinguishes confirmed restoration from unknown and never repeats the write", TerminalOutcomes),
@@ -13,6 +17,129 @@ internal static class ControlCommandChecks
         ("Deferred backend cleanup preserves the restored command result for queue and immediate execution", DeferredCloseFault),
         ("Subscriber cleanup failure still cancels queued commands and retires independent resources", CloseWithSubscriberFault)
     };
+
+    private static void OneShotStock()
+    {
+        foreach (var action in new[] { GameplayControlAction.Pause, GameplayControlAction.Resume,
+            GameplayControlAction.Retry, GameplayControlAction.Back, GameplayControlAction.Skip })
+        {
+            using var f = new Fixture(values: true);
+            if (action is GameplayControlAction.Resume or GameplayControlAction.Retry or GameplayControlAction.Back)
+            {
+                using var paused = PauseAndAcquire(f);
+            }
+            f.Backend.ResumeDeferred = true;
+            var snapshot = Need(f.SampledControlState());
+            var ticket = Need(f.Controls.Request(action, snapshot, allowExperimental: true));
+            var done = ticket.Completion;
+            Check(!done.IsCompleted && ticket.Snapshot.State == GameplayControlCommandState.Queued &&
+                f.Backend.Dispatches.Count == 0, "Request ran a game method before the host command phase.");
+            Error(f.Controls.Acquire(true), ErrorCode.Conflict);
+            f.Backend.OnDispatch = () =>
+            {
+                Check(!done.IsCompleted && ticket.Snapshot.State == GameplayControlCommandState.Executing, "Completion ran inside the original.");
+                Error(f.Controls.Request(action, snapshot, true), ErrorCode.Conflict);
+            };
+            f.Service.PumpControlCommand();
+            f.Service.PumpControlCommand();
+            Check(done.IsCompletedSuccessfully && ReferenceEquals(done.Result, ticket.Snapshot) &&
+                ReferenceEquals(done, ticket.Completion), "Completion did not preserve the exact terminal record.");
+            Check(done.Result is { State:GameplayControlCommandState.Succeeded, Receipt.Modification.Dispatched:true } &&
+                f.Backend.Dispatches.SequenceEqual(new[]{action}), $"Expected exactly one {action}.");
+            if (action == GameplayControlAction.Resume)
+                Check(done.Result.Receipt!.ImmediatePostconditionObserved == false, "An accepted countdown became playback.");
+            if (action is GameplayControlAction.Retry or GameplayControlAction.Back)
+                Check(done.Result.Receipt!.ImmediatePostconditionObserved is null, "A menu callback became a completed scene change.");
+            Check(Need(f.SampledControlState()).CurrentOwner is null, "Control outlived the command.");
+        }
+        using var explicitOwner = new Fixture(values:true);
+        using var lease = Need(explicitOwner.Controls.Acquire(true));
+        var queued = Need(lease.Submit(new(GameplayControlAction.Pause, lease.ControllerGeneration, lease.ObservedRunId)));
+        explicitOwner.Service.PumpControlCommand();
+        Check(queued.Completion.IsCompletedSuccessfully && queued.Completion.Result.State == GameplayControlCommandState.Succeeded,
+            "An ordinary lease did not publish its result.");
+        Error(explicitOwner.Controls.Acquire(true), ErrorCode.Conflict);
+    }
+
+    private static void OneShotGates()
+    {
+        using var f = new Fixture(values:true);
+        const GameplayControlAction action = GameplayControlAction.Pause;
+        var current = Need(f.SampledControlState());
+        int start = f.Backend.Captures;
+        Error(f.Controls.Request(action, current), ErrorCode.OperationUnsupported);
+        Error(f.Controls.Request(action, null!, true), ErrorCode.InvalidArgument);
+        Error(f.Controls.Request(action, current with { ObservedRunId = "forged" }, true), ErrorCode.TargetExpired);
+        Error(f.Controls.Request(GameplayControlAction.Seek, current, true), ErrorCode.InvalidArgument);
+        Error(f.Controls.Request(GameplayControlAction.SetSpeed, current, true), ErrorCode.InvalidArgument);
+        Error(f.Controls.Request(GameplayControlAction.Retry, current, true), ErrorCode.InvalidGameState);
+        Error(Task.Run(() => f.Controls.Request(action, current, true)).Result, ErrorCode.WrongThread);
+        Error(f.Controls.Request(action, current, true, new CancellationToken(true)), ErrorCode.Cancelled);
+        Check(f.Backend.Captures == start && f.Backend.Dispatches.Count == 0, "Request preflight unnecessarily touched the game.");
+        f.Lifecycle = f.Lifecycle! with { RunId="successor" };
+        Error(f.Controls.Request(action, current, true), ErrorCode.TargetExpired);
+        using var missing = new Fixture();
+        Error(missing.Controls.Request(action, Need(missing.SampledControlState()), true), ErrorCode.NotReady);
+        using var unsupported = new Fixture(action, values:true);
+        Error(unsupported.Controls.Request(action, Need(unsupported.SampledControlState()), true), ErrorCode.OperationUnsupported);
+    }
+
+    private static void OneShotTerminal()
+    {
+        foreach (var cause in new[] { "cancel", "token", "service", "context", "controller", "native" })
+        {
+            using var f = new Fixture(values:true);
+            using var cancel = new CancellationTokenSource();
+            var command = Need(f.Controls.Request(GameplayControlAction.Pause, Need(f.SampledControlState()), true, cancel.Token));
+            var completion = command.Completion;
+            if (cause == "cancel") Check(command.Cancel().Success && command.Cancel().Success, "Cancellation did not settle.");
+            if (cause == "token") cancel.Cancel();
+            if (cause == "service") f.Service.Dispose();
+            if (cause == "context") f.Context.Dispose();
+            if (cause == "controller") f.Backend.ControllerIdentity++;
+            if (cause == "native") f.Backend.DispatchError = new InvalidOperationException("Original may have written.");
+            f.Service.PumpControlCommand();
+            f.Service.PumpControlCommand();
+            var state = cause switch {
+                "native" => GameplayControlCommandState.Unknown,
+                "controller" => GameplayControlCommandState.Rejected,
+                _ => GameplayControlCommandState.Cancelled };
+            Check(completion.IsCompletedSuccessfully && ReferenceEquals(command.Snapshot,completion.Result) &&
+                completion.Result.State == state && completion.Result.Error is not null,
+                $"Wrong {cause} outcome: {command.Snapshot.State}.");
+            Check(f.Backend.Dispatches.Count <= (cause == "native" ? 1 : 0), "Command repeated or ran after cancellation.");
+            if (cause is "cancel" or "token" or "controller")
+            {
+                using var next = Need(f.Controls.Acquire(true));
+                Check(command.Completion.Result == command.Snapshot, "New lease changed a previous receipt.");
+            }
+        }
+    }
+
+    private static void OneShotLocal()
+    {
+        var local = new GameplayLocalAttempt("controlled-session", "controlled-run", 1, "local", 1, new("catalog","pulse"), 2, "easy");
+        GameplayLocalAttempt? active = local;
+        using var f = new Fixture(values:true, localAttempt: (_,_)=>active);
+        var prior = Need(f.SampledControlState());
+        active = local with { RunGeneration = 2 };
+        Error(f.Controls.Request(GameplayControlAction.Pause, prior, true), ErrorCode.TargetExpired);
+        active = local;
+        var command = Need(f.Controls.Request(GameplayControlAction.Pause, Need(f.SampledControlState()), true));
+        Check(command.Snapshot.Request.RequiredLocalAttempt == local, "Request lost the LOCAL identity.");
+        active = null;
+        f.Service.PumpControlCommand();
+        Check(command.Completion.IsCompletedSuccessfully && command.Snapshot.State == GameplayControlCommandState.Rejected &&
+            command.Snapshot.Error?.Code == ErrorCode.TargetExpired && f.Backend.Dispatches.Count == 0, "A command escaped its protected attempt.");
+        var official = Need(f.SampledControlState());
+        var other = Need(f.Controls.Request(GameplayControlAction.Pause, official, true));
+        f.Backend.OnStockPrepare = () => active = local;
+        f.Service.PumpControlCommand();
+        Check(other.Snapshot.State == GameplayControlCommandState.Rejected &&
+            other.Snapshot.Error?.Code == ErrorCode.TargetExpired && f.Backend.Dispatches.Count == 0,
+            "An ordinary command became a LOCAL action while preparing.");
+        using var next = Need(f.Controls.Acquire(true));
+    }
 
     private static void ExecutesOnce()
     {

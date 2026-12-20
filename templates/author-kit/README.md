@@ -73,6 +73,28 @@ string ReadDisplay() => display.Value?.Value ?? "all";
 
 原版列表容纳 2 到 4 个选项。每项的 ID 和文字都要唯一，显示文字最长 32 个字符。持久化保存 ID。翻译、改名或换顺序时保持 ID 的拼写不变。删除了玩家原先选择的 ID 时，注册返回 `ConfigInvalid`，原配置会保留。开发者可以处理这个错误，或像上例一样采用默认显示方式。
 
+### 排队调用原版暂停
+
+在 `plugin.json` 的 `requiredCapabilities` 中声明 `riz.gameplay.controls`。从主线程的按钮或快捷键回调调用下面的方法。`pending` 由模组实例持有。
+
+```csharp
+private IGameplayControlCommand? pending;
+
+private void Pause(ModContext ctx)
+{
+    if (pending is { Completion.IsCompleted: false }) return;
+    var controls = ctx.Gameplay;
+    if (controls.GetState().Value is not { ObservedRunId: not null, Paused: false } state) return;
+    var queued = controls.Request(GameplayControlAction.Pause, state, allowExperimental: true);
+    if (queued.Success) pending = queued.Value;
+    else ctx.Log.Log(LogLevel.Warning, queued.Error!.Message);
+}
+```
+
+原样传入刚读到的快照。`Request` 成功表示请求已排队，宿主会在命令阶段再次检查局次、控制器和游戏状态。执行结束自动释放本次控制权。`allowExperimental` 需要显式开启，具体动作仍取决于原版支持。
+
+在后续帧读 `pending.Snapshot`，也可以异步等待 `pending.Completion`。检查返回记录的 `State`、`Error` 和 `Receipt`。取消、拒绝和结果未知都会返回记录。不要在游戏线程同步等待，也不要在异步回调中直接访问游戏。重试是否进入新局要看后续开局事件。完整示例见 [PlayKeys](samples/PlayKeys/Plugin.cs)。
+
 ### 常用入口
 
 | 需求 | 入口 |
@@ -287,8 +309,8 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 1. 读取真实回调的 `OriginalReturned`、`RuntimeNote`、`CountersBefore` 和 `CountersAfter`。只记录关联音符的计数变化。不要在判定回调里执行游戏控制。
 2. 在下一次帧事件读取 `ctx.Gameplay.GetState()`。`LocalAttempt` 只在宿主确认了本地曲目、当前控制器、谱面与独立结算保护时有值。核对 `SessionId`、`ObservedRunId` 和 `SceneGeneration`。缺失时不请求。
-3. 获得控制权后，把 `state.LocalAttempt` 原样赋给 `GameplayControlRequest.RequiredLocalAttempt`，并用 `Submit` 提交。保护被撤回、局次已变化或控制权已失效时，命令在调用原版前拒绝。此约束由调用者显式设置，空值不表示只允许本地游玩。
-4. 在后续帧读取 `command.Snapshot`，区分排队、执行、拒绝、已返回和结果不明。结束后释放控制权。遇到未知结果时不要自动重发。模组停用时取消排队请求，保留玩家在原版菜单里的选择。
+3. 将该快照原样传给 `ctx.Gameplay.Request`。它会绑定已观察到的本地局次，执行前重新核对保护和局次。只允许本地游玩的模组仍需先检查 `state.LocalAttempt`。显式使用 `Acquire` 和 `Submit` 时要自行填写 `RequiredLocalAttempt` 并释放租约。
+4. 在后续帧读取 `command.Snapshot`，区分排队、执行、拒绝、已返回和结果不明。遇到未知结果时不要自动重发。模组停用时尚未执行的请求会取消，玩家仍可操作原版暂停菜单。
 
 ## 不写代码制作主题
 

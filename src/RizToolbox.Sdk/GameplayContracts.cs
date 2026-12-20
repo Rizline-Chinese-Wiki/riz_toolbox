@@ -112,6 +112,12 @@ public interface IGameplayControlCommand
     /// <summary>Reads the published record without accessing the game. Terminal records remain readable after scope expiry.</summary>
     GameplayControlCommandSnapshot Snapshot { get; }
 
+    /// <summary>Completes once with the terminal dispatch record, including rejection, cancellation or
+    /// unknown side effects. Never blocks the game thread. Succeeded alone does not establish a later
+    /// scene change or successful score submission. Read the receipt's exact confirmation evidence.
+    /// Await without blocking and marshal any further game access back to the main thread.</summary>
+    Task<GameplayControlCommandSnapshot> Completion { get; }
+
     /// <summary>Cancel on the host thread before execution begins. An executing command reports Conflict.</summary>
     Result Cancel();
 }
@@ -162,6 +168,12 @@ public interface IGameplayControlService
     Result<GameplayControlSnapshot> GetState(CancellationToken cancellationToken = default);
     Result<IGameplayControlSubscription> Subscribe(Action<GameplayControlObservationSnapshot> handler,
         CancellationToken cancellationToken = default);
+    /// <summary>Queue one original Pause, Resume, Retry, Skip or Back from the current GetState sample.
+    /// Requires explicit opt-in and a known observed run. The host checks the exact controller and LOCAL
+    /// attempt and releases its exclusive lease on every terminal path. Success means accepted only.
+    /// Await the command's Completion or observe its Snapshot later. Never wait on the game thread.</summary>
+    Result<IGameplayControlCommand> Request(GameplayControlAction action, GameplayControlSnapshot expected,
+        bool allowExperimental = false, CancellationToken cancellationToken = default);
     Result<IGameplayControlLease> Acquire(bool allowExperimental = false, CancellationToken cancellationToken = default);
 }
 
