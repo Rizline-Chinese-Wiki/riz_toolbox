@@ -20,6 +20,23 @@ var checks = new (string Name, Action Run)[]
     ("Data revisions reject a LevelControl replaced during traversal and retain only the stale prior page", ScoreRevisionControlChange),
     ("A first data revision waits when the asset source changes during capture", () => ScoreRevisionAssetChange(replaceAssetManager: true)),
     ("A first data revision waits when the asset source loses readiness during capture", () => ScoreRevisionAssetChange(replaceAssetManager: false)),
+    ("HUD samples require live pause evidence and the same gameplay controller in Level", () => {
+        var state = Ready(); state.Scene("Level"); state.Controller(101, true, false, "chart", 201);
+        Check(state.CurrentHudRun() is null);
+        state.ObservePause(false);
+        var first = state.CurrentHudRun();
+        Check(first.HasValue && first.Value.RunId == state.RunId && first.Value.SceneGeneration == state.SceneGeneration);
+        state.ObservePause(true);
+        Check(state.CurrentHudRun() == (first!.Value with { Paused = true }));
+        state.ObservePause(false); Check(state.CurrentHudRun() == first);
+        state.ObservePause(null); Check(state.CurrentHudRun() is null);
+        state.Controller(102, true, false, "chart", 202); Check(state.CurrentHudRun() is null);
+        state.ObservePause(false); Check(state.CurrentHudRun() is not null && state.CurrentHudRun() != first);
+        state.SetAvailability(runs: false); Check(state.CurrentHudRun() is null);
+        state.SetAvailability(runs: true); state.Scene("LevelList"); Check(state.CurrentHudRun() is null);
+        state.Controller(103, true, false, "chart", 203); state.ObservePause(false);
+        Check(state.CurrentHudRun() is null);
+    }),
     ("Run-bound native properties require the exact observed controller information pair even for the same chart", () => {
         var state=Ready();state.Scene("Level");state.Controller(101,true,false,"same-chart",201);
         var run=state.RunId!;var scene=state.SceneGeneration;

@@ -111,6 +111,9 @@ foreach ($name in $names) {
     if ($name -ceq 'Practice') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'practice-package'))
     }
+    if ($name -ceq 'LiveInfo') {
+        [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'hud-package'))
+    }
     if ($name -ceq 'SongScores') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'score-package'))
     }

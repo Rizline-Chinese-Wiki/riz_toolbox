@@ -176,6 +176,12 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             new CapabilityOperationInfo("add-song-select-button", OperationThread.MainThread, ObservationMode.Sampled,
                 CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
                 "Steam 27110683 stock disc tabs. Requires scenes. Registration waits for the visible card."),
+            new CapabilityOperationInfo("add-hud-section", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "Level" },
+                "Stock live HUD text. Requires an observed, unpaused normal run and original gameplay labels.", .25),
+            new CapabilityOperationInfo("add-pause-section", OperationThread.MainThread, ObservationMode.Sampled,
+                CleanupResponsibility.EnableScope, false, new[] { "Level" },
+                "Stock pause menu text. Requires a confirmed pause on an observed normal run.", .25),
             new CapabilityOperationInfo("add-result-section", OperationThread.MainThread, ObservationMode.Sampled,
                 CleanupResponsibility.EnableScope, false, new[] { "*" },
                 "One short line on a supported original result surface. Requires observed runs.") });
@@ -204,7 +210,12 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
                 CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
                 "Steam 27110683 current song only. On demand, no Play submission, no collection of other songs.") });
         var uiInput = new UiInputModule(api, main, log, events, developerDiagnostics, profile,
-            () => _audioContent!.LocalContent) { CurrentResult = () => runs.ReadCurrentResult().Result };
+            () => _audioContent!.LocalContent, runs.AcquireObservedGameplayController)
+        {
+            CurrentResult = () => runs.ReadCurrentResult().Result,
+            HudRun = runs.CurrentHudRun,
+            HudSnapshot = runs.ReadHudSnapshot
+        };
         RegisterModule(uiInput);
         foreach (var operation in new[] {
             (AudioContentCapabilityIds.Playback, "load-play", "Bounded synchronous cancellable PCM16 WAV upload and owned AudioSource playback; no streaming or latency promise."),

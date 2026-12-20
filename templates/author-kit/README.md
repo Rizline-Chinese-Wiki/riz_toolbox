@@ -110,6 +110,23 @@ private void Pause(ModContext ctx)
 
 这些属性按需取得已有服务。先在清单声明所需能力，再调用对应属性。可选功能使用 `ctx.Optional<T>(id)` 判断 `Available`。场景或单局资源可登记到 `ctx.CreateScope("name", ScopeLifetime.Scene)` 或 `ScopeLifetime.Run`。插件级资源用 `ctx.Own(...)`。
 
+## 在游玩和暂停时显示连击
+
+在 `plugin.json` 中声明 `riz.ui.windows` 和 `riz.runs.read`。在 `OnEnable` 里注册一次。框架会在游玩时更新左侧文字，暂停时切换到曲师下方，继续或重试时撤掉旧文字。
+
+```csharp
+var live = ctx.UI.AddHudSection("combo", s =>
+    s.Live is { } n ? $"Combo {n.Combo}" : null);
+var pause = ctx.UI.AddPauseSection("combo", s =>
+    s.Live is { } n ? $"最高连击 {n.MaxCombo}    Miss {n.Miss}" : null);
+if (!live.Success) ctx.Log.Log(LogLevel.Warning, live.Error!.Message);
+if (!pause.Success) ctx.Log.Log(LogLevel.Warning, pause.Error!.Message);
+```
+
+每处最多四行，所有模组共享。单次可返回一至三行纯文本，每行最多 44 个 UTF-16 代码单元。第一行放最重要的信息。回调共享本局快照，常规刷新间隔 250 毫秒。用 `null` 隐藏本次内容，停用时框架自动撤下文字。无法核对原版控件时查看日志。
+
+[LiveInfo](samples/LiveInfo/Plugin.cs) 还会读取左右计分栏和同一局的时钟，额外声明了 `riz.gameplay.clock`。只有确认单位为秒才显示 `s`，否则保留谱面时间的原始值并标注 `Chart`。
+
 ## 观察原版方法
 
 13 个示例的入口都继承 `RizMod`。模组 ID、依赖、冲突和能力只写进各自的 `plugin.json`。复用已接收 `IPluginContext` 的组件时，可传入 `ctx.Scope`，它会沿用当前模组的注册和清理范围。
@@ -306,7 +323,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 | 想实现的功能 | 先看哪个示例 | 注意事项 |
 | --- | --- | --- |
-| 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 通过 `GetSnapshot()` 读取原版显示。只有与当前局匹配的结算才记为最终成绩 |
+| 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 用 `ctx.UI.AddHudSection` 和 `AddPauseSection` 显示原版统计，结算只记录匹配当前局次的最终成绩 |
 | 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 查看会话、回调和耗时 | [DeveloperPanel](samples/DeveloperPanel/Plugin.cs) | 仅由 Creator 在开发模式安装，使用公开的只读诊断接口 |

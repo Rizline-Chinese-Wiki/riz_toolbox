@@ -329,6 +329,14 @@ internal sealed partial class GameEventState : IGameLifecycleService
             _recent.ToArray()) };
     }
 
+    internal UiInput.HudRun? CurrentHudRun()
+    {
+        if (_scene != "Level" || _paused is not { } paused || RunId is not { } id ||
+            Phase != (paused ? RunLifecyclePhase.Paused : RunLifecyclePhase.Playing) ||
+            !GameplayObservationBoundary().CurrentRun) return null;
+        return new(SessionId, SceneGeneration, id, paused);
+    }
+
     internal string? CompleteRunId() => RunId;
     internal GameStateSnapshot Snapshot() => new(_scene, RunId, ChartId, IsPlaying)
     { SessionId = SessionId, Revision = Revision, SceneGeneration = SceneGeneration, Paused = _paused };

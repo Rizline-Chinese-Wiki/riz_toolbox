@@ -52,8 +52,9 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
     }
     internal NativeUiInputBackend(NativeRuntime api, IMainThreadDispatcher main, ILogger? log = null,
         bool developerDiagnostics = false, AdapterBuildProfile? profile = null,
-        Func<AudioContent.LocalContentService>? content = null)
+        Func<AudioContent.LocalContentService>? content = null, Func<NativeRuntime.RootHandle?>? observedController = null)
     {
+        _observedController = observedController;
         _songContent = content;
         _api = api; _main = main; _log = log; _developerDiagnostics = developerDiagnostics; main.VerifyAccess();
         _officialChartBuild = profile;
