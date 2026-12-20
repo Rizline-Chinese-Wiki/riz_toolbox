@@ -14,6 +14,6 @@
     "riz.runs",
     "riz.performance.read"
   ],
-  "optionalCapabilities": ["riz.targets", "riz.hooks.observe"],
+  "optionalCapabilities": ["riz.targets", "riz.hooks.observe", "riz.mods.installed"],
   "reloadable": true
 }

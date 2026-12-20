@@ -30,6 +30,20 @@ public sealed partial class PlayerInstaller : IPackageInstaller
         path.StartsWith(Requests, StringComparison.Ordinal) &&
             Regex.IsMatch(path[Requests.Length..], @"\A[0-9a-f]{32}\.json\z");
 
+    /// <summary>Creator can redeploy its own loose mod DLLs. Player and ZIP imports
+    /// have file receipts which would be invalidated by an in-place replacement.</summary>
+    public static void EnsureDeveloperTarget(string game, string id)
+    {
+        var root = Root(game);
+        var receipt = Receipts + id + ".json";
+        Require(IsCatalogRecord(receipt) && !Comparison.Equals(id, PanelId), "开发面板与保留 ID 请通过原安装方式更新。");
+        var path = Under(root, receipt);
+        Require(!File.Exists(path) && !Directory.Exists(path), "此模组通过 ZIP 导入，请用 Player 更新，或使用独立的开发 ID。");
+        string prefix = Mods + id + "/";
+        Require(ReadOwnership(root)?.Files.Any(f => Name(f.Path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) != true,
+            "此模组归 Player 管理，请使用独立的开发 ID。");
+    }
+
     private static LocalPackageCatalog Provider(string root) => new(Under(root,Data.TrimEnd('/')));
     public PackageCatalogSnapshot Catalog(string game, CancellationToken cancellation = default)
         => Provider(Root(game)).Read(cancellation);

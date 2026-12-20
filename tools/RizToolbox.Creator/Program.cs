@@ -17,7 +17,8 @@ internal static partial class Program
         riz build <folder>
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
-        riz dev <folder> --game <Rizline> [--once]
+        riz dev <folder> --game <Rizline> [--once | --stage]
+            --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
@@ -75,7 +76,7 @@ internal static partial class Program
                 "build" => ["--audio", "--mono"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--once", "--panel", "--bepinex", "--from"],
+                "dev" => ["--game", "--once", "--stage", "--panel", "--bepinex", "--from"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -85,7 +86,7 @@ internal static partial class Program
                 var arg = args[i];
                 if (!arg.StartsWith('-') && folder == null && cmd != "doctor") { folder = Ordinary(arg); continue; }
                 Require(allowed.Contains(arg) && !options.ContainsKey(arg), $"Unexpected or duplicate argument {arg}.");
-                if (arg is "--keep-both" or "--once" or "--mono") { options.Add(arg, "true"); continue; }
+                if (arg is "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
             }
@@ -100,6 +101,10 @@ internal static partial class Program
                 return 0;
             }
 
+            var stage = options.ContainsKey("--stage");
+            if (stage)
+                Require(folder != null && options.Keys.All(k => k is "--stage" or "--game"),
+                    "Use riz dev <project> --stage --game <Rizline> without other options.");
             string? game = options.GetValueOrDefault("--game");
             if (cmd is "install" or "dev" or "doctor") game ??= Environment.GetEnvironmentVariable("RIZ_GAME");
             if (cmd is "install" or "dev") Require(!string.IsNullOrWhiteSpace(game), "Supply --game <Rizline> or set RIZ_GAME.");
@@ -150,7 +155,7 @@ internal static partial class Program
             var metadata = CheckMod(folder, sdk, game);
             var identity = Hash(Path.Combine(folder, "plugin.json"));
             if (cmd == "check") return 0;
-            if (cmd == "dev") { Develop(folder, game!, metadata, options.ContainsKey("--once")); return 0; }
+            if (cmd == "dev") { Develop(folder, game!, metadata, options.ContainsKey("--once") || stage, stage); return 0; }
             var output = options.TryGetValue("--output", out var directory) ? Ordinary(directory) : null;
             var built = Build(folder, cmd == "build", output);
             Require(Hash(Path.Combine(built.Payload, "plugin.json")) == identity, "Project metadata changed during build.");

@@ -5,7 +5,7 @@ namespace DeveloperPanel;
 
 /// <summary>Installed only by Creator. Every row comes from a public SDK service.
 /// Keep the event tail bounded and read heavier pages only when the panel is open.</summary>
-public sealed class Plugin : RizMod
+public sealed partial class Plugin : RizMod
 {
     private ModContext _ctx = null!;
     private IDeveloperDiagnosticsService _developer = null!;
@@ -28,12 +28,16 @@ public sealed class Plugin : RizMod
         _input = ctx.Input;
         _bindingDone = _open = _watching = false;
         _tab = _part = 0;
+        _feedback = "";
+        _feedbackId = null;
+        ClearActions();
         _bindAt = _drawAt = 0;
         _tail.Clear();
         var settings = ctx.Menu.AddSettingsButton("developer", "开发", Toggle);
         if (!settings.Success) ctx.Log.Log(LogLevel.Warning, settings.Error!.Message);
         ctx.Events.Subscribe<GameSceneChanged>(x =>
         {
+            ClearActions();
             Append($"场景  {x.PreviousScene} → {x.Scene}");
             ReleasePage();
             _drawAt = 0;
@@ -66,7 +70,7 @@ public sealed class Plugin : RizMod
                 else if (_bindingDone) _ctx.Log.Log(LogLevel.Warning, "F10 已占用，请从选曲页设置打开开发面板。");
             }
         }
-        if (!_open || now < _drawAt) return;
+        if (!AdvanceAction() || !_open || now < _drawAt) return;
         _drawAt = now + .5;
         if (_window?.IsAlive != true)
         {
@@ -79,6 +83,9 @@ public sealed class Plugin : RizMod
     private void ReleasePage()
     {
         _window = null;
+        _primary = _secondary = null;
+        _selected = null;
+        _canReload = false;
         _summary = _body = _footer = null;
         _last = "";
         StopWatching();
@@ -112,17 +119,15 @@ public sealed class Plugin : RizMod
                 int tab = i;
                 Need(window.AddButton(new("page" + i, Pages[i], new(22+i*130,108,117,46)), () =>
                 {
-                    if (_tab == 5 && tab != 5) StopWatching();
-                    _tab = tab;
-                    _part = 0;
-                    _drawAt = 0;
+                    SelectTab(tab);
                 }));
             }
             _body = Need(window.AddLabel(new("body", "…", new(22, 174, 902, 346))));
-            _footer = Need(window.AddLabel(new("footer", "", new(22, 550, 355, 46))));
-            Need(window.AddButton(new("prev", "上一页", new(386,548,116,50)), () => { _part--; _drawAt=0; }));
-            Need(window.AddButton(new("next", "下一页", new(518,548,116,50)), () => { _part++; _drawAt=0; }));
-            Need(window.AddButton(new("refresh", "刷新", new(650,548,116,50)), () => _drawAt=0));
+            _footer = Need(window.AddLabel(new("footer", "", new(22,550,250,46))));
+            Need(window.AddButton(new("prev", "上一页", new(278,548,108,50)), () => Move(-1)));
+            Need(window.AddButton(new("next", "下一页", new(398,548,108,50)), () => Move(1)));
+            _primary = Need(window.AddButton(new("activation", "模组", new(518,548,116,50)), Activation));
+            _secondary = Need(window.AddButton(new("refresh", "刷新", new(646,548,124,50)), Refresh));
             Need(window.AddButton(new("close", "收起 F10", new(782,548,142,50)), Toggle));
             _window = window;
             _page = scope;
@@ -137,33 +142,43 @@ public sealed class Plugin : RizMod
     public override void OnDisable()
     {
         _open = false;
+        ClearActions();
         ReleasePage();
         _tail.Clear();
     }
 
     private void Draw()
     {
+        _selected = null;
+        _canReload = false;
         var result = _developer.Read();
         if (!result.Success)
         {
             _summary!.SetText("宿主状态暂不可用");
             _body!.SetText(Plain(result.Error!.Message));
             _footer!.SetText("等待下一次采集");
+            _primary!.SetText("模组");
+            _secondary!.SetText("刷新");
             _last = "";
             return;
         }
         var snapshot = result.Value!;
-        var rows = Rows(snapshot).ToArray();
         const int size = 10;
-        int count = Math.Max(1,(rows.Length+size-1)/size);
+        var mods = _tab == 1;
+        var rows = mods ? Array.Empty<string>() : Rows(snapshot).ToArray();
+        int count = Math.Max(1, mods ? snapshot.Mods.Count : (rows.Length+size-1)/size);
         _part = (_part % count + count) % count;
+        if (mods) rows = ModRows(snapshot).ToArray();
+        var first = !mods ? "模组" : _selected is null ? "返回概览" : _selected.ExplicitlyDisabled ? "启用" : "停用";
+        var second = _canReload ? "重载 DLL" : "刷新";
         var title = Plain($"{Pages[_tab]}    /    {snapshot.Scene ?? "等待场景"}    ·    {snapshot.Phase?.ToString() ?? "—"}    ·    {snapshot.ChartId ?? "—"}");
-        var lines = rows.Length==0 ? "此页暂无记录" : string.Join("\n",rows.Skip(_part*size).Take(size).Select(Plain));
+        var lines = rows.Length==0 ? "此页暂无记录" : string.Join("\n",rows.Skip(mods ? 0 : _part*size).Take(size).Select(Plain));
         string footer = $"{_part+1} / {count}    ·    快照 {snapshot.Revision}" +
             (snapshot.TruncatedValues > 0 ? "    ·    已截断" : "");
-        var next = title + "\n" + lines + "\n" + footer;
+        var next = first + second + title + "\n" + lines + "\n" + footer;
         if (_last == next) return;
-        if (!_summary!.SetText(title).Success || !_body!.SetText(lines).Success || !_footer!.SetText(footer).Success)
+        if (!_primary!.SetText(first).Success || !_secondary!.SetText(second).Success ||
+            !_summary!.SetText(title).Success || !_body!.SetText(lines).Success || !_footer!.SetText(footer).Success)
         {
             ReleasePage();
             return;
@@ -204,16 +219,7 @@ public sealed class Plugin : RizMod
                 yield return $"模组    {snapshot.Mods.Count(x=>x.State==InstalledModState.Enabled)} / {snapshot.Mods.Count}  启用";
                 yield return $"能力    {snapshot.Capabilities.Count(x=>x.Available)} / {snapshot.Capabilities.Count}  可用";
                 yield return "底部页码对应当前分类。F10 收起或打开面板。";
-                yield return "模组重载请使用 Creator 的 riz dev 命令。";
-                break;
-            case 1:
-                if (snapshot.ObserverStatus is { } status) yield return status;
-                foreach (var x in snapshot.Mods)
-                {
-                    yield return $"{x.State}    {x.Id}" + (x.RestartRequired == true ? "    需重启" : "");
-                    yield return $"    作用域 {x.Scopes?.ToString() ?? "—"}    资源 {x.RetainedResources?.ToString() ?? "—"}    服务 {x.ServiceViews?.ToString() ?? "—"}";
-                    if (x.Failure is not null || x.Detail is not null) yield return $"    {x.Failure}   {x.Detail}";
-                }
+                yield return "选曲页进入「模组」，可停用、重载和启用单个模组。";
                 break;
             case 2:
                 foreach (var x in snapshot.Capabilities.OrderBy(x=>x.Available).ThenBy(x=>x.Id,StringComparer.Ordinal))

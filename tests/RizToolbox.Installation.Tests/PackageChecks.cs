@@ -98,6 +98,8 @@ internal static class PackageChecks
         File.SetLastWriteTimeUtc(original,new DateTime(file.ModifiedUtcTicks,DateTimeKind.Utc));
         var path = installer.ApplyReview(root,review);
         var before = Query().ManagedMods.Single();
+        check(Fails(() => PlayerInstaller.EnsureDeveloperTarget(root, before.Id)),
+            "Creator cannot invalidate an imported ZIP receipt");
         check(before.Id=="test.external" && before.Version==new Version(1,0,0) && !Query().Pending.Any() &&
             Fails(()=>installer.ApplyReview(root,review)), "review installs exactly once and records ownership");
         PackageRequest Update(string name) => Wait(sdk.RequestAsync(PackageChange.Update,

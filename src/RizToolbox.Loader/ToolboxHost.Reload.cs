@@ -1,4 +1,6 @@
+using RizToolbox.Core;
 using RizToolbox.Core.Diagnostics;
+using Staged = RizToolbox.Sdk.OperationResult<RizToolbox.Core.InstalledModManager.StagedReload>;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 
@@ -6,24 +8,64 @@ namespace RizToolbox.Loader;
 
 internal sealed partial class ToolboxHost
 {
-    // WatchCommands is the single reader. All file work stays off the Unity thread.
-    // The resulting bytes are a detached snapshot even if a rebuild starts meanwhile.
-    private (PluginPackageLoader.ReloadImage? Image, OperationError? Error) PrepareReload(Command command)
+    private InstalledModManager CreateModManager() => new(_plugins, () => _activationSaveFailure)
     {
-        var id = command.PluginId;
-        if (!_configuration.AllowOptionalWrites || _configuration.Mode != RuntimeMode.Developer ||
-            _configuration.EnableProofPlugins || command.ExpectedSessionId != _log.SessionId)
+        PrepareReplacement = _developer is null ? null : PreparePanelReload
+    };
+
+    private (LoadedPluginPackage? Package, OperationError? Error) ResolveReload(string? id, string? session)
+    {
+        if (_stopped || !_configuration.AllowOptionalWrites || _configuration.Mode != RuntimeMode.Developer ||
+            _configuration.EnableProofPlugins || session != _log.SessionId)
             return (null, new(ErrorCode.OperationUnsupported, "Reload requires this Developer session without validation plugins.", TargetId: id));
         var current = _packages.Packages.FirstOrDefault(p => p.Metadata.Manifest.Id == id);
         if (current is null)
             return (null, new(ErrorCode.TargetMissing, "No loaded package with this ID.", TargetId: id));
-        if (!current.Metadata.Reloadable || IsBundledValidationPackage(current.Metadata))
+        if (id == "riz.developer-panel" || !current.Metadata.Reloadable || IsBundledValidationPackage(current.Metadata))
             return (null, new(ErrorCode.OperationUnsupported, "Only opt-in, external managed packages can reload.", TargetId: id));
+        return (current, null);
+    }
+
+    // The CLI runs on the command worker. The panel captures the target on the
+    // main thread and schedules the same file and manifest checks off-thread.
+    private (PluginPackageLoader.ReloadImage? Image, OperationError? Error) PrepareReload(Command command)
+    {
+        var target = ResolveReload(command.PluginId, command.ExpectedSessionId);
+        return target.Package is { } package ? ReadReload(package) : (null, target.Error);
+    }
+
+    private static (PluginPackageLoader.ReloadImage? Image, OperationError? Error) ReadReload(LoadedPluginPackage current)
+    {
+        var id = current.Metadata.Manifest.Id;
         try { return (PluginPackageLoader.StageReload(current), null); }
         catch (Exception ex)
         {
             return (null, new(ErrorCode.InvalidArgument, StatusCopyBudget.SafeError(ex), TargetId: id));
         }
+    }
+
+    private Task<Staged> PreparePanelReload(string id)
+    {
+        var target = ResolveReload(id, _log.SessionId);
+        if (target.Package is not { } current) return Task.FromResult(Staged.Fail(target.Error!));
+        var ready = _plugins.CheckReplacement(id, current.Plugin);
+        if (!ready.Success) return Task.FromResult(Staged.Fail(ready.Error!));
+        return Task.Run(() =>
+        {
+            var load = ReadReload(current);
+            if (load.Image is not { } image) return Staged.Fail(load.Error!);
+            var hash = image.Candidate.Fingerprints[current.Metadata.EntryAssembly];
+            if (hash == current.EntryHash)
+                return Staged.Fail(ErrorCode.Conflict, "The installed DLL has not changed.", targetId:id);
+            return Staged.Ok(new(id, hash, () =>
+            {
+                // Recheck in case a command or shutdown ran while the prompt was open.
+                var latest = ResolveReload(id, _log.SessionId);
+                if (latest.Error is not null) return OperationResult.Fail(latest.Error);
+                var applied = CommitReload(image);
+                return applied.Error is null ? OperationResult.Ok() : OperationResult.Fail(applied.Error);
+            }));
+        });
     }
 
     private CommandExecution CommitReload(PluginPackageLoader.ReloadImage image)

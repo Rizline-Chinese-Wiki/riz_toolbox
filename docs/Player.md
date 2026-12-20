@@ -78,6 +78,8 @@
 
 玩家安装时无需打开开发面板。作者关闭游戏后，在同版 Creator 目录执行 `.\riz.cmd dev --panel on --game "游戏目录"`。下次启动按 F10 或在选曲页设置中点「开发」。退出游戏后把 `on` 改为 `off` 即可还原。开发面板和运行配置的恢复记录在 `.riz-toolbox/developer.json`，请保留这个文件。
 
+开发面板的「模组」页可在选曲页申请启停，开发副本还可[重载托管 DLL](../templates/author-kit/README.md#在-f10-面板重载自己的模组)。普通玩家请通过安装器更新 ZIP。
+
 Creator 另带三个可选的 BepInEx 观察示例。普通安装默认关闭。启用后可在 F10 面板的「模组」页核对加载结果。关闭游戏后执行 `.\riz.cmd dev --bepinex off` 可移除它们，示例配置会保留。具体步骤见 Creator 中的「BepInEx 只读示例」。
 
 ## 已有 BepInEx 的电脑

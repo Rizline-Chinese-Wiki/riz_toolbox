@@ -13,6 +13,7 @@ internal static class CommandMailboxChecks
 {
     internal static readonly (string Name, Action Run)[] All =
     {
+        ("panel reload confirms staged bytes and rejects stale scenes, instances and scopes", PanelReloadChecks.Run),
         ("developer reload swaps only an explicitly disabled, validated plugin in this session", ManagedReload),
         ("startup mailbox does not replay a stale enable over saved activation choices", StaleActivation),
         ("a fresh command before the first poll executes once and does not replay on restart", FreshCommand),

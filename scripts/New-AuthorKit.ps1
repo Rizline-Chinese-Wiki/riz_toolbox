@@ -39,6 +39,7 @@ foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/sampl
     }
 }
 Copy-Item -LiteralPath "$repo/templates/author-kit/samples/LocalLibrary/SongManifest.cs" -Destination "$kit/samples/LocalLibrary"
+Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/ModPage.cs" -Destination "$kit/samples/DeveloperPanel"
 # Ship source plus a reference assembly. The optional vendor dependencies are local inputs.
 $advanced=Join-Path $kit 'advanced/be789'
 $null=[IO.Directory]::CreateDirectory("$advanced/ref")

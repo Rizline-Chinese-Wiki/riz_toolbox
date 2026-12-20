@@ -115,7 +115,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 页面 | 能看到什么 |
 | --- | --- |
 | 会话 | 最近一次宿主采集的场景、局次、谱面、暂停状态和原版对象观测 |
-| 模组 | 启用状态、作用域、资源和服务数量、异常及重启提示 |
+| 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在选曲页可申请启停和重载 |
 | 能力、适配 | 服务版本、未就绪原因、模块验证状态与探测次数 |
 | 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。未提供完整的 Unity 层级 |
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的暂停、继续、判定回调，保留最近 32 条。判定的 raw 为回调原始值 |
@@ -124,6 +124,19 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 面板复用宿主发布的状态。刷新只会重读当前快照，不会主动扫描游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
+
+### 在 F10 面板重载自己的模组
+
+首次部署请用 `riz install`。项目的 `plugin.json` 需在首次安装前就有 `"reloadable": true`，安装目录名应与 ID 一致，目录里只有这份清单和一个不超过 32 MiB 的托管 DLL。请给开发副本分配独立 ID。Player 自带模组、开发面板和通过安装器导入的 ZIP 请使用各自的更新入口。
+
+1. 在选曲页按 F10，打开「模组」，用上一页、下一页找到目标，点「停用」并确认。
+2. 修改代码，在 Creator 目录执行 `.\riz.cmd dev .\MyMod --stage --game "游戏目录"`。命令编译一次，将旧 DLL 备份到 `BepInEx/RizToolbox/creator-backups/<模组 ID>/`，替换磁盘文件，打印新文件的 SHA-256。当前实例保持停用。
+3. 等待宿主下一次文件检查，通常约 5 秒。点「重载 DLL」，核对原版弹窗中的 ID 和指纹前 16 位，确认后再点「启用」。加载会执行新代码，只确认自己信任的构建。
+4. 取消会保留内存中的旧实例，磁盘上仍是新文件。要回退，请在退出游戏后将备份复制回原 DLL 的位置，再启动游戏。更改清单、资源或依赖后请重新安装并重启。
+
+若想保存源码后自动编译并重载，可以直接运行 `.\riz.cmd dev .\MyMod --game "游戏目录"`。两种方式选一种即可。
+
+编写自己的开发工具时，可以在主线程读取 `ctx.InstalledMods.Read()`，将选中的当前实例传给 `RequestReloadAsync`。需要 `riz.mods.installed`、`riz.developer.inspect`、`riz.scenes` 和 `riz.ui.windows`。异步等待回执，成功后用 `Current` 取得新实例，用 `Sha256` 取得已加载文件的完整指纹。切换场景、目标状态变化或请求方停用都会阻止这次替换。
 
 ## BepInEx 只读示例
 

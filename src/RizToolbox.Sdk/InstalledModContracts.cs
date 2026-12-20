@@ -16,6 +16,10 @@ public sealed record InstalledMod(string Id, Version Version, Guid InstanceId, I
 /// Storage or cleanup failures are returned as operation failures. Read again to see the live state.</summary>
 public sealed record ModActivationReceipt(InstalledMod Current, bool RequestedEnabled);
 
+/// <summary>Replacement has completed. Current has a new InstanceId and remains explicitly
+/// disabled. Sha256 identifies the entry assembly approved in the stock dialog.</summary>
+public sealed record ModReloadReceipt(InstalledMod Current, string Sha256);
+
 /// <summary>A live, read-only switch owned by the registering scope. Read it when the
 /// feature is used. Dispose to withdraw it early. Disabled switches do not lose their saved value.</summary>
 public interface IModToggle : IDisposable
@@ -47,4 +51,10 @@ public interface IInstalledModService
     /// The host alone handles the player's answer. The task finishes at a later host boundary, or
     /// fails on cancel, withdrawal, stale data or persistence errors. Never wait on the game thread.</summary>
     Task<OperationResult<ModActivationReceipt>> RequestActivationAsync(InstalledMod expected, bool enable);
+
+    /// <summary>Developer only. Request a new managed instance for a disabled, reloadable external
+    /// mod in LevelList. Requires riz.developer.inspect, riz.scenes and riz.ui.windows. Stages the
+    /// changed DLL before stock confirmation and never edits disk or activates the replacement.
+    /// Call from the main thread and observe completion asynchronously.</summary>
+    Task<OperationResult<ModReloadReceipt>> RequestReloadAsync(InstalledMod expected);
 }

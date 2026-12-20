@@ -8,7 +8,12 @@ public static class DeveloperCapabilityIds
 
 /// <summary>Detached rows for the Creator panel. No native objects or game handles.</summary>
 public sealed record DeveloperModInfo(string Id, InstalledModState State, bool DesiredEnabled, int? Scopes,
-    int? RetainedResources, int? ServiceViews, ErrorCode? Failure, string? Detail, bool? RestartRequired);
+    int? RetainedResources, int? ServiceViews, ErrorCode? Failure, string? Detail, bool? RestartRequired)
+{
+    /// <summary>The latest disk check saw only a changed reloadable entry DLL. This is a hint.
+    /// RequestReloadAsync validates the package again before asking for confirmation.</summary>
+    public bool EntryChanged { get; init; }
+}
 public sealed record DeveloperCapabilityInfo(string Id, Version Version, bool Available, long Generation,
     string? UnavailableReason);
 public sealed record DeveloperModuleInfo(string Id, AdapterModuleState State, AdapterVerificationTier Verification,
