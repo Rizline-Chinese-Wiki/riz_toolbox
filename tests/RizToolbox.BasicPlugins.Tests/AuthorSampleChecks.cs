@@ -13,6 +13,9 @@ internal static class AuthorSampleChecks
         Check.Ok(hooks.Declare(GameHookPoints.Judge, "judge", "fixture", "test"), "judge");
         Check.Ok(hooks.Declare(GameHookPoints.Pause, "pause", "fixture", "test"), "pause");
         Check.Ok(hooks.Declare(GameHookPoints.Resume, "resume", "fixture", "test"), "resume");
+        Check.Ok(hooks.Declare(GameHookPoints.Retry, "retry", "fixture", "test"), "retry");
+        Check.Ok(hooks.Declare(GameHookPoints.Skip, "skip", "fixture", "test"), "skip");
+        // Back is deliberately absent. The other hooks must remain usable.
         f.Capabilities.RegisterScoped<IHookService>(HookCapabilityIds.Observe, context => hooks.ForPlugin(context));
         f.Capabilities.Register<IGameStateService>(AdapterOperationCapabilityIds.RunRead, f.Scenes);
         f.Capabilities.Register<IGameplayClockService>(GameplayCapabilityIds.Clock, new UnavailableClock());
@@ -22,8 +25,12 @@ internal static class AuthorSampleChecks
                 { LeftDisplay = new(0, "123,456"), RightDisplay = new(1, "98.23%") }
         };
         // Late activation must not depend on replaying a start event.
-        f.Start(new LiveInfo.Plugin());
-        f.Start(new HookMonitor.Plugin());
+        f.Start(new CreatorSourceFixture(new LiveInfo.Plugin()));
+        f.Start(new CreatorSourceFixture(new HookMonitor.Plugin()));
+        hooks.Publish(GameHookPoints.Retry, HookPhase.After, new(7));
+        hooks.Publish(GameHookPoints.Skip, HookPhase.After, new(8));
+        Check.True(f.Log.Has("Cannot observe game.pause.back") && f.Log.Has("Original Retry returned, call 7.") &&
+            f.Log.Has("Original Skip returned, call 8."), "The missing Back hook must not disable the sample.");
         var window = f.Ui.Windows.Single(x => x.IsAlive);
         Check.Contains(window.Text("counters"), "123,456", "Original score display");
         Check.Contains(window.Text("counters"), "98.23%", "Original percentage display");
@@ -52,6 +59,7 @@ internal static class AuthorSampleChecks
         Check.True(!f.Log.Has("GetJudge retry:") && f.Log.Has("GetJudge next: 0 before, 1 after, 0 paired."),
             "A pending pair or a delayed result crossed the retry boundary.");
         f.Disable("sample.hook-monitor");
+        Check.True(hooks.GetDiagnostics().All(x => x.Subscribers == 0), "Release owned subscriptions.");
         f.Disable("sample.live-info");
     }
 
@@ -60,7 +68,7 @@ internal static class AuthorSampleChecks
         using var f = new HostFixture();
         var source = new Judgements();
         f.Capabilities.Register<IGameplayJudgementService>(JudgementCapabilityIds.Observe, source);
-        f.Start(new JudgementAnalysis.Plugin());
+        f.Start(new CreatorSourceFixture(new JudgementAnalysis.Plugin()));
         int index = 0;
         void Submit(float delta, JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference,
             GameplayClockUnit unit = GameplayClockUnit.Seconds, bool returned = true, bool associated = true)

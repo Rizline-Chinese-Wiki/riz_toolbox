@@ -16,4 +16,8 @@
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.Scores.cs" Link="Examples/LocalCatalogRuntimeProbe.Scores.cs" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogValidationProvider.cs" Link="Examples/LocalCatalogValidationProvider.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/CreatorSourceFixture.cs" Link="CreatorSourceFixture.cs" />
+    <None Include="../../templates/author-kit/samples/LocalLibrary/plugin.json" Link="Creator/LocalLibrary/plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

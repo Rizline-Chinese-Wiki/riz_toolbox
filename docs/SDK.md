@@ -12,7 +12,7 @@ SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出
 
 ### 查找原版能力
 
-在 Creator 中运行 `.\riz.cmd doctor --capability riz.gameplay.controls`，或者在编辑器中输入 `ctx.Gameplay`。普通模组仅需在 `plugin.json` 声明依赖。SDK 1.8.0 有 49 个强类型服务入口，另有 14 个按操作细分的能力 ID，可使用 `ctx.Optional<T>(id)`。`riz.practice` 仅预留，不提供服务。
+在 Creator 中运行 `.\riz.cmd doctor --capability riz.gameplay.controls`，或者在编辑器中输入 `ctx.Gameplay`。普通模组仅需在 `plugin.json` 声明依赖。SDK 1.8.0 有 50 个强类型服务入口，另有 13 个按操作细分的能力 ID，可使用 `ctx.Optional<T>(id)`。`riz.practice` 仅预留，不提供服务。仅声明 `riz.runs.read` 时用 `ctx.LiveRun` 读当前局次，`ctx.Run` 对应 `riz.runs`。向已有 SDK 组件传递 `ctx.Scope` 时，它仍使用当前模组的权限和生命周期。
 
 | 要查看的内容 | 使用方式 |
 | --- | --- |
@@ -193,7 +193,7 @@ if (!saved.Success) throw new InvalidOperationException(saved.Error?.Message);
 | `IExtensionService` | `riz.extensions` | 查询和订阅准确版本、负载类型的观察点 |
 | `IDataSnapshotService` | `riz.data.read` | 修订、分页和取消；[数据实际证据](validation/foundation-runtime-20261019/README.md) |
 | `IGameLifecycleService` | `riz.lifecycle.observe` | [统一会话、局和场景修订](Lifecycle.md)，不补造历史开始或取消 |
-| `IHookService` | `riz.hooks.observe` | [精确只读方法观察](Exact-hooks.md)，和采样事件区分 |
+| `IHookService` | `riz.hooks.observe` | [精确只读方法观察](Exact-hooks.md)，按需连接判定、暂停、继续、重试、暂停菜单返回和跳过 |
 | `IGameplayClockService` / `IGameplayControlService` | `riz.gameplay.clock` / `riz.gameplay.controls` | [独立时间源和实验控制](Gameplay-primitives.md)，未验证时间映射不冒充秒 |
 | `IRunModificationService` | `riz.gameplay.modifications` | [有界只读修改记录](Run-modifications.md)，未知关联保留 null |
 | `IVisualResourceService` | `riz.visual.sprites` / `.fonts` / `.materials` | [独立视觉模块](Visual-resources.md)，材质参数仍未开放 |

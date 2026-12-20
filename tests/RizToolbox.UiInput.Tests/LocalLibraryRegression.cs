@@ -116,7 +116,7 @@ internal static partial class LocalCatalogScreenRegression
                 Verify(batch.RegisterBatchAsync(Array.Empty<LocalContentRequest>()).GetAwaiter().GetResult().Error?.Code == ErrorCode.ScopeExpired,
                     "async proxy preserves expired-scope errors");
             }
-            var plugin = new LocalLibrary.Plugin();
+            var plugin = new CreatorSourceFixture(new LocalLibrary.Plugin());
             var id = plugin.Manifest.Id;
             var seconds = 0d;
             PluginResourceCounts Counts() => f.Host.GetResourceCounts().Single(x => x.PluginId == id);

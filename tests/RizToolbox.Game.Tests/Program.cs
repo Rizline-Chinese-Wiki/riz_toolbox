@@ -11,6 +11,8 @@ using RizToolbox.Sdk;
 
 var checks = new (string Name, Action Run)[]
 {
+    ("SDK controller hooks attach per method, share lifecycle originals and release by owner", ControllerHookChecks.Run),
+    ("An interrupted hook attachment does not orphan a source or revive an old declaration", ControllerHookChecks.Interrupted),
     ("Stable data ticks skip traversal and invalidate at scene, result, settings and source changes", StableCatalogTicks),
     ("Best-score snapshots reject a manager replaced while GetAllLevel returns", ScoreCaptureManagerChange),
     ("A loading catalog waits for LevelControl even when assets are ready", () => ScoreSourceLoading(false)),

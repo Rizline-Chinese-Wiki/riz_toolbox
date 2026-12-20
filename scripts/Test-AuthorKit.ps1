@@ -117,6 +117,7 @@ foreach ($name in $names) {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'result-packages'))
     }
     Check-Archive $plugin $name
+    [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'creator-samples'))
     Copy-Item -LiteralPath $plugin.Archive -Destination $sampleOut
     if ($name -ceq 'LocalLibrary') {
         $demoRoot=Join-Path $out 'local-library-demo'
@@ -154,3 +155,6 @@ foreach ($name in $names) {
     }
 }
 if (@(Get-ChildItem -LiteralPath $sampleOut -File -Filter '*.zip').Count -ne $names.Count) {throw 'Missing standalone mod archives.'}
+if (@(Get-ChildItem -LiteralPath (Join-Path $out 'creator-samples') -Directory).Count -ne $names.Count) {
+    throw 'Missing Creator sample directories.'
+}

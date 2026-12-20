@@ -4,44 +4,29 @@ namespace LocalLibrary;
 
 /// <summary>Publish one LOCAL song per Charts/&lt;id&gt;/song.json. The separate
 /// tools.local-catalog browser owns selection, play requests and result UI.</summary>
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest { get; } = new("sample.local-library", new(0, 1, 0), new(1, 8, 0),
-        MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[]
-        {
-            StorageCapabilityIds.Storage, GameLifecycleCapabilityIds.Lifecycle,
-            AudioContentCapabilityIds.LocalContentBatch, AudioContentCapabilityIds.LocalCatalog
-        });
-
-    public void Enable(IPluginContext context)
+    public override void OnEnable(ModContext context)
     {
-        T Get<T>(string id) where T : class
-        {
-            var lookup = context.GetService<T>(id);
-            return lookup.Service ?? throw new InvalidOperationException(lookup.Error?.Message ?? id);
-        }
-        var library = new Library((IScopedPluginContext)context, Get<IPluginStorageService>(StorageCapabilityIds.Storage));
-        var events = Get<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle)
+        var library = new Library(context, context.Storage);
+        var events = context.Lifecycle
             .Subscribe(change => library.Enter(change.Snapshot));
         if (!events.Success || events.Value is null) throw new InvalidOperationException(events.Error?.Message);
         library.Enter(events.Value.InitialSnapshot);
     }
-
-    // All leases and the subscription belong to the activation scope.
-    public void Disable() { }
 
     private sealed record Published(PluginStorageEntry[] Files, LocalSongRequest Request, IPluginScope Assets,
         IPluginScope Listing, ILocalSongRegistration Song);
 
     private sealed class Library
     {
-        private readonly IScopedPluginContext _context;
+        private readonly ModContext _context;
         private readonly IPluginStorageService _storage;
         private readonly Dictionary<string, Published> _songs = new(StringComparer.Ordinal);
         private long _scannedScene = -1;
         private IPluginScope? _scan;
 
-        internal Library(IScopedPluginContext context, IPluginStorageService storage)
+        internal Library(ModContext context, IPluginStorageService storage)
             => (_context, _storage) = (context, storage);
 
         internal void Enter(GameLifecycleSnapshot state)
@@ -162,7 +147,7 @@ public sealed class Plugin : IRizPlugin
             // Stage fresh asset IDs so a malformed replacement cannot withdraw
             // an existing song or redirect a previously selected revision.
             var revision = Guid.NewGuid().ToString("N");
-            LocalContentId Asset(string key) => new(_context.PluginId, revision + "-" + key);
+            LocalContentId Asset(string key) => new(_context.Id, revision + "-" + key);
             var audio = Asset("audio");
             var cover = Asset("cover");
             var batch = new List<LocalContentRequest>

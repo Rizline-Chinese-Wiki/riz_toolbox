@@ -61,7 +61,7 @@ internal sealed class ExactBackCancellationModule : IAdapterModule
         _controllerClass = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         ControllerEventProfile.RequirePause(_api, _controllerClass, terminal: true);
         var module = GetModuleHandle("GameAssembly.dll");
-        var back = _api.ResolveExactHook("framework.lifecycle.back-request", module, pause, "Back", Array.Empty<string>(), 0x3C3A50, ExactHookAbi.InstanceVoid);
+        var back = ControllerEventProfile.Back.Resolve(_api, module, "framework.lifecycle.back-request", pause);
         var update = _api.ResolveExactHook("framework.lifecycle.back-terminal", module, pause, "Update", Array.Empty<string>(), 0x3C3E20, ExactHookAbi.InstanceVoid);
         var broker = new ExactHookBroker(_dobby, _main, _log);
         try

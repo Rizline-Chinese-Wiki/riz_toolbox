@@ -23,7 +23,7 @@ Copy-Item -LiteralPath "$PSScriptRoot/Get-RizRunReport.ps1" -Destination $kit
 $null=New-Item -ItemType Directory -Path "$kit/diagnostics"
 Copy-Item -LiteralPath "$PSScriptRoot/diagnostics/Measure-SampleResult.ps1" -Destination "$kit/diagnostics"
 # Package the production plugin sources, not a fork of the examples.
-$shared=@('PluginRuntime.cs','Settings.cs','PluginManifests.cs')
+$shared=@('PluginRuntime.cs','Settings.cs')
 $basicSources=@{
     SongBrowser=$shared+@('SongScoresPlugin.cs','SongScoresPlugin.Browser.cs')
     Theme=$shared+@('ThemePlugin.cs','ThemeContent.cs','ThemePlugin.Library.cs')

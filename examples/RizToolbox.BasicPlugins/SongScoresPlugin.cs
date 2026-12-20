@@ -5,7 +5,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.BasicPlugins;
 
 /// <summary>A bounded page of copied song/score values. Native catalog capture happens on refresh, never every frame.</summary>
-public sealed partial class SongScoresPlugin : IRizPlugin
+public sealed partial class SongScoresPlugin
 {
     private const int MaximumCombinedEntries = 20000;
     private PluginRuntime? _runtime;
@@ -19,8 +19,6 @@ public sealed partial class SongScoresPlugin : IRizPlugin
     private DateTimeOffset? _capturedAt;
     private string? _lastRows, _lastStatus;
     private long _displayedIssues = -1;
-
-    public PluginManifest Manifest => PluginManifests.SongScores;
 
     public void Enable(IPluginContext context)
     {

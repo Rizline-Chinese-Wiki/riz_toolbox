@@ -339,6 +339,9 @@ public sealed partial class Plugin : RizMod
         {
             Watch(GameHookPoints.Pause, phase, x => $"Pause  #{x.Invocation}");
             Watch(GameHookPoints.Resume, phase, x => $"Resume  #{x.Invocation}");
+            Watch(GameHookPoints.Retry, phase, x => $"Retry  #{x.Invocation}");
+            Watch(GameHookPoints.Back, phase, x => $"Pause.Back  #{x.Invocation}");
+            Watch(GameHookPoints.Skip, phase, x => $"Skip  #{x.Invocation}");
             Watch(GameHookPoints.Judge, phase, x => $"Judge  #{x.Invocation}  type={x.JudgeType}  raw={x.DeltaTime:G5}");
         }
 

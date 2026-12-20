@@ -42,11 +42,16 @@ public sealed partial class ModContext
     public CancellationToken Lifetime => (_context as IScopedPluginContext)?.Lifetime ?? CancellationToken.None;
     public T Own<T>(T value) where T : IDisposable => _context.Own(value);
     public ServiceLookup<T> Optional<T>(string id) where T : class => _context.GetService<T>(id);
+    /// <summary>Existing SDK scope for a shared component that accepts IPluginContext.
+    /// Carries this mod's identity, declared services and cleanup lifetime.</summary>
+    public IScopedPluginContext Scope => _context as IScopedPluginContext ??
+        throw new NotSupportedException("This host has no child scopes.");
     public IPluginScope CreateScope(string name, ScopeLifetime lifetime = ScopeLifetime.Manual)
-        => (_context as IScopedPluginContext ?? throw new NotSupportedException("This host has no child scopes."))
-            .CreateScope(name, lifetime);
+        => Scope.CreateScope(name, lifetime);
     public IGameStateService Game => Get<IGameStateService>(GameCapabilityIds.Scenes);
     public IGameStateService Run => Get<IGameStateService>(GameCapabilityIds.Runs);
+    /// <summary>Read the current run through the narrower riz.runs.read declaration.</summary>
+    public IGameStateService LiveRun => Get<IGameStateService>(AdapterOperationCapabilityIds.RunRead);
     public IGameLifecycleService Lifecycle => Get<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle);
     public ICatalogService Songs => Get<ICatalogService>(CapabilityIds.Catalog);
     public IOfficialChartSelectionService Selection => Get<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection);

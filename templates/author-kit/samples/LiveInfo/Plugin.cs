@@ -2,21 +2,19 @@ using RizToolbox.Sdk;
 
 namespace LiveInfo;
 
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest => new("sample.live-info", new(0, 1, 0), new(1, 8, 0), new(2, 0, 0),
-        RequiredCapabilities: new[] { "riz.runs.read", "riz.ui.windows", "riz.gameplay.clock" });
     private IUiWindowHandle? _window;
     private IUiControlHandle? _text;
     private string? _previous;
     private double _next;
     private string? _lastRun;
 
-    public void Enable(IPluginContext context)
+    public override void OnEnable(ModContext context)
     {
-        var runs = context.GetService<IGameStateService>(AdapterOperationCapabilityIds.RunRead).Service!;
-        var ui = context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service!;
-        var clock = context.GetService<IGameplayClockService>(GameplayCapabilityIds.Clock).Service!;
+        var runs = context.LiveRun;
+        var ui = context.UI;
+        var clock = context.Clock;
         context.Events.Subscribe<RunFinished>(end =>
         {
             // An older or unassociated result can arrive while a retry is live.
@@ -71,5 +69,5 @@ public sealed class Plugin : IRizPlugin
         _window?.Dispose(); _window = null; _previous = null;
     }
 
-    public void Disable() { Close(); _next = 0; _lastRun = null; }
+    public override void OnDisable() { Close(); _next = 0; _lastRun = null; }
 }

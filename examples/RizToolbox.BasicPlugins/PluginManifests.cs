@@ -23,3 +23,13 @@ internal static class PluginManifests
         => new(id, new(0, 4, 0), new(1, 2, 0), new(2, 0, 0),
             RequiredCapabilities: Array.AsReadOnly(capabilities));
 }
+
+public sealed partial class ThemePlugin : IRizPlugin
+{
+    public PluginManifest Manifest => PluginManifests.Theme;
+}
+
+public sealed partial class SongScoresPlugin : IRizPlugin
+{
+    public PluginManifest Manifest => PluginManifests.SongScores;
+}

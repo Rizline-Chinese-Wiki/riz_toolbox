@@ -2,20 +2,18 @@ using RizToolbox.Sdk;
 
 namespace HookMonitor;
 
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest => new("sample.hook-monitor", new(0, 1, 0), new(1, 8, 0), new(2, 0, 0),
-        RequiredCapabilities: new[] { "riz.hooks.observe", "riz.runs.read" });
     private string? _run;
     private long _before, _after, _paired, _lastInvocation;
     private readonly HashSet<long> _pending = new();
 
-    public void Enable(IPluginContext context)
+    public override void OnEnable(ModContext context)
     {
-        var hooks = context.GetService<IHookService>(HookCapabilityIds.Observe).Service!;
+        var hooks = context.Hooks;
         // Late activation does not replay RunStarted. Seed the owner from the
         // current run without manufacturing a start or claiming earlier calls.
-        var runs = context.GetService<IGameStateService>(AdapterOperationCapabilityIds.RunRead).Service!;
+        var runs = context.LiveRun;
         var initial = runs.GetSnapshot();
         _run = initial.Success ? initial.Value?.RunId : null;
         Observe(GameHookPoints.Judge, HookPhase.Before, x =>
@@ -37,10 +35,16 @@ public sealed class Plugin : IRizPlugin
                 _lastInvocation = id;
             }
         });
-        Observe(GameHookPoints.Pause, HookPhase.After, x =>
-            context.Log.Log(LogLevel.Info, $"Original Pause returned, call {x.Invocation}."));
-        Observe(GameHookPoints.Resume, HookPhase.After, x =>
-            context.Log.Log(LogLevel.Info, $"Original Resume returned, call {x.Invocation}."));
+        // These methods are independent. A missing method on a new build
+        // must not turn off tracing of the remaining controls or judgements.
+        WatchReturn(GameHookPoints.Pause, "Pause");
+        WatchReturn(GameHookPoints.Resume, "Resume");
+        WatchReturn(GameHookPoints.Retry, "Retry");
+        WatchReturn(GameHookPoints.Back, "PauseUIControl.Back");
+        WatchReturn(GameHookPoints.Skip, "Skip");
+        void WatchReturn(HookPoint<ControllerHookObservation> point, string method)
+            => Observe(point, HookPhase.After, x =>
+                context.Log.Log(LogLevel.Info, $"Original {method} returned, call {x.Invocation}."));
         context.Events.Subscribe<RunStarted>(start =>
         {
             if (start.RunId == _run) return;
@@ -57,10 +61,11 @@ public sealed class Plugin : IRizPlugin
         void Observe<T>(HookPoint<T> point, HookPhase phase, Action<T> callback)
         {
             var result = hooks.Subscribe(point, phase, callback);
-            if (!result.Success || result.Value is null) throw new InvalidOperationException(result.Error?.Message);
-            context.Own(result.Value);
+            // Subscriptions are automatically owned by this mod's activation.
+            if (!result.Success)
+                context.Log.Log(LogLevel.Warning, $"Cannot observe {point.Id} ({phase}): {result.Error?.Message}");
         }
     }
-    public void Disable() => ResetCounts();
+    public override void OnDisable() => ResetCounts();
     private void ResetCounts() { _run = null; _pending.Clear(); _before = _after = _paired = _lastInvocation = 0; }
 }
