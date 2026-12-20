@@ -55,7 +55,23 @@ if (!registration.Success)
 
 在选曲页打开「设置 → 模组 → 已安装」，选择已启用的模组，打开「模组设置」。玩家确认后，宿主将值写到这个模组的配置目录。结算回调每次读取开关的当前值，无需轮询。停用会移除菜单项，再启用时读回保存值。没有管理服务时，这个示例仍会显示统计。若选项必须可用，检查 `AddToggle` 的 `Success` 与 `Error` 后再决定是否启用相应功能。
 
-每个模组最多公开 32 个开关。ID 在模组内忽略大小写，请保持稳定，只用 1 到 40 个英文字母、数字、短横线和下划线。中文标签最多 40 个字符，可以更改。`toggle-` 前缀留给自动保存的开关。游戏原生音量等读数仍用 `ctx.Settings.Read`，需要另行声明 `riz.settings.read`。
+每个模组最多公开 32 个设置，开关和列表共用限额。ID 在模组内忽略大小写，请保持稳定，只用 1 到 40 个英文字母、数字、短横线和下划线。中文标签最多 40 个字符，可以更改。`toggle-` 和 `choice-` 前缀分别用于保存开关和列表选项。游戏原生音量等读数仍用 `ctx.Settings.Read`，需要另行声明 `riz.settings.read`。
+
+### 给玩家一组选项
+
+像 [SongScores](samples/SongScores/Plugin.cs) 一样，在 `plugin.json` 的 `optionalCapabilities` 声明 `riz.mods.installed`。在 `OnEnable` 中注册列表，实际执行功能时读取选择。
+
+```csharp
+var display = ctx.Settings.AddChoice("display", "查分显示", "all",
+    new("all", "全部难度"),
+    new("current", "当前难度"),
+    new("unfinished", "未通关或无记录"));
+
+// 在查分按钮的回调中调用这个函数，每次都读最新选择。
+string ReadDisplay() => display.Value?.Value ?? "all";
+```
+
+原版列表容纳 2 到 4 个选项。每项的 ID 和文字都要唯一，显示文字最长 32 个字符。持久化保存 ID。翻译、改名或换顺序时保持 ID 的拼写不变。删除了玩家原先选择的 ID 时，注册返回 `ConfigInvalid`，原配置会保留。开发者可以处理这个错误，或像上例一样采用默认显示方式。
 
 ### 常用入口
 
@@ -207,8 +223,8 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 在本地谱失误后暂停 | [Practice](samples/Practice/Plugin.cs) | 只对原版返回后确实增加的计数做反应。通过保护中的局次和控制权请求原版暂停 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
-| 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏与确认框，管理启停和模组公开的开关 |
-| 在选曲页查分 | [SongScores](samples/SongScores/Plugin.cs) | 使用原版曲包栏和弹窗，只在点击时读取当前曲目 |
+| 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏与确认框，管理启停、开关和列表选项 |
+| 在选曲页查分 | [SongScores](samples/SongScores/Plugin.cs) | 在原版设置中选择显示范围，点查分按钮时只读一次当前曲卡 |
 | 查询歌曲和成绩 | [SongBrowser](samples/SongBrowser/Plugin.cs) | 只在当前曲包选中官方 EASY。确认卡片后再请求原版 Play |
 | 从文件夹导入自制谱 | [LocalLibrary](samples/LocalLibrary/Plugin.cs) | 每首歌一个目录，进入主菜单或选曲页时刷新。由现有 LOCAL 浏览器选谱 |
 | 修改界面颜色 | [Theme](samples/Theme/Plugin.cs) | 颜色随作用域释放。选曲和主题示例在构建作者包时会带上 Basic 实现源码 |

@@ -11,5 +11,6 @@
     "riz.ui.windows",
     "riz.navigation.official-chart-selection"
   ],
+  "optionalCapabilities": ["riz.mods.installed"],
   "reloadable": true
 }
