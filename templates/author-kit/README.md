@@ -199,8 +199,9 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
 | 依赖 | 从「模组」页选中一项后查看它的[依赖、冲突及停用影响](#查看模组依赖与冲突) |
+| 效果 | 查看修改审计、当前局次、未关联操作和仍在生效的修改。只读，不改变游戏状态 |
 
-面板复用宿主发布的状态。「依赖」页按需读取宿主登记的模组清单。两项操作都不会搜索游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
+面板复用宿主发布的状态。「依赖」页按需读取宿主登记的模组清单，「效果」页按需读取已有的修改审计。三项操作都不会搜索游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
 

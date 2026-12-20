@@ -91,6 +91,7 @@ public sealed partial class Plugin
     private void Refresh()
     {
         if (_tab == RelationsTab) { _relationLines = null; _drawAt = 0; return; }
+        if (_tab == ModificationTab) { _modificationLines = null; _drawAt = 0; return; }
         if (_tab == 4) { EnterBranch(); return; }
         if (_tab == 2 && _developer.Read().Value is { } copy)
         {

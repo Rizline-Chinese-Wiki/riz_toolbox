@@ -6,6 +6,25 @@ using RizToolbox.Sdk;
 
 internal static class DeveloperPanelChecks
 {
+    private sealed class Modifications : IRunModificationService
+    {
+        public int Reads;
+        public Result<RunModificationJournalSnapshot> Read(RunModificationQuery? query = null)
+        {
+            ++Reads;
+            var lifecycle = new GameLifecycleSnapshot("test", 77, 2, "InLevel", "run-42", "song-Easy",
+                RunLifecyclePhase.Playing, false, true, true, true, Array.Empty<OperationError>());
+            var record = new RunModificationRecord(1, "test", "run-42", 4, 2, "test.mod", "fixture",
+                "override", "speed", RunModificationCategory.GameplayControl, RunModificationOutcome.Applied,
+                RunModificationAssociation.CurrentObservedRun, "verified", 0.0);
+            var effect = new RunModificationActiveEffect("effect-1", "test.mod", "fixture", "override", "speed",
+                RunModificationCategory.GameplayControl, "verified", 4, false, false);
+            var counters = new RunModificationCounters(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return Result<RunModificationJournalSnapshot>.Ok(new(4, lifecycle,
+                new[] { record }, Array.Empty<RunModificationRunInfo>(), new[] { effect }, counters, false));
+        }
+    }
+
     private sealed class Diagnostics : IDeveloperDiagnosticsService
     {
         public bool Ready;
@@ -61,6 +80,8 @@ internal static class DeveloperPanelChecks
         f.Registry.Register<IPerformanceService>(PerformanceCapabilityIds.Read, new CallbackPerformanceMonitor());
         var diagnostics = new Diagnostics();
         f.Registry.Register<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect, diagnostics);
+        var modifications = new Modifications();
+        f.Registry.RegisterScoped<IRunModificationService>(RunModificationCapabilityIds.Read, _ => modifications);
         using var hooks = new HookDispatcher(f.Main, f.Log);
         void Declare<T>(HookPoint<T> point)
             => Require(hooks.Declare(point, "test", "test", "test").Success, point.Id);
@@ -228,6 +249,9 @@ internal static class DeveloperPanelChecks
             Require(Panels()==1, "keyboard open");
             Click("page1"); Click("next"); Click("page7");
             Require(Contains("对方声明冲突") && !Contains("已撤回"), "reopen dependencies");
+            Click("page8");
+            Require(Contains("记录 1") && Contains("当前局 run-42") && Contains("test.mod") && Contains("生效修改 1"),
+                "reopen modification audit");
             Click("page4"); Click("refresh"); Click("refresh");
             Require(Contains("Node1100") && f.Backend.TreeItems == f.Backend.TreeReleases, "release hierarchy roots");
             f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
@@ -250,6 +274,6 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
-        Console.WriteLine($"PASS Creator developer panel: eight pages, mod dependencies, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }
