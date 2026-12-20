@@ -12,7 +12,7 @@ internal static partial class Program
 {
     private const string Usage = """
         RizToolbox Creator  |  Steam 27110683
-        riz new <folder> [--template timing|mod|song|provider|theme|be789] [--id my.mod]
+        riz new <folder> [--template timing|mod|song|provider|theme|be789|be789-native] [--id my.mod]
         riz new <folder> --template song [--audio <file>] [--charts easy,hard,insane]
         riz check <folder> [--game <Rizline>]
         riz build <folder> [--output <parent> for a ready-to-play song folder]
@@ -26,7 +26,7 @@ internal static partial class Program
         riz doctor [--game <Rizline>]
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz check|build|pack <be789-project> --from <BepInEx>
-        riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>]   (trusted code only)
+        riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Songs use song.wav directly or convert music.ogg/.mp3/.flac/.wav with FFmpeg.
         Select one file via --audio <file>. Add --mono for downmixing. Set RIZ_GAME for doctor, install or dev.
@@ -82,7 +82,7 @@ internal static partial class Program
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--offline", "--once", "--stage", "--panel", "--bepinex", "--from", "--with"],
+                "dev" => ["--game", "--offline", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--allow-native"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -92,7 +92,7 @@ internal static partial class Program
                 var arg = args[i];
                 if (!arg.StartsWith('-') && folder == null && cmd != "doctor") { folder = Ordinary(arg); continue; }
                 Require(allowed.Contains(arg) && !options.ContainsKey(arg), $"Unexpected or duplicate argument {arg}.");
-                if (arg is "--offline" or "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
+                if (arg is "--offline" or "--allow-native" or "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
             }
@@ -133,7 +133,8 @@ internal static partial class Program
                 Advanced(cmd, folder, options);
                 return 0;
             }
-            Require(!options.ContainsKey("--with"), "Only offline be.789 projects accept --with.");
+            Require(!options.ContainsKey("--with") && !options.ContainsKey("--allow-native"),
+                "Only offline be.789 projects accept --with or --allow-native.");
             Require(cmd == "dev" || !options.ContainsKey("--from"), "Only be.789 projects accept --from.");
 
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.

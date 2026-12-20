@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using RizToolbox.Adapter;
 using RizToolbox.Hosting;
 using RizToolbox.Core;
@@ -105,11 +106,28 @@ public sealed partial class PlayerInstaller
             var bytes = new byte[(int)e.Length];
             stream.ReadExactly(bytes);
             Require(stream.ReadByte() == -1 && PngDecoder.Crc32(bytes) == e.Crc32, "模组 ZIP 校验失败 " + name);
+            if (name.Equals(id + "/plugin.json", StringComparison.OrdinalIgnoreCase) && bytes.Length <= 65536)
+                CheckPlayerManifest(bytes);
             using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             output.Write(bytes);
         }
         Require(names.Contains(id + "/plugin.json"), "模组中缺少 plugin.json。");
         return Under(root, id!);
+    }
+
+    // Give authors the correct entry point. All ordinary and malformed
+    // manifests still go through the existing strict package reader.
+    private static void CheckPlayerManifest(byte[] bytes)
+    {
+        try
+        {
+            using var manifest = JsonDocument.Parse(bytes);
+            var root = manifest.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("runtime", out var runtime) &&
+                runtime.ValueKind == JsonValueKind.String && runtime.GetString() == "bepinex-il2cpp-6.0.0-be.789")
+                throw new InvalidDataException("这是 Creator 的 be.789 离线开发包。玩家请向作者索取普通模组 ZIP。作者请在 Creator 中用 riz dev 对源项目进行离线调试。");
+        }
+        catch (JsonException) { /* Preserve the package reader's diagnostics. */ }
     }
 
     public string Import(string game, OfflineItem item)

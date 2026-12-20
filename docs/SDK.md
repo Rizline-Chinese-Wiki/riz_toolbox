@@ -14,6 +14,8 @@ SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出
 
 [Creator 的 be.789 流程](../templates/author-kit/README.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。两边共享同一批模拟场景、开局和结算事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
 
+可以用 [Creator 的 C++ 模板](../templates/author-kit/README.md#调用自己的-c-库)在独立进程中调试带 Windows x64 私有 DLL 的 BasePlugin。普通 SDK 模组、Player 和热重载均不加载此类开发包。
+
 ### 查找原版能力
 
 在 Creator 中运行 `.\riz.cmd doctor --capability riz.gameplay.controls`，或者在编辑器中输入 `ctx.Gameplay`。普通模组仅需在 `plugin.json` 声明依赖。SDK 1.8.0 有 50 个强类型服务入口，另有 13 个按操作细分的能力 ID，可使用 `ctx.Optional<T>(id)`。`riz.practice` 仅预留，不提供服务。仅声明 `riz.runs.read` 时用 `ctx.LiveRun` 读当前局次，`ctx.Run` 对应 `riz.runs`。向已有 SDK 组件传递 `ctx.Scope` 时，它仍使用当前模组的权限和生命周期。
@@ -27,7 +29,7 @@ SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出
 
 `CapabilityGuideEntry.Score` 只描述对应接口可能产生的效果。`Conditional` 要结合实际操作判断，`Isolated` 涉及的游玩必须独立结算。`Neutral` 不为模组的其他行为担保。静态说明不授予成绩提交权限。
 
-[ModManager 示例](../templates/author-kit/samples/ModManager/Plugin.cs)通过 `ctx.Menu.AddSettingsButton` 和 `ctx.UI.ShowMenu` 在选曲设置中增加入口。服务 `ctx.InstalledMods` 对应 `riz.mods.installed`。`Read()` 返回注册快照，`RequestActivationAsync` 使用原版确认框，回执区分等待和运行。启停还要求 `riz.scenes` 和 `riz.ui.windows`。不要同步等待，也不要用旧快照对同 ID 的新包操作。
+[ModManager 示例](../templates/author-kit/samples/ModManager/Plugin.cs)通过 `ctx.Menu.AddSettingsButton` 和 `ctx.UI.ShowMenu` 在主菜单和选曲页的原版设置中增加入口。服务 `ctx.InstalledMods` 对应 `riz.mods.installed`。`Read()` 返回注册快照，`RequestActivationAsync` 使用原版确认框，回执区分等待和运行。启停还要求 `riz.scenes` 和 `riz.ui.windows`。不要同步等待，也不要用旧快照对同 ID 的新包操作。
 
 在仓库根目录运行以下命令，可以用保存的能力快照检查这个模组声明的 SDK 范围、必需能力和原版操作。作者包也带有同名脚本和 `samples`，请在解压目录运行。`-Overview` 还能在同一份宿主状态中展示模组与场景，实际启用仍由宿主检查依赖和互斥关系。
 
