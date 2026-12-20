@@ -472,6 +472,28 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 - 编写导入模组时可参考 [LocalLibrary](./samples/LocalLibrary/Plugin.cs)。在主线程提交 `ListAsync`、`ReadAsync` 和 `RegisterBatchAsync`，只在任务完成后处理结果。不要在游戏主线程阻塞等待。后台负责文件读取与校验，原版谱面解析和登记仍在主线程执行。
 - 更新期间会同时保留新旧资源。若某首歌无法导入，在 `toolbox.log` 中搜索 `LOCAL rejected` 和文件夹名。检查格式或缩小资源后重新进入选曲页。
 
+### 在自己的模组读取本地成绩
+
+在 `plugin.json` 中声明 `riz.content.local.catalog` 和 `riz.services` 后，通过 `ctx.LocalCatalog.Read()` 获取曲目快照，在玩家选择难度后查询「本地谱入口」提供的服务。下面的方法在主线程调用。停用或重载后要重新解析服务。
+
+```csharp
+static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
+{
+    if (chart.ScoreKey is not { } key) return "未提供计分信息";
+    var browser = ctx.Mods.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query);
+    if (browser.Descriptor?.ProviderId != LocalSongBrowser.Provider || browser.Service is null)
+        return "请启用本地谱入口";
+    var score = browser.Service.ReadScore(key);
+    if (!score.Success)
+        return score.Error?.Code == ErrorCode.NotReady ? "正在读档" : "暂时无法读取成绩";
+    if (score.Value is not { } record) return "还没有本地记录";
+    string best = record.Best is { } clear ? $"最佳 {clear.Score}" : "尚未通关";
+    return record.SessionOnly ? best + "（仅本次运行）" : best;
+}
+```
+
+`record.Latest` 包含最近一次通关或失败的完整计数。`ScoreKey` 只用于匹配相同内容。玩家明确选择定位后，在弹窗释放焦点的下一帧调用 `browser.Service.ShowChart(song.Song, song.Revision, chart.Id)`。它只定位，不启动游戏。收到 `Conflict` 时等待其他弹窗关闭，收到 `TargetExpired` 时重新读取目录。可参考 [ModManager 的本地内容菜单](samples/ModManager/Plugin.cs)。
+
 ### 读取或操作自制谱结算
 
 用 `RequestPlayWithResult()` 保存本局的结果句柄。在主线程调用 `Read()` 读取结果。需要响应玩家操作时，`RequestReturn()` 请求回到选曲页，`RequestRetry()` 返回新一局的句柄。它们与结算窗口的按钮共用同一条路径。一局只接受一次操作，受理后请等场景切换。完整示例见[LOCAL 结算操作](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/Audio-content.md#从-local-结算返回或重试)。

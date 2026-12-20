@@ -455,13 +455,20 @@ internal sealed partial class UiInputService : IDisposable
         private IStockSongView? _songView;
         private Action<UiSongCommand>? _songAction;
 
-        public Result ShowSongList(UiSongList list, Action<UiSongCommand> action)
+        public Result CheckSongListAccess()
         {
             if (Check() is { } error) return Result.Fail(error);
             if (_definition.MountId != UiMountIds.SongSelect)
                 return Result.Fail(new(ErrorCode.OperationUnsupported, "Only a game song-list window can present a song list."));
             if (!_owner.MayInteract(this) || (_owner._songs is not null && _owner._songs != this))
-                return Result.Fail(new(ErrorCode.Conflict, "A different window owns the current game song list."));
+                return Result.Fail(new(ErrorCode.Conflict, "A dialog or a different window owns the current game song list."));
+            return Result.Ok();
+        }
+
+        public Result ShowSongList(UiSongList list, Action<UiSongCommand> action)
+        {
+            var access = CheckSongListAccess();
+            if (!access.Success) return access;
             try
             {
                 if (action is null || list?.Songs is not { Count: <= 128 } source)
@@ -497,7 +504,7 @@ internal sealed partial class UiInputService : IDisposable
         private static bool ValidPresentation(UiSongList value)
         {
             if (value?.Songs is not { Count: <= 128 } rows || value.Notice is not { Length: <= 256 }) return false;
-            if (rows.Count == 0) return value.SelectedIndex == -1 && value.ChartIndex == -1 && !value.CanPlay && value.LastResult is null;
+            if (rows.Count == 0) return value.SelectedIndex == -1 && value.ChartIndex == -1 && !value.CanPlay && value.LastResult is null && value.LocalRecord is null;
             if ((uint)value.SelectedIndex >= (uint)rows.Count ||
                 rows.Any(row => row?.Title is not { Length: > 0 and <= 256 } ||
                     row.Song?.Artist is not { Length: <= 512 } || row.Song.Cover is not { Kind: LocalContentKind.Cover } ||
@@ -505,7 +512,9 @@ internal sealed partial class UiInputService : IDisposable
                     row.Song.Charts.Any(chart => chart?.Name is not { Length: > 0 and <= 256 }))) return false;
             var song = rows[value.SelectedIndex].Song;
             return (uint)value.ChartIndex < (uint)song.Charts.Count &&
-                (!value.CanPlay || song.Charts[value.ChartIndex].HasPlaybackContent);
+                (!value.CanPlay || song.Charts[value.ChartIndex].HasPlaybackContent) &&
+                (value.LocalRecord is null || value.LocalRecord.IsConsistent() &&
+                 value.LocalRecord.ScoreKey == song.Charts[value.ChartIndex].ScoreKey);
         }
 
         public Result<IUiControlHandle> AddLabel(UiControlDefinition definition) => Add(UiControlKind.Label, definition, null, null, 0);

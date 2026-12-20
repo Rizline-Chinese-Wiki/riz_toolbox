@@ -21,7 +21,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     private bool _waitForFrame;
     private PendingResult? _pendingResult;
     private LocalSongSnapshot[] _songs = Array.Empty<LocalSongSnapshot>();
-    private readonly Dictionary<LocalContentId, string> _titlePrefixes = new();
+    private IReadOnlyDictionary<LocalContentId, string> _titlePrefixes = new Dictionary<LocalContentId, string>();
     private Preferences _preferences = new();
     private string _catalogStatus = "Waiting for the LOCAL catalog capability.";
     private string _notice = "Select a song and chart.";
@@ -46,6 +46,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     internal static void StartBrowser(IPluginContext context, bool observeResults)
     {
         var probe = context.Own(new LocalCatalogRuntimeProbe(context, observeResults));
+        if (observeResults) probe.StartScores();
         context.Events.Subscribe<GameSceneChanged>(probe.SceneChanged);
         context.Events.Subscribe<FrameUpdate>(probe.Tick);
     }
@@ -102,7 +103,11 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         var scene = mounts.FirstOrDefault(x => x.Id == UiMountIds.Overlay)?.Scene;
         if (_observeResults)
         {
-            if (CatalogMount(scene) is not null) PollResult();
+            if (CatalogMount(scene) is not null)
+            {
+                PollResult();
+                MenuScores();
+            }
             EnsureSongPage(ui, mounts, scene);
             return;
         }
@@ -167,7 +172,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         catch (Exception error) { SetNotice("Action failed: " + Limit(error.Message, 180)); Log("ACTION FAILED", error.Message); }
     }
 
-    private void RefreshCatalog()
+    private void RefreshCatalog(bool restore = true)
     {
         _catalogReady = false;
         var lookup = _context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog);
@@ -189,7 +194,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
             (catalog.Songs.Count > MaximumVisibleSongs ? $"; showing first {MaximumVisibleSongs}" : "");
         if (_lastCatalogRevision != catalog.Revision || _lastPublishedCount != catalog.Songs.Count)
         {
-            RefreshTitlePrefixes();
+            _titlePrefixes = catalog.TitlePrefixes();
             if (_observeResults)
                 Log("CATALOG", new { catalog.Revision, count = catalog.Songs.Count, indexed = _songs.Length });
             else
@@ -198,7 +203,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         }
         if (_selection is not null && (!_selection.IsCurrent || !_songs.Any(x => x.Song == _selection.Snapshot.Song.Song && x.Revision == _selection.Snapshot.Song.Revision)))
         { ReleaseSelection("song-withdrawn-or-revised"); SetNotice("Selected content was withdrawn or revised; select a current row.", "曲目已更新，请重新选择"); }
-        if (_observeResults && !_showSongs) return;
+        if (!restore || (_observeResults && !_showSongs)) return;
         if (_observeResults && _selection is null) _chooseFirst = true;
         // A result-menu retry keeps the original song and chart. Restore that
         // exact revision even when the optional storage service is absent.
@@ -234,27 +239,6 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     // Group once per catalog revision, across all pages and before favorites
     // filtering. Even the shortest title shown on a play request must identify
     // the selected copy. Keep the suffix added by the song packer.
-    private void RefreshTitlePrefixes()
-    {
-        _titlePrefixes.Clear();
-        foreach (var group in _songs.GroupBy(song => Limit(song.Title, 30), StringComparer.OrdinalIgnoreCase))
-        {
-            if (group.Count() < 2) continue;
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var ordinal = 0;
-            foreach (var song in group)
-            {
-                ++ordinal;
-                var id = song.Song.Id;
-                var label = id.Length <= 16 ? id : "..." + id[^13..];
-                // Different providers can use the same ID. Long IDs can also
-                // share a suffix. The catalog has stable namespace/ID order.
-                if (!used.Add(label)) label = $"#{ordinal} {label}";
-                _titlePrefixes.Add(song.Song, $"[{label}] ");
-            }
-        }
-    }
-
     private string SongTitle(LocalSongSnapshot song, int length)
         => _titlePrefixes.TryGetValue(song.Song, out var prefix)
             ? prefix + Limit(song.Title, length - prefix.Length)
@@ -279,15 +263,26 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         Select(current.Song, charts[next], persist: true);
     }
 
-    private void Select(LocalSongSnapshot song, LocalSongChartSnapshot chart, bool persist)
+    private Result<ILocalCatalogSelection> SelectRevision(LocalSongSnapshot song, LocalSongChartSnapshot chart)
     {
         var lookup = _context.GetService<ILocalCatalogSelectionService>(AudioContentCapabilityIds.LocalCatalogSelection);
-        if (!lookup.Available || lookup.Service is null) { SetNotice("Selection unavailable: " + Limit(lookup.Error?.Message, 180), "暂时无法选择曲目"); return; }
-        var result = lookup.Service.SelectRevision(song, chart.Id);
+        return lookup.Available && lookup.Service is not null
+            ? lookup.Service.SelectRevision(song, chart.Id)
+            : Result<ILocalCatalogSelection>.Fail(lookup.Error ?? new(ErrorCode.CapabilityUnavailable, "LOCAL selection unavailable."));
+    }
+
+    private void Select(LocalSongSnapshot song, LocalSongChartSnapshot chart, bool persist)
+    {
+        var result = SelectRevision(song, chart);
         if (!result.Success || result.Value is null) { SetNotice(Describe(result.Error), "选择失败，请刷新曲库"); Log("SELECT REFUSED", result.Error); return; }
+        UseSelection(result.Value, persist);
+    }
+
+    private void UseSelection(ILocalCatalogSelection selection, bool persist)
+    {
         _queuedPlay = null;
         _chooseFirst = false;
-        var previous = _selection; _selection = result.Value;
+        var previous = _selection; _selection = selection;
         try { previous?.Dispose(); } catch (Exception error) { Log("PREVIOUS SELECTION RELEASE FAILED", error.Message); }
         var selected = _selection.Snapshot;
         Log("SELECTED", new { selected.Song.Song, selected.Song.Revision, chart = selected.Chart.Id, selected.Generation, _selection.IsCurrent });
@@ -360,7 +355,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         }
 
         var previous = _pendingResult;
-        _pendingResult = new(request.Value, snapshot.Song.Song, snapshot.Song.Revision, snapshot.Chart.Id);
+        _pendingResult = new(request.Value, snapshot.Song.Song, snapshot.Song.Revision, snapshot.Chart.Id, snapshot.Chart.ScoreKey);
         _playedChart = snapshot;
         _returnToSongs = true;
         ReleaseResult(previous?.Handle);
@@ -372,6 +367,10 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         if (_pendingResult is not { } pending) return;
         var next = pending.Handle.ObservePlayerRetry();
         if (!next.Success || next.Value is null) return;
+        // A result-menu retry can happen without returning to the catalog. Preserve
+        // the finished attempt before releasing it. A pause retry has no result.
+        try { ObserveScore(pending, pending.Handle.Read().Value); }
+        catch (Exception error) { Log("RETRY SCORE UNAVAILABLE", error.Message); }
         _pendingResult = pending with { Handle = next.Value };
         ReleaseResult(pending.Handle);
     }
@@ -390,6 +389,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         {
             _lastResult = snapshot;
             _notice = "";
+            ObserveScore(pending, snapshot);
             Log("RESULT", new { pending.Song, pending.SongRevision, pending.ChartId, result });
         }
         else
@@ -576,7 +576,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         return value[..length] + "...";
     }
     private static T Need<T>(Result<T> result) => result.Success && result.Value is not null ? result.Value : throw new InvalidOperationException(Describe(result.Error));
-    private sealed record PendingResult(ILocalRunResultHandle Handle, LocalContentId Song, long SongRevision, string ChartId);
+    private sealed record PendingResult(ILocalRunResultHandle Handle, LocalContentId Song, long SongRevision, string ChartId, string? ScoreKey);
     private sealed record ProbeSettings(bool Enabled = false, bool PublishValidationFixture = false);
     private sealed record Preferences
     {

@@ -378,20 +378,112 @@ public sealed class Plugin : RizMod
     private void Local(int page)
     {
         var catalog = _context.Optional<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog);
-        var songs = catalog.Service?.Read().Value?.Songs;
+        var snapshot = catalog.Service?.Read().Value;
+        var songs = snapshot?.Songs;
         if (songs is not { Count: > 0 })
         {
             Info("本地内容", songs is null ? "本地目录不可用，请检查曲库模组。" :
                 "暂时没有本地曲目。\n可从安装器导入曲包 ZIP。", Home);
             return;
         }
-        Page("本地内容", songs, page, song => $"{song.Title} · {song.Artist}", Local,
-            song => Info(Short(song.Title, 36), $"{Short(song.Artist, 46)}\n谱面    {song.Charts.Count}\n" +
-                $"来源    {Short(song.Song.Namespace, 40)}\n从选曲页的本地谱入口浏览。", () => Local(page)));
+        var prefixes = snapshot!.TitlePrefixes();
+        Page("本地内容", songs, page, song => $"{prefixes.GetValueOrDefault(song.Song)}{song.Title} · {song.Artist}",
+            Local, song => LocalCharts(song, page, 0));
+    }
+
+    private ServiceResolution<ILocalSongBrowser>? Browser()
+    {
+        var peers = _context.Optional<IPluginServices>(InterPluginCapabilityIds.Services).Service;
+        var view = peers?.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query);
+        return view is { Available: true, Descriptor.ProviderId: LocalSongBrowser.Provider } ? view : null;
+    }
+
+    private bool IsCurrent(LocalSongSnapshot song)
+    {
+        var catalog = _context.Optional<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service;
+        if (catalog?.Read().Value?.Songs.Any(row => row.Song == song.Song && row.Revision == song.Revision) == true) return true;
+        Info("本地内容", "这首歌已经更新或移除，请重新选择。", () => Local(0));
+        return false;
+    }
+
+    private void LocalCharts(LocalSongSnapshot song, int songPage, int page)
+    {
+        if (!IsCurrent(song)) return;
+        string Label(LocalSongChartSnapshot chart) => chart.Playback is not { } data ? $"{chart.Name}    仅浏览"
+            : string.Equals(chart.Name, data.DifficultyText, StringComparison.OrdinalIgnoreCase)
+                ? chart.Name : $"{chart.Name}    {data.DifficultyText}";
+        var labels = song.Charts.GroupBy(chart => Short(Label(chart), 38), StringComparer.OrdinalIgnoreCase)
+            .SelectMany(group => group.Select((chart, i) => (chart.Id, Text: group.Count() > 1
+                ? $"#{i + 1}  {Label(chart)}" : Label(chart)))).ToDictionary(x => x.Id, x => x.Text);
+        Page(Short(song.Title, 31), song.Charts, page, chart => labels[chart.Id],
+            next => LocalCharts(song, songPage, next), chart => ChartActions(song, chart, songPage, page), () => Local(songPage));
+    }
+
+    private void ChartActions(LocalSongSnapshot song, LocalSongChartSnapshot chart, int songPage, int page)
+    {
+        if (!IsCurrent(song)) return;
+        var current = Browser();
+        var options = new List<string> { "谱面详情" };
+        if (current?.Service is not null)
+        {
+            options.Add("本地成绩");
+            options.Add("在选曲页定位");
+        }
+        void Back() => ChartActions(song, chart, songPage, page);
+        Menu(Short(song.Title, 24) + " · " + Short(chart.Name, 16), options.ToArray(), choice =>
+        {
+            if (choice is null) { LocalCharts(song, songPage, page); return; }
+            if (!IsCurrent(song)) return;
+            if (choice == 0)
+            {
+                var details = chart.Playback is { } data
+                    ? $"谱师    {Short(data.Designer, 34)}\n难度    {Short(data.DifficultyText, 12)}    理论分    {data.MaxScore}"
+                    : "未提供游玩信息";
+                Info("谱面详情", $"{Short(song.Title, 28)} · {Short(song.Artist, 24)}\n{details}\n" +
+                    $"来源    {song.Song.Namespace} / {song.Song.Id}\n谱面 ID    {chart.Id}\n" +
+                    (chart.HasPlaybackContent ? "开局条件以选曲页为准" : "当前谱面仅供浏览"), Back);
+                return;
+            }
+            bool SameProvider(ServiceResolution<ILocalSongBrowser>? live) =>
+                live?.Service != null && live.Descriptor?.Generation == current?.Descriptor?.Generation;
+            void Expired() => Info("本地内容", "本地谱入口已停用或重载，请重新打开列表。", () => Local(songPage));
+            if (choice == 1)
+            {
+                var live = Browser();
+                if (!SameProvider(live)) { Expired(); return; }
+                var score = chart.ScoreKey is { } key ? live!.Service!.ReadScore(key) : null;
+                var message = score?.Value is { } record && record.ScoreKey == chart.ScoreKey
+                    ? ScoreText(record)
+                    : score?.Error?.Code == ErrorCode.NotReady ? "正在读取本地成绩，请稍后再试。"
+                    : score?.Error?.Code == ErrorCode.ContentInvalid ? "本地记录读取失败，原文件已保留。"
+                    : score?.Error is not null ? "本地成绩暂不可用。" : "这张谱面还没有本地记录。";
+                Info("本地成绩", Short(song.Title, 25) + " · " + Short(chart.Name, 16) + "\n" + message, Back);
+                return;
+            }
+            // The original popup must have relinquished focus. Never reuse a
+            // provider instance from before a reload or submit Play on selection.
+            Schedule(() =>
+            {
+                var live = Browser();
+                if (!SameProvider(live)) { Expired(); return null; }
+                var result = live!.Service!.ShowChart(song.Song, song.Revision, chart.Id);
+                if (!result.Success)
+                    Info("本地内容", "暂时无法定位这张谱面，请回到选曲页重新打开本地谱。", () => Local(songPage));
+                return null;
+            });
+        });
+    }
+
+    private static string ScoreText(LocalScoreRecord record)
+    {
+        static string Line(LocalScore score) => $"{score.Score}    Bad {score.Bad}    Miss {score.Miss}";
+        var best = record.Best is { } score ? Line(score) : "尚未通关";
+        var latest = record.Latest.EndReason == RunEndReason.Completed ? "通关" : "失败";
+        return $"最佳    {best}\n最近（{latest}）    {Line(record.Latest)}\n通关 {record.Clears} 次    {(record.SessionOnly ? "仅本次运行" : "仅本地记录")}";
     }
 
     private int Page<T>(string title, IReadOnlyList<T> items, int page, Func<T,string> label,
-        Action<int> navigate, Action<T> select)
+        Action<int> navigate, Action<T> select, Action? back = null)
     {
         int size = items.Count <= 4 ? 4 : 3;
         int pages = (items.Count + size - 1) / size;
@@ -401,7 +493,7 @@ public sealed class Plugin : RizMod
         if (pages > 1) names.Add(page + 1 == pages ? "回到第一页" : "下一页");
         Menu($"{title}    {page+1}/{pages}", names.ToArray(), index =>
         {
-            if (index is null) Home();
+            if (index is null) (back ?? Home)();
             else if (index.Value == rows.Length) navigate((page + 1) % pages);
             else select(rows[index.Value]);
         });

@@ -51,7 +51,10 @@ SDK 1.3.0 新增了三处可直接用于插件界面的信息：
 - 玩家点击某个目录项时，把当时显示的曲目快照和谱面 ID 传给 `ILocalCatalogSelectionService.SelectRevision`。曲目在此期间更新时，按返回的错误刷新目录。实际开局看选中项的 `RequestPlay` 回执。
 - 显示游玩控制按钮时，读取该动作的 `GameplayControlAvailability.StateReadiness`。有成功的就绪采样时可以启用按钮，采样失败时可以显示具体原因；空值表示尚无该项采样。执行时仍需处理场景或控制器变化。
 
-r16 作者包已使用包内离线源编译模板。模块和接口的实机验收进度见[当前交付记录](../.docs/CURRENT-CHECKPOINT.md)。
+- 「本地谱入口」通过 `riz.services` 发布 `ILocalSongBrowser`。从 `ctx.Mods.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query)` 解析并核对提供者。`ReadScore` 读最佳和最近成绩，`ShowChart` 在原版选曲页定位，不申请游玩。可参考[读取本地成绩](../templates/author-kit/README.md#在自己的模组读取本地成绩)。
+- 自定义本地曲卡可用 `IUiWindowHandle.CheckSongListAccess()` 检查焦点。返回 `Conflict` 时保留曲卡，稍后刷新。`UiSongList.LocalRecord` 必须与所选难度的 `ScoreKey` 匹配。`LastResult` 仍只表示本次精确版本的游玩回执。
+
+模块和接口的实机验收进度见[开发清单](ROADMAP-0.4.md)。
 
 子作用域使用见 [作用域与取消](Scopes.md)，会话诊断见 [诊断文档](Diagnostics.md)。接口存在不等于当前游戏提供服务；应查询具体 capability 和失败原因。[早期兼容研究](SDK-compatibility.md)保留其历史证据，不作为未发布阶段的合同冻结承诺。
 

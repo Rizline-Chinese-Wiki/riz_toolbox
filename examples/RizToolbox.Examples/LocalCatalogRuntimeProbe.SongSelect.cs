@@ -46,6 +46,36 @@ internal sealed partial class LocalCatalogRuntimeProbe
         Log("WINDOW CREATED", new { _sceneGeneration, scene, mount = mount.Id, surface = "entry", mount.Generation });
     }
 
+    private OperationResult ShowChart(LocalContentId song, long revision, string chartId)
+    {
+        if (_disposed || _window?.IsAlive != true || _windowMount != UiMountIds.SongSelect ||
+            _entry?.GetText().Success != true)
+            return OperationResult.Fail(ErrorCode.NotReady, "Open the song list before selecting a LOCAL chart.");
+        if (_queuedPlay is not null || _pendingResult is not null)
+            return OperationResult.Fail(ErrorCode.Conflict, "A LOCAL request is still active.");
+        if (song is null || string.IsNullOrWhiteSpace(chartId) || revision <= 0)
+            return OperationResult.Fail(ErrorCode.InvalidArgument, "Specify the exact song revision and chart.");
+        var access = _window.CheckSongListAccess();
+        if (!access.Success) return OperationResult.Fail(access.Error!);
+        RefreshCatalog(restore: false);
+        var row = _songs.FirstOrDefault(x => x.Song == song && x.Revision == revision);
+        var chart = row?.Charts.FirstOrDefault(x => x.Id == chartId);
+        if (row is null || chart is null) return OperationResult.Fail(ErrorCode.TargetExpired,
+            "The song is no longer in this catalog or its revision changed.");
+
+        var result = SelectRevision(row, chart);
+        if (!result.Success || result.Value is null) return OperationResult.Fail(result.Error!);
+        _restorePending = _restorePlayedChart = _returnToSongs = false;
+        _restoreSong = null;
+        _playedChart = null;
+        _showSongs = true;
+        _favoritesOnly = false;
+        Text(_favoriteTab, "收藏");
+        UseSelection(result.Value, persist: true);
+        return _showSongs && _selection?.IsCurrent == true ? OperationResult.Ok()
+            : OperationResult.Fail(ErrorCode.TargetExpired, "The song list changed during selection.");
+    }
+
     private void SwitchPage(bool open)
     {
         if (_window?.IsAlive != true) return;
@@ -71,6 +101,9 @@ internal sealed partial class LocalCatalogRuntimeProbe
     private void RenderSongPage()
     {
         if (!_showSongs || _window is null) return;
+        // The settings menu temporarily owns input. Leave the mounted list and
+        // its selection untouched until the next refresh after the dialog closes.
+        if (_window.CheckSongListAccess().Error?.Code == ErrorCode.Conflict) return;
         var songs = Visible();
         var snapshot = _selection?.IsCurrent == true ? _selection.Snapshot : null;
         var index = snapshot is null ? -1 : Array.FindIndex(songs, s => ReferenceEquals(s, snapshot.Song));
@@ -89,7 +122,10 @@ internal sealed partial class LocalCatalogRuntimeProbe
             _favorites.Contains(s.Song))).ToArray()), songs.Length == 0 ? -1 : selected, songs.Length == 0 ? -1 : chart,
             index >= 0 && chart >= 0 && _queuedPlay is null && snapshot!.Chart.HasPlaybackContent &&
                 PlaySupport()?.Success == true,
-            !_catalogReady ? "本地曲库暂不可用" : _notice, last);
+            !_catalogReady ? "本地曲库暂不可用" : _notice, last)
+        {
+            LocalRecord = index >= 0 && snapshot!.Chart.ScoreKey is { } key ? DisplayRecord(key) : null
+        };
         var shown = _window.ShowSongList(list, command => Run(() => SongCommand(list, command)));
         if (!shown.Success)
         {

@@ -15,6 +15,28 @@ internal interface ILocalRunPlayDispatcher
 /// <summary>Exact-generation CPU song catalog. Native playback is an independent resolution boundary.</summary>
 internal sealed class LocalCatalogService : IDisposable
 {
+    private static string? LocalScoreKey(LocalContentId song, LocalSongChartRequest chart, string? audio, string? data)
+    {
+        if (chart.Playback is not { } play || audio is null || data is null) return null;
+        // Length-prefixed strings prevent ambiguous IDs. Runtime revisions protect
+        // the live selection but cannot identify the same bytes after a restart.
+        using var bytes = new MemoryStream();
+        using (var writer = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write("riz.local.score.v1");
+            writer.Write(song.Namespace);
+            writer.Write(song.Id);
+            writer.Write(chart.Id);
+            writer.Write(audio);
+            writer.Write(data);
+            writer.Write(play.DifficultyIndex);
+            writer.Write(play.MaxHit);
+            writer.Write(play.MaxScore);
+        }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))));
+    }
+
     internal const int MaximumSongs = 128, MaximumOwnerSongs = 32, MaximumCharts = 16, MaximumPreparedRequests = 32;
     private const int MaximumResultHandlesPerSelector = 32;
     private readonly IMainThreadDispatcher _main;
@@ -121,6 +143,7 @@ internal sealed class LocalCatalogService : IDisposable
                 return new LocalSongChartSnapshot(chart.Id, chart.Name, resource.Snapshot)
                 {
                     Playback = chart.Playback,
+                    ScoreKey = LocalScoreKey(songId, chart, audio.ContentDigest, resource.ContentDigest),
                     HasPlaybackContent = chart.Playback is not null && LocalChartPlaybackMetadataValidation.HasNotes(resource)
                         && LocalChartPlaybackMetadataValidation.GetPlaybackLineError(resource) is null
                 };

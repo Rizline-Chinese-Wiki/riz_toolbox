@@ -5,6 +5,111 @@ using RizToolbox.Sdk;
 
 internal static partial class LocalCatalogScreenRegression
 {
+    internal static void ManagerLocalCards(string packages) =>
+        WithResultBrowser(browser => browser.TestManager(packages), storage: true);
+
+    internal static void IndependentScoreCards() => WithResultBrowser(browser =>
+    {
+        using var song = browser.PublishMany(3);
+        using var other = browser.Publish("second", "Many", "chart-1", "Chart 1");
+        var row = song.Snapshot;
+        var key = row.Charts[1].ScoreKey!;
+        Verify(key?.Length == 64 && key != row.Charts[0].ScoreKey && key != other.Snapshot.Charts[0].ScoreKey,
+            "identical assets do not combine providers, songs or difficulties");
+        var api = browser.BrowserService();
+        Verify(!api.ShowChart(row.Song, row.Revision, row.Charts[1].Id).Success && browser.Play.Attempts == 0,
+            "management cannot select without the stock song mount");
+        browser.Visit("LevelList");
+        browser.WaitForRecords(key!);
+        Verify(api.ReadScore(key!).Success && api.ReadScore(key!).Value is null &&
+            api.ReadScore("unknown").Error?.Code == ErrorCode.InvalidArgument, "missing records are distinct from invalid keys");
+        Verify(api.ShowChart(row.Song, row.Revision, row.Charts[1].Id).Success && browser.View.ChartIndex == 1 &&
+            browser.Selected.Song == row && browser.Play.Attempts == 0, "open an exact chart without starting play");
+        Verify(!api.ShowChart(row.Song, row.Revision+1, row.Charts[0].Id).Success && browser.View.ChartIndex == 1,
+            "a stale request preserves the selection");
+        void Finish(long score, int miss, RunEndReason reason = RunEndReason.Completed)
+        {
+            browser.PlayAfterFrame();
+            browser.Visit("Level");
+            browser.Play.Capture(new(null, null, score, 1, 4, 1, 0, miss, reason == RunEndReason.Failed, reason == RunEndReason.Skipped)
+                { EndReason = reason });
+            browser.Play.Retire();
+            browser.Visit("LevelList");
+        }
+        Finish(800, 1);
+        Verify(browser.View.LocalRecord is { Clears: 1, Best.Score: 800, Best.Miss: 1, Latest.Score: 800 }, "first clear");
+        Finish(700, 2);
+        Finish(800, 3);
+        Finish(900, 7, RunEndReason.Failed);
+        var expected = browser.View.LocalRecord;
+        Verify(expected is { Clears: 3, Best.Score: 800, Best.Miss: 1, Latest.Score: 900,
+            Latest.EndReason: RunEndReason.Failed } && api.ReadScore(key!).Value == expected, "preserve one best run and a distinct latest failure");
+        Finish(999, 8, RunEndReason.Skipped);
+        browser.PublishUnrelatedResult();
+        browser.Poll();
+        Verify(browser.View.LocalRecord == expected && browser.View.LastResult?.Skipped == true, "skips and official callbacks do not write LOCAL scores");
+        Verify(api.ShowChart(row.Song, row.Revision, row.Charts[2].Id).Success && browser.View.LocalRecord is null, "separate second difficulty");
+        Finish(422, 5);
+        Verify(api.ShowChart(row.Song, row.Revision, row.Charts[1].Id).Success && browser.View.LocalRecord == expected &&
+            browser.View.LastResult is null, "returning from another chart restores its own saved best");
+        browser.Restart();
+        browser.WaitForRecords(key!);
+        var restored = browser.BrowserService();
+        Verify(restored.ReadScore(key!).Value == expected && restored.ReadScore(row.Charts[2].ScoreKey!).Value?.Best?.Score == 422,
+            "reload keeps independent chart records");
+        bool withdrawn = false;
+        try { api.ReadScore(key!); }
+        catch (InvalidOperationException error) when (error.Message.Contains("ServiceUnavailable", StringComparison.Ordinal))
+        { withdrawn = true; }
+        Verify(withdrawn, "the old provider is no longer accessible");
+        Verify(restored.ShowChart(row.Song, row.Revision, row.Charts[1].Id).Success && browser.View.LocalRecord == expected,
+            "restored records are reflected on the card");
+        song.Dispose();
+        using var same = browser.PublishMany(3);
+        Verify(same.Snapshot.Revision != row.Revision && same.Snapshot.Charts[1].ScoreKey == key &&
+            !restored.ShowChart(row.Song, row.Revision, row.Charts[1].Id).Success &&
+            restored.ShowChart(same.Snapshot.Song, same.Snapshot.Revision, row.Charts[1].Id).Success &&
+            browser.View.LocalRecord == expected, "republishing preserves records, never live selection authority");
+    }, storage: true);
+
+    internal static void DamagedScoreArchive() => WithResultBrowser(browser =>
+    {
+        using var song = browser.Publish("sample", "Sample", "easy", "Easy");
+        var chart = song.Snapshot.Charts.Single();
+        var key = chart.ScoreKey!;
+        browser.Visit("LevelList");
+        browser.WaitForRecords(key);
+        void Finish()
+        {
+            browser.PlayAfterFrame();
+            browser.Visit("Level");
+            browser.Play.Capture(new(null, null, 320, 1, 3, 2, 0, 1, false, false) { EndReason = RunEndReason.Completed });
+            browser.Play.Retire();
+            browser.Visit("LevelList");
+        }
+        Finish();
+        var file = browser.ScoreFile!;
+        var clean = File.ReadAllText(file);
+        var entry = System.Text.Json.JsonSerializer.Serialize(browser.BrowserService().ReadScore(key).Value);
+        foreach (var broken in new[] { "{", "{\"Version\":2,\"Records\":[]}",
+            "{\"Version\":1,\"Records\":[" + entry + "," + entry + "]}",
+            clean.Replace("\"Clears\":1", "\"Clears\":0", StringComparison.Ordinal) })
+        {
+            browser.Restart(() => File.WriteAllText(file, broken));
+            browser.WaitForRecords(key);
+            var current = browser.BrowserService();
+            Verify(current.ReadScore(key).Error?.Code == ErrorCode.ContentInvalid, "a corrupt file is not an empty history");
+            Finish();
+            Verify(File.ReadAllText(file) == broken, "new session results must never overwrite a rejected archive");
+            Verify(current.ReadScore(key).Value is { Best.Score: 320, SessionOnly: true, Clears: 1 } view &&
+                view == browser.View.LocalRecord, "service and song card both describe an unsaved result");
+        }
+        browser.Restart(() => File.WriteAllText(file, clean));
+        browser.WaitForRecords(key);
+        Verify(browser.BrowserService().ReadScore(key).Value is { Best.Score: 320, SessionOnly: false, Clears: 1 },
+            "reactivation reads a repaired archive without counting session-only results twice");
+    }, storage: true);
+
     internal static void RunStandardBrowserResultLifecycle() => WithResultBrowser(browser =>
     {
         using var original = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
@@ -225,7 +330,8 @@ internal static partial class LocalCatalogScreenRegression
         browser.PlayAfterFrame();
         browser.Visit("Level");
         var original = browser.Play.Observation;
-        browser.Play.Capture(new RunFinished(null, null, 111, 1, 10, 0, 0, 0, false, false));
+        browser.Play.Capture(new RunFinished(null, null, 811, 1, 10, 0, 0, 0, false, false)
+            { EndReason = RunEndReason.Completed });
         browser.Play.PlayerRetry();
         browser.Visit("RizToolbox.LocalRetry");
         Verify(browser.LiveWindows == 0 && original.Read().Error?.Code == ErrorCode.ScopeExpired,
@@ -243,6 +349,8 @@ internal static partial class LocalCatalogScreenRegression
         browser.Play.Retire();
         browser.Visit("LevelList");
         Verify(browser.View.LastResult == final, "the card shows the final retry only");
+        Verify(browser.View.LocalRecord is { Clears: 2, Best.Score: 811, Latest.Score: 555 },
+            "a completed retry precursor is counted once while the pause retry contributes nothing");
         Verify(browser.Play.Attempts == 1 && browser.Play.Observation.Read().Error?.Code == ErrorCode.ScopeExpired,
             "the browser never requests an additional launch when following a player retry");
     });
@@ -333,9 +441,13 @@ internal static partial class LocalCatalogScreenRegression
         {
             using var fixture = new Fixture(root.FullName);
             var provider = fixture.Contexts["a"];
+            using var services = new RizToolbox.Core.Services.InterPluginServiceRegistry(fixture.Main, fixture.Log);
+            fixture.Registry.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services, c => services.ForPlugin(c));
+            string? scoreFile = null;
             if (storage)
             {
                 var manager = new RizToolbox.Core.Storage.PluginStorageManager(root.FullName);
+                scoreFile = Path.Combine(manager.GetDataDirectory(LocalSongBrowser.Provider), "local-scores.json");
                 fixture.Registry.RegisterScoped<IPluginStorageService>(StorageCapabilityIds.Storage, manager.ForPlugin);
             }
             var assetRoot = Path.Combine(AppContext.BaseDirectory, "Fixtures", "LocalSong");
@@ -355,7 +467,7 @@ internal static partial class LocalCatalogScreenRegression
             var browser = new LocalCatalogBrowserPlugin();
             Verify(fixture.Host.Register(browser).Success && fixture.Host.Enable(browser.Manifest.Id).Success,
                 "start the standalone LOCAL browser");
-            test(new ResultBrowser(fixture, catalog, catalog.ForPlugin(provider), provider.PluginId, browser.Manifest.Id, play));
+            test(new ResultBrowser(fixture, catalog, catalog.ForPlugin(provider), provider.PluginId, browser.Manifest.Id, play) { ScoreFile = scoreFile });
         }
         finally { root.Delete(true); }
     }
@@ -374,8 +486,137 @@ internal static partial class LocalCatalogScreenRegression
             string authorId, string browserId, ResultDispatch play)
             => (_fixture, _catalog, _provider, _authorId, _browserId, Play) = (fixture, catalog, provider, authorId, browserId, play);
 
+        internal string? ScoreFile { get; init; }
         internal ResultDispatch Play { get; }
         internal int PreparedRequests => _catalog.PreparedRequestCount;
+        internal ILocalSongBrowser BrowserService()
+        {
+            var provider = _fixture.Contexts[_authorId];
+            var registry = provider.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
+            var view = registry.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query);
+            Verify(view.Descriptor?.ProviderId == _browserId && view.Service is not null, "publish an SDK-only browser service");
+            return view.Service!;
+        }
+
+        internal void WaitForRecords(string key)
+        {
+            var api = BrowserService();
+            Verify(SpinWait.SpinUntil(() =>
+            {
+                Poll();
+                return api.ReadScore(key).Error?.Code != ErrorCode.NotReady;
+            }, TimeSpan.FromSeconds(5)), "finish the asynchronous LOCAL score read");
+        }
+
+        internal void TestManager(string packages)
+        {
+            var f = _fixture;
+            var manager = f.InstallManagement(out var game);
+            using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(packages, f.Log);
+            Verify(loaded.Diagnostics.Count == 0, "load the independent Creator manager");
+            var plugin = loaded.Plugins.Single();
+            using var song = PublishMany(16);
+            var row = song.Snapshot;
+            var key = row.Charts[4].ScoreKey!;
+            Visit("LevelList");
+            WaitForRecords(key);
+            Verify(BrowserService().ShowChart(row.Song, row.Revision, "chart-4").Success, "start on the second chart page");
+            PlayAfterFrame();
+            Visit("Level");
+            Play.Capture(new(null, null, 813, 1, 4, 1, 0, 2, false, false) { EndReason = RunEndReason.Completed });
+            Play.Retire();
+            Visit("LevelList");
+            game.Generation = _sceneGeneration;
+            Verify(BrowserService().ShowChart(row.Song, row.Revision, "chart-0").Success, "leave the recorded chart");
+            var window = f.Backend.Last;
+            Verify(f.Host.Register(plugin).Success && f.Host.Enable(plugin.Manifest.Id).Success, "enable the installed manager");
+            void Frame()
+            {
+                manager.Pump();
+                f.Service.Tick();
+                f.Events.Publish(new FrameUpdate(_seconds += .1));
+            }
+            Frame();
+            var tab = f.Backend.Windows.Where(w => w.Alive).SelectMany(w => w.Controls)
+                .Single(c => c.Alive && c.Definition.UseSettingsTab && c.Text == "模组");
+            tab.UsesNativeActivation = true;
+            FakeGameChoice Visible(string title)
+            {
+                var popup = f.Backend.Choice;
+                if (popup is not { Alive: true } || !popup.ReadPrompt().Title.StartsWith(title, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Expected active {title}, got {popup?.ReadPrompt().Title}. " +
+                        string.Join(" ", f.Log.Messages.TakeLast(5)));
+                return popup;
+            }
+            void Answer(string title, int? index = null, bool cancel = false)
+            {
+                var popup = Visible(title);
+                if (index.HasValue) popup.MenuSelection = index;
+                popup.Submitted = cancel ? UiChoiceAnswer.Cancel : UiChoiceAnswer.Confirm;
+                Frame(); Frame(); Frame();
+                Verify(popup.Disposals == 1, "release popup once");
+            }
+            void Open()
+            {
+                tab.QueueActivations();
+                Frame();
+                Answer("模组", 1);
+                Answer("本地内容", 0);
+                Answer("Many    1/6", 3);
+                Answer("Many    2/6", 1);
+                Visible("Many · Chart 4");
+                Verify(f.Backend.LastMenu!.Items.SequenceEqual(new[] { "谱面详情", "本地成绩", "在选曲页定位" }),
+                    "offer only the SDK-supported actions for the chosen difficulty");
+            }
+            Open();
+            Answer("Many · Chart 4", 0);
+            Verify(Visible("谱面详情").ReadPrompt().Message.Contains("1000"), "show author metadata");
+            Answer("谱面详情");
+            Answer("Many · Chart 4", 1);
+            var score = Visible("本地成绩").ReadPrompt().Message;
+            Verify(score.Contains("813") && score.Contains("Miss 2") && score.Contains("通关 1 次"), "show the recorded difficulty");
+            Poll();
+            Verify(BrowserService().ShowChart(row.Song, row.Revision, "chart-4").Error?.Code == ErrorCode.Conflict &&
+                window.Page is { Disposed: false, Shown.ChartIndex: 0 }, "a prolonged popup keeps the song card and blocks live selection");
+            Answer("本地成绩");
+            Answer("Many · Chart 4", cancel: true);
+            Answer("Many    2/6", 1);
+            Answer("Many · Chart 4", 2);
+            Verify(window.Page is { Disposed: false, Shown.ChartIndex: 4, Shown.LocalRecord.Best.Score: 813 } &&
+                f.Backend.Choice is not { Alive: true } && Play.Attempts == 1, "locate the exact card without auto-playing it");
+            Open();
+            Disable();
+            Verify(f.Host.Enable(_browserId).Success, "reload the service beneath an open prompt");
+            Answer("Many · Chart 4", 2);
+            Verify(Visible("本地内容").ReadPrompt().Message.Contains("重载"), "reject stale provider generation");
+            Answer("本地内容");
+            Answer("本地内容", 0);
+            song.Dispose();
+            using var first = Publish("long-local-song-test-one", "Duplicate", "easy", "Easy");
+            using var second = Publish("long-local-song-test-one-2", "Duplicate", "easy", "Easy");
+            Answer("Many    1/6", 0);
+            Verify(Visible("本地内容").ReadPrompt().Message.Contains("移除"), "reject stale song revision");
+            Answer("本地内容");
+            Visible("本地内容");
+            var copies = f.Backend.LastMenu!.Items;
+            Verify(copies.Count == 2 && copies[0] != copies[1] && copies[1].Contains("-2]"), "keep import suffixes in the manager");
+            Answer("本地内容", 1);
+            Verify(f.Backend.LastMenu!.Items.Single() == "Easy", "avoid repeating identical difficulty labels");
+            Answer("Duplicate", 0);
+            Answer("Duplicate · Easy", 0);
+            Verify(Visible("谱面详情").ReadPrompt().Message.Contains(second.Snapshot.Song.Id), "display the full content identity");
+            Verify(f.Host.Disable(plugin.Manifest.Id).Success && BrowserService().ReadScore(key).Error?.Code != ErrorCode.ServiceUnavailable
+                && Play.Attempts == 1, "independent manager cleanup cannot start a run or withdraw the library");
+            Console.WriteLine("PASS Creator ModManager + LOCAL browser: difficulty, history, focus, locate, reload, removal.");
+        }
+
+        internal void Restart(Action? whileDisabled = null)
+        {
+            Disable();
+            whileDisabled?.Invoke();
+            Verify(_fixture.Host.Enable(_browserId).Success, "restart the browser");
+            Visit("LevelList");
+        }
         internal int LiveWindows => _fixture.Backend.LiveWindows;
         internal StockSongPage Page => _fixture.Backend.Last.Page is { Disposed: false } page ? page
             : throw new InvalidOperationException("Stock list missing or expired.");

@@ -22,14 +22,86 @@ public sealed record LocalSongChartSnapshot(string Id, string Name, LocalContent
     /// <summary>Registration verified authored playback metadata and notes on lines with usable point segments for this revision.
     /// RequestPlay checks the retained selection and the current game state when called.</summary>
     public bool HasPlaybackContent { get; init; }
+    /// <summary>Opaque, stable LOCAL record key for this provider, song, chart, validated chart/audio
+    /// bytes and scoring metadata. Null without playback metadata. Changing a cover or republishing
+    /// identical content preserves the key. Never use it to authorize play or associate a live result.</summary>
+    public string? ScoreKey { get; init; }
 }
 /// <summary>Song registration alone grants no native playback admission. Use the selected chart's
 /// HasPlaybackContent to present a play request and its RequestPlay receipt for the actual outcome.</summary>
 public sealed record LocalSongSnapshot(LocalContentId Song, string Title, string Artist, long Revision,
     LocalContentSnapshot Audio, LocalContentSnapshot Cover, IReadOnlyList<LocalSongChartSnapshot> Charts,
     bool AvailableForGamePlayback);
+/// <summary>Original counters copied from one independent LOCAL capture. Never an official score.</summary>
+public sealed record LocalScore(long Score, int Perfect, int MaxPerfect, int Bad, int Miss, RunEndReason EndReason)
+{
+    public bool IsRecordable() => Score >= 0 && Perfect >= 0 && MaxPerfect >= 0 && Bad >= 0 && Miss >= 0 &&
+        EndReason is RunEndReason.Completed or RunEndReason.Failed;
+}
+
+/// <summary>Best completed score and most recent completed or failed run for identical LOCAL content.</summary>
+public sealed record LocalScoreRecord(string ScoreKey, int Clears, LocalScore? Best, LocalScore Latest)
+{
+    /// <summary>True if this view is only available in memory, for example after a storage failure.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SessionOnly { get; init; }
+
+    public static bool IsKey(string? value) =>
+        value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
+
+    /// <summary>Checks internal consistency only. Never use a local record as a trusted run receipt.</summary>
+    public bool IsConsistent() => IsKey(ScoreKey) && Latest?.IsRecordable() == true &&
+        Clears >= 0 && (Clears == 0) == (Best is null) &&
+        (Best is null || Best.IsRecordable() && Best.EndReason == RunEndReason.Completed) &&
+        (Latest.EndReason != RunEndReason.Completed || Best is not null && Latest.Score <= Best.Score);
+}
+
+/// <summary>Optional service published by tools.local-catalog through IPluginServices.
+/// All calls use the host main thread. Resolve again when the browser is reloaded.</summary>
+public interface ILocalSongBrowser
+{
+    /// <summary>Use the current chart's ScoreKey. Successful null means no matching LOCAL record.</summary>
+    OperationResult<LocalScoreRecord?> ReadScore(string scoreKey);
+    /// <summary>Present the exact published revision on the song-selection page.
+    /// Requires explicit user intent. Never requests play, changes mods or writes official data.</summary>
+    OperationResult ShowChart(LocalContentId song, long revision, string chartId);
+}
+
+public static class LocalSongBrowser
+{
+    public const string Provider = "tools.local-catalog";
+    public const string ServiceId = Provider + ".browser";
+    public static ServiceQuery Query => new(ServiceId, new(1,0), new(2,0));
+}
+
 /// <summary>One immutable catalog revision; metadata listing does not imply native game playback.</summary>
-public sealed record LocalCatalogSnapshot(long Revision, IReadOnlyList<LocalSongSnapshot> Songs);
+public sealed record LocalCatalogSnapshot(long Revision, IReadOnlyList<LocalSongSnapshot> Songs)
+{
+    /// <summary>Build short labels for songs whose titles look alike in the list.
+    /// Build once on catalog change, before filtering, to keep the same copy recognizable on every page.</summary>
+    public IReadOnlyDictionary<LocalContentId, string> TitlePrefixes()
+    {
+        var prefixes = new Dictionary<LocalContentId, string>();
+        foreach (var group in Songs.GroupBy(song => song.Title.Length <= 30 ? song.Title : song.Title[..30],
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            if (group.Count() < 2) continue;
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordinal = 0;
+            foreach (var song in group)
+            {
+                ++ordinal;
+                var id = song.Song.Id;
+                var label = id.Length <= 16 ? id : "..." + id[^13..];
+                // Two providers may use the same ID. Preserve import suffixes and
+                // use catalog order for IDs with indistinguishable endings.
+                if (!used.Add(label)) label = $"#{ordinal} {label}";
+                prefixes.Add(song.Song, $"[{label}] ");
+            }
+        }
+        return new System.Collections.ObjectModel.ReadOnlyDictionary<LocalContentId, string>(prefixes);
+    }
+}
 public interface ILocalSongRegistration : IDisposable
 {
     LocalSongSnapshot Snapshot { get; }

@@ -14,6 +14,7 @@ internal sealed class IndexedWave
     private readonly ContentFile _file;
     private readonly byte[] _digest;
     internal WaveLayout Layout { get; }
+    internal string ContentDigest => Convert.ToHexString(_digest);
 
     internal IndexedWave(ContentFileAccess files, string owner, ContentFile file, CancellationToken token,
         ContentFileAccess? playbackFiles = null)

@@ -10,5 +10,6 @@
     "riz.content.local.catalog",
     "riz.content.local.selection",
     "riz.ui.windows"
-  ]
+  ],
+  "optionalCapabilities": ["riz.plugin-storage", "riz.services"]
 }

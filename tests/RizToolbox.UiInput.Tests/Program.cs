@@ -75,6 +75,7 @@ if (args.Length == 2 && args[0] == "--creator-developer-package")
 if (args.Length == 2 && args[0] == "--creator-manager-package")
 {
     ManagerInboxChecks.Run(args[1]);
+    LocalCatalogScreenRegression.ManagerLocalCards(args[1]);
     using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
     Check(loaded.Diagnostics.Count==0 && loaded.Plugins.Count==1);
     var plugin=loaded.Plugins.Single();
@@ -1555,6 +1556,8 @@ checks = checks.Append(("A pending LOCAL play is cancelled on selection, scene, 
 checks = checks.Append(("LOCAL folders publish multiple charts and refresh only on menu entry, including equal-byte edits", LocalCatalogScreenRegression.FolderChanges)).ToArray();
 checks = checks.Append(("Malformed LOCAL folders are isolated and invalid updates preserve the previous song", LocalCatalogScreenRegression.FolderFailures)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser shows only the accepted launch result through scene and selection changes", LocalCatalogScreenRegression.RunStandardBrowserResultLifecycle)).ToArray();
+checks = checks.Append(("LOCAL stock cards retain exact per-chart scores across selection, retries and reactivation", LocalCatalogScreenRegression.IndependentScoreCards)).ToArray();
+checks = checks.Append(("Malformed LOCAL archives stay untouched while new results remain session-only", LocalCatalogScreenRegression.DamagedScoreArchive)).ToArray();
 checks = checks.Append(("The LOCAL browser follows player retries without a catalog remount or a second launch request", LocalCatalogScreenRegression.RunStandardBrowserPlayerRetries)).ToArray();
 checks = checks.Append(("The standalone LOCAL browser releases replaced and abandoned result observations", LocalCatalogScreenRegression.RunStandardBrowserResultCleanup)).ToArray();
 checks = checks.Concat(new (string Name, Action Run)[]
@@ -1655,6 +1658,7 @@ checks = checks.Concat(new (string Name, Action Run)[]
             official.ReadCurrent().Error?.Code == ErrorCode.NavigationUnavailable &&
             official.ReadSongScores().Error?.Code == ErrorCode.NavigationUnavailable && f.Backend.SongScoreReads==0 &&
             f.Backend.NavigationCalls == 0 && f.Backend.OfficialSelectionReads == 0);
+        Check(a.CheckSongListAccess().Success && b.CheckSongListAccess().Error?.Code == ErrorCode.Conflict);
         Check(b.ShowSongList(empty, _ => { }).Error?.Code == ErrorCode.Conflict);
         a.HideSongList();
         Check(first.Page.Disposed && nav.GetTargets().Single().Available);
@@ -1669,6 +1673,7 @@ checks = checks.Concat(new (string Name, Action Run)[]
         Check(owner.ShowSongList(empty, _ => ++calls).Success);
         var page = f.Backend.Last.Page!;
         using var popup = f.Ui("b").ShowChoice(new("guard", "Title", "Message"), _ => { }).Value!;
+        Check(owner.CheckSongListAccess().Error?.Code == ErrorCode.Conflict);
         page.Pending = new(UiSongCommandKind.Return);
         f.Service.Tick();
         Check(popup.Dismiss().Success);
