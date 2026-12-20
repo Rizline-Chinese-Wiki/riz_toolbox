@@ -68,12 +68,17 @@ try {
     $codeHash=(Get-FileHash "$payload/TimingDemo.dll").Hash
     $metaHash=(Get-FileHash "$payload/plugin.json").Hash
     $wrong='0'*64
-    foreach ($pair in @(@($wrong,$metaHash),@($codeHash,$wrong))) {
-        $badPreview=(& dotnet $previewHost --preview $payload @pair 2>&1) -join ' '
-        if (!$LASTEXITCODE -or !$badPreview.Contains('changed after compilation') -or $badPreview.Contains('Loaded SDK mod:')) {
-            throw "Replaced preview input accepted. $badPreview"
+    function Assert-RejectedPreview([string]$DllHash, [string]$ManifestHash) {
+        # CI promotes nonzero native exits to terminating errors. The exact rejection
+        # is the assertion in these two calls only. Keep all other steps strict.
+        $PSNativeCommandUseErrorActionPreference=$false
+        $badPreview=(& dotnet $previewHost --preview $payload $DllHash $ManifestHash 2>&1) -join ' '
+        if ($LASTEXITCODE -ne 1 -or !$badPreview.Contains('changed after compilation') -or $badPreview.Contains('Loaded SDK mod:')) {
+            throw "Unexpected preview exit $LASTEXITCODE. $badPreview"
         }
     }
+    Assert-RejectedPreview $wrong $metaHash
+    Assert-RejectedPreview $codeHash $wrong
 
     # Both layouts use the same cached formatter. LOCAL has a smaller text budget.
     $env:RIZ_GAME="$out/missing"
