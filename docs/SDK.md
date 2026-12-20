@@ -43,7 +43,7 @@ $report.plugin.required | Format-Table id,state,verification,reason
 - 请求 `riz.runs.read`，通过 `IGameStateService.GetSnapshot().Value?.Live` 读取实时值。仅首次读取时访问该采样周期的原版对象。切换局次、对象失效或未开局时可以为空。左右显示保留原版文本和枚举值。ComboScore 只是连击分，RawPercent 不能直接当准确率。完整分数使用关联的 `RunFinished.Score`。
 - 暂停菜单可提交 `GameplayControlAction.Back`。该操作使用原版 PauseUIControl.Back，确认离开需观察后续生命周期。Retry 在暂停菜单使用，Skip 在游玩中使用。三者都会释放独占操作租约。命令行探针同样接受 `back`、`retry`、`skip`。
 - `Send-HostCommand.ps1 -Action enable -PluginId <id> -WaitSeconds 30 -AwaitActivation` 可等按需模块就绪，原始命令回执保留在 Receipt。没有该开关时 waiting 只表示已接受启用意图。
-- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。LiveInfo 用 [`ctx.UI.AddHudSection` 和 `AddPauseSection`](Ui-input-navigation.md#游玩-hud-和暂停菜单) 显示同一局的原版计数，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。SongBrowser 和 Theme 复用基础模组源码，分别演示原版选曲和颜色恢复。作者包构建会一同复制所需源文件。示例均为可选安装。
+- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。[开发面板](Ui-input-navigation.md#按需查看原版界面层级)按需读取原版层级。LiveInfo 用 [`ctx.UI.AddHudSection` 和 `AddPauseSection`](Ui-input-navigation.md#游玩-hud-和暂停菜单) 显示同一局的原版计数，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。SongBrowser 和 Theme 复用基础模组源码，分别演示原版选曲和颜色恢复。作者包构建会一同复制所需源文件。示例均为可选安装。
 - 在 `LevelList` 上通过 `IGameNavigationService.SelectOfficialEasy(chartId)` 请求选曲。用 `IOfficialChartSelectionService.ReadCurrent()` 核对原版卡片，玩家确认后再调用 `PlaySelectedOfficialEasy(chartId)`。仅支持当前曲包内的官方 EASY，返回成功只确认原版处理函数已接收。见[查询与选曲](Basic-plugins.md#查成绩和切换官方谱面)。
 - 当全部游玩观察者停用后，重新观察相同场景、相同曲目的播放状态会发出 `SnapshotChanged` 并分配新的观察标识。旧标识不能继续发送控制命令。监听 `IGameLifecycleService` 时先读 `InitialSnapshot`，再接收后续变化。
 

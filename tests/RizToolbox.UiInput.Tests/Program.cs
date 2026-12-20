@@ -919,6 +919,69 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.ScopeExpired,read.ReadSongScores().Error!.Code);
         Equal(1,f.Backend.SongScoreReads);
     }),
+    ("Original hierarchy reads require Developer access and never scan on idle ticks", () => {
+        using var f = new Fixture();
+        var view = f.Ui("a");
+        Code(ErrorCode.CapabilityUnavailable, view.ReadUiChildren().Error);
+        f.Registry.Register<object>(DeveloperCapabilityIds.Inspect, new());
+        f.Service.Tick(); f.Service.Tick();
+        Code(ErrorCode.WrongThread, Task.Run(() => view.ReadUiChildren()).GetAwaiter().GetResult().Error);
+        Code(ErrorCode.InvalidArgument, view.ReadUiChildren(offset: -1).Error);
+        Equal(0, f.Backend.TreeReads);
+        f.Backend.RejectTree = true;
+        Code(ErrorCode.OperationUnsupported, view.ReadUiChildren().Error);
+        f.Host.Disable("a");
+        Code(ErrorCode.ScopeExpired, view.ReadUiChildren().Error);
+        Equal(1, f.Backend.TreeReads); Equal(0, f.Backend.Created);
+    }),
+    ("UI hierarchy keeps identical sibling names distinct and pages without retaining roots", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(DeveloperCapabilityIds.Inspect, new());
+        var view = f.Ui("a");
+        var root = view.ReadUiChildren().Value!;
+        Equal(2, root.Children.Count);
+        Equal(root.Children[0], root.Children[1]);
+        Code(ErrorCode.TargetExpired, f.Ui("b").ReadUiChildren(root.Children[0]).Error);
+        Code(ErrorCode.TargetExpired, view.ReadUiChildren(root.Children[1] with { }).Error);
+        var a = view.ReadUiChildren(root.Children[0]).Value!;
+        var b = view.ReadUiChildren(root.Children[1]).Value!;
+        Equal(8, a.Children.Count); Equal(11, a.Parent.ChildCount);
+        Equal("Node100", a.Children[0].Name); Equal("Node200", b.Children[0].Name);
+        Check(!a.Children[2].Active && a.Children[1].Interactable == false);
+        var tail = view.ReadUiChildren(b.Parent, 8).Value!;
+        Equal(3, tail.Children.Count); Equal(8, tail.Offset); Equal("Node210", tail.Children[2].Name);
+        Equal(0, view.ReadUiChildren(tail.Children[2]).Value!.Children.Count);
+        Code(ErrorCode.InvalidArgument, view.ReadUiChildren(a.Parent, int.MaxValue).Error);
+        var node = a.Children[0];
+        for (int depth = 2; depth <= 16; depth++) node = view.ReadUiChildren(node).Value!.Children[0];
+        Code(ErrorCode.QuotaExceeded, view.ReadUiChildren(node).Error);
+        Equal(f.Backend.TreeItems, f.Backend.TreeReleases);
+        Throws<NotSupportedException>(() => ((IList<DeveloperUiNode>)a.Children).Clear());
+    }),
+    ("Hierarchy rejects changed roots, reentry, scene flips and interrupted native traversal", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(DeveloperCapabilityIds.Inspect, new());
+        var view = f.Ui("a");
+        var child = view.ReadUiChildren().Value!.Children[0];
+        f.Backend.FaultInTree = true;
+        Code(ErrorCode.TargetExpired, view.ReadUiChildren(child).Error);
+        f.Backend.FaultInTree = false;
+        f.Backend.TreeChanged = 10;
+        Code(ErrorCode.TargetExpired, view.ReadUiChildren(child).Error);
+        f.Backend.TreeChanged = 0;
+        ErrorCode? nested = null;
+        f.Backend.WhenReadingTree = () => {
+            nested = view.ReadUiChildren().Error?.Code;
+            f.Backend.SceneIdentity = "2:Other";
+        };
+        Code(ErrorCode.TargetExpired, view.ReadUiChildren(child).Error); Equal(ErrorCode.Conflict, nested);
+        f.Backend.WhenReadingTree = null;
+        f.Service.Tick();
+        f.Backend.SceneIdentity = "1:MainMenu";
+        f.Service.Tick();
+        Code(ErrorCode.TargetExpired, view.ReadUiChildren(child).Error);
+        Equal(f.Backend.TreeItems, f.Backend.TreeReleases); Equal(0, f.Backend.Created);
+    }),
     ("Gameplay HUD uses the original side margin only", () => {
         Equal((40f, 40f, 480f, 120f), NativeUiInputBackend.HudBounds(1920, 1080, 607.5f, 30, 40));
         Equal(245f, NativeUiInputBackend.HudBounds(1250, 960, 600, 30, 40).Width);

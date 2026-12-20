@@ -96,6 +96,7 @@ internal sealed partial class UiInputService : IDisposable
     private readonly InputActionBroker _input;
     private readonly Dictionary<string, Window> _windows = new(StringComparer.Ordinal);
     private string _scene;
+    private long _uiSceneEpoch;
     private bool _disposed;
     internal bool IsDisposed => _disposed;
     private long _order;
@@ -147,6 +148,7 @@ internal sealed partial class UiInputService : IDisposable
             return;
         }
         _scene = scene;
+        _uiSceneEpoch++;
         // With no windows the service can sleep through a scene change. Preserve
         // the first shortcut only when the capture already retired the old queue.
         var retireQueue = _windows.Count != 0 || captured != scene;

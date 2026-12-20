@@ -254,3 +254,23 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - `RizToolbox.UiInput.Tests` 165/165、`RizToolbox.Game.Tests` 100/100、`RizToolbox.BasicPlugins.Tests` 21/21。覆盖同局多模组、暂停和继续、重试、切换场景、来源失效、异常回调、标签过期、窄屏边界、独立停用和最终成绩归属。原版计分文字按原样显示，缺失时不换算准确率。
 - 独立包验收使用 `Test-AuthorKit.ps1` 编译的 `hud-package`，运行 `dotnet run --project tests/RizToolbox.UiInput.Tests -c Release -- --creator-hud-package <hud-package>`。20 轮启用、游玩、暂停、隐藏、重试和停用应产生 60 次挂载、60 次释放、40 次时钟读取以及零个独立窗口。
 - 静态资源与受控宿主只能核对布局依据和调用边界。实机需继续确认标签位置、文字对比度、暂停动画、键鼠及手柄行为。
+
+### PR #219 包验证
+
+同一源码树 `d505d03b47964afb5e2faf171f202de6ebcc237a` 的 [主分支构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/50635078595) 39 步通过，10 份产物。上节独立 LiveInfo 测试实际通过，20 轮内分别记录 60 次挂载、60 次释放、40 次时钟读取和零个独立窗口。普通 Player（224 个文件）78 项和本地谱 Player（226 个文件）86 项安装检查通过。两种包均有 9 个模组，7 个共用模组的 DLL 与清单和 Creator 逐一相同。离线单文件交付的 SHA-256 如下。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| 本地谱 Player | `42af6fb559b9710862cbcf3606b7685a0b3750866baa5a1c83d0ecd30490b952` |
+| Creator | `34a6332b5b95552d0c5d350dcace348d76be92542633e8b3135f1c3bb36b016a` |
+
+## F10 原版层级
+
+- Steam 27110683 离线资源校验新增 `level7` 和原版画布子项顺序。`check_stock_local_ui.py` 已核对主菜单、选曲页和结算页的六个根节点，以及普通局控制器两个同名画布的顺序。保留场景 FakeMainMenu 的实际对象引用仍待实机复核。
+- UI 和输入 168/168。覆盖普通会话拒绝、主线程限制、作用域撤回、跨模组和复制记录拒绝、重入、切换场景、同名节点替换、读取中途出错、页尾、深度上限和释放。
+- 用单独打出的 SDK NuGet 引用编译 DeveloperPanel，将 DLL 和清单交给 `--creator-developer-package`。20 轮检查通过，活动面板收起后每轮恢复到 1 个作用域、12 个资源、6 个缓存服务。浏览同一页时宿主不再重复打开层级。
+- 仅核对静态资源和受控宿主。原版节点的运行时获取、视图布局与输入效果仍需 Steam 实测。
+
+## be.789 类型绑定状态
+
+在隔离目录中使用 be.789 自带的 Cpp2IL 读取 Steam 27110683 的原始游戏文件，工具在初始化时拒绝当前元数据格式。没有生成游戏类型绑定，也没有向玩家环境加载第三方原生代码。此失败与原版界面层级的只读查询无关。

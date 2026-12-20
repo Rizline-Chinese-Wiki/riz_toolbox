@@ -108,6 +108,12 @@ public interface IUiChoiceHandle : IDisposable
 
 public interface IOwnedUiService
 {
+    /// <summary>Developer only. Read at most eight children of an original UI object on demand.
+    /// Start with null to list known roots. Pass an unmodified node returned by this view
+    /// for the next level or page. Switching scenes or replacing a parent invalidates it.</summary>
+    OperationResult<DeveloperUiPage> ReadUiChildren(DeveloperUiNode? parent = null, int offset = 0)
+        => OperationResult<DeveloperUiPage>.Fail(ErrorCode.OperationUnsupported, "UI hierarchy unavailable.");
+
     /// <summary>Register a short-lived disc tab each time LevelList becomes ready. Registration
     /// lasts until disposed or the mod is disabled. No fallback window is created.</summary>
     OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)

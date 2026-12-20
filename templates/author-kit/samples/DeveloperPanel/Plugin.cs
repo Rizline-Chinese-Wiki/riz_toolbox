@@ -83,7 +83,8 @@ public sealed partial class Plugin : RizMod
     private void ReleasePage()
     {
         _window = null;
-        _primary = _secondary = null;
+        _primary = _secondary = _previous = _next = null;
+        ClearTree();
         _selected = null;
         _canReload = false;
         _summary = _body = _footer = null;
@@ -124,8 +125,8 @@ public sealed partial class Plugin : RizMod
             }
             _body = Need(window.AddLabel(new("body", "…", new(22, 174, 902, 346))));
             _footer = Need(window.AddLabel(new("footer", "", new(22,550,250,46))));
-            Need(window.AddButton(new("prev", "上一页", new(278,548,108,50)), () => Move(-1)));
-            Need(window.AddButton(new("next", "下一页", new(398,548,108,50)), () => Move(1)));
+            _previous = Need(window.AddButton(new("prev", "上一页", new(278,548,108,50)), () => Move(-1)));
+            _next = Need(window.AddButton(new("next", "下一页", new(398,548,108,50)), () => Move(1)));
             _primary = Need(window.AddButton(new("activation", "模组", new(518,548,116,50)), Activation));
             _secondary = Need(window.AddButton(new("refresh", "刷新", new(646,548,124,50)), Refresh));
             Need(window.AddButton(new("close", "收起 F10", new(782,548,142,50)), Toggle));
@@ -151,12 +152,15 @@ public sealed partial class Plugin : RizMod
     {
         _selected = null;
         _canReload = false;
+        if (Exploring) { DrawTree(); return; }
         var result = _developer.Read();
         if (!result.Success)
         {
             _summary!.SetText("宿主状态暂不可用");
             _body!.SetText(Plain(result.Error!.Message));
             _footer!.SetText("等待下一次采集");
+            _previous!.SetText("上一页");
+            _next!.SetText("下一页");
             _primary!.SetText("模组");
             _secondary!.SetText("刷新");
             _last = "";
@@ -181,14 +185,21 @@ public sealed partial class Plugin : RizMod
         }
         var first = !mods ? "模组" : _selected is null ? "返回概览" : _selected.ExplicitlyDisabled ? "启用" : "停用";
         var second = _canReload ? "重载 DLL" : detail ? "列表" :
-            _tab == 2 && rows.Length > 0 ? "详情" : "刷新";
+            _tab == 2 && rows.Length > 0 ? "详情" : _tab == 4 ? "层级" : "刷新";
         var title = Plain($"{Pages[_tab]}    /    {snapshot.Scene ?? "等待场景"}    ·    {snapshot.Phase?.ToString() ?? "—"}    ·    {snapshot.ChartId ?? "—"}");
         var lines = rows.Length==0 ? "此页暂无记录" : string.Join("\n",rows.Skip(mods || detail ? 0 : _part*size).Take(size).Select(Plain));
         string footer = $"{_part+1} / {count}    ·    快照 {snapshot.Revision}" +
             (snapshot.TruncatedValues > 0 ? "    ·    已截断" : "");
-        var next = first + second + title + "\n" + lines + "\n" + footer;
+        Present(title, lines, footer, first, second, false);
+    }
+
+    private void Present(string title, string lines, string footer, string first, string second, bool tree)
+    {
+        var next = tree + first + second + title + "\n" + lines + "\n" + footer;
         if (_last == next) return;
-        if (!_primary!.SetText(first).Success || !_secondary!.SetText(second).Success ||
+        if (!_previous!.SetText(tree ? "上一个" : "上一页").Success ||
+            !_next!.SetText(tree ? "下一个" : "下一页").Success ||
+            !_primary!.SetText(first).Success || !_secondary!.SetText(second).Success ||
             !_summary!.SetText(title).Success || !_body!.SetText(lines).Success || !_footer!.SetText(footer).Success)
         {
             ReleasePage();

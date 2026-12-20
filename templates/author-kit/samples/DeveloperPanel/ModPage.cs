@@ -4,7 +4,7 @@ namespace DeveloperPanel;
 
 public sealed partial class Plugin
 {
-    private IUiControlHandle? _primary, _secondary;
+    private IUiControlHandle? _primary, _secondary, _previous, _next;
     private InstalledMod? _selected;
     private bool _canReload;
     private string _feedback = "";
@@ -17,6 +17,7 @@ public sealed partial class Plugin
     private void SelectTab(int tab)
     {
         if (_tab == 5 && tab != 5) StopWatching();
+        ClearTree();
         _detail = null;
         _tab = tab;
         _part = 0;
@@ -25,6 +26,7 @@ public sealed partial class Plugin
 
     private void Move(int direction)
     {
+        if (Exploring) { SelectSibling(direction); return; }
         if (_tab == 2 && _detail != null && _developer.Read().Value is { } copy)
         {
             var rows = Capabilities(copy).ToArray();
@@ -73,6 +75,7 @@ public sealed partial class Plugin
 
     private void Activation()
     {
+        if (Exploring) { ParentBranch(); return; }
         if (_tab != 1) { SelectTab(1); return; }
         if (_selected is null) { SelectTab(0); return; }
         _queued ??= (_selected, false);
@@ -80,6 +83,7 @@ public sealed partial class Plugin
 
     private void Refresh()
     {
+        if (_tab == 4) { EnterBranch(); return; }
         if (_tab == 2 && _developer.Read().Value is { } copy)
         {
             var items = Capabilities(copy).ToArray();
