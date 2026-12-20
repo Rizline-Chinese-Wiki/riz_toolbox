@@ -112,6 +112,7 @@ internal sealed partial class UiInputService : IDisposable
         _main.VerifyAccess(); if (_disposed) return;
         _backend.DrainClosingChoice();
         TickResult();
+        if (HasHudSections) TickHud(System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
         SynchronizeScene();
         if (_windows.Count == 0 && !_backend.HasPendingInput) return;
@@ -198,6 +199,8 @@ internal sealed partial class UiInputService : IDisposable
     {
         _main.VerifyAccess(); if (_disposed) return; _disposed = true;
         foreach (var item in _songButtons.Values.ToArray()) item.Dispose();
+        foreach (var item in _hudSections.Values.Concat(_pauseSections.Values).ToArray()) item.Dispose();
+        ClearHud();
         foreach (var item in _sections.Values.ToArray()) item.Dispose();
         ClearResult();
         foreach (var window in _windows.Values.ToArray()) Cleanup(window);

@@ -7,6 +7,49 @@ using RizToolbox.Core.Input;
 using RizToolbox.Sdk;
 using RizToolbox.Examples;
 
+if (args.Length == 2 && args[0] == "--creator-hud-package")
+{
+    using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
+    Check(loaded.Diagnostics.Count == 0 && loaded.Plugins.Single().Manifest.Id == "sample.live-info");
+    using var data = new OptionTestData();
+    using var owner = new Fixture(data.Root);
+    var clock = new HudClock();
+    owner.Backend.HasPendingInput = false;
+    owner.Registry.Register<IGameStateService>(AdapterOperationCapabilityIds.RunRead, new ManagerScene());
+    owner.Registry.Register<IGameplayClockService>(GameplayCapabilityIds.Clock, clock);
+    var plugin = loaded.Plugins.Single();
+    Check(owner.Host.Register(plugin).Success);
+    for (int i = 1; i <= 20; ++i)
+    {
+        owner.BeginHudRun("run-" + i);
+        Check(owner.Host.Enable(plugin.Manifest.Id).Success);
+        owner.Service.Tick();
+        var text = owner.Backend.HudText!;
+        Check(text.Contains("123,456") && text.Contains("98.23%") && text.Contains("Combo 8") &&
+            text.Contains("Perfect 7") && text.Contains("Miss 0") && text.Contains("Chart 3"));
+        Check(!owner.Backend.OnPause);
+        owner.Playing = owner.Playing!.Value with { Paused = true };
+        owner.Counters = owner.Counters! with { Paused = true, IsPlaying = false };
+        owner.Service.Tick();
+        Check(owner.Backend.OnPause && owner.Backend.HudText!.Contains("Combo 8"));
+        owner.Playing = null;
+        owner.Service.Tick();
+        Equal(null, owner.Backend.HudText);
+        owner.BeginHudRun("retry-" + i);
+        owner.Service.Tick();
+        Check(owner.Backend.HudText is not null);
+        Check(owner.Host.Disable(plugin.Manifest.Id).Success);
+        Equal(null, owner.Backend.HudText);
+        owner.Service.Tick();
+    }
+    Equal(60, owner.Backend.HudMounts);
+    Equal(60, owner.Backend.HudReleases);
+    Equal(40, clock.Reads);
+    Equal(0, owner.Backend.Created);
+    Console.WriteLine("Independent Creator LiveInfo passed 20 enable, play, pause, hide, retry and disable cycles on the controlled HUD.");
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--creator-result-packages")
 {
     using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
@@ -875,6 +918,120 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.ScopeExpired,read.ReadSongScores().Error!.Code);
         Equal(ErrorCode.ScopeExpired,read.ReadSongScores().Error!.Code);
         Equal(1,f.Backend.SongScoreReads);
+    }),
+    ("Gameplay HUD uses the original side margin only", () => {
+        Equal((40f, 40f, 480f, 120f), NativeUiInputBackend.HudBounds(1920, 1080, 607.5f, 30, 40));
+        Equal(245f, NativeUiInputBackend.HudBounds(1250, 960, 600, 30, 40).Width);
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.HudBounds(1080, 1920, 1080, 30, 40));
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.HudBounds(1920, float.NaN, 600, 30, 40));
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.HudBounds(1920, 1080, 600, 0, 40));
+    }),
+    ("Narrow HUDs stay on screen and paused status keeps clear of the button column", () => {
+        Equal((200f, 80f, 420f, 120f), NativeUiInputBackend.HudBounds(1920, 1080, 600, 30, 40, 1600, 1000));
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.HudBounds(1920, 1080, 600, 30, 40, 1100, 900));
+        var bounds = NativeUiInputBackend.PauseBounds(550, 80, 53, -62.7f, 550, 388);
+        Check(bounds.Y > 130 && bounds.Width == 550 && bounds.Height == 144);
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.PauseBounds(550, 80, 53, -62.7f, 380, 388));
+        Throws<InvalidOperationException>(() => NativeUiInputBackend.PauseBounds(550, 80, 53, float.NaN, 550, 388));
+    }),
+    ("Pause sections own an independent slot and only run during a verified pause", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        f.BeginHudRun();
+        int reads = 0;
+        var ui = f.Ui("a");
+        var pause = ui.AddPauseSection("info", x => { ++reads; return $"Paused {x.Live!.Combo}"; });
+        Check(pause.Success);
+        Code(ErrorCode.Conflict, ui.AddPauseSection("info", _ => "duplicate").Error);
+        f.Service.TickHud(0); Equal(0, f.SampleCount);
+        Check(ui.AddHudSection("info", _ => "playing").Success);
+        f.Service.TickHud(.01); Equal("playing", f.Backend.HudText);
+        f.Playing = f.Playing!.Value with { Paused = true };
+        f.Service.TickHud(.02); Equal(null, f.Backend.HudText); Equal(0, reads);
+        f.Counters = f.Counters! with { Paused = true, IsPlaying = false };
+        f.Service.TickHud(.3); Equal("Paused 8", f.Backend.HudText); Equal(1, reads);
+        Check(f.Backend.OnPause);
+        f.BeginHudRun();
+        f.Service.TickHud(.31); Equal("playing", f.Backend.HudText); Check(!f.Backend.OnPause);
+        pause.Value!.Dispose(); Equal("playing", f.Backend.HudText);
+        f.Playing = f.Playing!.Value with { Paused = true };
+        f.Service.TickHud(.32); Equal(null, f.Backend.HudText); Equal(1, reads);
+        Equal(3, f.Backend.HudMounts); Equal(3, f.Backend.HudReleases);
+    }),
+    ("One HUD sample is shared even when no overlay or input is active", () => {
+        using var f = new Fixture();
+        f.Backend.HasPendingInput = false;
+        var a = new ModContext(f.Contexts["a"]).UI;
+        Code(ErrorCode.CapabilityUnavailable, a.AddHudSection("live", _ => "test").Error);
+        f.Registry.Register<object>(AdapterOperationCapabilityIds.RunRead, new());
+        Check(a.AddHudSection("live", x => $"{x.RunId}\r\nCombo {x.Live!.Combo}\nBest 9").Success);
+        Code(ErrorCode.Conflict, a.AddHudSection("live", _ => "duplicate").Error);
+        Check(f.Ui("b").AddHudSection("live", _ => "other\nextra").Success);
+        f.Service.Tick(); Equal(0, f.SampleCount);
+        f.BeginHudRun();
+        f.Service.TickHud(0); f.Service.TickHud(.249);
+        Equal("one\nCombo 8\nBest 9\nother", f.Backend.HudText);
+        Equal(1, f.SampleCount);
+        f.Service.TickHud(.25); Equal(2, f.SampleCount); Equal(1, f.Backend.HudMounts);
+        f.Playing = null; f.Service.TickHud(.26); Equal(null, f.Backend.HudText);
+        f.BeginHudRun(); f.Service.TickHud(.27); Equal(2, f.Backend.HudMounts);
+        f.BeginHudRun("retry"); f.Service.TickHud(.28);
+        Equal(3, f.Backend.HudMounts); Equal("retry\nCombo 8\nBest 9\nother", f.Backend.HudText);
+        f.Backend.Expired = true; f.Service.TickHud(.55); Equal(4, f.Backend.HudMounts);
+        f.Host.Disable("a"); Equal(null, f.Backend.HudText);
+        f.Service.Tick(); Equal("other\nextra", f.Backend.HudText);
+        Check(!a.AddHudSection("later", _ => "stale").Success);
+        f.Host.Disable("b"); Equal(null, f.Backend.HudText);
+        f.Service.Tick(); Equal(6, f.SampleCount);
+        Equal(f.Backend.HudMounts, f.Backend.HudReleases); Equal(0, f.Backend.Created);
+    }),
+    ("Gameplay HUD drops unknown, paused and stale snapshots and rechecks after formatting", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        f.BeginHudRun();
+        int reads = 0;
+        Check(f.Ui("a").AddHudSection("live", x => {
+            reads++; f.Service.TickHud(100); f.BeginHudRun("changed"); return x.RunId;
+        }).Success);
+        var current = f.Counters!;
+        double now = 0;
+        foreach (var invalid in new GameStateSnapshot?[] { null, current with { SessionId = "other" },
+            current with { SceneGeneration = 9 }, current with { RunId = "old" }, current with { Live = null },
+            current with { Paused = true }, current with { Paused = null }, current with { IsPlaying = false },
+            current with { Scene = "LevelList" } })
+        {
+            f.Counters = invalid; f.Service.TickHud(++now);
+        }
+        Equal(0, reads);
+        f.Counters = current; f.Service.TickHud(++now);
+        Equal(1, reads); Equal(0, f.Backend.Attempts);
+        f.Service.TickHud(++now); Equal("changed", f.Backend.HudText);
+        f.Service.Dispose(); Equal(1, f.Backend.HudReleases);
+    }),
+    ("HUD isolates failed formatters, callback disposal and missing original layouts", () => {
+        using var f = new Fixture();
+        var a = f.Ui("a");
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new()); f.BeginHudRun();
+        f.Backend.SupportsHudSections = false;
+        Code(ErrorCode.OperationUnsupported, a.AddHudSection("live", _ => "x").Error);
+        f.Backend.SupportsHudSections = true;
+        Code(ErrorCode.InvalidArgument, a.AddHudSection("bad/id", _ => "x").Error);
+        IDisposable? remove = null;
+        remove = a.AddHudSection("remove", _ => { remove!.Dispose(); return "stale"; }).Value!;
+        var bad = "a\nb\nc\nd";
+        Check(a.AddHudSection("bad", _ => bad).Success);
+        Check(a.AddHudSection("broken", _ => throw new Exception()).Success);
+        Check(f.Ui("b").AddHudSection("live", _ => "working").Success);
+        Code(ErrorCode.QuotaExceeded, a.AddHudSection("over", _ => "x").Error);
+        f.Service.TickHud(0); Equal(0, f.Backend.Attempts);
+        f.Backend.FailHudMount = true;
+        f.Service.TickHud(.1); Equal(1, f.Backend.Attempts);
+        f.Backend.FailHudMount = false; f.Service.TickHud(2); Equal(1, f.Backend.Attempts);
+        f.Service.TickHud(2.1); Equal("working", f.Backend.HudText);
+        bad = new string('a', 45); f.Service.TickHud(3); Equal("working", f.Backend.HudText);
+        bad = "<b>rich</b>"; f.Service.TickHud(4); Equal("working", f.Backend.HudText);
+        bad = "plain"; f.Service.TickHud(5); Equal("plain\nworking", f.Backend.HudText);
+        Equal(0, f.Backend.Created);
     }),
     ("Result sections use actual counts, share one stock label and release on disable", () => {
         using var f = new Fixture();
@@ -1879,12 +2036,30 @@ sealed class Fixture : IDisposable
     public CapabilityRegistry Registry { get; } = new(new("test", "test", "test", "test"));
     public Dictionary<string, IScopedPluginContext> Contexts { get; } = new();
     public RunFinished? Result;
+    public HudRun? Playing;
+    public GameStateSnapshot? Counters;
+    public int SampleCount;
+    public void BeginHudRun(string run = "one")
+    {
+        Playing = new("test", 3, run);
+        Counters = new("Level", run, "song", true)
+        {
+            SessionId = "test", SceneGeneration = 3, Paused = false,
+            Live = new(8, 9, 7, 6, 1, 0, 1000, 1000000, .3f, 1, 3, false)
+                { LeftDisplay = new(0, "123,456"), RightDisplay = new(1, "98.23%") }
+        };
+    }
     public UiInputService Service { get; }
     public PluginHost Host { get; }
     public EventHub Events { get; }
     public Fixture(string? dataRoot = null)
     {
-        var events = Events = new EventHub(Log); Service = new(Main, Log, Backend) { CurrentResult = () => Result };
+        var events = Events = new EventHub(Log); Service = new(Main, Log, Backend)
+        {
+            CurrentResult = () => Result,
+            HudRun = () => Playing,
+            HudSnapshot = () => { ++SampleCount; return Counters; }
+        };
         Registry.RegisterScoped<IOwnedUiService>(UiInputCapabilityIds.Windows, c => Service.ForPlugin(c));
         Registry.RegisterScoped<IInputActionService>(UiInputCapabilityIds.Actions, c => Service.ForPlugin(c));
         Registry.RegisterScoped<IGameNavigationService>(UiInputCapabilityIds.Navigation, c => Service.ForPlugin(c));
@@ -1907,7 +2082,7 @@ sealed class Fixture : IDisposable
     public void Mouse(bool down, bool up, UiPoint point) { Backend.Frame = new(down ? new[] { new InputBinding(InputDeviceKind.Mouse, "Left") } : Array.Empty<InputBinding>(), point, down, up, false, InputActionContext.Menu); Service.Tick(); }
     public void Dispose() { Host.Dispose(); Service.Dispose(); Main.Dispose(); }
 }
-sealed class Backend : IUiInputBackend, IStockResultBackend
+sealed partial class Backend : IUiInputBackend, IStockResultBackend
 {
     public bool SupportsResultSections { get; set; } = true;
     public string? Label;

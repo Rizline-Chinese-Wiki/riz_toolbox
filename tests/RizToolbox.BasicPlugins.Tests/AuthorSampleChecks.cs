@@ -31,9 +31,16 @@ internal static class AuthorSampleChecks
         hooks.Publish(GameHookPoints.Skip, HookPhase.After, new(8));
         Check.True(f.Log.Has("Cannot observe game.pause.back") && f.Log.Has("Original Retry returned, call 7.") &&
             f.Log.Has("Original Skip returned, call 8."), "The missing Back hook must not disable the sample.");
-        var window = f.Ui.Windows.Single(x => x.IsAlive);
-        Check.Contains(window.Text("counters"), "123,456", "Original score display");
-        Check.Contains(window.Text("counters"), "98.23%", "Original percentage display");
+        var text = f.Ui.Hud!(f.Scenes.Snapshot)!;
+        Check.True(f.Ui.Windows.Count == 0 && text.Split('\n').Length == 3, "The sample uses only the original HUD.");
+        Check.Contains(text, "123,456", "Original score display");
+        Check.Contains(text, "98.23%", "Original percentage display");
+        Check.Contains(text, "Combo 8", "Original combo");
+        var changed = f.Scenes.Snapshot with { Live = f.Scenes.Snapshot.Live! with {
+            ChartTime = float.NaN, LeftDisplay = new(0, "<color=red>23</color>"), RightDisplay = new(1, "8.00%") } };
+        var plain = f.Ui.Hud!(changed)!;
+        Check.True(!plain.Contains("NaN") && !plain.Contains('<') && plain.Contains("8.00%"),
+            "A malformed display must not suppress the remaining native statistics.");
         void Finish(string? run, bool associated, int score) => f.Events.Publish(
             new RunFinished(run, "song", score, 1, 9, 6, 1, 0, false, false)
                 { AssociatedWithObservedStart = associated, EndReason = RunEndReason.Completed });
@@ -41,13 +48,13 @@ internal static class AuthorSampleChecks
         Finish("previous", true, 20);
         Finish(null, false, 30);
         Finish("live", false, 40);
-        Check.True(window.IsAlive && !f.Log.Has("Final score") && !f.Log.Has("GetJudge live:"),
+        Check.True(f.Ui.Hud is not null && !f.Log.Has("Final score") && !f.Log.Has("GetJudge live:"),
             "A stale or unassociated result closed the panel or consumed counters.");
         hooks.Publish(GameHookPoints.Judge, HookPhase.After, new JudgeHookObservation(123, 0, .01f));
         Finish("live", true, 123456);
         Finish("live", true, 123456);
-        Check.True(!window.IsAlive && f.Log.Has("Final score 123456") && f.Log.Has("GetJudge live: 1 before, 1 after, 1 paired."),
-            "Matching finish must close the panel and preserve the paired call.");
+        Check.True(f.Ui.Hud is not null && f.Log.Has("Final score 123456") && f.Log.Has("GetJudge live: 1 before, 1 after, 1 paired."),
+            "Matching finish must preserve the reusable registration and the paired call.");
         Check.Equal(1, f.Log.Entries.Count(row => row.Message.Contains("Final score ")), "Final score duplicated");
         Check.Equal(1, f.Log.Entries.Count(row => row.Message.Contains("GetJudge live:")), "Judge count duplicated");
         f.Events.Publish(new RunStarted("retry", "song"));
@@ -60,7 +67,9 @@ internal static class AuthorSampleChecks
             "A pending pair or a delayed result crossed the retry boundary.");
         f.Disable("sample.hook-monitor");
         Check.True(hooks.GetDiagnostics().All(x => x.Subscribers == 0), "Release owned subscriptions.");
+        Check.True(!f.Log.Has("Final score 999") && f.Log.Has("Final score 333"), "Retry before the next HUD sample.");
         f.Disable("sample.live-info");
+        Check.True(f.Ui.Hud is null, "Disable must release the HUD callback.");
     }
 
     internal static void Timing()

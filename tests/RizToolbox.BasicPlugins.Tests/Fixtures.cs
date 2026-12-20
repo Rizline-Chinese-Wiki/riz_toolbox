@@ -336,6 +336,13 @@ internal sealed class ControlledUi
     private readonly InputActionBroker _input;
     internal ControlledUi(InputActionBroker input) => _input = input;
     internal List<ControlledWindow> Windows { get; } = new();
+    internal Func<GameStateSnapshot, string?>? Hud;
+    private sealed class Section : IDisposable
+    {
+        private readonly ControlledUi _owner;
+        public Section(ControlledUi owner) => _owner = owner;
+        public void Dispose() => _owner.Hud = null;
+    }
     internal IOwnedUiService ForScope(IPluginContext context) => new View(this, (IPluginScope)context);
 
     private sealed class View : IOwnedUiService
@@ -345,6 +352,11 @@ internal sealed class ControlledUi
         internal View(ControlledUi owner, IPluginScope scope) => (_owner, _scope) = (owner, scope);
         public IReadOnlyList<UiMountInfo> GetMounts() => new[]
         { new UiMountInfo(UiMountIds.Overlay, _scope.IsActive, "controlled", null, 1, "scope") };
+        public OperationResult<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
+        {
+            _owner.Hud = format;
+            return OperationResult<IDisposable>.Ok(_scope.Own<IDisposable>(new Section(_owner)));
+        }
         public Result<IUiWindowHandle> CreateWindow(UiWindowDefinition definition)
         {
             if (!_scope.IsActive) return Result<IUiWindowHandle>.Fail(new(ErrorCode.ScopeExpired, "UI scope expired."));

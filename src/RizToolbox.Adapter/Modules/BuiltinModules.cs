@@ -177,6 +177,10 @@ internal sealed class ObservationModule : BuiltinModule
     private GameEventObserver? _observer;
     internal (bool Available, RunFinished? Result) ReadCurrentResult()
         => (_observer?.RunsAvailable == true, _observer?.CurrentResult);
+    internal UiInput.HudRun? CurrentHudRun()
+        => _observer?.RunsAvailable == true ? _state.CurrentHudRun() : null;
+    internal GameStateSnapshot? ReadHudSnapshot()
+        => _observer?.GetSnapshot() is { Success: true, Value: { } sample } ? sample : null;
     internal NativeRuntime.RootHandle? AcquireObservedGameplayController()
         => _observer?.AcquireObservedGameplayController();
     public override double IntervalSeconds => .25;

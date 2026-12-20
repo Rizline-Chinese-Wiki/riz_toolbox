@@ -247,3 +247,10 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - `build` 和 `pack` 只复制清单中声明的库。`dev --offline` 每次都要求 `--allow-native`，在新的 ObserverHost 进程中再次校验作者 DLL、插件摘要和清单摘要，只向作者程序集安装 `DllImportResolver`，不改变进程级 DLL 搜索路径。正常 Player 不导入 `*-be789.zip`，会提示作者使用 Creator 的 `riz dev`。
 - 真实 x64 C++ 示例和 SDK companion 共同运行两局模拟结算，分别输出差值 350000 和 0。修改配置后重启输出 510000 和 110000。Creator 检查为 77 项，包含错误摘要、路径、系统 DLL 名、托管 DLL、未授权选项、归档内容和临时库清理。安装器拒绝两个开发归档，UI/input 159 项、浏览版 78 项、本地游玩版 86 项通过。
 - 这些是 Windows x64 离线作者检查，不等于 Rizline 实机原生插件准入。Player 仍不加载第三方 BepInEx、原生库或 Unity 类型绑定。
+
+## 游玩 HUD 和暂停菜单
+
+- 对 Steam 27110683 的同版游戏副本执行 `python -B scripts/diagnostics/check_stock_local_ui.py <游戏目录>`，结果为 `PASS`。在 `sharedassets4.assets` 中核对普通局控制器的两个同名 Canvas。左右计分文字都指向 431 的子树，暂停控制器独立指向 247 下的曲名、曲师和导航组。两个曲师标签均只有 RectTransform、CanvasRenderer、Text。
+- `RizToolbox.UiInput.Tests` 165/165、`RizToolbox.Game.Tests` 100/100、`RizToolbox.BasicPlugins.Tests` 21/21。覆盖同局多模组、暂停和继续、重试、切换场景、来源失效、异常回调、标签过期、窄屏边界、独立停用和最终成绩归属。原版计分文字按原样显示，缺失时不换算准确率。
+- 独立包验收使用 `Test-AuthorKit.ps1` 编译的 `hud-package`，运行 `dotnet run --project tests/RizToolbox.UiInput.Tests -c Release -- --creator-hud-package <hud-package>`。20 轮启用、游玩、暂停、隐藏、重试和停用应产生 60 次挂载、60 次释放、40 次时钟读取以及零个独立窗口。
+- 静态资源与受控宿主只能核对布局依据和调用边界。实机需继续确认标签位置、文字对比度、暂停动画、键鼠及手柄行为。

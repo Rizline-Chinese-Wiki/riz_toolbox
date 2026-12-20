@@ -209,7 +209,47 @@ def inspect(game):
         button = component(popup, "WindowCanvas (1)/Window/ButtonPanel/" + name, "Button")
         require(pointer(button, 312) == window.path_id and b"Submit" in button.get_raw_data() and
                 integer(button, -20) == answer, name + " WindowControl.Submit")
+    # The two child canvases have identical names. Locate the HUD from the
+    # controller's score fields and the pause surface from its separate owner.
+    shared = load("sharedassets4.assets")
+    normal = component(tree(shared, 430), "NormalModeController", "NormalModeInLevelController")
+    ui_root, pause_root = pointer(normal, 848), 247
+    hud = tree(shared, ui_root)
+    pause_tree = tree(shared, pause_root)
+    require(ui_root == 431 and shared[ui_root].read().m_Name == shared[pause_root].read().m_Name == "Canvas" and
+            all(nodes["Canvas"][0].read().m_Father.m_PathID == tree(shared, 430)["NormalModeController"][0].path_id
+                for nodes in (hud, pause_tree)), "distinct normal mode HUD and pause canvases")
+    for offset, side in ((1472, "Left"), (1484, "Right")):
+        path = f"Canvas/Panel/TopInformation/ScoreDisplay{side}/TextValue{side}/Value"
+        require(pointer(normal, offset) == component(hud, path, "TextMeshProUGUI").path_id, side + " score owner")
+    details = hud["Canvas/DetailedInformation"][0].read()
+    require((details.m_SizeDelta.x, details.m_SizeDelta.y) == (1920, 1080), "HUD dimensions")
+    artist_path = "Canvas/DetailedInformation/Songinfo/Artist"
+    artist = hud[artist_path]
+    require(pointer(normal, 1240) == component(hud, artist_path, "Text").path_id and
+            sorted(map(kind, artist)) == ["CanvasRenderer", "RectTransform", "Text"] and
+            not artist[0].read().m_Children and artist[0].read().m_SizeDelta.y == 30 and
+            artist[0].read().m_AnchoredPosition.x == -40, "plain song artist label and margins")
+    pause = component(pause_tree, "Canvas/Content/PauseUI", "PauseUIControl")
+    require(pointer(normal, 44) == pause.path_id and pointer(pause, 32) == normal.path_id, "pause controller ownership")
+    panel = hud["Canvas/Panel"][0].read()
+    require((panel.m_SizeDelta.x, panel.m_SizeDelta.y, panel.m_LocalScale.x) == (1080, 1920, .5625) and
+            panel.m_AnchoredPosition.x == details.m_AnchoredPosition.x == 0, "centered note panel")
+    title_path = "Canvas/Content/PauseUI/Illustration/Title"
+    buttons_path = "Canvas/Content/PauseUI/Buttons"
+    pause_artist = pause_tree[title_path + "/Artist"]
+    require(pointer(pause, 56) == component(pause_tree, title_path, "Text").path_id and
+            pointer(pause, 68) == component(pause_tree, title_path + "/Artist", "Text").path_id and
+            pointer(pause, 272) == component(pause_tree, buttons_path, "NavigationItemGroup").path_id,
+            "pause title, artist and button navigation are owned by the same controller")
+    title, label, buttons = (pause_tree[part][0].read() for part in (title_path, title_path + "/Artist", buttons_path))
+    require(sorted(map(kind, pause_artist)) == ["CanvasRenderer", "RectTransform", "Text"] and not label.m_Children and
+            (title.m_SizeDelta.x, title.m_SizeDelta.y, title.m_AnchoredPosition.x) == (550, 80, 550) and
+            (label.m_SizeDelta.x, label.m_SizeDelta.y, round(label.m_AnchoredPosition.y, 1)) == (550, 53, -62.7) and
+            (buttons.m_AnchoredPosition.x, buttons.m_SizeDelta.x) == (0, 388), "plain pause caption and navigation gap")
     return {"steamBuild": 27110683, "status": "PASS", "evidence": "serialized game UI only",
+            "hud": {"canvas": ui_root, "pauseCanvas": pause_root, "text": artist_path, "pauseText": title_path + "/Artist",
+                    "size": [1920, 1080]},
             "files": FILES, "tabPersistentActions": 0, "rowOffsets": list(range(-3, 7)),
             "cardDifficultySlots": 3, "originalActions": sorted(actions),
             "settingsTabs": list(members), "mainSettingsTabs": list(members),

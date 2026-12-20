@@ -285,6 +285,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-result-packages "$env:RUNNER_TEMP/external-sample-builds/result-packages"
           if ($LASTEXITCODE) { throw 'Independent Creator results failed.' }
+          dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-hud-package "$env:RUNNER_TEMP/external-sample-builds/hud-package"
+          if ($LASTEXITCODE) { throw 'Independent Creator HUD failed.' }
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-score-package "$env:RUNNER_TEMP/external-sample-builds/score-package"
           if ($LASTEXITCODE) { throw 'Independent stock score plugin failed.' }
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-manager-package "$env:RUNNER_TEMP/external-sample-builds/manager-package"

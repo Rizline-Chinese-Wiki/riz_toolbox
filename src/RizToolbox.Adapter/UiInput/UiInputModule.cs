@@ -12,6 +12,8 @@ internal sealed class UiInputModule : IAdapterModule
     private readonly ILogger _log;
     private readonly IEventBus _events;
     internal Func<RunFinished?>? CurrentResult { get; init; }
+    internal Func<HudRun?>? HudRun { get; init; }
+    internal Func<GameStateSnapshot?>? HudSnapshot { get; init; }
     private UiInputService? _service;
     private UiInputService.View? _hostUi;
     private HostUiContext? _hostContext;
@@ -23,8 +25,9 @@ internal sealed class UiInputModule : IAdapterModule
         Array.Empty<string>(), new[] { "*" }, NativeUiInputBackend.EssentialSymbols,
         "Experimental owned UGUI and read-only Input System Keyboard/Mouse/Gamepad digital edge capture; exact metadata checked. Analog axes, modifiers, game input suppression and arbitrary page navigation are unsupported. Hardware acceptance is separate from probing.", AdapterVerificationTier.Declared);
     internal UiInputModule(NativeRuntime api, IMainThreadDispatcher main, ILogger log, IEventBus events,
-        bool developerDiagnostics = false, AdapterBuildProfile? profile = null, Func<AudioContent.LocalContentService>? content = null)
-        : this(() => new NativeUiInputBackend(api, main, log, developerDiagnostics, profile, content), main, log, events) { }
+        bool developerDiagnostics = false, AdapterBuildProfile? profile = null, Func<AudioContent.LocalContentService>? content = null,
+        Func<NativeRuntime.RootHandle?>? observedController = null)
+        : this(() => new NativeUiInputBackend(api, main, log, developerDiagnostics, profile, content, observedController), main, log, events) { }
     internal UiInputModule(Func<IUiInputBackend> backend, IMainThreadDispatcher main, ILogger log, IEventBus events)
         => (_backend, _main, _log, _events) = (backend, main, log, events);
     // One internal owner on the same service, focus stack and native backend as
@@ -39,7 +42,7 @@ internal sealed class UiInputModule : IAdapterModule
     public ModuleProbe Probe()
     {
         if (_cleanupFailure is not null) return ModuleProbe.Unsupported("Previous UI cleanup is unconfirmed; process restart is required.");
-        try { _service ??= new(_main, _log, _backend()) { CurrentResult = CurrentResult }; _service.Tick(); return ModuleProbe.Available; }
+        try { _service ??= new(_main, _log, _backend()) { CurrentResult = CurrentResult, HudRun = HudRun, HudSnapshot = HudSnapshot }; _service.Tick(); return ModuleProbe.Available; }
         catch (NotSupportedException ex) { return ModuleProbe.Unsupported(ex.Message); }
         catch (Exception ex) { return ModuleProbe.Waiting(ex.Message); }
     }

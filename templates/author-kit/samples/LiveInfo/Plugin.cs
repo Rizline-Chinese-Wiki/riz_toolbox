@@ -4,70 +4,51 @@ namespace LiveInfo;
 
 public sealed class Plugin : RizMod
 {
-    private IUiWindowHandle? _window;
-    private IUiControlHandle? _text;
-    private string? _previous;
-    private double _next;
     private string? _lastRun;
 
     public override void OnEnable(ModContext context)
     {
-        var runs = context.LiveRun;
-        var ui = context.UI;
         var clock = context.Clock;
+        // A retry can start before the next HUD sample. Retire its predecessor
+        // immediately, but keep the current ID through the transition to results.
+        context.Events.Subscribe<RunStarted>(start => _lastRun = start.RunId);
         context.Events.Subscribe<RunFinished>(end =>
         {
-            // An older or unassociated result can arrive while a retry is live.
             if (!end.AssociatedWithObservedStart || _lastRun is null || end.RunId != _lastRun) return;
             context.Log.Log(LogLevel.Info, $"Final score {end.Score}, raw completion {end.RawCompletion}, run {end.RunId}.");
             _lastRun = null;
-            Close();
         });
-        context.Events.Subscribe<GameSceneChanged>(_ => Close());
-        context.Events.Subscribe<FrameUpdate>(frame =>
+
+        var live = context.UI.AddHudSection("live", Format);
+        var pause = context.UI.AddPauseSection("summary", Format);
+        if (!live.Success) context.Log.Log(LogLevel.Warning, $"Gameplay HUD unavailable. {live.Error?.Message}");
+        if (!pause.Success) context.Log.Log(LogLevel.Warning, $"Pause menu unavailable. {pause.Error?.Message}");
+
+        string? Format(GameStateSnapshot state)
         {
-            if (frame.ElapsedSeconds < _next) return;
-            _next = frame.ElapsedSeconds + 0.25;
-            var state = runs.GetSnapshot();
-            if (!state.Success || state.Value?.Live is not { } stats || state.Value.RunId is not { } run)
-            { Close(); return; }
-            if (run != _lastRun)
+            if (state.Live is not { } stats || state.RunId is not { } run) return null;
+            _lastRun = run; // This mod may have been enabled in the middle of the song.
+            var time = float.IsFinite(stats.ChartTime) ? $"Chart {stats.ChartTime:0.00}" : "";
+            if (state.Paused != true)
             {
-                _lastRun = run;
-                context.Log.Log(LogLevel.Info, $"Live statistics ready for {state.Value.ChartId}. Combo {stats.Combo}, max {stats.MaxScore}.");
+                var read = clock.Read();
+                if (read.Success && read.Value?.ObservedRunId == run &&
+                    read.Value.Mapping?.ProgressTimeInSeconds is { Available: true, Unit: GameplayClockUnit.Seconds, Value: double t }
+                    && double.IsFinite(t)) time = $"{t:0.0} s";
             }
-            if (_window?.IsAlive != true)
-            {
-                Close();
-                var created = ui.CreateWindow(new("live", UiMountIds.Overlay, "Live statistics",
-                    new(new(16, 24, 365, 198)), Theme: new(FontSize: 17)));
-                if (!created.Success || created.Value is null) { _next += 2; return; }
-                _window = created.Value;
-                var label = _window.AddLabel(new("counters", "", new(10, 33, 345, 152)));
-                if (!label.Success || label.Value is null) { Close(); _next += 2; return; }
-                _text = label.Value;
-            }
-            var read = clock.Read();
-            var seconds = read.Success && read.Value?.ObservedRunId == run &&
-                read.Value.Mapping?.ProgressTimeInSeconds is { Available: true, Unit: GameplayClockUnit.Seconds, Value: double t }
-                && double.IsFinite(t) ? $"{t:0.0} s" : $"Chart {stats.ChartTime:0.00}";
-            // Keep the game's label formatting. Never derive an accuracy or score formula.
+            var challenge = stats.InChallengeTime ? "  Challenge" : "";
+            var first = $"{time}{challenge}  Combo {stats.Combo}  Best {stats.MaxCombo}";
+            if (first.Length > 44) first = $"Combo {stats.Combo}  Best {stats.MaxCombo}";
+            var counts = $"Perfect {stats.Perfect}  Max {stats.MaxPerfect}  Bad {stats.Bad}  Miss {stats.Miss}";
+            if (counts.Length > 44) counts = $"Bad {stats.Bad}  Miss {stats.Miss}";
+            // Only copy complete, plain labels. Neither ComboScore nor RawPercent
+            // is a substitute for the game's selected score or accuracy display.
             var labels = string.Join("   ", new[] { stats.LeftDisplay?.Text, stats.RightDisplay?.Text }
-                .Where(s => !string.IsNullOrEmpty(s)));
-            var text = $"{seconds}  {(state.Value.Paused == true ? "Paused" : stats.InChallengeTime ? "Challenge" : "")}\n" +
-                $"Combo {stats.Combo}   Best {stats.MaxCombo}\nPerfect {stats.Perfect}   Max {stats.MaxPerfect}\n" +
-                $"Bad {stats.Bad}   Miss {stats.Miss}\n{labels}";
-            if (text == _previous) return;
-            if (_text!.SetText(text).Success) _previous = text;
-            else Close();
-        });
+                .Where(s => !string.IsNullOrWhiteSpace(s) && s.Length <= 20 &&
+                    !s.Any(c => c is '<' or '>' || char.IsControl(c))));
+            return $"{first}\n{counts}\n{labels}";
+        }
     }
 
-    private void Close()
-    {
-        _text?.Dispose(); _text = null;
-        _window?.Dispose(); _window = null; _previous = null;
-    }
-
-    public override void OnDisable() { Close(); _next = 0; _lastRun = null; }
+    public override void OnDisable() => _lastRun = null;
 }

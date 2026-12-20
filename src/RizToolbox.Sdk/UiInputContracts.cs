@@ -118,6 +118,17 @@ public interface IOwnedUiService
     /// <summary>A transient list in a game-owned dialog. No answer is sent on release or scene change.</summary>
     Result<IUiChoiceHandle> ShowMenu(UiMenuPrompt menu, Action<int?> answered)
         => Result<IUiChoiceHandle>.Fail(new(ErrorCode.OperationUnsupported, "Stock menus are unavailable."));
+    /// <summary>Supply up to three short plain-text lines on the game's HUD while an observed run
+    /// is playing. Requires riz.runs.read or riz.runs. The service shares one sample up to four times
+    /// a second. Return null to hide your lines. Registration lasts until disposal or disable.
+    /// A missing stock layout never falls back to a separate window.</summary>
+    OperationResult<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
+        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock gameplay HUD unavailable.");
+    /// <summary>Supply up to three plain lines below the original pause menu artist, using
+    /// the same sampling and ownership rules as AddHudSection. Only a confirmed pause is
+    /// eligible. Its four lines are independent of the active gameplay HUD.</summary>
+    OperationResult<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
+        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock pause menu unavailable.");
     /// <summary>Single-line extension of a real result. Registration belongs to this enable scope.</summary>
     OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");
