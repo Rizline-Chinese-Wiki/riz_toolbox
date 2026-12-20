@@ -199,6 +199,37 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 编写自己的开发工具时，可以在主线程读取 `ctx.InstalledMods.Read()`，将选中的当前实例传给 `RequestReloadAsync`。需要 `riz.mods.installed`、`riz.developer.inspect`、`riz.scenes` 和 `riz.ui.windows`。异步等待回执，成功后用 `Current` 取得新实例，用 `Sha256` 取得已加载文件的完整指纹。切换场景、目标状态变化或请求方停用都会阻止这次替换。
 
+## 离线调试 BepInEx 插件
+
+在 Windows x64 上使用 BepInEx 6 IL2CPP `6.0.0-be.789` 的解压目录。下面的命令在 Creator 根目录运行，`$bep` 下应有 `core\BepInEx.Core.dll`。插件项目放在空目录。请只编译、运行可信项目，单独的进程仍有当前用户的文件和网络权限。
+
+```powershell
+$bep = 'D:\Tools\be.789\BepInEx'
+.\riz.cmd new .\Signal --template be789 --id studio.signal
+.\riz.cmd check .\Signal --from $bep
+.\riz.cmd dev .\Signal --offline --from $bep
+```
+
+打开 `Signal\Plugin.cs` 写事件处理。首次运行应该看到 `My observer started offline-1`、`My observer finished offline-1: 400000` 和第二局的对应记录。每次 `dev` 启动独立进程，由 be.789 加载作者的 `BasePlugin` 和随包的 Settings、Sessions、Summary。两个模拟局次共用 SDK 的场景、开局和结算事件。命令不会启动游戏，也不会扫描 `$bep\plugins` 或读取那里的配置。
+
+- 在 `plugin.json` 编辑 ID、版本和依赖。Creator 生成 `BepInPlugin` 和 `BepInDependency`，无需在代码重复填写。离线进程可依赖三个随包观察插件。
+- 配置保存在 `Signal\obj\riz-be789\config\studio.signal.cfg`。将 `ShowRunId` 改成 `false` 再运行，开局消息将隐藏局次编号。只有成功的会话才会保存配置。
+- `check` 核对项目声明，加 `--from` 时校验 be.789 文件。`build` 会编译并检查组件。`pack` 只收录插件 DLL 和清单，同名归档会被保留。请更换版本号或输出目录后重试。
+- 若插件回调抛错，其他观察者仍可收到事件。命令最终返回失败，控制台会标出异常。
+
+### 同时验证一个 SDK 模组
+
+```powershell
+.\riz.cmd new .\Companion --template mod --id studio.companion
+.\riz.cmd dev .\Signal --offline --from $bep --with .\Companion
+.\riz.cmd build .\Signal --from $bep
+.\riz.cmd pack .\Signal --from $bep --output .\out
+```
+
+`--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目的 `dev --offline` 仍然只监听文件并编译。
+
+`*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看下一节。
+
 ## BepInEx 只读示例
 
 这三个示例用于验证同一个启动入口下的配置、依赖和游戏事件。仅适用于 Windows x64、Steam 27110683 和 BepInEx 6 IL2CPP `6.0.0-be.789`。普通 SDK 开发与游玩无需这项功能。

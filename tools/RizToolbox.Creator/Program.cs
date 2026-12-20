@@ -12,7 +12,7 @@ internal static partial class Program
 {
     private const string Usage = """
         RizToolbox Creator  |  Steam 27110683
-        riz new <folder> [--template timing|mod|song|provider|theme] [--id my.mod]
+        riz new <folder> [--template timing|mod|song|provider|theme|be789] [--id my.mod]
         riz new <folder> --template song [--audio <file>] [--charts easy,hard,insane]
         riz check <folder> [--game <Rizline>]
         riz build <folder> [--output <parent> for a ready-to-play song folder]
@@ -25,6 +25,8 @@ internal static partial class Program
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
+        riz check|build|pack <be789-project> --from <BepInEx>
+        riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>]   (trusted code only)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Songs use song.wav directly or convert music.ogg/.mp3/.flac/.wav with FFmpeg.
         Select one file via --audio <file>. Add --mono for downmixing. Set RIZ_GAME for doctor, install or dev.
@@ -75,12 +77,12 @@ internal static partial class Program
             var allowed = cmd switch
             {
                 "new" => new[] { "--template", "--id", "--charts", "--audio" },
-                "check" => ["--game", "--audio", "--mono"],
+                "check" => ["--from", "--game", "--audio", "--mono"],
                 "doctor" => ["--game", "--bepinex", "--capability"],
-                "build" => ["--audio", "--mono", "--output"],
-                "pack" => ["--output", "--audio", "--mono"],
+                "build" => ["--from", "--audio", "--mono", "--output"],
+                "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--offline", "--once", "--stage", "--panel", "--bepinex", "--from"],
+                "dev" => ["--game", "--offline", "--once", "--stage", "--panel", "--bepinex", "--from", "--with"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -122,6 +124,17 @@ internal static partial class Program
                 Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
                 return 0;
             }
+
+            // An advanced project cannot fall through to ordinary SDK install or hot reload.
+            // Detect it before reading RIZ_GAME. No game directory is needed for author tests.
+            if (cmd != "new" && folder != null && File.Exists(Path.Combine(folder, "plugin.json")) &&
+                Document(Ordinary(Path.Combine(folder, "plugin.json"))).TryGetProperty("runtime", out _))
+            {
+                Advanced(cmd, folder, options);
+                return 0;
+            }
+            Require(!options.ContainsKey("--with"), "Only offline be.789 projects accept --with.");
+            Require(cmd == "dev" || !options.ContainsKey("--from"), "Only be.789 projects accept --from.");
 
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
             if (options.ContainsKey("--offline"))

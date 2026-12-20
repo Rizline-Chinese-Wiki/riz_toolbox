@@ -27,6 +27,33 @@ public static class CommunityCatalog
     // Initialize, instantiate plugins, load arbitrary references, or take a game entry point.
     private static IReadOnlyDictionary<string,string> ReaderFiles => RizToolbox.Loader.Be789Files.ReaderFiles;
 
+    /// <summary>Take a verified snapshot of the optional runtime for a Creator-only process.
+    /// Do not inspect installed plugins or copy the user's settings and game files.</summary>
+    public static IReadOnlyDictionary<string,byte[]> ReadObserverRuntime(string bepDirectory)
+    {
+        var root = new DirectoryInfo(Path.GetFullPath(bepDirectory));
+        if (!root.Name.Equals("BepInEx", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Expected a be.789 BepInEx directory.");
+        for (var parent = root; parent != null; parent = parent.Parent) Ordinary(parent);
+        var core = new DirectoryInfo(Path.Combine(root.FullName, "core"));
+        Ordinary(core);
+        var result = new Dictionary<string,byte[]>(StringComparer.Ordinal);
+        foreach (var (name, digest) in RizToolbox.Loader.Be789Files.RuntimeFiles)
+            result.Add(name + ".dll", ReadVerified(core.FullName, name, digest));
+        return result;
+    }
+
+    private static byte[] ReadVerified(string folder, string name, string digest)
+    {
+        var info = new FileInfo(Path.Combine(folder, name + ".dll"));
+        Ordinary(info);
+        if (info.Length is <= 0 or > 4*1024*1024) throw new InvalidDataException("异常的 be.789 文件 " + info.Name);
+        var bytes = File.ReadAllBytes(info.FullName);
+        if (Convert.ToHexString(SHA256.HashData(bytes)) != digest)
+            throw new InvalidDataException("此文件不属于已验证的 be.789 版本 " + info.Name);
+        return bytes;
+    }
+
     public static CommunityReport Inspect(string bepDirectory)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(bepDirectory));
@@ -65,16 +92,8 @@ public static class CommunityCatalog
         internal IReadOnlyDictionary<string,byte[]> Files => _core;
         internal ReaderContext(string folder) : base("RizToolbox.OfflineCatalog", isCollectible:true)
         {
-            foreach (var (name,sha) in ReaderFiles)
-            {
-                var info = new FileInfo(Path.Combine(folder,name+".dll"));
-                Ordinary(info);
-                if (info.Length is <= 0 or > 4*1024*1024) throw new InvalidDataException("异常的 be.789 文件 " + info.Name);
-                var data = File.ReadAllBytes(info.FullName);
-                if (Convert.ToHexString(SHA256.HashData(data)) != sha)
-                    throw new InvalidDataException("此文件不属于已验证的 be.789 版本 " + info.Name);
-                _core.Add(name,data);
-            }
+            foreach (var (name, digest) in ReaderFiles)
+                _core.Add(name, ReadVerified(folder, name, digest));
         }
 
         protected override Assembly? Load(AssemblyName identity)

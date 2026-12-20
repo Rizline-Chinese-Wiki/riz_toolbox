@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RizToolbox.Creator.ObserverHost</AssemblyName>
+    <TargetFramework>net8.0</TargetFramework>
+    <UseAppHost>false</UseAppHost>
+    <DebugType>None</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Compatibility.Samples/Settings/Settings.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Compatibility.Samples/Sessions/Sessions.csproj" />
+    <ProjectReference Include="../../src/RizToolbox.Compatibility.Samples/Summary/Summary.csproj" />
+    <Compile Include="../../src/RizToolbox.Loader/Be789Files.cs" Link="Be789Files.cs" />
+  </ItemGroup>
+</Project>
