@@ -33,6 +33,14 @@ public sealed record DeveloperSnapshot(long Revision, long HostTick, string? Sce
     public string? ObserverStatus { get; init; }
 }
 
+/// <summary>A detached hierarchy row. No native handle, displayed text, input value or callback.
+/// Component is a recognized UI role, not an exhaustive component inventory.</summary>
+public sealed record DeveloperUiNode(string Name, string Component, bool Active, bool? Interactable, int ChildCount);
+
+/// <summary>A bounded page in sibling order. Use Parent to read another page at this level.
+/// The top level is the list of supported stock roots in Scene.</summary>
+public sealed record DeveloperUiPage(string Scene, DeveloperUiNode Parent, int Offset, IReadOnlyList<DeveloperUiNode> Children);
+
 public interface IDeveloperDiagnosticsService
 {
     /// <summary>Returns the latest published host snapshot. Main thread only.

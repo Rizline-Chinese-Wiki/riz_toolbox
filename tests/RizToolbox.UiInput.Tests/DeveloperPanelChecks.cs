@@ -137,6 +137,31 @@ internal static class DeveloperPanelChecks
         Require(Contains("ui.input"), "modules");
         Click("page4");
         Require(Contains("挂点"), "UI");
+        Require(f.Backend.TreeReads == 0 && Find("refresh").Text == "层级", "no automatic hierarchy scans");
+        Click("refresh");
+        Require(Contains("Canvas") && Find("activation").Text == "概览", "original roots");
+        Click("next");
+        Click("refresh");
+        Require(Contains("Node200") && Contains("禁用") && Contains("隐藏") && !Contains("<b>") &&
+            !Contains("\nextra") && Find("activation").Text == "上一级", "duplicate root and plain text");
+        var treeReads = f.Backend.TreeReads;
+        Tick(1); Tick(1);
+        Require(f.Backend.TreeReads == treeReads, "no polling while viewing a branch");
+        Click("prev");
+        Require(Contains("Node210") && Find("footer").Text.StartsWith("11 / 11"), "wrapped last page");
+        Click("next");
+        Click("refresh");
+        Require(Contains("Node10002"), "enter nested branch");
+        Click("activation");
+        Require(Contains("Node200"), "restore previous index");
+        f.Backend.TreeChanged = 10;
+        Click("refresh");
+        Require(Contains("控件已改变") && Find("refresh").Text == "重读", "stale identity");
+        Click("refresh");
+        Require(Contains("Canvas") && f.Backend.TreeItems == f.Backend.TreeReleases, "recover at roots");
+        Click("activation");
+        Require(Contains("挂点") && Find("prev").Text == "上一页", "return to UI summary");
+
         Click("page5");
         Require(Subscribers() == 12, "subscriptions");
         foreach (var phase in new[] { HookPhase.Before, HookPhase.After })
@@ -168,6 +193,11 @@ internal static class DeveloperPanelChecks
             f.Press("F10");
             Tick();
             Require(Panels()==1, "keyboard open");
+            Click("page4"); Click("refresh"); Click("refresh");
+            Require(Contains("Node1100") && f.Backend.TreeItems == f.Backend.TreeReleases, "release hierarchy roots");
+            f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
+            Tick();
+            Require(Contains("挂点") && !Contains("Node1100"), "discard branch on scene change");
             Click("page5");
             Require(Subscribers()==12, "reopen subscribers");
             f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
@@ -185,6 +215,6 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
-        Console.WriteLine($"PASS Creator developer panel: seven pages, managed mod actions, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: seven pages, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }

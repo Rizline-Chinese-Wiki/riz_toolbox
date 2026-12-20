@@ -15,6 +15,7 @@ FILES = {
     "Rizline_Data/level0": "885a5f05cab9e83b9c59ea17964077c8934d54c119fd19c833f4f71ebbf2b1c0",
     "Rizline_Data/level2": "db333ad0c4ebd568579cf8d7af5143ac15f43354c52c543a732201440e554133",
     "Rizline_Data/level4": "24c3708c2c72ccb0c775a82ff7820c88bda76a3bd429f23cf7db2bf692cb60a4",
+    "Rizline_Data/level7": "4890358b86301b4c9886262c3f33b3dd698e35b59545a5940435e02087715758",
     "Rizline_Data/sharedassets0.assets": "31c08ad304e70c3ab8a9073bfba77011d47edc3d614f766dc2a3d919f2872e86",
     "Rizline_Data/sharedassets4.assets": "9ce70e43cce6526d2850af368d46994bb37c3758745f919ee104de3215a98f88",
 }
@@ -213,6 +214,29 @@ def inspect(game):
     # controller's score fields and the pause surface from its separate owner.
     shared = load("sharedassets4.assets")
     normal = component(tree(shared, 430), "NormalModeController", "NormalModeInLevelController")
+    # Keep the two gameplay branches independent even though Unity names both
+    # siblings Canvas. Inspect only direct children of the verified controller.
+    owner = tree(shared, 430)["NormalModeController"][0].read()
+    require([shared[ref.m_PathID].read().m_GameObject.m_PathID for ref in owner.m_Children] == [431, 247],
+            "gameplay and pause sibling indices")
+    result_scene = load("level7")
+    roots = []
+    for scene_name, assets, index, root_name, anchor in (
+        ("MainMenu", main, 78, "MainMenuCanvas", "Predicators"),
+        ("MainMenu", main, 43, "SettingCanvas", "Settings"),
+        ("LevelList", level, 14, "Canvas", "Settings"),
+        ("LevelList", level, 174, "BottomCanvas", "ShortcutHint"),
+        ("LevelOver", result_scene, 11, "Canvas", "Result"),
+        ("LevelOver", result_scene, 93, "BottomCanvas", "ShortcutHint"),
+    ):
+        nodes = tree(assets, index)
+        component(nodes, root_name, "Canvas")
+        transform = nodes[root_name][0]
+        require(assets[index].read().m_IsActive and not transform.read().m_Father.m_PathID and
+                nodes[root_name + "/" + anchor][0].read().m_Father.m_PathID == transform.path_id,
+                scene_name + " hierarchy root " + root_name)
+        roots.append(scene_name + "/" + root_name)
+
     ui_root, pause_root = pointer(normal, 848), 247
     hud = tree(shared, ui_root)
     pause_tree = tree(shared, pause_root)
@@ -248,6 +272,7 @@ def inspect(game):
             (label.m_SizeDelta.x, label.m_SizeDelta.y, round(label.m_AnchoredPosition.y, 1)) == (550, 53, -62.7) and
             (buttons.m_AnchoredPosition.x, buttons.m_SizeDelta.x) == (0, 388), "plain pause caption and navigation gap")
     return {"steamBuild": 27110683, "status": "PASS", "evidence": "serialized game UI only",
+            "hierarchyRoots": roots,
             "hud": {"canvas": ui_root, "pauseCanvas": pause_root, "text": artist_path, "pauseText": title_path + "/Artist",
                     "size": [1920, 1080]},
             "files": FILES, "tabPersistentActions": 0, "rowOffsets": list(range(-3, 7)),

@@ -204,6 +204,28 @@ var current = selection.Service?.ReadCurrent();
 
 按钮读数用于观察 UGUI 状态。它们不证明射线可达、窗口无遮挡、难度解锁或关卡可启动。此接口不选择谱面或触发回调，宿主也不会在每帧扫描选曲页。 [已支持的原版导航命令](#调用游戏原始菜单导航)
 
+## 按需查看原版界面层级
+
+开发会话中，可使用 `ctx.UI.ReadUiChildren()` 查看已适配的根节点。需要 `riz.ui.windows` 与 `riz.developer.inspect`。在主线程调用，返回值不包含原生指针、控件的文本内容或输入值。开发面板的[层级浏览](../templates/author-kit/README.md#查看原版控件)使用相同的接口。
+
+```csharp
+var ui = ctx.UI;
+var roots = ui.ReadUiChildren();
+if (roots.Value is { Children.Count: > 0 } scene)
+{
+    var page = ui.ReadUiChildren(scene.Children[0]);
+    if (page.Value is { } branch)
+    {
+        foreach (var node in branch.Children)
+            ctx.Log.Log(LogLevel.Info, $"{node.Name}  {node.Component}  {node.ChildCount}");
+    }
+}
+```
+
+- 每次最多返回八个直接子项。下一页传 `ui.ReadUiChildren(page.Parent, page.Offset + page.Children.Count)`，仅当新偏移量小于 `page.Parent.ChildCount` 时请求。
+- 原样传回同一个作用域拿到的节点。复制记录、跨模组传递、路径被替换或场景切换后会返回 `TargetExpired`。请从根重新读取。最多进入十六层。
+- 主菜单可看菜单和设置，选曲和结算可看主画布和底部提示，普通游玩可看控制器所属的两个同名画布。只显示受支持的入口。`Component` 是识别到的主要类别，`Interactable` 仅在确认原版控件支持交互时有值，实际点击还取决于遮挡、焦点和输入设备。
+
 ## 游玩 HUD 和暂停菜单
 
 在 `Level` 中，`ctx.UI.AddHudSection` 只处理明确处于游玩的快照，`ctx.UI.AddPauseSection` 只处理原版控制器确认暂停的快照。两者使用 `riz.ui.windows`，同时需要 `riz.runs.read` 或 `riz.runs`。详见 [Creator 示例](../templates/author-kit/README.md#在游玩和暂停时显示连击)。
