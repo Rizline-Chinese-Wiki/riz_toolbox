@@ -232,3 +232,10 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - 本地谱运行时 1145 项检查、两个隔离进程通过。普通与本地谱单文件安装器分别通过 78、86 项检查，两种运行时的 7 份共用模组 DLL 和清单均与 Creator 对齐。作者观察器 ZIP 只用于离线测试，不可直接装入 Player。未执行游戏或 Unity，不认证任意 BepInEx 插件、原生依赖或类型绑定。
 - Player 9 项模组、226 个安装文件，指纹为 `1194591c1538acac9a72a217b8483ad61ee42f74bfdc319fd984b0529afcdbac`。本地 EXE 的 SHA-256 为 `f4ba418dbd2a47639e65be269cf0c1432b3e1d4329c32324a85ff376d9c17f04`，内部 player.zip 为 `3eb9122ef7f285097ace528eb7afae1e35e7bfc67bfb3414135fc1b2b4211a24`，Creator 为 `e72740c7e60a34fd2c94ad159f7a73e221be82c75562105bd4ac6ea1cf48a4c6`。
 - 首次 GitHub 构建在 Creator 步骤报 NU1101。作者工程改用随包 NuGet 配置并核对 SDK 包，缺少的 .NET 6 引用包可按需还原。关闭本机备用包目录、使用空缓存重新验证，44 项通过。上面的 Creator 指纹保留作初版记录。
+
+## 从主菜单和选曲页管理模组
+
+- [#216](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/pull/216) 的 [PR 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/50616072452) 和 [合并后构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/50617276082) 各完成 39/39 步并生成 10 件产物。桌面两包从合并版 `f21b1c41a2e0eb44f33a9b8b8d2e696610bb5c3a` 构建。
+- 使用同版本原版场景文件检查 `SettingCanvas`、标签、确认窗口和返回流程。主菜单和选曲页的模组按钮均使用原版标签。UI、游戏、模块、基础插件四组分别通过 159、99、64、21 项。新建场景时销毁旧入口和未完成的弹窗，主菜单可查看本地记录，仅选曲页提供谱面定位。用新包的管理模组和本地浏览器重放两个主菜单与选曲页之间的切换，同一难度成绩保持 813 分，全程只发生一次开局。
+- Creator 13 个独立示例、be.789 离线作者工程 44 项、查分、结算、20 轮启停和快捷键通过。LOCAL 构建通过 1,145 项音频与内容检查、六组件编译和两个独立 CLR 进程的预初始化验证。浏览版与 LOCAL 的隔离安装各通过 78 和 86 项，两版各对照 Creator 核对七个模组的清单与 DLL。未启动游戏，原版画面布局、输入、过场与帧耗时仍需实机验证。
+- Player 9 项模组、226 个安装文件，指纹为 `2b37f77625a838cc79763ce11d1bfa8a796c65d291533b51cbf252bcfdf331b3`。本地 EXE 的 SHA-256 为 `85369135b0ec60f789582e8ee221e44914b25586c25dc4a0d66ea8d4bdda2e18`，内部 player.zip 为 `d4d206d51b98a1c3e8cd5e9e1f67b5a9d2018a1dee0ba3ef552bf49d39765302`，Creator 为 `31b44291ab2427ba83c2a54b427dfc34473e264577539062267ef227ee21bb29`。

@@ -9,6 +9,7 @@
     <DebugType>None</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ObserverNative.cs" Link="ObserverNative.cs" />
     <ProjectReference Include="../RizToolbox.Installation/RizToolbox.Installation.csproj" />
     <ProjectReference Include="../RizToolbox.Community/RizToolbox.Community.csproj" />
     <Compile Include="../Shared/ModInstallPolicy.cs" Link="ModInstallPolicy.cs" />

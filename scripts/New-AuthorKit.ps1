@@ -59,7 +59,9 @@ $observerHost=Join-Path $kit 'tools/observer-host'
 & dotnet publish "$repo/tools/RizToolbox.ObserverHost/RizToolbox.ObserverHost.csproj" -c Release --no-self-contained -m:2 -o $observerHost -p:DebugType=None -p:GenerateDocumentationFile=false --nologo | Out-Host
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$observerHost/RizToolbox.Creator.ObserverHost.dll")) {throw 'Creator observer host failed to publish.'}
 if (@(Get-ChildItem -LiteralPath $observerHost -File | Where-Object { $_.Name -cnotlike 'RizToolbox.*' }).Count) {throw 'Unexpected vendor files in observer host.'}
-Copy-Item -LiteralPath "$repo/templates/author-kit/advanced/be789/Observer" -Destination $advanced -Recurse
+foreach ($template in 'Observer', 'NativeScore') {
+    Copy-Item -LiteralPath "$repo/templates/author-kit/advanced/be789/$template" -Destination $advanced -Recurse
+}
 # Publish only the offline CPU checker, with no host or private game libraries.
 $packer=Join-Path $kit 'tools/song-pack'
 & dotnet publish "$repo/tools/RizToolbox.SongPack/RizToolbox.SongPack.csproj" --configuration Release --no-self-contained --output "$packer" --nologo | Out-Host

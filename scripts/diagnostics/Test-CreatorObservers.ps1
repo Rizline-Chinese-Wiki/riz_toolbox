@@ -42,7 +42,7 @@ try {
     foreach ($case in @(
         @{Before='"targetSteamBuildId": 27110683'; After='"targetSteamBuildId": 27110684'; Expected='Steam 27110683'},
         @{Before='"reloadable": false'; After='"reloadable": true'; Expected='isolated scoring'},
-        @{Before='"nativeDependencies": []'; After='"nativeDependencies": ["Other.dll"]'; Expected='no native dependencies'},
+        @{Before='"nativeDependencies": []'; After='"nativeDependencies": ["Other.dll"]'; Expected='file and sha256'},
         @{Before='"scorePolicy": "isolated"'; After='"scorePolicy": "normal"'; Expected='isolated scoring'},
         @{Before='"riz.observer.sessions"'; After='"missing.mod"'; Expected='missing.mod'},
         @{Before='"version": "1.0.0"'; After='"version": "1.0.0","version":"2.0.0"'; Expected='duplicate field'}
@@ -115,5 +115,87 @@ public sealed class Plugin : RizMod
     $failed = Invoke-ObserverProject @('dev',$observer,'--offline','--from',$BepDirectory) 'Observer callbacks failed (2)' -Reject
     Assert-ObserverCheck ($failed.Contains('Finished offline-2') -and !$failed.Contains('Completed 2 synthetic runs.')) 'Observer failure was not isolated.'
     Assert-ObserverCheck ([IO.File]::ReadAllText($config).Contains('ShowRunId = false')) 'Unsuccessful session overwrote config.'
-    Write-Output "PASS Creator be.789 ($script:checks checks), real loader, 3 bundled observers + 1 authored observer + SDK companion, 2 synthetic runs"
+    # A separate, explicitly opted-in native observer. Test real compiled
+    # C++ arithmetic in the child, never in the CLI or a game installation.
+    . "$PSScriptRoot/../Toolchain.Common.ps1"
+    $bin = Join-Path (Get-RizMsvcDirectory -VcVarsPath (Get-RizVcVarsPath)) 'bin\Hostx64\x64'
+    $native = Join-Path $root 'ScoreGoal'
+    $definition = Join-Path $native 'plugin.json'
+    $name = 'RizScore.dll'
+    $dll = Join-Path $native "native/win-x64/$name"
+    $nativeDev = @('dev',$native,'--offline','--from',$BepDirectory)
+    $null = Invoke-ObserverProject @('new',$native,'--template','be789-native','--id','creator.goal') 'Build-Native.ps1'
+    $null = Invoke-ObserverProject @('check',$native) 'Missing or linked' -Reject
+    $null = Invoke-ObserverProject @('dev',$sdk,'--offline','--allow-native') 'Only offline be.789' -Reject
+    $null = Invoke-ObserverProject @('dev',$observer,'--offline','--from',$BepDirectory,'--allow-native') 'only for projects with declared' -Reject
+    & "$native/Build-Native.ps1" -CompilerDirectory $bin | Out-Host
+    $digest = (Get-FileHash -LiteralPath $dll).Hash
+    $json = [IO.File]::ReadAllText($definition)
+    Assert-ObserverCheck ($json.Contains($digest)) 'Native template missed the built DLL digest.'
+    $null = Invoke-ObserverProject @('check',$native,'--from',$BepDirectory) $digest
+    $null = Invoke-ObserverProject $nativeDev 'use --allow-native' -Reject
+    $null = Invoke-ObserverProject @('install',$native) 'Player installation' -Reject
+    foreach ($case in @(
+        @{Text=$json.Replace($digest,'0'*64); Reason='SHA-256 mismatch'},
+        @{Text=$json.Replace($digest,'xyz'); Reason='SHA-256 digest'},
+        @{Text=$json.Replace($name,'../RizScore.dll'); Reason='private DLL name'},
+        @{Text=$json.Replace($name,'KERNEL32.dll'); Reason='private DLL name'},
+        @{Text=$json.Replace($name,'NUL.dll'); Reason='private DLL name'},
+        @{Text=$json.Replace('"sha256":','"file":"B.dll","sha256":'); Reason='file and sha256'}
+    )) {
+        [IO.File]::WriteAllText($definition,$case.Text)
+        $null = Invoke-ObserverProject @('check',$native) $case.Reason -Reject
+    }
+    $meta = $json | ConvertFrom-Json
+    $meta.nativeDependencies += @{file='rizscore.DLL'; sha256=$digest}
+    [IO.File]::WriteAllText($definition,($meta | ConvertTo-Json -Depth 4))
+    $null = Invoke-ObserverProject @('check',$native) 'private DLL name' -Reject
+    $managed = Join-Path $native 'native/win-x64/Managed.dll'
+    Copy-Item -LiteralPath $cli -Destination $managed
+    [IO.File]::WriteAllText($definition,$json.Replace($name,'Managed.dll').Replace($digest,(Get-FileHash $managed).Hash))
+    $null = Invoke-ObserverProject @('check',$native) 'native Windows x64' -Reject
+    Assert-ObserverCheck (!(Test-Path "$native/obj/riz-be789")) 'Checking or refusing consent ran MSBuild.'
+    $meta.nativeDependencies = @()
+    [IO.File]::WriteAllText($definition,($meta | ConvertTo-Json -Depth 4))
+    $null = Invoke-ObserverProject @('build',$native,'--from',$BepDirectory) 'Undeclared DllImport' -Reject
+    [IO.File]::WriteAllText($definition,$json)
+    $build = Invoke-ObserverProject @('build',$native,'--from',$BepDirectory) 'Be789.ScoreGoal.dll'
+    $output = Split-Path -Parent (($build -split '\r?\n')[-1])
+    Assert-ObserverCheck ((Get-FileHash "$output/native/win-x64/$name").Hash -eq $digest -and
+        !(Test-Path "$output/native/win-x64/Managed.dll")) 'Build must stage only the declared library.'
+    $run = Invoke-ObserverProject ($nativeDev + @('--with',$sdk,'--allow-native')) 'Completed 2 synthetic runs.'
+    Assert-ObserverCheck ($run.Contains('Points to goal for offline-1: 350000') -and
+        $run.Contains('Points to goal for offline-2: 0') -and $run.Contains('SDK finished offline-2: 800000') -and
+        [regex]::Matches($run, 'Loading private DLL for creator.goal: RizScore.dll').Count -eq 1) 'Expected both real native results alongside the SDK.'
+    $null = Invoke-ObserverProject $nativeDev 'use --allow-native' -Reject
+    $goalConfig = Join-Path $native 'obj/riz-be789/config/creator.goal.cfg'
+    $settings = [IO.File]::ReadAllText($goalConfig)
+    [IO.File]::WriteAllText($goalConfig,$settings.Replace('Goal = 750000','Goal = 910000'))
+    $solo = Invoke-ObserverProject ($nativeDev + @('--allow-native')) 'Completed 2 synthetic runs.'
+    Assert-ObserverCheck ($solo.Contains('Points to goal for offline-1: 510000') -and
+        $solo.Contains('Points to goal for offline-2: 110000') -and !$solo.Contains('Loaded SDK mod:')) 'Standalone native restart lost configuration.'
+    $packLog = Invoke-ObserverProject @('pack',$native,'--from',$BepDirectory,'--output',$pack) 'development archive'
+    Assert-ObserverCheck (!$packLog.Contains('Loading private DLL') -and !$build.Contains('Loading private DLL')) 'Executed a library outside dev.'
+    $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $pack 'creator.goal-1.0.0-be789.zip'))
+    try {
+        Assert-ObserverCheck ($zip.Entries.Count -eq 3 -and $null -ne $zip.GetEntry('creator.goal/plugin.json') -and
+            $null -ne $zip.GetEntry('creator.goal/Be789.ScoreGoal.dll')) 'Unexpected files in native development archive.'
+        $stream = $zip.GetEntry("creator.goal/native/win-x64/$name").Open()
+        try { Assert-ObserverCheck ((Get-FileHash -InputStream $stream).Hash -eq $digest) 'Wrong library was archived.' }
+        finally { $stream.Dispose() }
+    } finally { $zip.Dispose() }
+    $sessionCopies = Get-ChildItem -LiteralPath "$native/obj/riz-be789" -Filter $name -Recurse -File
+    Assert-ObserverCheck (@($sessionCopies | Where-Object { $_.FullName -match '[\\/]session[\\/]' }).Count -eq 0) 'Session DLL left after exit.'
+    $null = [Reflection.Assembly]::LoadFrom((Join-Path $KitDirectory 'tools/creator/RizToolbox.Installation.dll'))
+    foreach ($id in 'creator.goal','creator.signal') {
+        $rejected = $false
+        try { $null = [RizToolbox.Installation.PlayerInstaller]::InspectArchive((Join-Path $pack "$id-1.0.0-be789.zip")) }
+        catch {
+            $reason = $_.Exception.GetBaseException()
+            $rejected = $reason -is [IO.InvalidDataException] -and $reason.Message.Contains('be.789') -and $reason.Message.Contains('riz dev')
+        }
+        Assert-ObserverCheck $rejected "Player did not recognize the development archive for $id."
+    }
+    Assert-ObserverCheck (!(Test-Path $env:RIZ_GAME)) 'Native author tests must stay outside the game.'
+    Write-Output "PASS Creator be.789 ($script:checks checks), real loader, C++ x64, 3 bundled observers + 1 authored observer + SDK companion, 2 synthetic runs"
 } finally { $env:RIZ_GAME = $prior }

@@ -176,7 +176,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 页面 | 能看到什么 |
 | --- | --- |
 | 会话 | 最近一次宿主采集的场景、局次、谱面、暂停状态和原版对象观测 |
-| 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在选曲页可申请启停和重载 |
+| 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在主菜单或选曲页可申请启停和重载 |
 | 能力、适配 | 「能力」页点「详情」，逐项查看 SDK 入口、场景、成绩影响、恢复方法和当前可用状态。点「列表」返回。「适配」页显示验证状态与探测次数 |
 | 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。未提供完整的 Unity 层级 |
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
@@ -190,7 +190,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 首次部署请用 `riz install`。项目的 `plugin.json` 需在首次安装前就有 `"reloadable": true`，安装目录名应与 ID 一致，目录里只有这份清单和一个不超过 32 MiB 的托管 DLL。请给开发副本分配独立 ID。Player 自带模组、开发面板和通过安装器导入的 ZIP 请使用各自的更新入口。
 
-1. 在选曲页按 F10，打开「模组」，用上一页、下一页找到目标，点「停用」并确认。
+1. 在主菜单或选曲页按 F10，打开「模组」，用上一页、下一页找到目标，点「停用」并确认。
 2. 修改代码，在 Creator 目录执行 `.\riz.cmd dev .\MyMod --stage --game "游戏目录"`。命令编译一次，将旧 DLL 备份到 `BepInEx/RizToolbox/creator-backups/<模组 ID>/`，替换磁盘文件，打印新文件的 SHA-256。当前实例保持停用。
 3. 等待宿主下一次文件检查，通常约 5 秒。点「重载 DLL」，核对原版弹窗中的 ID 和指纹前 16 位，确认后再点「启用」。加载会执行新代码，只确认自己信任的构建。
 4. 取消会保留内存中的旧实例，磁盘上仍是新文件。要回退，请在退出游戏后将备份复制回原 DLL 的位置，再启动游戏。更改清单、资源或依赖后请重新安装并重启。
@@ -216,7 +216,7 @@ $bep = 'D:\Tools\be.789\BepInEx'
 
 - 在 `plugin.json` 编辑 ID、版本和依赖。Creator 生成 `BepInPlugin` 和 `BepInDependency`，无需在代码重复填写。离线进程可依赖三个随包观察插件。
 - 配置保存在 `Signal\obj\riz-be789\config\studio.signal.cfg`。将 `ShowRunId` 改成 `false` 再运行，开局消息将隐藏局次编号。只有成功的会话才会保存配置。
-- `check` 核对项目声明，加 `--from` 时校验 be.789 文件。`build` 会编译并检查组件。`pack` 只收录插件 DLL 和清单，同名归档会被保留。请更换版本号或输出目录后重试。
+- `check` 核对项目声明，加 `--from` 时校验 be.789 文件。`build` 会编译并检查组件。`pack` 收录插件 DLL、清单和明确声明的私有库。同名归档会被保留。请更换版本号或输出目录后重试。
 - 若插件回调抛错，其他观察者仍可收到事件。命令最终返回失败，控制台会标出异常。
 
 ### 同时验证一个 SDK 模组
@@ -230,7 +230,27 @@ $bep = 'D:\Tools\be.789\BepInEx'
 
 `--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目的 `dev --offline` 仍然只监听文件并编译。
 
-`*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看下一节。
+`*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看[只读示例](#bepinex-只读示例)。
+
+### 调用自己的 C++ 库
+
+这个例子在两次模拟结算中计算离 750,000 分还差多少分。C# 读取结算事件，把两个整数交给 C++，只记录计算结果。需要 Windows x64、Visual Studio 的 C++ x64 工具和上文的 `$bep`。在 **x64 Developer PowerShell** 中进入 Creator 根目录，阅读生成的源码后再编译。
+
+```powershell
+.\riz.cmd new .\ScoreGoal --template be789-native --id studio.goal
+.\ScoreGoal\Build-Native.ps1
+.\riz.cmd check .\ScoreGoal --from $bep
+.\riz.cmd dev .\ScoreGoal --offline --from $bep --allow-native
+.\riz.cmd pack .\ScoreGoal --from $bep --output .\out
+```
+
+首局 400,000 分，日志会显示 `Points to goal for offline-1: 350000`。次局 800,000 分，对应 `offline-2: 0`。可以在 `dev` 命令末尾加 `--with .\Companion`，对照 SDK 模组收到的同一局成绩。
+
+- 模板中的 `Build-Native.ps1` 只编译示例的 `RizScore.cpp`，并把 `RizScore.dll` 的 SHA-256 写入 `plugin.json`。修改 C++ 后要重新运行脚本，再启动新的开发进程。
+- 自己的库放在项目目录的 `native/win-x64` 下。把每个 DLL 的文件名和摘要写入 `nativeDependencies`，例如 `[{ "file": "RizScore.dll", "sha256": "填写 64 位十六进制摘要" }]`。可用 `(Get-FileHash .\native\win-x64\RizScore.dll).Hash` 查看摘要。
+- 每个项目最多 8 个带导出函数的原生 x64 DLL，每个不超过 16 MiB。使用独立文件名，避免与系统 DLL 同名。每个库通过 `[DllImport("RizScore.dll", ExactSpelling = true)]` 这样的直接声明使用。声明和编译结果必须一致。请把额外的第三方依赖静态链接到自己的 DLL。
+- `check` 只校验清单和文件。`build`、`pack` 会调用项目构建脚本。在 `dev --offline` 中，每次都要显式传入 `--allow-native`。子进程重新校验文件，首次调用才载入，退出时结束本次会话。该选项不写入玩家配置。
+- **只编译和运行可信源码**。文件摘要用于核对版本。子进程拥有当前用户的系统权限，原生代码故障可能终止整个调试会话。示例采用 `scorePolicy: isolated` 和 `reloadable: false`，不访问游戏成绩。Player 的「导入 ZIP」会拒绝这种开发包。
 
 ## BepInEx 只读示例
 
@@ -386,11 +406,11 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 - PNG 与清单放在同一层，文件名使用小写字母、数字或短横线。单张最大 1 MiB、2048 × 2048，限非交错 RGB/RGBA 8 位。`sprites` 是与 `background` 同结构的数组，二者总计最多 8 个目标。只打包清单和被引用的图片。
 - 字体只能引用原版可用的 `Arial.ttf` 或 `LegacyRuntime.ttf`。场景名与对象名区分大小写。缺失或同名冲突时不强行覆盖。优先级从 -1000 到 1000，离开场景或停用时交还原版资源。
-- 用 Player 的「导入 ZIP」安装，或者退出游戏后执行 `.\riz.cmd install mint-sky --game "<游戏目录>"`。安装新主题会启用「自定义主题」。同名可共存，同 ID 不覆盖。在选曲页「设置 → 模组 → 本地内容 → 切换主题」选择已导入的项目。可在「已安装」停用「自定义主题」。
+- 用 Player 的「导入 ZIP」安装，或者退出游戏后执行 `.\riz.cmd install mint-sky --game "<游戏目录>"`。安装新主题会启用「自定义主题」。同名可共存，同 ID 不覆盖。在主菜单或选曲页的「设置 → 模组 → 本地内容 → 切换主题」选择已导入的项目。可在「已安装」停用「自定义主题」。
 
 ## 在原版设置中加一个菜单
 
-`ModManager` 和玩家包使用同一个独立项目。先声明 `riz.scenes` 和 `riz.ui.windows`。以下代码放在 `OnEnable` 中，宿主会在离开选曲页时移除按钮，重新进入时按当前画布重建。
+`ModManager` 和玩家包使用同一个独立项目。先声明 `riz.scenes` 和 `riz.ui.windows`。以下代码放在 `OnEnable` 中，宿主会在主菜单和选曲页的原版设置中创建按钮。切换场景时移除旧按钮，按当前画布重建。
 
 ```csharp
 ctx.Menu.AddSettingsButton("tools", "工具", () =>
@@ -540,7 +560,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 }
 ```
 
-`record.Latest` 包含最近一次通关或失败的完整计数。`ScoreKey` 只用于匹配相同内容。玩家明确选择定位后，在弹窗释放焦点的下一帧调用 `browser.Service.ShowChart(song.Song, song.Revision, chart.Id)`。它只定位，不启动游戏。收到 `Conflict` 时等待其他弹窗关闭，收到 `TargetExpired` 时重新读取目录。可参考 [ModManager 的本地内容菜单](samples/ModManager/Plugin.cs)。
+`record.Latest` 包含最近一次通关或失败的完整计数。`ScoreKey` 只用于匹配相同内容。主菜单和选曲页都能查看本地成绩。只有在选曲页才会显示「在选曲页定位」。玩家明确选择定位后，在弹窗释放焦点的下一帧调用 `browser.Service.ShowChart(song.Song, song.Revision, chart.Id)`。它只定位，不启动游戏。收到 `Conflict` 时等待其他弹窗关闭，收到 `TargetExpired` 时重新读取目录。可参考 [ModManager 的本地内容菜单](samples/ModManager/Plugin.cs)。
 
 ### 读取或操作自制谱结算
 

@@ -11,11 +11,11 @@ internal static partial class Program
         var id = options.GetValueOrDefault("--id");
         if (template == null && !Console.IsInputRedirected)
         {
-            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme, 6 be.789 observer] (1): ");
+            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme, 6 be.789 observer, 7 be.789 native observer] (1): ");
             template = Console.ReadLine() switch
             {
-                "2" => "mod", "3" => "song", "4" => "provider", "5" => "theme", "6" => "be789", "1" or "" or null => "timing",
-                _ => throw new ArgumentException("Select 1, 2, 3, 4 or 5.")
+                "2" => "mod", "3" => "song", "4" => "provider", "5" => "theme", "6" => "be789", "7" => "be789-native", "1" or "" or null => "timing",
+                _ => throw new ArgumentException("Select a template from 1 to 7.")
             };
         }
         template ??= "timing";
@@ -49,9 +49,9 @@ internal static partial class Program
             id ??= "local." + name.Replace('_','-').Trim('-').ToLowerInvariant();
             Require(id.Length <= 128 && Regex.IsMatch(id, @"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+\z"),
                 "Specify --id followed by a dotted ID such as studio.timing.");
-            if (template == "be789")
+            if (template is "be789" or "be789-native")
             {
-                NewObserver(path, name, id);
+                NewObserver(path, name, id, template == "be789-native");
                 return;
             }
             if (template == "timing")

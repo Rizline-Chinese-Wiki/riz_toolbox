@@ -17,7 +17,8 @@ internal static class Program
     {
         try
         {
-            if (args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
+            bool native = args.Length is 6 or 7 && args[^4] == "--allow-native";
+            if (!native && args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
             string root = Path.GetFullPath(args[0]);
             var executable = Path.Combine(root, "CreatorHost.exe");
             const string marker = "RizToolbox offline probe";
@@ -41,9 +42,15 @@ internal static class Program
                 }
                 AssemblyLoadContext.Default.Resolving += (context, assembly) =>
                     files.TryGetValue(assembly.Name ?? "", out var file) ? context.LoadFromAssemblyPath(file) : null;
-                return Run(root, executable, args[1], args.Length == 3 ? args[2] : null);
+                if (native)
+                    NativeSession.Register(root, args[1], args[^3], args[^2], args[^1], leases);
+                return Run(root, executable, args[1], args.Length is 3 or 7 ? args[2] : null);
             }
-            finally { foreach (var stream in leases) stream.Dispose(); }
+            finally
+            {
+                if (native) AppContext.SetData(NativeSession.ResolverKey, null);
+                foreach (var stream in leases) stream.Dispose();
+            }
         }
         catch (Exception error)
         {

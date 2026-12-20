@@ -556,6 +556,19 @@ internal static partial class LocalCatalogScreenRegression
                 Frame(); Frame(); Frame();
                 Verify(popup.Disposals == 1, "release popup once");
             }
+            void MoveSettings(string scene)
+            {
+                var old = tab;
+                game.Scene = scene;
+                game.Generation = _sceneGeneration + 1;
+                Visit(scene);
+                Frame();
+                tab = f.Backend.Windows.Where(w => w.Alive).SelectMany(w => w.Controls)
+                    .Single(c => c.Alive && c.Definition.UseSettingsTab && c.Text == "模组");
+                tab.UsesNativeActivation = true;
+                Verify(!old.Alive && !ReferenceEquals(tab, old) && f.Backend.Choice is not { Alive: true },
+                    "release the previous scene's menu and any open popup");
+            }
             void Open()
             {
                 tab.QueueActivations();
@@ -565,7 +578,9 @@ internal static partial class LocalCatalogScreenRegression
                 Answer("Many    1/6", 3);
                 Answer("Many    2/6", 1);
                 Visible("Many · Chart 4");
-                Verify(f.Backend.LastMenu!.Items.SequenceEqual(new[] { "谱面详情", "本地成绩", "在选曲页定位" }),
+                var actions = game.Scene == "LevelList" ? new[] { "谱面详情", "本地成绩", "在选曲页定位" }
+                    : new[] { "谱面详情", "本地成绩" };
+                Verify(f.Backend.LastMenu!.Items.SequenceEqual(actions),
                     "offer only the SDK-supported actions for the chosen difficulty");
             }
             Open();
@@ -584,6 +599,15 @@ internal static partial class LocalCatalogScreenRegression
             Answer("Many · Chart 4", 2);
             Verify(window.Page is { Disposed: false, Shown.ChartIndex: 4, Shown.LocalRecord.Best.Score: 813 } &&
                 f.Backend.Choice is not { Alive: true } && Play.Attempts == 1, "locate the exact card without auto-playing it");
+            foreach (var scene in new[] { "MainMenu", "FakeMainMenu" })
+            {
+                MoveSettings(scene);
+                Open();
+                Answer("Many · Chart 4", 1);
+                Verify(Visible("本地成绩").ReadPrompt().Message == score && Play.Attempts == 1,
+                    "read the same recording without offering or triggering in-game navigation");
+            }
+            MoveSettings("LevelList");
             Open();
             Disable();
             Verify(f.Host.Enable(_browserId).Success, "reload the service beneath an open prompt");
@@ -607,7 +631,7 @@ internal static partial class LocalCatalogScreenRegression
             Verify(Visible("谱面详情").ReadPrompt().Message.Contains(second.Snapshot.Song.Id), "display the full content identity");
             Verify(f.Host.Disable(plugin.Manifest.Id).Success && BrowserService().ReadScore(key).Error?.Code != ErrorCode.ServiceUnavailable
                 && Play.Attempts == 1, "independent manager cleanup cannot start a run or withdraw the library");
-            Console.WriteLine("PASS Creator ModManager + LOCAL browser: difficulty, history, focus, locate, reload, removal.");
+            Console.WriteLine("PASS Creator ModManager + LOCAL browser: difficulty, history, focus, locate, both main menus, reload, removal.");
         }
 
         internal void Restart(Action? whileDisabled = null)

@@ -7,6 +7,7 @@
     <DebugType>None</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/ObserverNative.cs" Link="ObserverNative.cs" />
     <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
     <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
     <ProjectReference Include="../../src/RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" />

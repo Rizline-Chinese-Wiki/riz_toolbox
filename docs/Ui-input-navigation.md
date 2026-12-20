@@ -127,7 +127,7 @@ if (input.Available) {
 
 `RuntimeAvailable` 只表示该进程中的 API 实际调用通过且有当前设备，不等于完整设备验收或任意游戏控制已接入。本轮实测发现旧 `Input.GetKeyDown` 调用抛出原生异常；后端已改用游戏实际采用的 Input System。键盘以精确具名 getter 取得 KeyControl，不使用枚举整数；鼠标通过 `Mouse.current` 的按钮边沿和 position control 的 `ReadValueAsObject` 取得经 ABI 验证的 Vector2，不猜状态缓冲区偏移。设备缺失保留探测状态，单个设备签名/调用失败独立标为不可用。
 
-Global 在任何场景匹配；Menu 目前仅 MainMenu/LevelList；Gameplay 目前仅 Level。未识别场景只匹配 Global。同一绑定在上下文重叠时拒绝；Menu 与 Gameplay 可共存，Global 与两者均冲突。不根据注册顺序让一个插件静默夺走另一个插件的键。错误为 `Conflict`，消息列出所有已有 `PluginId:ActionId`；`GetBindings()` 也提供完整归属快照。重绑先校验再替换，失败保留旧绑定。绑定只在本次作用域有效，不自动写配置文件。
+Global 在任何场景匹配；Menu 目前仅 MainMenu/FakeMainMenu/LevelList；Gameplay 目前仅 Level。未识别场景只匹配 Global。同一绑定在上下文重叠时拒绝；Menu 与 Gameplay 可共存，Global 与两者均冲突。不根据注册顺序让一个插件静默夺走另一个插件的键。错误为 `Conflict`，消息列出所有已有 `PluginId:ActionId`；`GetBindings()` 也提供完整归属快照。重绑先校验再替换，失败保留旧绑定。绑定只在本次作用域有效，不自动写配置文件。
 
 打开模态窗口时，只有该窗口绑定的快捷键可以触发。关闭它后，焦点回到上一有效窗口。后台窗口的文本框即使还报告上一帧的编辑状态，也不会影响前台窗口的首个快捷键。当前窗口正在编辑文本，或游戏 EventSystem 当前选中的 UGUI/TMP 输入框正在编辑时，框架快捷键暂停派发。
 
@@ -230,7 +230,9 @@ dotnet run --project tests/RizToolbox.UiInput.Tests/RizToolbox.UiInput.Tests.csp
 
 ## 原版设置和列表弹窗
 
-- `ctx.Menu.AddSettingsButton` 仅在 Steam 27110683 原版选曲场景中挂载。设置面板平常处于隐藏状态。沿 `LevelListControl.settingsControl` 找到实际设置栏，核对所属画布、原版四个页签和横向布局，再从无监听的原版按钮模板创建自己的入口。保留原有页签和页面数组。
+- `ctx.Menu.AddSettingsButton` 可在 Steam 27110683 的主菜单（`MainMenu` 或 `FakeMainMenu`）和选曲页（`LevelList`）挂载。登记一次，场景切换时自动移除旧按钮并重新查找原版设置。`AddSongSelectButton` 仍只在选曲页提供。
+- 主菜单使用常驻的 `SettingCanvas`，选曲页使用 `LevelListControl.settingsControl`。两处都核对原版四个页签、父画布和横向布局。主菜单在未激活的临时父节点下复制 `GameplayTabItem`，只替换副本的点击事件和本地化组件，恢复可点击状态。选曲页继续使用没有监听器的 `DiscTabItem`。原版的页面、按钮数组和原有监听器保持不变。
+- 模组启停、设置变更和开发重载只在未游玩的主菜单、选曲页接受。切场景、新开局或目标变化后，旧确认不再生效。主菜单可查看本地谱详情和已有本地成绩，定位曲卡需要先进入选曲页。
 - `ctx.UI.ShowMenu` 在游戏双选弹窗内提供 1 至 4 行。`UiMenuPrompt.Selected` 与回调下标均从零开始，点击行或使用原版上下动作改变选择。只有原版确认才提交下标，原版取消传入 `null`。释放和切场景会丢弃待处理的回答。菜单在调用回调前移除自己的行和输入焦点。
 - 弹窗切换时先等待原动画退出。`Conflict` 也可能表示其他窗口占用，不能强行关闭别人的弹窗。普通 `ShowChoice` 句柄由调用者在回答后释放。无原版挂点时不生成替代面板。
 - 静态检查见 `scripts/diagnostics/check_stock_local_ui.py`。它只核对指定版本的序列化资源，不替代真实分辨率、焦点和手柄验证。

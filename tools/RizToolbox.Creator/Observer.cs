@@ -12,32 +12,49 @@ internal static partial class Program
     private const string ObserverTemplate = "advanced/be789/Observer";
     private static readonly string[] StockObservers = ["Settings", "Sessions", "Summary"];
 
-    private static void NewObserver(string path, string name, string id)
+    private static void NewObserver(string path, string name, string id, bool native)
     {
         Require(!id.StartsWith("riz.observer.", StringComparison.Ordinal), "This ID is reserved by the bundled observers.");
         Directory.CreateDirectory(path);
-        File.Copy(Tool(ObserverTemplate + "/Plugin.cs"), Path.Combine(path, "Plugin.cs"));
+        var template = native ? "advanced/be789/NativeScore" : ObserverTemplate;
+        File.Copy(Tool(template + "/Plugin.cs"), Path.Combine(path, "Plugin.cs"));
+        if (native)
+            foreach (var file in new[] { "Build-Native.ps1", "RizScore.cpp" })
+                File.Copy(Tool(template + "/" + file), Path.Combine(path, file));
         File.Copy(Tool(ObserverTemplate + "/Observer.csproj"), Path.Combine(path, name + ".csproj"));
         using var stream = File.Open(Path.Combine(path,"plugin.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         JsonSerializer.Serialize(stream, new
         {
             id, version = "1.0.0", runtime = Be789, targetSteamBuildId = 27110683,
             platform = "win-x64", sdk = SdkInfo.Version.ToString(),
-            dependencies = new[] { "riz.observer.sessions" }, nativeDependencies = Array.Empty<string>(),
+            dependencies = new[] { "riz.observer.sessions" },
+            nativeDependencies = native ? new[] { new { file = "RizScore.dll", sha256 = new string('0', 64) } } : [],
             reloadable = false, scorePolicy = "isolated"
         }, new JsonSerializerOptions { WriteIndented = true });
-        Console.WriteLine($"Created {path}\nNext: riz dev \"{path}\" --offline --from <BepInEx>");
+        Console.WriteLine($"Created {path}");
+        if (native) Console.WriteLine($"First, review and run {Path.Combine(path, "Build-Native.ps1")} with x64 MSVC.");
+        Console.WriteLine($"Next: riz dev \"{path}\" --offline --from <BepInEx>" + (native ? " --allow-native" : ""));
     }
 
     // The normal Player manifest reader deliberately rejects this distinct runtime.
     // Derive vendor attributes from this single document, never from a second ID in Plugin.cs.
-    private sealed record Observer(string Id, string Version, string[] Dependencies)
+    private sealed record Observer(string Id, string Version, string[] Dependencies, ObserverNative[] Native)
     {
         internal string Generate()
         {
             var lines = Dependencies.Select(id => $"[BepInDependency(\"{id}\")]");
+            var binding = Native.Length == 0 ? "" : """
+                [global::System.Runtime.CompilerServices.ModuleInitializer]
+                internal static void BindPrivateLibraries()
+                {
+                    var resolver = global::System.AppContext.GetData("RizToolbox.Creator.NativeResolver")
+                        as global::System.Runtime.InteropServices.DllImportResolver
+                        ?? throw new global::System.InvalidOperationException("Start this project with riz dev --offline --allow-native.");
+                    global::System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(Plugin).Assembly, resolver);
+                }
+                """;
             return $"using BepInEx;\nnamespace Observer;\n[BepInPlugin(\"{Id}\", \"{Id}\", \"{Version}\")]\n" +
-                   string.Join('\n',lines) + "\npublic sealed partial class Plugin { }\n";
+                   string.Join('\n',lines) + "\npublic sealed partial class Plugin {\n" + binding + "\n}\n";
         }
     }
 
@@ -56,9 +73,9 @@ internal static partial class Program
             data.GetProperty("platform").GetString() == "win-x64" &&
             data.GetProperty("sdk").GetString() == SdkInfo.Version.ToString(),
             "Only BepInEx 6 IL2CPP be.789, Windows x64, Steam 27110683 and this Creator SDK are supported.");
-        Require(!data.GetProperty("reloadable").GetBoolean() && data.GetProperty("scorePolicy").GetString() == "isolated" &&
-            data.GetProperty("nativeDependencies").GetArrayLength() == 0,
-            "Offline observers require isolated scoring, a fresh process and no native dependencies.");
+        Require(!data.GetProperty("reloadable").GetBoolean() && data.GetProperty("scorePolicy").GetString() == "isolated",
+            "Offline observers require isolated scoring and a fresh process.");
+        var native = ObserverNative.Parse(data.GetProperty("nativeDependencies"));
         static string ReadId(JsonElement field)
         {
             var value = field.GetString() ?? "";
@@ -77,15 +94,15 @@ internal static partial class Program
         var supported = StockObservers.Select(label => "riz.observer." + label.ToLowerInvariant());
         var missing = dependencies.Except(supported, StringComparer.Ordinal).ToArray();
         Require(missing.Length == 0, "The offline host does not provide: " + string.Join(", ", missing));
-        return new(id, version, dependencies);
+        return new(id, version, dependencies, native);
     }
 
     private static void Advanced(string cmd, string project, Dictionary<string,string> options)
     {
         Require(cmd is "build" or "check" or "pack" || cmd == "dev" && options.ContainsKey("--offline"),
             "Use riz dev <project> --offline --from <BepInEx>. Player installation and live reload are unavailable for advanced observers.");
-        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with") && cmd == "dev"),
-            "Use --from with dev --offline [--with <SDK project>] or pack [--output <folder>].");
+        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with" or "--allow-native") && cmd == "dev"),
+            "Use --from with dev --offline [--with <SDK project>] [--allow-native] or pack [--output <folder>].");
         Require(!File.Exists(Path.Combine(project, "song.json")) && !File.Exists(Path.Combine(project,"theme.json")),
             "Only one project type is permitted.");
         var sdk = CheckSdk();
@@ -96,6 +113,20 @@ internal static partial class Program
         var path = Ordinary(Path.Combine(project,"plugin.json"));
         var fingerprint = Hash(path);
         var meta = ReadObserver(path);
+        Require(!options.ContainsKey("--allow-native") || meta.Native.Length != 0,
+            "--allow-native is only for projects with declared native dependencies.");
+        foreach (var dependency in meta.Native)
+        {
+            using var verified = dependency.Open(project);
+            Console.WriteLine($"Private win-x64 DLL: {dependency.FileName} | {dependency.Sha256}");
+        }
+        if (cmd == "dev" && meta.Native.Length != 0)
+        {
+            Require(options.ContainsKey("--allow-native"),
+                "Native code runs with your permissions. Inspect the source and hashes, then use --allow-native for this offline session only.");
+            Require(OperatingSystem.IsWindows() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+                System.Runtime.InteropServices.Architecture.X64, "Native development requires Windows x64.");
+        }
         Console.WriteLine($"{meta.Id} {meta.Version} | {Be789} | Steam 27110683 | offline only");
         if (!options.TryGetValue("--from",out var from))
         {
@@ -164,6 +195,21 @@ internal static partial class Program
                 report.Items.Length == 4 && report.WithIssues == 0 && report.RequiresInterop == 0,
                 "Cannot load observer. Check identity, dependencies and unsupported Unity references. " +
                 string.Join(" / ",report.Items.SelectMany(item => item.Issues.Concat(item.GameReferences))));
+            using (var file = File.OpenRead(staging)) ObserverNative.CheckImports(file, meta.Native);
+            if (meta.Native.Length != 0 && cmd is ("build" or "dev"))
+            {
+                var root = cmd == "build" ? output : session;
+                File.Copy(path, Path.Combine(root, "plugin.json"));
+                var native = Directory.CreateDirectory(Path.Combine(root, ObserverNative.Folder));
+                foreach (var item in meta.Native)
+                {
+                    using var input = item.Open(project);
+                    using var copy = File.Open(Path.Combine(native.FullName, item.FileName), FileMode.CreateNew,
+                        FileAccess.Write, FileShare.None);
+                    if (cmd == "dev") files.Add(copy.Name);
+                    input.CopyTo(copy);
+                }
+            }
             if (cmd == "build") { Console.WriteLine(dll); return; }
             if (cmd == "dev")
             {
@@ -194,6 +240,11 @@ internal static partial class Program
                     using var file = File.Open(sessionConfig, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                     file.Write(before);
                 }
+                if (meta.Native.Length != 0)
+                {
+                    Console.WriteLine("Native code enabled in this child process. Stop and restart to change it.");
+                    launch.AddRange(["--allow-native", assembly, author!.Sha256, fingerprint]);
+                }
                 Run("dotnet", launch.ToArray());
                 if (ReadConfig(sessionConfig) is { } saved)
                 {
@@ -214,6 +265,12 @@ internal static partial class Program
             {
                 zip.CreateEntryFromFile(path,meta.Id + "/plugin.json");
                 zip.CreateEntryFromFile(staging,meta.Id + "/" + assembly);
+                foreach (var item in meta.Native)
+                {
+                    using var input = item.Open(project);
+                    using var entry = zip.CreateEntry($"{meta.Id}/{ObserverNative.Folder}/{item.FileName}").Open();
+                    input.CopyTo(entry);
+                }
             }
             Require(Hash(path) == fingerprint && Hash(staging) == author!.Sha256, "Observer changed while packing.");
             using var target = File.Open(archive,FileMode.CreateNew,FileAccess.Write,FileShare.None);
@@ -223,7 +280,7 @@ internal static partial class Program
         }
         finally
         {
-            // Only the exact temporary copies created above. Never touch the supplied BepInEx.
+            // Only temporary runtime and native copies. Leave build outputs and the supplied BepInEx intact.
             foreach (var copy in files) File.Delete(Ordinary(copy));
         }
     }
