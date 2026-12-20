@@ -17,10 +17,15 @@ public sealed partial class Plugin
     private void SelectTab(int tab)
     {
         if (_tab == 5 && tab != 5) StopWatching();
+        var mod = _modId;
+        ClearRelations();
+        if ((tab == RelationsTab && _tab == 1) || (_tab == RelationsTab && tab == 1))
+            _modId = mod;
         ClearTree();
         _detail = null;
         _tab = tab;
-        _part = 0;
+        _part = tab == 1 && _modId != null && _developer.Read().Value is { } snapshot
+            ? Math.Max(0, Array.FindIndex(snapshot.Mods.ToArray(), x => x.Id == _modId)) : 0;
         Move(0);
     }
 
@@ -43,8 +48,10 @@ public sealed partial class Plugin
     private IEnumerable<string> ModRows(DeveloperSnapshot snapshot)
     {
         if (snapshot.ObserverStatus is { } status) yield return status;
+        _modId = null;
         if (snapshot.Mods.Count == 0) { yield return "尚无模组记录"; yield break; }
         var row = snapshot.Mods[_part];
+        _modId = row.Id;
         var manager = _ctx.Optional<IInstalledModService>(ModManagementCapabilityIds.Installed).Service;
         var live = manager?.Read().Value?.FirstOrDefault(x => x.Id == row.Id);
         yield return $"{live?.State ?? row.State}    {row.Id}";
@@ -70,7 +77,7 @@ public sealed partial class Plugin
                     "先停用该模组，再点击「重载 DLL」。";
             else if (row.RestartRequired != true) yield return "宿主每 5 秒检查一次文件。";
         }
-        yield return "用「上一页」「下一页」选择模组。";
+        yield return "翻页选择模组，点「依赖」查看冲突和停用影响。";
     }
 
     private void Activation()
@@ -83,6 +90,7 @@ public sealed partial class Plugin
 
     private void Refresh()
     {
+        if (_tab == RelationsTab) { _relationLines = null; _drawAt = 0; return; }
         if (_tab == 4) { EnterBranch(); return; }
         if (_tab == 2 && _developer.Read().Value is { } copy)
         {

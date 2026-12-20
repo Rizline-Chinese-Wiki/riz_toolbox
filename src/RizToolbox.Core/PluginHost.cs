@@ -12,7 +12,7 @@ public sealed record PluginStatus(string Id, Version Version, PluginState State,
 }
 
 /// <summary>All lifecycle calls must be made on the dispatcher thread. Disable cascades to active dependents.</summary>
-public sealed class PluginHost : IDisposable
+public sealed partial class PluginHost : IDisposable
 {
     private readonly CapabilityRegistry _capabilities;
     private readonly MainThreadDispatcher _dispatcher;
@@ -560,8 +560,11 @@ public sealed class PluginHost : IDisposable
     private static bool Compatible(Version installed, PluginDependency dependency)
         => installed >= dependency.MinVersion && (dependency.MaxVersionExclusive is null || installed < dependency.MaxVersionExclusive);
     private static bool Conflicts(PluginManifest owner, PluginManifest other)
-        => owner.Conflicts!.Any(rule => rule.Id == other.Id && (rule.MinVersion is null || other.Version >= rule.MinVersion) &&
-            (rule.MaxVersionExclusive is null || other.Version < rule.MaxVersionExclusive));
+        => owner.Conflicts!.Any(rule => MatchesConflict(rule, other));
+
+    private static bool MatchesConflict(PluginConflict rule, PluginManifest other)
+        => rule.Id == other.Id && (rule.MinVersion is null || other.Version >= rule.MinVersion) &&
+            (rule.MaxVersionExclusive is null || other.Version < rule.MaxVersionExclusive);
 
     /// <summary>Reports an attributed adapter/service callback fault using the normal dependency-aware stop path.</summary>
     public OperationResult ReportPluginFault(string id, Exception error)
@@ -603,7 +606,7 @@ public sealed class PluginHost : IDisposable
         finally { _transitioning = false; }
     }
 
-    private void StopWithDependents(string id, bool faulted)
+    private string[] ActiveStopOrder(string id)
     {
         var stop = new HashSet<string>(StringComparer.Ordinal) { id };
         bool changed;
@@ -614,7 +617,12 @@ public sealed class PluginHost : IDisposable
                 if (_plugins[activeId].Manifest.Dependencies!.Any(d => stop.Contains(d.Id)))
                     changed |= stop.Add(activeId);
         } while (changed);
-        foreach (var activeId in _enabledOrder.AsEnumerable().Reverse().Where(stop.Contains).ToArray())
+        return _enabledOrder.AsEnumerable().Reverse().Where(stop.Contains).ToArray();
+    }
+
+    private void StopWithDependents(string id, bool faulted)
+    {
+        foreach (var activeId in ActiveStopOrder(id))
             StopEntry(_plugins[activeId], faulted && activeId == id);
         var target = _plugins[id];
         if (target.State is PluginState.Enabled or PluginState.Enabling) StopEntry(target, faulted);

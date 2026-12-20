@@ -198,10 +198,20 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。点「层级」逐层查看原版控件 |
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
+| 依赖 | 从「模组」页选中一项后查看它的[依赖、冲突及停用影响](#查看模组依赖与冲突) |
 
-面板复用宿主发布的状态。刷新只会重读当前快照，不会主动扫描游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
+面板复用宿主发布的状态。「依赖」页按需读取宿主登记的模组清单。两项操作都不会搜索游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
+
+### 查看模组依赖与冲突
+
+1. 按 F10 打开「模组」，翻到要检查的模组，再点「依赖」。最上面列出停用它时受影响的运行中模组，包含间接依赖。
+2. 看清声明方向。「必需」和「可选」是当前模组需要的服务方。「依赖本模组」和「可选使用本模组」来自其他模组。缺少可选项不影响基础功能。「排在它之后」只规定加载顺序。
+3. 「对方声明冲突」也会阻止双方同时启用。最小版本包含在内，最大版本不包含在内。安装版本未命中范围时，不会仅凭这条冲突规则拦截启用。
+4. 点「刷新」重新查询，或点「回到模组」返回刚才选中的条目。检查依赖不会启停模组，也不会读取模组文件。
+
+自制诊断工具可以在主线程调用 `ctx.Developer.ReadRelations(modId)`。`Rules` 中的 `OwnerId` 是声明方，版本条件约束 `TargetId`。没有安装目标时 `TargetVersion` 为空。`MatchesVersion` 为空表示目标缺失或仅有加载顺序。`ActiveDependents` 按宿主的停用顺序排列，只列出通过必需依赖关联的运行中模组。这里显示的是一次查询的结果，实际启停仍由宿主核对当前实例。
 
 ### 查看原版控件
 

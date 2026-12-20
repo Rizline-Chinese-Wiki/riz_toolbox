@@ -2,7 +2,7 @@ namespace RizToolbox.Sdk;
 
 public static class DeveloperCapabilityIds
 {
-    /// <summary>Only present in a valid Developer session. Never forces a new game probe.</summary>
+    /// <summary>Only present in a valid Developer session. Reading status and mod relations never forces a game probe.</summary>
     public const string Inspect = "riz.developer.inspect";
 }
 
@@ -41,9 +41,28 @@ public sealed record DeveloperUiNode(string Name, string Component, bool Active,
 /// The top level is the list of supported stock roots in Scene.</summary>
 public sealed record DeveloperUiPage(string Scene, DeveloperUiNode Parent, int Offset, IReadOnlyList<DeveloperUiNode> Children);
 
+public enum DeveloperModRuleKind { Required, Optional, Conflict, LoadAfter }
+
+/// <summary>Owner declared a rule for Target. The version range always refers to Target,
+/// including when the inspected mod is the target. MatchesVersion is null for missing
+/// targets and ordering hints. A matching conflict can block activation in either direction.</summary>
+public sealed record DeveloperModRule(DeveloperModRuleKind Kind,
+    string OwnerId, Version OwnerVersion, bool OwnerEnabled,
+    string TargetId, Version? TargetVersion, bool TargetEnabled,
+    Version? MinVersion, Version? MaxVersionExclusive, bool? MatchesVersion);
+
+/// <summary>One point-in-time view. ActiveDependents contains enabled direct and indirect
+/// hard dependents in stop order. Optional dependencies and ordering hints never enter it.</summary>
+public sealed record DeveloperModRelations(string Id, Version Version, bool Enabled,
+    IReadOnlyList<DeveloperModRule> Rules, IReadOnlyList<string> ActiveDependents);
+
 public interface IDeveloperDiagnosticsService
 {
     /// <summary>Returns the latest published host snapshot. Main thread only.
     /// The revision is shared by all readers and advances on status capture, not on each frame.</summary>
     OperationResult<DeveloperSnapshot> Read();
+
+    /// <summary>Read current rules involving one registered mod on demand, on the main thread.
+    /// Does not activate dependencies, load files, refresh a game object or apply changes.</summary>
+    OperationResult<DeveloperModRelations> ReadRelations(string modId);
 }
