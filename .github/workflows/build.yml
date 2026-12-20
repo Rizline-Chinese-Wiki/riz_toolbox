@@ -360,6 +360,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installation tests failed.' }
           dotnet run --project tests/RizToolbox.Installation.Tests -c Release --no-build -- --creator-developer-package "$samples/developer-package/riz.developer-panel"
           if ($LASTEXITCODE) { throw 'Developer installation and recovery checks failed.' }
+          dotnet run --project tests/RizToolbox.Installation.Tests -c Release --no-build -- --creator-catalog-package "$samples/manager-package/riz.mod-manager"
+          if ($LASTEXITCODE) { throw 'Package catalog and recovery checks failed.' }
           $legacy = "$env:RUNNER_TEMP/bepinex-coexistence/BepInEx"
           $inventory = dotnet "$env:RUNNER_TEMP/unpacked-author-kit/tools/creator/riz.dll" doctor --bepinex $legacy
           if ($LASTEXITCODE) { throw 'Creator could not inspect the be.789 fixture.' }

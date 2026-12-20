@@ -17,7 +17,7 @@ internal sealed class Transaction : IDisposable
     private string Work => WorkRoot + "work/" + _id + "/";
     internal Transaction(string root, Action<int>? afterWrite = null) => (_root, _afterWrite) = (Root(root), afterWrite);
 
-    private static bool Allowed(string path) => OwnedPath(path) || ThemePackage.IsThemeFile(path) || path is Owner or Activation or Legacy or DeveloperReceipt
+    private static bool Allowed(string path) => OwnedPath(path) || PlayerInstaller.IsCatalogRecord(path) || ThemePackage.IsThemeFile(path) || path is Owner or Activation or Legacy or DeveloperReceipt
         || path.StartsWith(Backup + "data/", StringComparison.Ordinal)
         || path.StartsWith(WorkRoot + "repairs/", StringComparison.Ordinal);
     internal string Stage(string path)

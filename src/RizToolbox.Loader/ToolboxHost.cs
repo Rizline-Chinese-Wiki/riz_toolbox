@@ -154,6 +154,10 @@ internal sealed partial class ToolboxHost
         }
         if (_activationBinding is not null)
         {
+            var inbox = new LocalPackageCatalog(Bootstrap.DataRoot);
+            _capabilities.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog, inbox.ForPlugin);
+            DeclareHostCapability(PackageCapabilityIds.Catalog, "query-and-propose",
+                "On demand local ZIP catalog. Proposals require separate review in Player after game exit.");
             _modManager = new(_plugins, () => _activationSaveFailure);
             _capabilities.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed, _modManager.ForPlugin);
             DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation-and-options",

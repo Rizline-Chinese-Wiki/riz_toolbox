@@ -68,6 +68,7 @@ public sealed class ModContext
     public ILocalContentProviderService Content => Get<ILocalContentProviderService>(AudioContentCapabilityIds.LocalContent);
     public IPluginStorageService Storage => Get<IPluginStorageService>(StorageCapabilityIds.Storage);
     public IPluginLocalizationService Localization => Get<IPluginLocalizationService>(StorageCapabilityIds.Localization);
+    public IPackageCatalogService Packages => Get<IPackageCatalogService>(PackageCapabilityIds.Catalog);
     public IInstalledModService InstalledMods => Get<IInstalledModService>(ModManagementCapabilityIds.Installed);
     public IPluginServices Mods => Get<IPluginServices>(InterPluginCapabilityIds.Services);
     /// <summary>Shared host status, only available in a valid Developer session.</summary>

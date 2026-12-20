@@ -74,6 +74,7 @@ if (args.Length == 2 && args[0] == "--creator-developer-package")
 
 if (args.Length == 2 && args[0] == "--creator-manager-package")
 {
+    ManagerInboxChecks.Run(args[1]);
     using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());
     Check(loaded.Diagnostics.Count==0 && loaded.Plugins.Count==1);
     var plugin=loaded.Plugins.Single();

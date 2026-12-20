@@ -11,6 +11,6 @@
     "riz.ui.windows",
     "riz.mods.installed"
   ],
-  "optionalCapabilities": ["riz.content.local.catalog","riz.services"],
+  "optionalCapabilities": ["riz.content.local.catalog","riz.services","riz.packages.catalog"],
   "reloadable": true
 }

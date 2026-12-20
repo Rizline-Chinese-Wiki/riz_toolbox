@@ -1,0 +1,165 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using RizToolbox.Core;
+using RizToolbox.Installation;
+using RizToolbox.Sdk;
+using static RizToolbox.Installation.Files;
+
+internal static class PackageChecks
+{
+    private sealed class Client(string id) : IRizPlugin
+    {
+        public PluginManifest Manifest { get; } = new(id,new(1,0),new(1,8),
+            RequiredCapabilities:new[] { PackageCapabilityIds.Catalog });
+        public IPackageCatalogService Service = null!;
+        public void Enable(IPluginContext context) => Service = new ModContext(context).Packages;
+        public void Disable() { }
+    }
+
+    private sealed class TestLog : ILogger
+    {
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (exception != null) Console.Error.WriteLine(message + " " + exception.Message);
+        }
+    }
+
+    public static void Run(string root, PlayerInstaller installer, string payload, Action<bool,string> check)
+    {
+        var log = new TestLog();
+        using var main = new MainThreadDispatcher();
+        var registry = new CapabilityRegistry(new("test","test","test","test"));
+        using var host = new PluginHost(registry,main,new EventHub(log),log);
+        string home = Under(root,Data.TrimEnd('/'));
+        var catalog = new LocalPackageCatalog(home);
+        registry.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog,catalog.ForPlugin);
+        var editor = new Client("editor");
+        var other = new Client("other");
+        foreach (var mod in new[]{editor,other})
+            check(host.Register(mod).Success && host.Enable(mod.Manifest.Id).Success,"public SDK package client " + mod.Manifest.Id);
+        var sdk = editor.Service;
+        static T Wait<T>(Task<OperationResult<T>> task)
+        {
+            var outcome = task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            if (!outcome.Success) throw new InvalidOperationException(outcome.Error!.Message);
+            return outcome.Value!;
+        }
+        static bool Fails(Action step)
+        {
+            try { step(); return false; }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException) { return true; }
+        }
+        PackageCatalogSnapshot Query() => Wait(sdk.QueryAsync());
+        string inbox = Path.Combine(home,"Inbox");
+        check(!Directory.Exists(inbox) && Query().Archives.Count==0 && Directory.Exists(inbox),
+            "catalog is lazy, first request creates the local inbox");
+        check(sdk.QueryAsync(new CancellationToken(true)).Result.Error?.Code==ErrorCode.Cancelled, "catalog cancelled");
+        check(sdk.RequestAsync(PackageChange.Import, new("../bad.zip",1,1)).Result.Error?.Code==ErrorCode.InvalidArgument &&
+            sdk.RequestAsync(PackageChange.Update,null).Result.Error?.Code==ErrorCode.InvalidArgument, "invalid names and partial updates denied");
+        string MakeZip(string name, string version, string id="test.external")
+        {
+            // Real Creator DLL and a single-source manifest like a third-party RizMod.
+            string path = Path.Combine(inbox,name);
+            var data = JsonNode.Parse(File.ReadAllText(Path.Combine(payload,"plugin.json")))!.AsObject();
+            data["id"]=id;
+            data["version"]=version;
+            using var zip = ZipFile.Open(path,ZipArchiveMode.Create);
+            using (var output = zip.CreateEntry(id+"/plugin.json").Open()) JsonSerializer.Serialize(output,data);
+            var entry = data["entryAssembly"]!.GetValue<string>();
+            zip.CreateEntryFromFile(Path.Combine(payload,entry),id+"/"+entry);
+            return path;
+        }
+        string original = MakeZip("original.zip","1.0.0");
+        MakeZip("second.zip","1.1.0");
+        MakeZip("other.zip","2.0.0","test.other");
+        File.WriteAllText(Path.Combine(inbox,"empty.zip"),"");
+        File.WriteAllText(Path.Combine(inbox,"ignore.txt"),"x");
+        check(Query() is { Archives.Count:3, Skipped:1 }, "inbox isolates bad and unrelated files");
+        var file = Query().Archives.Single(x=>x.Name=="original.zip");
+        check(sdk.RequestAsync(PackageChange.Import,file with { Bytes=1 }).Result.Error?.Code==ErrorCode.TargetExpired,
+            "stale menu row rejected");
+        var pending = Wait(sdk.RequestAsync(PackageChange.Import,file));
+        check(pending.ArchiveSha256==Hash(original) && installer.Catalog(root).Pending.Single()==pending &&
+            !Directory.Exists(Path.Combine(home,"mods","test.external")), "proposal contains ZIP digest without installing it");
+        check(sdk.RequestAsync(PackageChange.Import,file).Result.Error?.Code==ErrorCode.Conflict &&
+            other.Service.WithdrawAsync(pending).Result.Error?.Code==ErrorCode.InvalidArgument, "duplicate and foreign withdrawal rejected");
+        check(Wait(sdk.WithdrawAsync(pending))==pending && !Query().Pending.Any() &&
+            sdk.WithdrawAsync(pending).Result.Error?.Code==ErrorCode.TargetExpired, "withdrawal is exact and one-shot");
+        pending = Wait(sdk.RequestAsync(PackageChange.Import,file));
+        var review = installer.ReviewFiles(root,pending);
+        var old = File.ReadAllBytes(original);
+        var changed = old.ToArray();
+        changed[^2] ^= 1;
+        File.WriteAllBytes(original,changed);
+        File.SetLastWriteTimeUtc(original,new DateTime(file.ModifiedUtcTicks,DateTimeKind.Utc));
+        check(Fails(()=>installer.ApplyReview(root,review)) && Query().Pending.Count==1,"same-size ZIP changed after review");
+        File.WriteAllBytes(original,old);
+        File.SetLastWriteTimeUtc(original,new DateTime(file.ModifiedUtcTicks,DateTimeKind.Utc));
+        var path = installer.ApplyReview(root,review);
+        var before = Query().ManagedMods.Single();
+        check(before.Id=="test.external" && before.Version==new Version(1,0,0) && !Query().Pending.Any() &&
+            Fails(()=>installer.ApplyReview(root,review)), "review installs exactly once and records ownership");
+        PackageRequest Update(string name) => Wait(sdk.RequestAsync(PackageChange.Update,
+            Query().Archives.Single(x=>x.Name==name),before));
+        foreach (string name in new[]{"original.zip","other.zip"})
+        {
+            var bad = Update(name);
+            check(Fails(()=>installer.ReviewFiles(root,bad)), "refuse same version and wrong mod " + name);
+            Wait(sdk.WithdrawAsync(bad));
+        }
+        var activation = new PluginActivationStore(Under(root,Activation));
+        check(activation.Save(activation.Inspect().Value!.Select(x=>x.Id==before.Id ?
+            new PluginActivationIntent(before.Id,false,true) : x)).Success,"player disables mod before update");
+        var next = Update("second.zip");
+        var update = installer.ReviewFiles(root,next);
+        var originalManifest = Hash(Path.Combine(path,"plugin.json"));
+        string pendingFile = Path.Combine(home,"package-requests",next.Id.ToString("N")+".json");
+        string pendingJson = File.ReadAllText(pendingFile);
+        File.WriteAllText(pendingFile, pendingJson.Replace("second.zip","../bad.zip"));
+        check(Fails(()=>installer.ApplyReview(root,update)) && !Query().Pending.Any() &&
+            Query().Skipped==2, "invalid request path does not reach the installer");
+        File.WriteAllText(pendingFile,pendingJson);
+        var foreign = Path.Combine(path,"foreign.bin");
+        File.WriteAllText(foreign,"keep");
+        check(Fails(()=>installer.ApplyReview(root,update)) && File.ReadAllText(foreign)=="keep","foreign file blocks replacement");
+        File.Delete(foreign);
+        string consumer = Under(root,Data+"mods/dependent/plugin.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(consumer)!);
+        File.WriteAllText(consumer,"""
+          {"id":"dependent","version":"1.0.0","entryAssembly":"Consumer.dll","entryType":"Example.Mod","minSdk":"1.8.0",
+           "dependencies":[{"id":"test.external","minVersion":"1.0.0","maxVersionExclusive":"1.1.0"}],"requiredCapabilities":[]}
+          """);
+        check(Fails(()=>installer.ApplyReview(root,update)), "declared reverse version dependency protected");
+        File.Delete(consumer);
+        check(Fails(()=>installer.ApplyReview(root,update,n=>{if(n==2)throw new IOException("interrupted");})) &&
+            Query().ManagedMods.Single()==before && Query().Pending.Single()==next &&
+            Hash(Path.Combine(path,"plugin.json"))==originalManifest,"interrupted update rolls back files, receipt and request");
+        installer.ApplyReview(root,update);
+        var after = Query().ManagedMods.Single();
+        check(after.Version==new Version(1,1,0) && after.ReceiptSha256!=before.ReceiptSha256 &&
+            activation.Inspect().Value!.Single(x=>x.Id==after.Id).ExplicitlyDisabled &&
+            sdk.RequestAsync(PackageChange.Remove,null,before).Result.Error?.Code==ErrorCode.TargetExpired,
+            "upgrade preserves explicit disable and invalidates old ownership");
+        var removal = Wait(sdk.RequestAsync(PackageChange.Remove,null,after));
+        var remove = installer.ReviewFiles(root,removal);
+        File.WriteAllText(consumer,"""
+          {"id":"dependent","version":"1.0.0","entryAssembly":"Consumer.dll","entryType":"Example.Mod","minSdk":"1.8.0",
+           "dependencies":[{"id":"test.external","minVersion":"1.0.0"}],"requiredCapabilities":[]}
+          """);
+        check(Fails(()=>installer.ApplyReview(root,remove)), "new dependent prevents a previously reviewed removal");
+        File.Delete(consumer);
+        string storage = Under(root,Data+"plugin-storage/storage/plugin-test.external/data/song.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(storage)!);
+        File.WriteAllText(storage,"saved");
+        check(Fails(()=>installer.ApplyReview(root,remove,n=>{if(n==3)throw new IOException("interrupted");})) &&
+            Query().Pending.Single()==removal && Query().ManagedMods.Single()==after &&
+            File.Exists(Path.Combine(path,"plugin.json")), "interrupted uninstall restores mod, receipt and request");
+        installer.ApplyReview(root,remove);
+        check(Query() is { ManagedMods.Count:0, Pending.Count:0 } && !Directory.Exists(path) &&
+            !activation.Inspect().Value!.Any(x=>x.Id==after.Id) && File.ReadAllText(storage)=="saved" &&
+            File.Exists(original),"remove retires only owned code, not storage or source ZIPs");
+        check(host.Disable("editor").Success && sdk.QueryAsync().Result.Error?.Code==ErrorCode.ScopeExpired,
+            "catalog view expires with client");
+    }
+}

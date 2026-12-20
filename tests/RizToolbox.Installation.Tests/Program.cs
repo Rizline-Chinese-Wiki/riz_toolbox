@@ -201,7 +201,13 @@ try
     Assert(Reject(()=>one.Recover(failed)) && Get(failed,"winhttp.dll")=="external" &&
         Get(failed,Transaction.Journal)!=null,"third-party write during recovery retained");
 
-    if (args.Length == 2 && args[0] == "--creator-developer-package")
+    if (args.Length == 2 && args[0] == "--creator-catalog-package")
+    {
+        var catalogRoot = directory.CreateSubdirectory("managed packages").FullName;
+        one.ApplyFiles(catalogRoot,null,false,false);
+        PackageChecks.Run(catalogRoot,one,args[1],Assert);
+    }
+    else if (args.Length == 2 && args[0] == "--creator-developer-package")
     {
         string rootDev = Directory.CreateDirectory(Path.Combine(directory.FullName, "panel-test")).FullName;
         const string panelId = "riz.developer-panel";
@@ -400,6 +406,7 @@ try
                 activeThemes.RootElement.GetProperty("items").GetArrayLength()==2,"same title with distinct IDs preserves both themes");
             if (args[1]!="-" && args.Length>=6)
             {
+                CatalogFlow.CheckPlayer(installer, target, song, copy, Assert);
                 string cli=args[5];
                 string project=Path.Combine(directory.FullName,"creator-sample");
                 int RunCreator(params string[] arguments)

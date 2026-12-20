@@ -136,7 +136,7 @@ public sealed partial class PlayerInstaller
         return ImportTheme(root,theme);
     }
 
-    private static string ImportTheme(string root, ThemePackage theme)
+    private static string ImportTheme(string root, ThemePackage theme, RizToolbox.Sdk.PackageRequest? request = null)
     {
         Require(!File.Exists(Under(root,Transaction.Journal)), "请先恢复安装事务。");
         var owner=ReadOwnership(root) ?? throw new InvalidDataException("请先安装 Player。");
@@ -149,6 +149,7 @@ public sealed partial class PlayerInstaller
             caps.EnumerateArray().Any(c=>c.GetString()=="riz.plugin-storage"), "请先升级到支持主题包的 Player。");
         using var tx = new Transaction(root);
         var pathToIndex = theme.Stage(root,tx);
+        if (request != null) PlanComplete(root, tx, request);
         PlanActivationChanges(root,tx,states=>states["basic.theme"]=new("basic.theme",true));
         tx.Commit();
         return pathToIndex;

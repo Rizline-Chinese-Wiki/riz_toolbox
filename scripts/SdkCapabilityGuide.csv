@@ -56,6 +56,7 @@ riz.extensions,IExtensionService,扩展,订阅带版本的扩展点,要求版本
 riz.targets,ITargetService,扩展,获取有生命周期的语义目标,目标失效需重新获取
 riz.mutations,IMutationService,扩展,协调多个模组的临时修改,检查优先级归属和清理责任
 riz.services,IPluginServices,协作,提供和获取插件共享服务,提供者撤回后要重新获取服务
+riz.packages.catalog,IPackageCatalogService,协作,查看收件箱并申请导入更新或卸载,仅提交待办。退出游戏后必须由玩家在安装器中再次确认
 riz.mods.installed,IInstalledModService,协作,查看已注册模组和公开设置并请求启停,选曲页由原版弹窗确认。异步回执区分等待与运行
 riz.plugin-dependencies,IPluginDependencyService,协作,查看依赖及其生命周期,依赖状态可能在运行中变化
 riz.plugin-storage,IPluginStorageService,协作,读写模组自己的持久数据与缓存,仅限当前模组的存储空间

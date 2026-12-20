@@ -1,0 +1,116 @@
+using System.Text.Json;
+using RizToolbox.Core;
+using RizToolbox.Hosting;
+using RizToolbox.Sdk;
+
+internal static class ManagerInboxChecks
+{
+    internal static void Run(string packageRoot)
+    {
+        using var loaded = PluginPackageLoader.LoadDirectory(packageRoot, new CaptureLog());
+        var plugin = loaded.Plugins.Single();
+        var temp = Directory.CreateTempSubdirectory("rtb-manager-inbox-");
+        try
+        {
+            using var f = new Fixture();
+            var manager = f.InstallManagement(out _);
+            var inbox = new LocalPackageCatalog(temp.FullName);
+            f.Registry.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog,inbox.ForPlugin);
+            if (!f.Host.Register(plugin).Success || !f.Host.Enable(plugin.Manifest.Id).Success)
+                throw new InvalidOperationException("Failed to enable the Creator manager.");
+            double elapsed = 0;
+            void Tick()
+            {
+                manager.Pump();
+                f.Service.Tick();
+                f.Events.Publish(new FrameUpdate(elapsed+=.05));
+            }
+            void Require(bool value,string message)
+            {
+                if (!value) throw new InvalidOperationException(message+" "+string.Join(" ",f.Log.Messages.TakeLast(3)));
+            }
+            Tick();
+            var tab = f.Backend.Last.Controls.Single();
+            tab.UsesNativeActivation = true;
+            string folder = Path.Combine(temp.FullName,"Inbox");
+            Require(!Directory.Exists(folder),"Catalog opened while idle");
+            Directory.CreateDirectory(folder);
+            string zip = Path.Combine(folder,"Sea Glass.zip");
+            File.WriteAllText(zip,"not executable, a proposal is not an import");
+            var receiptFolder = Directory.CreateDirectory(Path.Combine(temp.FullName,"package-receipts"));
+            var receipt = Path.Combine(receiptFolder.FullName,"glass.json");
+            File.WriteAllText(receipt,JsonSerializer.Serialize(new{schema=1,id="glass",version="1.0.0"}));
+            FakeGameChoice Wait(string title)
+            {
+                var stop = System.Diagnostics.Stopwatch.StartNew();
+                while (stop.ElapsedMilliseconds < 5000)
+                {
+                    Tick();
+                    var popup = f.Backend.Choice;
+                    if (popup is { Alive:true } && popup.ReadPrompt().Title.StartsWith(title,StringComparison.Ordinal)) return popup;
+                    Thread.Sleep(1);
+                }
+                throw new InvalidOperationException($"Expected {title}, got {f.Backend.Choice?.ReadPrompt().Title}. " +
+                    string.Join(" ", f.Log.Messages.TakeLast(4)));
+            }
+            void Answer(string title,int? index=null,bool cancel=false)
+            {
+                var prompt = Wait(title);
+                if (index.HasValue) prompt.MenuSelection=index;
+                prompt.Submitted = cancel ? UiChoiceAnswer.Cancel : UiChoiceAnswer.Confirm;
+                Tick();
+                Require(prompt.Disposals==1, "unreleased stock prompt " + title);
+            }
+            string[] Requests() => Directory.Exists(Path.Combine(temp.FullName,"package-requests")) ?
+                Directory.GetFiles(Path.Combine(temp.FullName,"package-requests"),"*.json") : Array.Empty<string>();
+            void CheckPending(PackageChange change)
+            {
+                Require(Wait("获取模组").ReadPrompt().Message.Contains("待办"),"missing review notice");
+                var request = JsonSerializer.Deserialize<PackageRequest>(File.ReadAllText(Requests().Single()),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+                Require(request.Change==change && request.RequestedBy==plugin.Manifest.Id &&
+                    (change==PackageChange.Import || request.Target?.Id=="glass"),"wrong request identity");
+                Answer("获取模组");
+                Answer("模组",2);
+                Answer("获取模组",2);
+                Answer("待办",0);
+                Answer("撤销待办");
+                Require(Wait("获取模组").ReadPrompt().Message.Contains("已撤销") && Requests().Length==0, "withdrawal failed");
+                Answer("获取模组");
+                Answer("模组",2);
+            }
+            tab.QueueActivations();
+            Answer("模组",2);
+            Answer("获取模组",0);
+            Answer("收件箱",0);
+            Answer("申请导入",cancel:true);
+            Require(Requests().Length==0, "cancel created a pending file");
+            Answer("模组",2);
+            Answer("获取模组",0);
+            Answer("收件箱",0);
+            Answer("申请导入");
+            CheckPending(PackageChange.Import);
+            Answer("获取模组",1);
+            Answer("更新或卸载",0);
+            Answer("glass",0);
+            Answer("收件箱",0);
+            Answer("申请更新");
+            CheckPending(PackageChange.Update);
+            Answer("获取模组",1);
+            Answer("更新或卸载",0);
+            Answer("glass",1);
+            Answer("申请卸载");
+            CheckPending(PackageChange.Remove);
+            Answer("获取模组",3);
+            Require(Wait("导入本地 ZIP").ReadPrompt().Message.Contains("RizToolbox/Inbox"),"missing local folder");
+            Require(f.Host.Disable(plugin.Manifest.Id).Success && f.Backend.LiveWindows==0 && File.Exists(zip) &&
+                File.Exists(receipt),"disable releases UI, keeps inputs");
+            Console.WriteLine("PASS stock package menu: lazy inbox, cancel, import, update, removal, 3 withdrawals and unload.");
+        }
+        finally
+        {
+            if (temp.Parent?.FullName == Path.TrimEndingDirectorySeparator(Path.GetTempPath()) &&
+                temp.Name.StartsWith("rtb-manager-inbox-",StringComparison.Ordinal)) temp.Delete(true);
+        }
+    }
+}

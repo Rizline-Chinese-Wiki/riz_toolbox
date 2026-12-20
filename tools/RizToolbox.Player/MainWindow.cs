@@ -22,6 +22,7 @@ internal sealed class MainWindow : Form
     private readonly Button _remove = ActionButton("卸载");
     private readonly Button _review = ActionButton("检查旧插件");
     private readonly Button _import = ActionButton("导入 ZIP");
+    private readonly Button _requests = ActionButton("待办");
     private readonly Panel _list = new() { BackColor=Color.White, AutoScroll=true, TabStop=false };
     private readonly ProgressBar _busyBar = new() { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=25, Visible=false };
     private readonly Dictionary<string,ModOption> _rows = new(StringComparer.Ordinal);
@@ -53,10 +54,11 @@ internal sealed class MainWindow : Form
         _tips.SetToolTip(_scan,"重新检测当前目录和游戏状态，重置未保存的选择。");
         _tips.SetToolTip(_review,"查看 BepInEx 旧插件的版本、依赖与冲突。不会加载插件。");
         _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
+        _tips.SetToolTip(_requests,"核对游戏中申请的 ZIP、更新和卸载。逐项确认后才执行。");
         _tips.SetToolTip(_import,"导入可信的模组、主题或本地谱 ZIP。");
         _tips.SetToolTip(_remove,"保留自行导入的内容和模组配置。");
         Controls.AddRange([_banner,_title,_target,_path,_choose,_scan,_summary,_count,_list,_busyBar,
-            _result,_import,_repair,_remove,_review,_install]);
+            _result,_import,_requests,_repair,_remove,_review,_install]);
         int order = 0;
         foreach (Control control in Controls) control.TabIndex = order++;
         foreach (var mod in info.Mods)
@@ -79,6 +81,7 @@ internal sealed class MainWindow : Form
         _remove.Click += async (_,_) => await RemovePlayer();
         _review.Click += async (_,_) => await ReviewPlugins(false);
         _import.Click += async (_,_) => await ImportArchive();
+        _requests.Click += async (_,_) => await ReviewPending();
         FormClosing += (_,e) => { if (_busy && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
         if (!preview) Shown += async (_,_) => await RefreshGame(null);
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -149,10 +152,11 @@ internal sealed class MainWindow : Form
         _busyBar.SetBounds(pad,h-D(117),w-pad*2,D(4));
         _result.SetBounds(pad,h-D(108),w-pad*2,D(35));
         var bottom = h-D(62);
-        _import.SetBounds(pad,bottom,D(116),D(40));
-        _repair.SetBounds(_import.Right+gap,bottom,D(88),D(40));
-        _remove.SetBounds(_repair.Right+gap,bottom,D(88),D(40));
-        _review.SetBounds(_remove.Right+gap,bottom,D(122),D(40));
+        _import.SetBounds(pad,bottom,D(104),D(40));
+        _requests.SetBounds(_import.Right+gap,bottom,D(76),D(40));
+        _repair.SetBounds(_requests.Right+gap,bottom,D(68),D(40));
+        _remove.SetBounds(_repair.Right+gap,bottom,D(68),D(40));
+        _review.SetBounds(_remove.Right+gap,bottom,D(110),D(40));
         _install.SetBounds(right-D(182),bottom,D(182),D(40));
     }
 
@@ -189,7 +193,7 @@ internal sealed class MainWindow : Form
         _choose.Enabled=_scan.Enabled=!_busy;
         _repair.Enabled=!_busy && ready && state!.Installed;
         _remove.Enabled=!_busy && state is { Running:false, Installed:true, NeedsRecovery:false };
-        _import.Enabled=!_busy && ready && state!.Installed && match;
+        _requests.Enabled=_import.Enabled=!_busy && ready && state!.Installed && match;
         _review.Visible=state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
         _review.Enabled=!_busy && state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
         _install.Enabled=!_busy && (ready || state is { NeedsRecovery:true, Running:false });
@@ -233,6 +237,16 @@ internal sealed class MainWindow : Form
             if (status.NeedsRecovery) return "恢复会回滚中断的操作，并核对变更前的文件。";
             if (!status.Supported) return "仅支持 Steam 27110683。游戏更新后，请先获取适配的 Player。";
             if (status.ActivationError != null) return status.ActivationError;
+            if (status.Installed && !status.Running && status.Fingerprint==_bundle.Fingerprint)
+            {
+                try
+                {
+                    int count = await Task.Run(() => _installer.Catalog(game).Pending.Count);
+                    if (count > 0) return $"有 {count} 项游戏内申请，请点击「待办」逐项核对。";
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                { return "无法读取本地收件箱。检查文件夹后点击「重新检测」。"; }
+            }
             if (status.HasBepInEx) return "仅保留原有插件和配置。迁移后暂不加载旧插件，卸载时恢复原入口。";
             return status.Installed ? "修改开关后请保存，下次从 Steam 启动时生效。" :
                 "安装后照常从 Steam 启动游戏。可以随时回来更改模组选择。";
@@ -246,7 +260,7 @@ internal sealed class MainWindow : Form
         _busy=true;
         _busyBar.Visible=true;
         UseWaitCursor=true;
-        _choose.Enabled=_scan.Enabled=_install.Enabled=_repair.Enabled=_remove.Enabled=_import.Enabled=_review.Enabled=_list.Enabled=false;
+        _choose.Enabled=_scan.Enabled=_install.Enabled=_repair.Enabled=_remove.Enabled=_import.Enabled=_requests.Enabled=_review.Enabled=_list.Enabled=false;
         Notice(text);
         try { Notice(await perform()); }
         catch (Exception error)
@@ -325,6 +339,56 @@ internal sealed class MainWindow : Form
         });
     }
 
+    private async Task ReviewPending()
+    {
+        if (_status is not { } state) return;
+        IPackageInstaller packages = _installer;
+        bool theme = false;
+        await RunBusy("正在读取游戏中的待办…", async () =>
+        {
+            var snapshot = await Task.Run(() => packages.Catalog(state.Directory));
+            if (snapshot.Pending.Count == 0)
+                return snapshot.Skipped > 0 ? $"暂无有效待办，跳过了 {snapshot.Skipped} 个异常条目。" :
+                    "暂无待办。可用「导入 ZIP」直接安装，或在游戏的「获取模组」中选择收件箱。";
+            UseWaitCursor = false;
+            _busyBar.Visible = false;
+            using var window = new PackageWindow(snapshot.Pending);
+            var answer = window.ShowDialog(this);
+            if (window.Selected is not { } selected || answer is not (DialogResult.OK or DialogResult.Ignore))
+                return "未更改待办。";
+            if (answer == DialogResult.Ignore)
+            {
+                if (!Confirm("撤销待办", PackageWindow.LabelFor(selected)+"\n\n仅移除本条待办，保留源文件和已安装内容。继续吗？"))
+                    return "已保留待办。";
+                await Task.Run(() => packages.Dismiss(state.Directory, selected));
+                return "已撤销待办。";
+            }
+            _busyBar.Visible = true;
+            UseWaitCursor = true;
+            var review = await Task.Run(() => packages.Review(state.Directory, selected));
+            UseWaitCursor = false;
+            _busyBar.Visible = false;
+            var archive = review.Archive;
+            var detail = archive == null ? "只移除安装器登记的模组文件，保留配置与存档。" :
+                archive.Title + (archive.Dependencies.Length > 0 ? "\n依赖    " + string.Join("、",archive.Dependencies) : "") +
+                "\n\nSHA-256    " + archive.Sha256 + "\n\n" +
+                (archive.IsMod ? "此模组能执行本机代码，请确认可信。" +
+                    (selected.Target == null ? "导入后将自动启用。" : "将替换当前版本，保留启停选择。") :
+                 archive.IsTheme ? "将启用并切换到此主题。" : "同名曲目将自动编号，原曲保留。");
+            if (!Confirm("确认" + PackageWindow.Verb(selected), PackageWindow.LabelFor(selected) +
+                    "\n发起模组    " + selected.RequestedBy + "\n\n" + detail + "\n\n确认执行此项操作？"))
+                return "已保留待办，未修改安装。";
+            UseWaitCursor = true;
+            _busyBar.Visible = true;
+            var applied = await Task.Run(() => packages.ApplyConfirmed(state.Directory, review));
+            theme = archive?.IsTheme == true;
+            SetStatus(await Task.Run(() => _installer.Inspect(state.Directory)));
+            return "已" + PackageWindow.Verb(selected) + " " +
+                (theme ? archive!.Title : Path.GetFileName(applied)) + "，下次启动游戏时生效。";
+        },keepSelection:true);
+        if (theme && _rows.TryGetValue("basic.theme",out var row)) row.Checked=true;
+    }
+
     private async Task ImportArchive()
     {
         if (_status is not { } state) return;
@@ -365,6 +429,7 @@ internal sealed class MainWindow : Form
             ClientSize=new(D(w),D(h));
             PerformLayout();
             if (_list.Bottom > _result.Top || _install.Left<=_review.Right || _review.Left<=_remove.Right ||
+                _requests.Left<=_import.Right || _requests.Right>=_repair.Left ||
                 _install.Bottom>ClientSize.Height || _path.Right>_choose.Left || _list.HorizontalScroll.Visible ||
                 _rows.Values.Any(row=>row.Width>_list.Width || row.Height<D(35)))
                 throw new InvalidOperationException("Player controls overlap.");
@@ -384,10 +449,10 @@ internal sealed class MainWindow : Form
         if (!_review.Enabled || _install.Enabled) throw new InvalidOperationException("Unsafe migration action.");
         var installed = fresh with { Installed=true, Fingerprint=_bundle.Fingerprint };
         SetStatus(installed);
-        if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_repair.Enabled)
+        if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_requests.Enabled || !_repair.Enabled)
             throw new InvalidOperationException("Maintenance controls unavailable.");
         SetStatus(installed with { Running=true });
-        if (_install.Enabled || _remove.Enabled || _import.Enabled || _repair.Enabled)
+        if (_install.Enabled || _remove.Enabled || _import.Enabled || _requests.Enabled || _repair.Enabled)
             throw new InvalidOperationException("Changes are available during gameplay.");
         SetStatus(installed with { Supported=false });
         if (_install.Enabled || !_remove.Enabled || _import.Enabled || _repair.Enabled)

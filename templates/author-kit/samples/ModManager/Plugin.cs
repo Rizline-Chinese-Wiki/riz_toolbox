@@ -10,6 +10,9 @@ public sealed class Plugin : RizMod
     private IPluginScope? _frames;
     private Func<OperationError?>? _next;
     private Task<Activation>? _activation;
+    private Task<OperationResult<PackageCatalogSnapshot>>? _catalog;
+    private Task<OperationResult<PackageRequest>>? _request;
+    private bool _withdrawing;
     private Task<OperationResult<ModToggleSnapshot>>? _option;
     private Action? _refreshOptions;
     private double? _since;
@@ -31,6 +34,8 @@ public sealed class Plugin : RizMod
     private void Stop()
     {
         _frames?.Dispose();
+        _catalog = null;
+        _request = null;
         _frames = null;
         _next = null;
         _activation = null;
@@ -54,6 +59,25 @@ public sealed class Plugin : RizMod
 
     private void Tick(FrameUpdate frame)
     {
+        if (_catalog is { } query)
+        {
+            if (!query.IsCompleted) return;
+            _catalog = null;
+            var snapshot = query.GetAwaiter().GetResult();
+            if (snapshot.Success) Packages(snapshot.Value!);
+            else Error(snapshot.Error!);
+            return;
+        }
+        if (_request is { } request)
+        {
+            if (!request.IsCompleted) return;
+            _request = null;
+            var response = request.GetAwaiter().GetResult();
+            if (!response.Success) Error(response.Error!);
+            else Info("获取模组", _withdrawing ? "已撤销待办，原文件保留。" :
+                "已加入待办。退出游戏后打开 RizToolbox.exe，点「待办」核对并确认。当前模组没有变动。", Home);
+            return;
+        }
         if (_option is { } edit)
         {
             if (!edit.IsCompleted) return;
@@ -82,7 +106,8 @@ public sealed class Plugin : RizMod
         if (_next is not { } next) { Stop(); return; }
         _since ??= frame.ElapsedSeconds;
         var error = next();
-        if (!ReferenceEquals(_next, next) || _activation is not null || _option is not null) return;
+        if (!ReferenceEquals(_next, next) || _activation is not null || _option is not null ||
+            _catalog != null || _request != null) return;
         if (error is not null && (error.Code is ErrorCode.Conflict or ErrorCode.NotReady) &&
             frame.ElapsedSeconds - _since.Value < 2) return;
         Stop();
@@ -113,10 +138,111 @@ public sealed class Plugin : RizMod
         {
             case 0: Installed(0); break;
             case 1: Content(); break;
-            case 2: Info("获取模组", "退出游戏，打开 RizToolbox.exe。\n选择「导入 ZIP」，选中模组、曲包或主题 ZIP。\n重新启动游戏后查看「已安装」或「本地内容」。", Home); break;
+            case 2: OpenPackages(); break;
             case 3: About(); break;
         }
     });
+
+    private void OpenPackages()
+    {
+        if (!_context.Optional<IPackageCatalogService>(PackageCapabilityIds.Catalog).Available)
+        {
+            Info("获取模组", "退出游戏，打开 RizToolbox.exe。\n选择「导入 ZIP」，选中模组、曲包或主题 ZIP。\n重新启动后查看「已安装」或「本地内容」。", Home);
+            return;
+        }
+        Schedule(() =>
+        {
+            _catalog = _context.Packages.QueryAsync(_frames!.Lifetime);
+            return null;
+        });
+    }
+
+    private void Packages(PackageCatalogSnapshot data)
+    {
+        Menu("获取模组", new[] { $"收件箱   {data.Archives.Count}", $"更新或卸载   {data.ManagedMods.Count}",
+            $"待办   {data.Pending.Count}", data.Skipped == 0 ? "如何导入" : $"如何导入   已跳过 {data.Skipped} 项" }, choice =>
+        {
+            switch (choice)
+            {
+                case 0: Archives(0, null); break;
+                case 1: Managed(0); break;
+                case 2: Pending(0); break;
+                case 3: Help(); break;
+                default: Home(); break;
+            }
+        });
+
+        void Help() => Info("导入本地 ZIP",
+            "把可信的模组、主题或单曲 ZIP 放入游戏目录的\nBepInEx/RizToolbox/Inbox\n重新打开「获取模组」并选择文件。退出游戏后在安装器「待办」中确认。", Home);
+
+        void Archives(int page, ManagedModPackage? target)
+        {
+            if (data.Archives.Count == 0) { Help(); return; }
+            Page("收件箱", data.Archives, page, x => x.Name, p => Archives(p, target), item =>
+                ConfirmRequest(target == null ? PackageChange.Import : PackageChange.Update, item, target));
+        }
+        void Managed(int page)
+        {
+            if (data.ManagedMods.Count == 0)
+            {
+                Info("更新或卸载", "没有可管理的外部模组。这里只列出安装器已记录归属的导入包。\n随包功能可在「已安装」启停。", Home);
+                return;
+            }
+            Page("更新或卸载", data.ManagedMods, page, x => $"{x.Id}   v{x.Version}", Managed, item =>
+                Menu(Short(item.Id, 38), new[] { "从收件箱更新", "卸载并保留配置" }, answer =>
+                {
+                    if (answer == 0) Archives(0, item);
+                    else if (answer == 1) ConfirmRequest(PackageChange.Remove, null, item);
+                    else Managed(page);
+                }));
+        }
+        void Pending(int page)
+        {
+            if (data.Pending.Count == 0) { Info("待办", "没有待确认的更改。", Home); return; }
+            Page("待办", data.Pending, page, x => ChangeName(x.Change) + "  " + (x.Target?.Id ?? x.Archive?.Name),
+                Pending, item =>
+                {
+                    if (item.RequestedBy != _context.Id)
+                    {
+                        Info("待办", "此请求来自 " + Short(item.RequestedBy, 46) + "。请在安装器中确认或撤销。", Home);
+                        return;
+                    }
+                    ConfirmRequest(item.Change, item.Archive, item.Target, item);
+                });
+        }
+    }
+
+    private static string ChangeName(PackageChange change) => change switch
+    {
+        PackageChange.Import => "导入", PackageChange.Update => "更新", PackageChange.Remove => "卸载", _ => "未知"
+    };
+
+    private void ConfirmRequest(PackageChange change, PackageArchive? file, ManagedModPackage? target,
+        PackageRequest? withdraw = null)
+    {
+        IUiChoiceHandle? handle = null;
+        string title = withdraw != null ? "撤销待办" : "申请" + ChangeName(change);
+        string message = (target == null ? "" : Short(target.Id, 52) + "  v" + target.Version + "\n") +
+            (file == null ? "" : Short(file.Name, 70) + "\n") +
+            (withdraw != null ? "从待办中移除此项？" : "加入待办？退出游戏后仍需在安装器确认。");
+        Schedule(() =>
+        {
+            var popup = _context.UI.ShowChoice(new("request", title, message), answer =>
+            {
+                handle?.Dispose();
+                if (answer != UiChoiceAnswer.Confirm) { Home(); return; }
+                Schedule(() =>
+                {
+                    _withdrawing = withdraw != null;
+                    _request = withdraw != null ? _context.Packages.WithdrawAsync(withdraw, _frames!.Lifetime)
+                        : _context.Packages.RequestAsync(change, file, target, _frames!.Lifetime);
+                    return null;
+                });
+            });
+            handle = popup.Value;
+            return popup.Error;
+        });
+    }
 
     private void Installed(int page)
     {
@@ -276,7 +402,8 @@ public sealed class Plugin : RizMod
         _context.Log.Log(LogLevel.Warning, reason.Message);
         string message = reason.Code switch
         {
-            ErrorCode.TargetExpired => "模组或场景已变化，请重新选择。",
+            ErrorCode.TargetExpired => "文件、模组或场景已变化，请重新选择。",
+            ErrorCode.ContentInvalid => "无法读取本地目录，请检查 ZIP 和安装记录。",
             ErrorCode.DependencyUnsatisfied => "无法启用，请检查依赖。",
             ErrorCode.ConfigInvalid => "配置读取或保存失败，已保留当前设置。",
             ErrorCode.Conflict => "设置或模组状态发生冲突，请重新打开页面。",
@@ -304,6 +431,7 @@ public sealed class Plugin : RizMod
     private static string Name(string id) => id switch
     {
         "riz.mod-manager" => "模组管理",
+        "riz.developer-panel" => "开发面板",
         "riz.song-scores" => "成绩工具",
         "sample.local-library" => "本地曲库",
         "tools.local-catalog" => "本地谱入口",
