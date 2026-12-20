@@ -22,7 +22,7 @@ internal sealed partial class ToolboxHost
     private readonly InstalledModManager? _modManager;
     private readonly EventHub _events;
     private readonly IGameAdapter _adapter;
-    private PluginLoadResult _packages;
+    private volatile PluginLoadResult _packages;
     private readonly IReadOnlySet<string> _loadedPackageIds;
     private readonly NativeRuntime _api;
     private readonly Settings _settings;
@@ -160,10 +160,10 @@ internal sealed partial class ToolboxHost
             _capabilities.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog, inbox.ForPlugin);
             DeclareHostCapability(PackageCapabilityIds.Catalog, "query-and-propose",
                 "On demand local ZIP catalog. Proposals require separate review in Player after game exit.");
-            _modManager = new(_plugins, () => _activationSaveFailure);
+            _modManager = CreateModManager();
             _capabilities.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed, _modManager.ForPlugin);
-            DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation-and-options",
-                "Installed packages and mod toggles. Changes require the original player confirmation in LevelList.");
+            DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation-options-and-developer-reload",
+                "Installed packages and mod toggles. Reload in Developer only. Changes require stock confirmation in LevelList.");
         }
         var commands = runValidation
             ? ReadJson(Path.Combine(Bootstrap.DataRoot, "validation-plan.json"), Array.Empty<ValidationCommand>())
@@ -235,9 +235,15 @@ internal sealed partial class ToolboxHost
             {
                 try
                 {
+                    // A panel reload can retire a package while the worker hashes files.
+                    // Never publish that older scan over the replacement's pending status.
+                    var baseline = _packages;
                     var updates = ScanPackageUpdates();
                     if (updates is not null)
-                        await _main.InvokeAsync(() => { if (!_stopped) _packageUpdates = updates; }, _shutdown.Token);
+                        await _main.InvokeAsync(() =>
+                        {
+                            if (!_stopped && ReferenceEquals(baseline, _packages)) _packageUpdates = updates;
+                        }, _shutdown.Token);
                 }
                 catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { break; }
                 catch (Exception ex) { _log.Log(LogLevel.Warning, "Package disk check failed.", ex); }

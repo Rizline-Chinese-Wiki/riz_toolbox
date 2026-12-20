@@ -17,7 +17,10 @@ internal static class DeveloperPanelChecks
             return OperationResult<DeveloperSnapshot>.Ok(new(77, 312, "LevelList", 2, "run-42", "song-Easy",
                 RunLifecyclePhase.Playing, false, true, null, 4,
                 new[] { new DeveloperModInfo("test.mod", InstalledModState.Enabled, true, 1, 4, 2,
-                    ErrorCode.NotReady, "<b>name</b>\nextra", true) },
+                    ErrorCode.NotReady, "<b>name</b>\nextra", true),
+                    new DeveloperModInfo("a", InstalledModState.Enabled, true, 1, 0, 1, null, null, false)
+                        { EntryChanged = true },
+                    new DeveloperModInfo("riz.developer-panel", InstalledModState.Enabled, true, 1, 0, 1, null, null, false) },
                 Enumerable.Range(0, 23).Select(i => new DeveloperCapabilityInfo($"cap.{i:00}", new(1,0),
                     i>0, 1, i==0 ? "not yet" : null)).ToArray(),
                 new[] { new DeveloperModuleInfo("ui.input", AdapterModuleState.Active,
@@ -36,7 +39,7 @@ internal static class DeveloperPanelChecks
                 string.Join(" ", f.Log.Messages.TakeLast(5)));
         }
         Require(loaded.Diagnostics.Count == 0 && loaded.Plugins.Single().Manifest.Id == id, "external package");
-        var manager = f.InstallManagement(out _);
+        var manager = f.InstallManagement(out var scene);
         f.Registry.Register<object>(GameCapabilityIds.Runs, new());
         f.Registry.Register<IPerformanceService>(PerformanceCapabilityIds.Read, new CallbackPerformanceMonitor());
         var diagnostics = new Diagnostics();
@@ -87,6 +90,31 @@ internal static class DeveloperPanelChecks
         Require(reads == diagnostics.Reads, "idle throttling");
         Click("page1");
         Require(Contains("test.mod") && Contains("需重启") && !Contains("<b>") && !Contains("\nextra"), "mods");
+        Click("next");
+        Require(Contains("新的 DLL") && Find("activation").Text == "停用", "changed row");
+        Click("activation");
+        Require(Panels() == 0 && f.Backend.Choice?.ReadPrompt().Title == "确认停用模组", "native confirmation");
+        void Answer(UiChoiceAnswer answer)
+        {
+            f.Backend.Choice!.Submitted = answer;
+            Tick(); Tick();
+        }
+        Answer(UiChoiceAnswer.Cancel);
+        Require(Panels()==1 && Contains("已取消") && Find("activation").Text == "停用", "cancel activation");
+        Click("activation");
+        Answer(UiChoiceAnswer.Confirm);
+        Require(Find("refresh").Text == "重载 DLL" && Find("activation").Text == "启用", "explicitly stopped");
+        Click("refresh");
+        Require(Contains("不支持") && Find("activation").Text=="启用", "absent loader keeps mod disabled");
+        Click("activation");
+        Answer(UiChoiceAnswer.Confirm);
+        Require(Find("activation").Text=="停用" && Contains("Enabled"), "confirmed activation");
+        scene.Scene = "InLevel";
+        Tick(1);
+        Require(Contains("返回选曲页") && Find("activation").Text == "返回概览", "no in-run writes");
+        scene.Scene = "LevelList";
+        Click("next");
+        Require(Contains("通过 Creator") && Find("activation").Text == "返回概览", "no self-replacement");
         Click("page2");
         Require(Contains("not yet") && Find("footer").Text.StartsWith("1 / 3"), "capabilities");
         Click("prev");
@@ -136,6 +164,6 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==6 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
-        Console.WriteLine($"PASS Creator developer panel: seven pages, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: seven pages, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }

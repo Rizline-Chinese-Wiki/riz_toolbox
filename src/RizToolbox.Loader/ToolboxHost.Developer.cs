@@ -49,7 +49,10 @@ internal sealed partial class ToolboxHost
                 var update = updates[x.Id].FirstOrDefault();
                 return new DeveloperModInfo(x.Id, Enum.Parse<InstalledModState>(x.State.ToString()), x.DesiredEnabled, usage?.Scopes,
                     usage?.RetainedOwnedResources, usage?.CachedServiceViews, x.Failure?.Code,
-                    x.Failure?.Message ?? x.LastError, update?.RestartRequired);
+                    x.Failure?.Message ?? x.LastError, update?.RestartRequired)
+                {
+                    EntryChanged = update is { RestartRequired:false, ChangedFiles.Count:>0 }
+                };
             }).ToArray();
             var capabilities = copy.CapabilityDetails.Select(x =>
                 new DeveloperCapabilityInfo(x.Id, x.Version, x.Available, x.Generation, x.UnavailableReason)).ToArray();

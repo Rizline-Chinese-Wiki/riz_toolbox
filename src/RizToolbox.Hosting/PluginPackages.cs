@@ -42,6 +42,7 @@ public sealed class LoadedPluginPackage : IDisposable
 {
     private AssemblyLoadContext? _context;
     private readonly IReadOnlyDictionary<string, string> _fingerprints;
+    internal string EntryHash => _fingerprints[Metadata.EntryAssembly];
     internal string ManifestHash => _fingerprints["plugin.json"];
     public string DirectoryPath { get; }
     public PluginPackageMetadata Metadata { get; }

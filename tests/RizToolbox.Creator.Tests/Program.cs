@@ -30,11 +30,11 @@ try
                 if (outcome == "external") File.WriteAllText(before, "another writer");
                 if (outcome is "rejected" or "external") throw new Cli.ExplicitRejection();
                 if (outcome == "unknown") throw new IOException("No matching receipt.");
-            });
+            }, stageOnly: outcome == "stage");
         }
         catch (IOException) { failed = true; }
         catch (InvalidDataException) { failed = true; }
-        Expect(failed == (outcome != "ok"), "Wrong outcome: " + name);
+        Expect(failed == (outcome is not ("ok" or "stage")), "Wrong outcome: " + name);
         Expect(string.Join(",", sent) == actions, "Wrong actions: " + name);
         Expect(File.ReadAllText(before) == final, "Wrong bytes: " + name);
         var backup = Path.Combine(game, "BepInEx", "RizToolbox", "creator-backups", "test.dev", old + ".dll");
@@ -44,6 +44,7 @@ try
     }
 
     Scenario("enabled", true, "ok", "disable,reload,enable", "b");
+    Scenario("disk-only", false, "stage", "", "b");
     Scenario("disabled", false, "ok", "reload", "b");
     Scenario("refused", true, "rejected", "disable,reload,enable", "a");
     Scenario("timeout", true, "unknown", "disable,reload", "b");

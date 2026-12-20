@@ -40,7 +40,7 @@ internal static partial class Program
         }
     }
 
-    private static (string Session, bool Enabled) Status(string game, string id)
+    private static (string Session, bool Enabled, bool Disabled) Status(string game, string id)
     {
         var path = Data(game, "status.json");
         Require(File.Exists(path), "No host session. Start the installed Player in Developer mode from Steam before running riz dev.");
@@ -62,14 +62,17 @@ internal static partial class Program
         var active = entries[0].GetProperty("State").GetInt32() == 2;
         Require(entries[0].GetProperty("DesiredEnabled").GetBoolean() == active,
             "The requested and active states differ. Resolve dependencies before reloading.");
-        return (session!, active);
+        return (session!, active, entries[0].GetProperty("State").GetInt32() == 0);
     }
 
-    private static void Develop(string project, string game, PluginPackageMetadata initial, bool once)
+    private static void Develop(string project, string game, PluginPackageMetadata initial, bool once, bool stageOnly)
     {
         Require(initial.Reloadable, "Set reloadable to true before the first install. Only single-DLL mods can reload.");
         var id = initial.Manifest.Id;
-        var session = Status(game, id).Session;
+        Installation.PlayerInstaller.EnsureDeveloperTarget(game, id);
+        var start = Status(game, id);
+        Require(!stageOnly || start.Disabled, "Disable this mod in the Developer panel before staging.");
+        var session = start.Session;
         var installed = Data(game, "mods/" + id);
         var entry = initial.EntryAssembly;
         var current = Ordinary(Path.Combine(installed, entry));
@@ -120,7 +123,10 @@ internal static partial class Program
                 {
                     var state = Status(game, id);
                     Require(state.Session == session, "The game restarted. Start a new development session.");
-                    Reload(game, id, session, state.Enabled, current, expected, next, nextHash);
+                    Require(!stageOnly || state.Disabled, "The mod is no longer disabled.");
+                    Require(Hash(Ordinary(Path.Combine(installed, "plugin.json"))) == manifest,
+                        "The installed manifest changed during the build.");
+                    Reload(game, id, session, state.Enabled, current, expected, next, nextHash, stageOnly:stageOnly);
                     expected = nextHash;
                 }
                 // The build owns these two files. Do not retain a fresh DLL on every edit.
@@ -137,8 +143,10 @@ internal static partial class Program
     }
 
     internal static void Reload(string game, string id, string session, bool enabled, string current,
-        string expected, string next, string nextHash, Action<string>? send = null)
+        string expected, string next, string nextHash, Action<string>? send = null, bool stageOnly = false)
     {
+        Require(!stageOnly || !enabled, "Disable the mod before staging.");
+        Installation.PlayerInstaller.EnsureDeveloperTarget(game, id);
         var backupRoot = Data(game, "creator-backups/" + id);
         Directory.CreateDirectory(backupRoot);
         var temp = Path.Combine(backupRoot, Guid.NewGuid().ToString("N") + ".tmp");
@@ -161,6 +169,12 @@ internal static partial class Program
             Require(Hash(current) == expected, "Installed code changed before reload.");
             File.Replace(temp, current, null);
             replaced = true;
+            if (stageOnly)
+            {
+                Console.WriteLine($"Updated {id} on disk. SHA-256 {nextHash.ToUpperInvariant()}. Previous DLL: {backup}");
+                Console.WriteLine("Current instance unchanged. Confirm reload in F10. Cancel leaves the new file on disk for next startup.");
+                return;
+            }
             Command("reload");
             accepted = true;
             if (enabled) Command("enable");

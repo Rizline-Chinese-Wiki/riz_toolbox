@@ -145,6 +145,10 @@ try
     var before = Hash(Under(root, Owner));
     Assert(one.Inspect(root).Choices[mod] && Get(root,code)=="demo 1", "fresh default and owned files");
     Put(root,Data+"runtime.json","settings by user");
+    Assert(Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "demo.mod")) &&
+        Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "riz.developer-panel")) &&
+        !Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "author.external")),
+        "Creator updates only unowned external packages");
     Put(root,Data+"mods/third.party/extra.bin","do not touch");
     Put(root,Data+"plugin-storage/tracks/hi/song.json","my song");
     var store = new PluginActivationStore(Under(root,Activation));

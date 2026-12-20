@@ -54,6 +54,7 @@ public sealed partial class InstalledModManager
     {
         public IUiChoiceHandle? Dialog;
         public UiChoiceAnswer? Answer;
+        public Task<OperationResult<StagedReload>>? Preparing;
     }
 
     private static GameStateSnapshot? Scene(View author)
@@ -110,19 +111,42 @@ public sealed partial class InstalledModManager
             => Task.FromResult(OperationResult<T>.Fail(code, message));
         if (_pending is not null) return Fail(ErrorCode.Conflict, "A player confirmation is already pending.");
         if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open song selection first.");
-        var ui = view.Context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
-        if (!ui.Available || ui.Service is null) return Fail(ErrorCode.CapabilityUnavailable, "Stock confirmation unavailable.");
         var source = new TaskCompletionSource<OperationResult<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var p = new Pending(view, scene, before, () => source.TrySetResult(commit()),
             error => source.TrySetResult(OperationResult<T>.Fail(error)), option);
-        var opened = ui.Service.ShowChoice(prompt, answer =>
-        {
-            if (ReferenceEquals(_pending, p) && p.Answer is null) p.Answer = answer;
-        });
-        if (!opened.Success) return Task.FromResult(OperationResult<T>.Fail(opened.Error!));
-        p.Dialog = opened.Value;
         _pending = p;
+        OpenConfirmation(p, prompt);
         return source.Task;
+    }
+
+    private void OpenConfirmation(Pending p, UiChoicePrompt prompt)
+    {
+        try
+        {
+            var ui = p.Author.Context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
+            if (!ui.Available || ui.Service is null)
+            {
+                Cancel(p, new(ErrorCode.CapabilityUnavailable, "Stock confirmation unavailable."));
+                return;
+            }
+            var opened = ui.Service.ShowChoice(prompt, answer =>
+            {
+                if (ReferenceEquals(_pending, p) && p.Answer is null) p.Answer = answer;
+            });
+            if (!opened.Success) Cancel(p, opened.Error!);
+            else if (ReferenceEquals(_pending, p)) p.Dialog = opened.Value;
+            else opened.Value?.Dispose();
+        }
+        catch (Exception ex) { Cancel(p, new(ErrorCode.InternalError, ex.Message)); }
+    }
+
+    private bool Unchanged(Pending p)
+    {
+        var scene = Scene(p.Author);
+        if (scene is null || scene.SessionId != p.Scene.SessionId || scene.SceneGeneration != p.Scene.SceneGeneration)
+            return false;
+        var current = _host.ReadInstalled();
+        return current.Count == p.Before.Count && current.Zip(p.Before, Same).All(equal => equal);
     }
 
     // Called before capability demand is recalculated, never from Button.Press or WindowControl.Submit.
@@ -132,16 +156,14 @@ public sealed partial class InstalledModManager
         try
         {
             if (p.Author.Expired) { Cancel(p, new(ErrorCode.ScopeExpired, "Requesting mod disabled.")); return; }
+            if (p.Preparing is not null) { FinishStaging(p); return; }
             if (p.Answer is null && p.Dialog?.IsAlive == true) return;
             if (p.Answer != UiChoiceAnswer.Confirm)
             {
                 Cancel(p, new(ErrorCode.Cancelled, "Player cancelled or left the window."));
                 return;
             }
-            var scene = Scene(p.Author);
-            var current = _host.ReadInstalled();
-            if (scene is null || scene.SessionId != p.Scene.SessionId || scene.SceneGeneration != p.Scene.SceneGeneration ||
-                current.Count != p.Before.Count || !current.Zip(p.Before, Same).All(equal => equal))
+            if (!Unchanged(p))
             {
                 Cancel(p, new(ErrorCode.TargetExpired, "The scene or installed mod state changed."));
                 return;
