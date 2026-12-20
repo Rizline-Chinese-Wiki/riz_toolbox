@@ -42,7 +42,7 @@ public sealed partial class InstalledModManager
         {
             if (_disposed) return;
             _disposed = true;
-            foreach (var option in _owner._toggles.Values.Where(x => ReferenceEquals(x.Owner, this)).ToArray())
+            foreach (var option in _owner._settings.Values.Where(x => ReferenceEquals(x.Owner, this)).ToArray())
                 option.Withdraw();
             if (_owner._pending is { } p && ReferenceEquals(p.Author, this))
                 _owner.Cancel(p, new(ErrorCode.ScopeExpired, "Requesting mod disabled."));
@@ -50,7 +50,7 @@ public sealed partial class InstalledModManager
     }
 
     private sealed record Pending(View Author, GameStateSnapshot Scene, IReadOnlyList<InstalledMod> Before,
-        Action Commit, Action<OperationError> Reject, Toggle? Option)
+        Action Commit, Action<OperationError> Reject, Setting? Option)
     {
         public IUiChoiceHandle? Dialog;
         public UiChoiceAnswer? Answer;
@@ -105,7 +105,7 @@ public sealed partial class InstalledModManager
     }
 
     private Task<OperationResult<T>> Confirm<T>(View view, IReadOnlyList<InstalledMod> before,
-        UiChoicePrompt prompt, Func<OperationResult<T>> commit, Toggle? option = null)
+        UiChoicePrompt prompt, Func<OperationResult<T>> commit, Setting? option = null)
     {
         static Task<OperationResult<T>> Fail(ErrorCode code, string message)
             => Task.FromResult(OperationResult<T>.Fail(code, message));

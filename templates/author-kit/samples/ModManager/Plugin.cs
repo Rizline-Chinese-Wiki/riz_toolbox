@@ -13,7 +13,7 @@ public sealed class Plugin : RizMod
     private Task<OperationResult<PackageCatalogSnapshot>>? _catalog;
     private Task<OperationResult<PackageRequest>>? _request;
     private bool _withdrawing;
-    private Task<OperationResult<ModToggleSnapshot>>? _option;
+    private (Task Work, Func<OperationError?> ReadError)? _option;
     private Action? _refreshOptions;
     private double? _since;
     private int _page;
@@ -80,13 +80,13 @@ public sealed class Plugin : RizMod
         }
         if (_option is { } edit)
         {
-            if (!edit.IsCompleted) return;
+            if (!edit.Work.IsCompleted) return;
             _option = null;
             var refresh = _refreshOptions!;
             _refreshOptions = null;
-            var changed = edit.GetAwaiter().GetResult();
-            if (changed.Success || changed.Error!.Code == ErrorCode.Cancelled) refresh();
-            else Error(changed.Error);
+            var changeError = edit.ReadError();
+            if (changeError is null || changeError.Code == ErrorCode.Cancelled) refresh();
+            else Error(changeError);
             return;
         }
         if (_activation is { } pending)
@@ -114,8 +114,8 @@ public sealed class Plugin : RizMod
         if (error is not null) _context.Log.Log(LogLevel.Warning, error.Message);
     }
 
-    private void Menu(string title, string[] items, Action<int?> answer)
-        => Schedule(() => _context.UI.ShowMenu(new("manage", title, items), answer).Error);
+    private void Menu(string title, string[] items, Action<int?> answer, int selected = 0)
+        => Schedule(() => _context.UI.ShowMenu(new("manage", title, items, selected), answer).Error);
 
     private void Info(string title, string message, Action back)
     {
@@ -261,7 +261,7 @@ public sealed class Plugin : RizMod
             var action = enable ? "启用" : "停用";
             var actions = new List<string> { action, "查看依赖与状态" };
             bool configurable = item.State == InstalledModState.Enabled &&
-                _context.InstalledMods.ReadToggles(item).Value is { Count: > 0 };
+                _context.InstalledMods.ReadSettings(item).Value is { Count: > 0 };
             if (configurable) actions.Add("模组设置");
             else if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
             Menu(Short(Name(item.Id), 32) + " · " + Status(item), actions.ToArray(), selected =>
@@ -289,22 +289,44 @@ public sealed class Plugin : RizMod
 
     private void Options(InstalledMod item, int page)
     {
-        var options = _context.InstalledMods.ReadToggles(item);
+        var options = _context.InstalledMods.ReadSettings(item);
         if (!options.Success) { Error(options.Error!); return; }
         if (options.Value is not { Count: > 0 } rows) { Installed(_page); return; }
-        Page("模组设置 · " + Short(Name(item.Id), 28), rows, page,
-            row => (row.Value ? "开    " : "关    ") + row.Label, next => Options(item, next), row =>
+        void Refresh() => Options(item, page);
+        Page("模组设置 · " + Short(Name(item.Id), 28), rows, page, row => row switch
+        {
+            ModToggleSnapshot toggle => (toggle.Value ? "开    " : "关    ") + row.Label,
+            ModChoiceSnapshot choice => Short(choice.Label, 16) + "    " +
+                choice.Items.Single(x => x.Id == choice.Value).Label,
+            _ => row.Label
+        }, next => Options(item, next), row =>
+        {
+            if (row is ModToggleSnapshot toggle)
+                Edit(() => _context.InstalledMods.RequestToggleAsync(toggle), Refresh);
+            else if (row is ModChoiceSnapshot choice)
             {
-                Schedule(() =>
+                var items = choice.Items.ToArray();
+                int current = Array.FindIndex(items, x => x.Id == choice.Value);
+                Menu(choice.Label, items.Select(x => x.Label).ToArray(), selected =>
                 {
-                    var pending = _context.InstalledMods.RequestToggleAsync(row);
-                    if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
-                        return pending.Result.Error;
-                    _refreshOptions = () => Options(item, page);
-                    _option = pending;
-                    return null;
-                });
-            });
+                    if (selected is null || selected == current) { Refresh(); return; }
+                    Edit(() => _context.InstalledMods.RequestChoiceAsync(choice, items[selected.Value].Id), Refresh);
+                }, current);
+            }
+        });
+    }
+
+    private void Edit<T>(Func<Task<OperationResult<T>>> request, Action refresh)
+    {
+        Schedule(() =>
+        {
+            var pending = request();
+            if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
+                return pending.Result.Error;
+            _refreshOptions = refresh;
+            _option = (pending, () => pending.GetAwaiter().GetResult().Error);
+            return null;
+        });
     }
 
     // Optional peer integration. No filesystem access or dependency on

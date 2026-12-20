@@ -28,10 +28,27 @@ public interface IModToggle : IDisposable
     bool Value { get; }
 }
 
-/// <summary>An immutable menu row. RegistrationId changes on re-enable. Revision protects
-/// against a second click on an old menu, even when the value has since changed back.</summary>
+/// <summary>A persistent list selection. Value is the exact option ID, or null after withdrawal.</summary>
+public interface IModChoice : IDisposable
+{
+    bool IsActive { get; }
+    string? Value { get; }
+}
+
+/// <summary>Identify choices with stable, non-localized IDs. The label is used only for display.</summary>
+public sealed record ModChoiceItem(string Id, string Label);
+
+/// <summary>RegistrationId changes on re-enable. Revision protects against an older menu,
+/// even if a setting has since changed back. Pass the selected snapshot back unchanged.</summary>
+public abstract record ModSettingSnapshot(string PluginId, string Id, string Label, Guid RegistrationId, long Revision);
+
 public sealed record ModToggleSnapshot(string PluginId, string Id, string Label, bool Value,
-    Guid RegistrationId, long Revision);
+    Guid RegistrationId, long Revision) : ModSettingSnapshot(PluginId, Id, Label, RegistrationId, Revision);
+
+/// <summary>The selected value is an ID from the read-only list. Display order does not affect persistence.</summary>
+public sealed record ModChoiceSnapshot(string PluginId, string Id, string Label, string Value,
+    IReadOnlyList<ModChoiceItem> Items, Guid RegistrationId, long Revision)
+    : ModSettingSnapshot(PluginId, Id, Label, RegistrationId, Revision);
 
 /// <summary>Player-facing management of registered packages on the main thread. Does not install files.</summary>
 public interface IInstalledModService
@@ -41,11 +58,18 @@ public interface IInstalledModService
     /// <summary>Expose one persistent switch for the calling mod. No UI or file paths required.
     /// IDs use 1–40 ASCII letters, digits, hyphens or underscores and ignore letter case.</summary>
     OperationResult<IModToggle> AddToggle(string id, string label, bool defaultValue = false);
+    /// <summary>Register two to four labeled choices. Each item ID is unique ignoring case.
+    /// The default and selection must use the exact ID spelling. A mod may register up to
+    /// 32 controls in total. The host copies and validates the list during registration.</summary>
+    OperationResult<IModChoice> AddChoice(string id, string label, string defaultValue, params ModChoiceItem[] items);
     /// <summary>Only returns controls explicitly registered by this running instance.</summary>
-    OperationResult<IReadOnlyList<ModToggleSnapshot>> ReadToggles(InstalledMod expected);
+    OperationResult<IReadOnlyList<ModSettingSnapshot>> ReadSettings(InstalledMod expected);
     /// <summary>Ask the player to invert one current option in LevelList. Same confirmation,
     /// scene and cancellation rules as activation. A successful receipt includes the saved value.</summary>
     Task<OperationResult<ModToggleSnapshot>> RequestToggleAsync(ModToggleSnapshot expected);
+    /// <summary>Ask for stock confirmation before changing a list selection. Requires a fresh
+    /// row and a different registered option ID. Does not write when cancelled.</summary>
+    Task<OperationResult<ModChoiceSnapshot>> RequestChoiceAsync(ModChoiceSnapshot expected, string itemId);
 
     /// <summary>Request a stock confirmation in LevelList. Requires riz.scenes and riz.ui.windows.
     /// The host alone handles the player's answer. The task finishes at a later host boundary, or

@@ -41,14 +41,14 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     owner.Registry.Register<IGameplayJudgementService>(JudgementCapabilityIds.Observe, events);
     Check(owner.Host.Register(detailed).Success && owner.Host.Enable(detailed.Manifest.Id).Success);
     var mod = settings.Read().Value!.Single(x => x.Id == detailed.Manifest.Id);
-    var rows = settings.ReadToggles(mod).Value!;
+    var rows = settings.ReadSettings(mod).Value!.OfType<ModToggleSnapshot>().ToList();
     Equal(2, rows.Count);
     var request = settings.RequestToggleAsync(rows.Single(x => x.Id == "showTiming"));
     owner.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
     owner.Service.Tick(); manager.Pump();
     Check(request.IsCompletedSuccessfully && request.Result.Value is { Value:false });
     Check(owner.Host.Disable(mod.Id).Success && owner.Host.Enable(mod.Id).Success);
-    var after = settings.ReadToggles(settings.Read().Value!.Single(x => x.Id == mod.Id)).Value!;
+    var after = settings.ReadSettings(settings.Read().Value!.Single(x => x.Id == mod.Id)).Value!.OfType<ModToggleSnapshot>().ToList();
     Check(!after.Single(x => x.Id=="showTiming").Value && after.Single(x => x.Id=="logDistribution").Value);
     owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false) { Timing = new(4, 9) };
     owner.Service.Tick();
@@ -170,6 +170,24 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Equal("关    显示判定", f.Backend.LastMenu!.Items.Single());
         Check(!setting.Value);
         Answer("模组设置",cancel:true); Answer("模组",cancel:true);
+        var selection = new ModContext(f.Contexts["b"]).Settings.AddChoice("display", "显示范围", "current",
+            new("all","所有难度"), new("current","当前难度"), new("none","无记录")).Value!;
+        Open(); Answer("模组",0); Answer("已安装",1); Answer("b",2);
+        Check(f.Backend.LastMenu!.Items.SequenceEqual(new[]{"关    显示判定", "显示范围    当前难度"}));
+        Answer("模组设置",1);
+        Equal(1, f.Backend.LastMenu!.Selected);
+        Check(f.Backend.LastMenu.Items.SequenceEqual(new[]{"所有难度","当前难度","无记录"}));
+        Answer("显示范围",1); // same selection
+        Answer("模组设置",1); Answer("显示范围",cancel:true);
+        Answer("模组设置",1); Answer("显示范围",2);
+        Check(Visible("确认更改设置").ReadPrompt().Message.Contains("当前难度 → 无记录"));
+        Answer("确认更改设置",cancel:true);
+        Equal("current",selection.Value);
+        Answer("模组设置",1); Answer("显示范围",0); Answer("确认更改设置");
+        Equal("all",selection.Value);
+        Equal("显示范围    所有难度", f.Backend.LastMenu!.Items[1]);
+        Answer("模组设置",1); Equal(0, f.Backend.LastMenu!.Selected);
+        Answer("显示范围",cancel:true); Answer("模组设置",cancel:true); Answer("模组",cancel:true);
         var theme=new ManagerThemes();
         Check(f.Host.Register(new Plugin("basic.theme",c=>
         {
@@ -194,7 +212,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Check(!tab.Alive && closing.Disposals==1 && f.Backend.LiveWindows==0);
         Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
         Equal(1, f.Backend.Created);
-        Console.WriteLine($"PASS Creator ModManager, 4 pages, saved options, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
+        Console.WriteLine($"PASS Creator ModManager, 4 pages, saved switches, list selection, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
     }
     finally { File.Delete(file); }
     return 0;
@@ -241,7 +259,55 @@ if (args.Length == 2 && args[0] == "--creator-score-package")
     }
     Equal(0, f.Backend.NavigationCalls);
     Equal(0, f.Backend.OfficialSelectionReads);
-    Console.WriteLine("PASS Creator stock score archive, 20 enable / click / release cycles with no catalog service.");
+    using var saved = new OptionTestData();
+    using var live = new Fixture(saved.Root);
+    var manager=live.InstallManagement(out _);
+    live.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection,
+        c => live.Service.ForPlugin(c));
+    live.Backend.SongScores = f.Backend.SongScores;
+    var edit = new ModContext(live.Contexts["a"]).InstalledMods;
+    Check(live.Host.Register(scores).Success && live.Host.Enable(scores.Manifest.Id).Success);
+    void Select(string id)
+    {
+        var mod=edit.Read().Value!.Single(x=>x.Id==scores.Manifest.Id);
+        var option=edit.ReadSettings(mod).Value!.OfType<ModChoiceSnapshot>().Single();
+        var task=edit.RequestChoiceAsync(option,id);
+        live.Backend.Choice!.Submitted=UiChoiceAnswer.Confirm;
+        live.Service.Tick(); manager.Pump();
+        Check(task.IsCompletedSuccessfully && task.Result.Success);
+    }
+    string ReadDisplay(int reads)
+    {
+        live.Events.Publish(new FrameUpdate(100+reads));
+        var button=live.Backend.Last.Controls.Single();
+        button.UsesNativeActivation=true;
+        button.QueueActivations();
+        live.Service.Tick();
+        var popup=live.Backend.Choice!;
+        var message=popup.ReadPrompt().Message;
+        popup.Submitted=UiChoiceAnswer.Cancel; live.Service.Tick();
+        Equal(reads, live.Backend.SongScoreReads);
+        return message;
+    }
+    Select("current");
+    Equal(0,live.Backend.SongScoreReads);
+    var current=ReadDisplay(1);
+    Check(current.Contains("▸ HD") && current.Contains("Hit 128") && !current.Contains("EZ") && !current.Contains("IN"));
+    Select("unfinished");
+    Check(live.Host.Disable(scores.Manifest.Id).Success && live.Host.Enable(scores.Manifest.Id).Success);
+    var unfinished=ReadDisplay(2);
+    Check(!unfinished.Contains("HD") && !unfinished.Contains("Hit 128") &&
+        unfinished.Contains("EZ    暂无记录") && unfinished.Contains("IN    0"));
+    live.Backend.SongScores=()=>Result<OfficialSongScores>.Ok(new(stock,new OfficialChartScore[] {
+        new(new("song.hd","song","Sample","HD"),new("song.hd",975800,.97,128,1,2,IsClear:true)),
+        new(new("song.in","song","Sample","IN"),new("song.in",999999,1,132,0,0,IsFullCombo:true)) }));
+    Equal("已读取的难度均已通关。",ReadDisplay(3));
+    Select("all");
+    var all=ReadDisplay(4);
+    Check(all.Contains("HD") && all.Contains("IN") && all.Contains("FC"));
+    Check(live.Host.Disable(scores.Manifest.Id).Success);
+    Equal(0,live.Backend.LiveWindows);
+    Console.WriteLine("PASS Creator stock score archive, 20 enable / click / release cycles, three saved filters, one read per click.");
     return 0;
 }
 
@@ -264,7 +330,7 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.Conflict,b.Settings.AddToggle("SHOWtiming","Again").Error!.Code);
         Check(a.Settings.AddToggle("showTiming","Other mod").Success);
         var mod = a.InstalledMods.Read().Value!.Single(m => m.Id=="b");
-        Equal(1,a.InstalledMods.ReadToggles(mod).Value!.Count);
+        Equal(1,a.InstalledMods.ReadSettings(mod).Value!.Count);
         for (int i=1; i<32; i++) Check(b.Settings.AddToggle("label"+i,"Label "+i).Success);
         Equal(ErrorCode.QuotaExceeded,b.Settings.AddToggle("extra","Overflow").Error!.Code);
         registration.Value!.Dispose(); registration.Value.Dispose();
@@ -272,8 +338,108 @@ var checks = new (string Name, Action Run)[]
         Check(b.Settings.AddToggle("showTiming","显示判定").Success);
         Check(f.Host.Disable("b").Success);
         Equal(ErrorCode.ScopeExpired,b.Settings.AddToggle("test","Late").Error!.Code);
-        Equal(ErrorCode.TargetExpired,a.InstalledMods.ReadToggles(mod).Error!.Code);
+        Equal(ErrorCode.TargetExpired,a.InstalledMods.ReadSettings(mod).Error!.Code);
         Check(!Directory.Exists(data.Root) || !File.Exists(data.FileFor("b","showtiming")));
+    }),
+    ("Mod choices freeze labels, validate IDs, share the quota and block forged or stale selections", () => {
+        using var data=new OptionTestData();
+        using var f=new Fixture(data.Root);
+        var b=new ModContext(f.Contexts["b"]);
+        var items=new ModChoiceItem[] { new("all","全部"),new("one","当前") };
+        Check(!b.Settings.AddChoice("show","范围","one",items).Success);
+        f.InstallManagement(out _);
+        Equal(ErrorCode.WrongThread,Task.Run(()=>b.Settings.AddChoice("show","范围","one",items)).Result.Error!.Code);
+        foreach (var invalid in new ModChoiceItem[][] {
+            null!, Array.Empty<ModChoiceItem>(), new[]{items[0]}, new[]{items[0],null!},
+            new[]{items[0],new ModChoiceItem("ALL","X")}, new[]{items[0],new ModChoiceItem("one","全部")},
+            new[]{items[0],new ModChoiceItem("a/b","X")}, new[]{items[0],new ModChoiceItem("one","<b>")},
+            new[]{items[0],new ModChoiceItem("one","A\u202eB")}, new[]{items[0],items[1],new("b","B"),new("c","C"),new("d","D")}
+        }) Equal(ErrorCode.InvalidArgument,b.Settings.AddChoice("show","范围","all",invalid).Error!.Code);
+        Equal(ErrorCode.InvalidArgument,b.Settings.AddChoice("show","范围","ONE",items).Error!.Code);
+        var handle=b.Settings.AddChoice("show","范围","one",items).Value!;
+        items[0]=new("bad","伪造");
+        Equal(ErrorCode.Conflict,b.Settings.AddToggle("SHOW","冲突").Error!.Code);
+        var view=new ModContext(f.Contexts["a"]).InstalledMods;
+        var row=view.ReadSettings(view.Read().Value![1]).Value!.OfType<ModChoiceSnapshot>().Single();
+        Equal("全部",row.Items[0].Label);
+        Throws<NotSupportedException>(()=>((IList<ModChoiceItem>)row.Items)[0]=items[0]);
+        Equal(ErrorCode.TargetExpired,view.RequestChoiceAsync(row with { Items=items },"bad").Result.Error!.Code);
+        Equal(ErrorCode.TargetExpired,view.RequestChoiceAsync(row with { Label="伪造" },"all").Result.Error!.Code);
+        Equal(ErrorCode.InvalidArgument,view.RequestChoiceAsync(row,"one").Result.Error!.Code);
+        Equal(ErrorCode.InvalidArgument,view.RequestChoiceAsync(row,"bad").Result.Error!.Code);
+        Equal(0,f.Backend.LiveWindows);
+        for(int i=1;i<32;i++) Check(b.Settings.AddToggle("label"+i,"选项").Success);
+        Equal(ErrorCode.QuotaExceeded,b.Settings.AddChoice("extra","选择","one",items).Error!.Code);
+        handle.Dispose(); handle.Dispose();
+        Check(!handle.IsActive && handle.Value is null);
+        Check(b.Settings.AddChoice("show","范围","one",items).Success);
+        Equal(ErrorCode.TargetExpired,view.RequestChoiceAsync(row,"one").Result.Error!.Code);
+    }),
+    ("Mod list edits persist IDs across label changes, reordered options and twenty confirmations", () => {
+        using var data=new OptionTestData();
+        using var f=new Fixture(data.Root);
+        var manager=f.InstallManagement(out _);
+        var view=new ModContext(f.Contexts["a"]).InstalledMods;
+        var b=new ModContext(f.Contexts["b"]);
+        var handle=b.Settings.AddChoice("show","范围","one",new("all","全部"),new("one","当前"),new("none","未游玩")).Value!;
+        var mod=view.Read().Value![1];
+        var row=view.ReadSettings(mod).Value!.OfType<ModChoiceSnapshot>().Single();
+        var first=row;
+        for(int i=1;i<=20;i++)
+        {
+            var id=i%2==1?"all":"none";
+            var pending=view.RequestChoiceAsync(row,id);
+            Check(!pending.IsCompleted && handle.Value==row.Value);
+            Equal(ErrorCode.Conflict,view.RequestActivationAsync(mod,false).Result.Error!.Code);
+            Equal(ErrorCode.Conflict,view.RequestChoiceAsync(row,id).Result.Error!.Code);
+            var popup=f.Backend.Choice!;
+            Check(popup.ReadPrompt().Message.Contains("范围") && popup.ReadPrompt().Message.Contains("请求来自 a"));
+            popup.Submitted=UiChoiceAnswer.Confirm; f.Service.Tick();
+            Check(!pending.IsCompleted && row.Value==handle.Value);
+            manager.Pump(); manager.Pump();
+            Check(pending.IsCompletedSuccessfully && pending.Result.Success);
+            row=pending.Result.Value!;
+            Equal((long)i,row.Revision);
+            Equal(id,handle.Value);
+            Equal(ErrorCode.TargetExpired,view.RequestChoiceAsync(first,"all").Result.Error!.Code);
+        }
+        Check(f.Host.Disable("b").Success && f.Host.Enable("b").Success);
+        Check(!handle.IsActive && handle.Value is null);
+        var updated=new ModContext(f.Contexts["b"]);
+        Equal(ErrorCode.ConfigInvalid,updated.Settings.AddChoice("show","范围","all",new("all","All"),new("one","Current")).Error!.Code);
+        var current=updated.Settings.AddChoice("SHOW","Range","all",new("none","Not played"),new("all","All")).Value!;
+        Equal("none",current.Value);
+        Equal(ErrorCode.TargetExpired,view.RequestChoiceAsync(row,"all").Result.Error!.Code);
+    }),
+    ("List confirmation preserves external edits and expires with the scene, registration or either scope", () => {
+        foreach (var scenario in new[]{"scene","dispose","disable","manager","cancel","external"})
+        {
+            using var data=new OptionTestData();
+            using var f=new Fixture(data.Root);
+            var manager=f.InstallManagement(out var scene);
+            var a=new ModContext(f.Contexts["a"]).InstalledMods;
+            var b=new ModContext(f.Contexts["b"]).Settings.AddChoice("demo","Demo","a",new("a","A"),new("b","B")).Value!;
+            var row=a.ReadSettings(a.Read().Value![1]).Value!.OfType<ModChoiceSnapshot>().Single();
+            var pending=a.RequestChoiceAsync(row,"b");
+            var popup=f.Backend.Choice!;
+            string path=Path.Combine(data.Root,"config","plugin-b","config-choice-demo.json");
+            if (scenario=="dispose") b.Dispose();
+            if (scenario=="disable") Check(f.Host.Disable("b").Success);
+            if (scenario=="manager") Check(f.Host.Disable("a").Success);
+            if (scenario=="scene") scene.Generation++;
+            if (scenario=="external")
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path,"\"foreign\"");
+            }
+            popup.Submitted=scenario=="cancel"?UiChoiceAnswer.Cancel:UiChoiceAnswer.Confirm;
+            f.Service.Tick(); manager.Pump();
+            Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
+            Equal(1,popup.Disposals);
+            Equal(b.IsActive ? "a" : null,b.Value);
+            if(scenario=="external") Equal("\"foreign\"",File.ReadAllText(path));
+            else Check(!File.Exists(path));
+        }
     }),
     ("Only a confirmed live toggle changes, survives reload and rejects old receipts over 20 edits", () => {
         using var data=new OptionTestData();
@@ -283,7 +449,7 @@ var checks = new (string Name, Action Run)[]
         var mod=a.Read().Value!.Single(x=>x.Id=="b");
         var b=new ModContext(f.Contexts["b"]);
         var option=b.Settings.AddToggle("showTiming","显示判定",true).Value!;
-        var row=a.ReadToggles(mod).Value!.Single();
+        var row=a.ReadSettings(mod).Value!.OfType<ModToggleSnapshot>().Single();
         Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(row with {Label="Forged"}).Result.Error!.Code);
         Equal(ErrorCode.TargetExpired,a.RequestToggleAsync(row with {PluginId="a"}).Result.Error!.Code);
         scene.Scene="Game";
@@ -322,7 +488,7 @@ var checks = new (string Name, Action Run)[]
             var manager=f.InstallManagement(out var scene);
             var a=new ModContext(f.Contexts["a"]).InstalledMods;
             var b=new ModContext(f.Contexts["b"]).Settings.AddToggle("demo","Demo").Value!;
-            var pending=a.RequestToggleAsync(a.ReadToggles(a.Read().Value![1]).Value!.Single());
+            var pending=a.RequestToggleAsync(a.ReadSettings(a.Read().Value![1]).Value!.OfType<ModToggleSnapshot>().Single());
             var popup=f.Backend.Choice!;
             if(scenario=="dispose") b.Dispose();
             if(scenario=="disable") Check(f.Host.Disable("b").Success);
@@ -347,7 +513,7 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.ConfigInvalid,b.Settings.AddToggle("demo","Demo").Error!.Code);
         File.WriteAllText(path,"false");
         var option=b.Settings.AddToggle("demo","Demo",true).Value!;
-        var row=a.ReadToggles(a.Read().Value![1]).Value!.Single();
+        var row=a.ReadSettings(a.Read().Value![1]).Value!.OfType<ModToggleSnapshot>().Single();
         foreach (string replacement in new[]{"true","{","blocked"})
         {
             var pending=a.RequestToggleAsync(row);
@@ -1564,6 +1730,7 @@ sealed class OptionTestData : IDisposable
             foreach (var dir in Directory.GetDirectories(config))
             {
                 foreach (var file in Directory.GetFiles(dir, "config-toggle-*.json")) File.Delete(file);
+                foreach (var file in Directory.GetFiles(dir, "config-choice-*.json")) File.Delete(file);
                 Directory.Delete(dir);
             }
             Directory.Delete(config);

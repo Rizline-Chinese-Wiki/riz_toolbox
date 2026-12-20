@@ -101,15 +101,23 @@ public sealed class ModSettings : IGameSettingsReadService
     /// <summary>Requires riz.mods.installed. A missing manager leaves optional features free
     /// to use their own defaults. Only the owning mod can register a control under its ID.</summary>
     public OperationResult<IModToggle> AddToggle(string id, string label, bool defaultValue = false)
+        => Register(manager => manager.AddToggle(id, label, defaultValue));
+
+    /// <summary>Register a persistent two-to-four item choice in the original settings menu.
+    /// Requires riz.mods.installed. Read the returned handle's Value when using the setting.</summary>
+    public OperationResult<IModChoice> AddChoice(string id, string label, string defaultValue, params ModChoiceItem[] items)
+        => Register(manager => manager.AddChoice(id, label, defaultValue, items));
+
+    private OperationResult<T> Register<T>(Func<IInstalledModService, OperationResult<T>> register)
     {
         if (!_context.MainThread.IsMainThread)
-            return OperationResult<IModToggle>.Fail(ErrorCode.WrongThread, "Register settings on the game thread.");
+            return OperationResult<T>.Fail(ErrorCode.WrongThread, "Register settings on the game thread.");
         if (_context.Lifetime.IsCancellationRequested)
-            return OperationResult<IModToggle>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
+            return OperationResult<T>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
         var manager = _context.Optional<IInstalledModService>(ModManagementCapabilityIds.Installed);
         return manager.Available && manager.Service is not null
-            ? manager.Service.AddToggle(id, label, defaultValue)
-            : OperationResult<IModToggle>.Fail(manager.Error ?? new(ErrorCode.CapabilityUnavailable,
+            ? register(manager.Service)
+            : OperationResult<T>.Fail(manager.Error ?? new(ErrorCode.CapabilityUnavailable,
                 "Declare riz.mods.installed in plugin.json.", ModManagementCapabilityIds.Installed));
     }
 

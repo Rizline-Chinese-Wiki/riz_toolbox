@@ -9,7 +9,7 @@
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
 | 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度和同名保留。本地谱已接入[原版曲包栏、选曲卡和确认窗口](validation/steam-27110683-local-stock-ui-20261219/)，已完成静态资源和离线检查。此前版本已实测[暂停与结算直接重试](validation/steam-27110683-local-direct-retry-20261218/)、[暂停返回](validation/steam-27110683-local-native-back-20261218/)、[延后清理开局协程](validation/steam-27110683-local-init-retirement-20261218/)及[减少重复读取](validation/steam-27110683-local-init-audits-20261219/) | 新版待实机确认入口、曲卡布局、键鼠和手柄、结算和返回后的还原。继续跟踪加载、离场、Unity 告警和[可选播放控制](validation/steam-27110683-image-names-20261218/)的首次准备耗时 |
-| 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。当前作者包包含 64 项能力、82 个接口、2 种项目模板、13 个独立示例和 63 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。上一版已确认真人开局、打击和结算。本版仍待手动复核和长时间试玩 |
+| 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。当前作者包包含 64 项能力、83 个接口、2 种项目模板、13 个独立示例和 63 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。上一版已确认真人开局、打击和结算。本版仍待手动复核和长时间试玩 |
 
 ## 平台重构
 
@@ -19,8 +19,8 @@
 | --- | --- | --- |
 | 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789](validation/steam-27110683-platform-20261219/)已接到 Developer 模式。[三个只读示例](../templates/author-kit/README.md#bepinex-只读示例)复用单一宿主的配置、依赖、场景、开局与结算通知。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、第三方插件准入和实机同局回调 |
 | 2 开发体验 | RizMod、ModContext、可选能力和单一清单可用。Creator 已提供 [Fast/Late 教程和七个 riz 命令](../templates/author-kit/README.md)，共用[能力目录](SDK.md#查找原版能力)，提供 49 个强类型入口和 14 个细分查询。安装器预检必需、可选和开发专用能力，F10 可对照运行状态 | 真实 Developer 会话的文件监听、热重载和实机画面 |
-| 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
-| 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分只读取当前曲卡。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停 | 实际判定、暂停、重试和模组共存验证 |
+| 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)支持持久化开关和 2 至 4 项单选，均使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
+| 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分仅在点击时读取一次当前曲卡，可选全部难度、当前难度或未通关与无记录。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停 | 实际判定、暂停、重试和模组共存验证 |
 | 5 进阶作者 | [Creator 开发面板](../templates/author-kit/README.md#打开开发面板)支持 F10 和设置入口，七页查看会话、模组、能力、适配、UI、原版回调及耗时，支持在选曲页从[原版弹窗确认启停和重载](../templates/author-kit/README.md#在-f10-面板重载自己的模组)，卸载面板时恢复运行配置 | 开发面板实机验证、绑定生成、原生依赖、独立游玩策略和更多交互式诊断 |
 | 6 内容与发行 | Creator 可[按难度建立曲目](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)，转换音频、导出试听目录和单曲 ZIP。Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。带同版引擎验证的 [LOCAL 构建](Install-V5.md#打包本地游玩版-player)使用相同安装器。主题可从游戏内切换，停用交还颜色、图片和字体。[本地收件箱与待办](Player.md#在游戏里安排导入更新或卸载)通过 SDK 申请导入、更新和移除，由安装器独立复核。Actions 以同一次构建生成 Player 和 Creator | 本地游玩版、主题和待办实机验证，发布验收。在线目录托管方式未定 |
 
