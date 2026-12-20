@@ -188,13 +188,18 @@ public sealed partial class PlayerInstaller
                 "已安装 LOCAL 启动组件，请使用同类型的 Player，防止降级。");
 
         using var tx = new Transaction(root, afterWrite);
+        // A temporary Developer mode does not transfer ownership of the original
+        // runtime.json to the user when the Player is upgraded in between.
+        string? panelOriginal = File.Exists(Under(root, DeveloperReceipt)) ?
+            OriginalHash(CheckedPanel(root).Original) : null;
         foreach (var item in Manifest.Files)
         {
             var file = Under(root, item.Path);
             var existing = Hash(file);
             if (existing != null && IsConfig(item.Path))
             {
-                if (owned.TryGetValue(item.Path, out var known) && known == existing) next.Add(new(item.Path, known));
+                if (owned.TryGetValue(item.Path, out var known) &&
+                    (known == existing || item.Path == RuntimePath && known == panelOriginal)) next.Add(new(item.Path, known));
                 else preserved.Add(item.Path);
                 continue;
             }

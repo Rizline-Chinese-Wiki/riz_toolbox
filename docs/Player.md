@@ -66,6 +66,10 @@
 - 本地谱使用 `song.json`、PCM WAV、PNG 和谱面 JSON。重复导入时自动使用 `-2`、`-3` 等后缀。原文件保留。
 - 模组安装在 `BepInEx/RizToolbox/mods`，曲目位于 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts`。单个 ZIP 最多 64 MiB，曲库仍受资源配额限制。
 
+## 仅供模组开发者
+
+玩家安装时无需打开开发面板。作者关闭游戏后，在同版 Creator 目录执行 `.\riz.cmd dev --panel on --game "游戏目录"`。下次启动按 F10 或在选曲页设置中点「开发」。退出游戏后把 `on` 改为 `off` 即可还原。开发面板和运行配置的恢复记录在 `.riz-toolbox/developer.json`，请保留这个文件。
+
 ## 已有 BepInEx 的电脑
 
 检测到旧环境时点「检查旧插件」。选择某一行可以查看 DLL 路径、插件 ID、版本、必需及可选依赖、冲突原因和文件摘要。识别结果只说明读到了声明，引用 Unity 或 IL2CPP 的插件还需要匹配游戏版本的类型绑定。

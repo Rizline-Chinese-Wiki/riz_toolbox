@@ -1,0 +1,19 @@
+{
+  "id": "riz.developer-panel",
+  "version": "0.1.0",
+  "entryAssembly": "DeveloperPanel.dll",
+  "entryType": "DeveloperPanel.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.developer.inspect",
+    "riz.ui.windows",
+    "riz.input.actions",
+    "riz.scenes",
+    "riz.runs",
+    "riz.performance.read"
+  ],
+  "optionalCapabilities": ["riz.targets", "riz.hooks.observe"],
+  "reloadable": true
+}

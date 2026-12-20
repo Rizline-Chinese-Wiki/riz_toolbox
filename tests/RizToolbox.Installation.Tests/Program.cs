@@ -53,7 +53,9 @@ static PlayerBundle Fixture(string revision, bool altered = false, string varian
         ["BepInEx/core/dobby.dll"]="helper",
         [Data+"settings.json"]="{}",
         [Data+"runtime.json"]="{\"mode\":\"Standard\"}",
-        [Data+"mods/demo.mod/plugin.json"]="{}",
+        [Data+"mods/demo.mod/plugin.json"]="""
+            {"id":"demo.mod","version":"1.0.0","entryAssembly":"Entry.dll","entryType":"Demo.Plugin","minSdk":"1.8.0","dependencies":[],"requiredCapabilities":[]}
+            """,
         [code]="demo " + revision
     };
     if (marker) payload["BepInEx/RizToolbox/local-play.json"] = "{}";
@@ -199,7 +201,76 @@ try
     Assert(Reject(()=>one.Recover(failed)) && Get(failed,"winhttp.dll")=="external" &&
         Get(failed,Transaction.Journal)!=null,"third-party write during recovery retained");
 
-    if (args.Length >= 1)
+    if (args.Length == 2 && args[0] == "--creator-developer-package")
+    {
+        string rootDev = Directory.CreateDirectory(Path.Combine(directory.FullName, "panel-test")).FullName;
+        const string panelId = "riz.developer-panel";
+        const string dll = Data + "mods/" + panelId + "/DeveloperPanel.dll";
+        const string runtime = Data + "runtime.json";
+        void SetPanel(bool enabled, int stop = 0) =>
+            PlayerInstaller.SetDeveloperPanel(rootDev, enabled ? args[1] : null,
+                n => { if (n == stop) throw new IOException("interrupted developer change"); });
+        one.ApplyFiles(rootDev,null,false,false);
+        var activation = new PluginActivationStore(Under(rootDev,Activation));
+        PluginActivationIntent? Choice(string id) => activation.Inspect().Value!.SingleOrDefault(x => x.Id == id);
+        var factory = Get(rootDev,runtime);
+        var choicesBeforePanel = Get(rootDev,Activation);
+        for (int stop=1; stop<=5; ++stop)
+        {
+            Assert(Reject(() => SetPanel(true, stop)) &&
+                Get(rootDev,Activation)==choicesBeforePanel && Get(rootDev,runtime)==factory &&
+                Get(rootDev,DeveloperReceipt)==null && !File.Exists(Under(rootDev,dll)),
+                $"interrupted developer activation restores all files after write {stop}");
+        }
+        foreach (var invalid in new[] { """{"mode":"Developer","enableProofPlugins":true}""",
+            """{"mode":"Standard","mode":"Developer"}""", """{"logLevel":"Debug"}""" })
+        {
+            Put(rootDev,runtime,invalid);
+            Assert(Reject(()=>SetPanel(true)) && Get(rootDev,runtime)==invalid &&
+                !File.Exists(Under(rootDev,dll)), "invalid or proof runtime was not replaced");
+        }
+        string custom = "{\r\n  \"mode\": \"Standard\", \"logLevel\": \"Warning\"\r\n}";
+        Put(rootDev,runtime,custom);
+        Assert(activation.Save([new(mod,true),new(panelId,false,true)]).Success,"custom activation setup");
+        SetPanel(true);
+        var applied = Get(rootDev,runtime);
+        Assert(applied!.Contains("Developer") && applied.Contains("Warning") &&
+            Choice(panelId)?.DesiredEnabled==true && Get(rootDev,DeveloperReceipt)!=null, "panel activated with user's log preference");
+        SetPanel(true);
+        Assert(activation.Save([new(mod,false,true), new(panelId,true)]).Success, "unrelated activation changed");
+        Put(rootDev,runtime,"{}");
+        Assert(Reject(()=>SetPanel(false)) && Get(rootDev,runtime)=="{}" && File.Exists(Under(rootDev,dll)),
+            "external configuration edit preserved");
+        Put(rootDev,runtime,applied);
+        var originalPanel = File.ReadAllBytes(Under(rootDev,dll));
+        Put(rootDev,dll,"external file");
+        Assert(Reject(()=>SetPanel(false)) && Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="external file",
+            "foreign DLL blocks replacement and removal");
+        File.WriteAllBytes(Under(rootDev,dll),originalPanel);
+        Assert(Reject(()=>SetPanel(false,3)) && Get(rootDev,runtime)==applied &&
+            Choice(panelId)?.DesiredEnabled==true && File.Exists(Under(rootDev,dll)), "interrupted removal keeps the installed panel");
+        SetPanel(false);
+        SetPanel(false);
+        Assert(Get(rootDev,runtime)==custom && Choice(mod)?.ExplicitlyDisabled==true &&
+            Choice(panelId)?.ExplicitlyDisabled==true && !File.Exists(Under(rootDev,dll)) &&
+            Get(rootDev,DeveloperReceipt)==null, "repeated off restores original bytes and only panel activation");
+        Put(rootDev,dll,"foreign");
+        Assert(Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="foreign", "foreign mod is preserved");
+        File.Delete(Under(rootDev,dll));
+        Put(rootDev,runtime,factory!);
+        SetPanel(true);
+        two.ApplyFiles(rootDev,null,false,false);
+        two.Uninstall(rootDev);
+        Assert(Get(rootDev,runtime)==null && Get(rootDev,DeveloperReceipt)==null &&
+            !File.Exists(Under(rootDev,dll)), "upgrading and removing Player with an active panel retires factory settings");
+        one.ApplyFiles(rootDev,null,false,false);
+        Put(rootDev,runtime,custom);
+        SetPanel(true);
+        one.Uninstall(rootDev);
+        Assert(Get(rootDev,runtime)==custom && !File.Exists(Under(rootDev,dll)) &&
+            Get(rootDev,DeveloperReceipt)==null, "uninstall restores a prior custom configuration");
+    }
+    else if (args.Length >= 1)
     {
         using var real = new PlayerBundle(File.OpenRead(args[0]));
         real.Verify();
@@ -344,6 +415,15 @@ try
                     RunCreator("install",project,"--game",target)==0 &&
                     JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",
                     "Creator CLI installs through the Player transaction in an isolated root");
+                var settingsBefore=Get(target,Data+"runtime.json");
+                Assert(RunCreator("dev","--game",target,"--panel","on")==0 &&
+                    Get(target,Data+"runtime.json")!.Contains("Developer") &&
+                    File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
+                    installer.Inspect(target).Choices["riz.developer-panel"], "Creator CLI arms the panel on the installed Player");
+                Assert(RunCreator("dev","--panel","off","--game",target)==0 &&
+                    Get(target,Data+"runtime.json")==settingsBefore &&
+                    !File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
+                    !File.Exists(Under(target,DeveloperReceipt)), "Creator CLI drops the panel and restores mode");
                 var afterCli=Hash(index);
                 Assert(RunCreator("install",project,"--game",target)!=0 && Hash(index)==afterCli,
                     "Creator install refuses to overwrite the same theme ID");

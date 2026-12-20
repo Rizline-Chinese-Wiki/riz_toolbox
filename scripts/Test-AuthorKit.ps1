@@ -67,7 +67,7 @@ $history="$out/isolated-capabilities.json"
   capabilities=@(@{id='fixture.only';state='Dormant'})} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $history
 $sampleOut=Join-Path $out 'sample-packages'
 $null=New-Item -ItemType Directory -Path $sampleOut
-$names='TimingReport','LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','SongScores','ModManager','Theme','Practice','BackgroundPlay','LocalLibrary'
+$names='TimingReport','LiveInfo','JudgementAnalysis','HookMonitor','PlayKeys','SongBrowser','SongScores','ModManager','Theme','Practice','DeveloperPanel','BackgroundPlay','LocalLibrary'
 if (Compare-Object $names @(Get-ChildItem "$kit/samples" -Directory -Name) -CaseSensitive) {throw 'Unexpected sample projects.'}
 foreach ($name in $names) {
     $path="$kit/samples/$name/plugin.json"
@@ -85,6 +85,9 @@ foreach ($name in $names) {
     $plugin=& $make -Project "$kit/samples/$name"
     if ($name -ceq 'ModManager') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'manager-package'))
+    }
+    if ($name -ceq 'DeveloperPanel') {
+        [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'developer-package'))
     }
     if ($name -ceq 'Practice') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'practice-package'))

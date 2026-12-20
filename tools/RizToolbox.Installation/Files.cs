@@ -11,6 +11,7 @@ internal static class Files
     internal const string Owner = Data + "installation.json";
     internal const string Activation = Data + "activation.json";
     internal const string WorkRoot = ".riz-toolbox/";
+    internal const string DeveloperReceipt = WorkRoot + "developer.json";
     internal const string Backup = WorkRoot + "previous/";
     internal const string Legacy = Backup + "receipt.json";
     internal static readonly StringComparer Comparison = StringComparer.OrdinalIgnoreCase;

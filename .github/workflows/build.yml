@@ -289,6 +289,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Independent stock mod manager failed.' }
           dotnet run --project tests/RizToolbox.Gameplay.Tests -c Release --no-build -- --creator-practice-package "$env:RUNNER_TEMP/external-sample-builds/practice-package"
           if ($LASTEXITCODE) { throw 'Independent practice mod failed.' }
+          dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-developer-package "$env:RUNNER_TEMP/external-sample-builds/developer-package"
+          if ($LASTEXITCODE) { throw 'Independent developer panel failed.' }
           dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$env:RUNNER_TEMP/external-sample-builds/result-packages/sample.timing-report"
           if ($LASTEXITCODE) { throw 'Creator install or reload checks failed.' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked-author-kit'
@@ -356,6 +358,8 @@ jobs:
           $mod = (Get-ChildItem "$samples/sample-packages" -Filter 'sample.timing-report-*.zip').FullName
           dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $player.BundlePath - $mod "$samples/creator projects/packs/my-song.zip" .tools/bepinex-789
           if ($LASTEXITCODE) { throw 'Installation tests failed.' }
+          dotnet run --project tests/RizToolbox.Installation.Tests -c Release --no-build -- --creator-developer-package "$samples/developer-package/riz.developer-panel"
+          if ($LASTEXITCODE) { throw 'Developer installation and recovery checks failed.' }
           $legacy = "$env:RUNNER_TEMP/bepinex-coexistence/BepInEx"
           $inventory = dotnet "$env:RUNNER_TEMP/unpacked-author-kit/tools/creator/riz.dll" doctor --bepinex $legacy
           if ($LASTEXITCODE) { throw 'Creator could not inspect the be.789 fixture.' }
