@@ -10,16 +10,18 @@ internal sealed partial class ToolboxHost
     {
         if (_configuration.Mode != RuntimeMode.Developer || !_configuration.IsValid || _configuration.EnableProofPlugins)
             return;
-        _developer = new();
+        _developer = new(_plugins);
         _capabilities.Register<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect, _developer);
         DeclareHostCapability(DeveloperCapabilityIds.Inspect, "read-published-snapshot",
-            "Developer only. Detached diagnostics from the most recent host status capture.");
+            "Developer only. Detached status snapshots and on-demand dependency and conflict inspection.");
     }
 
     // Keep one reference to the copy the host is already publishing. Build the
     // smaller public projection only if the panel is open, once per revision.
     private sealed class DeveloperView : IDeveloperDiagnosticsService
     {
+        private readonly Core.PluginHost _plugins;
+        internal DeveloperView(Core.PluginHost plugins) => _plugins = plugins;
         private HostStatusCopy? _source;
         private DeveloperSnapshot? _snapshot;
         internal string? ObserverStatus { get; set; }
@@ -36,6 +38,10 @@ internal sealed partial class ToolboxHost
                 return OperationResult<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for host status.", retryable:true);
             return OperationResult<DeveloperSnapshot>.Ok(_snapshot ??= Project(copy) with { ObserverStatus = ObserverStatus });
         }
+
+        public OperationResult<DeveloperModRelations> ReadRelations(string modId) =>
+            _source is null ? OperationResult<DeveloperModRelations>.Fail(
+                ErrorCode.NotReady, "Waiting for host status.", retryable:true) : _plugins.ReadRelations(modId);
 
         private static DeveloperSnapshot Project(HostStatusCopy copy)
         {

@@ -26,6 +26,7 @@ Directory.CreateDirectory(Path.Combine(executableDirectory, "BepInEx", "RizToolb
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Developer dependencies match activation, conflicts and transitive stop order", DeveloperRelationChecks.Run),
     ("Developer diagnostics are absent in Standard and share each detached host capture", DeveloperSnapshots),
     ("queued shutdown stops the frame and releases remaining owners after a binding fault", CommandShutdown),
     ("package disk snapshots publish through the dispatcher and stop after shutdown", PackageUpdates),

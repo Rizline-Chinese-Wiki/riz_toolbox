@@ -19,7 +19,7 @@ public sealed partial class Plugin : RizMod
     private int _tab, _part;
     private string _last = "";
     private ErrorCode? _openFailure;
-    private static readonly string[] Pages = { "会话", "模组", "能力", "适配", "界面", "事件", "性能" };
+    private static readonly string[] Pages = { "会话", "模组", "能力", "适配", "界面", "事件", "性能", "依赖" };
 
     public override void OnEnable(ModContext ctx)
     {
@@ -85,6 +85,7 @@ public sealed partial class Plugin : RizMod
         _window = null;
         _primary = _secondary = _previous = _next = null;
         ClearTree();
+        ClearRelations();
         _selected = null;
         _canReload = false;
         _summary = _body = _footer = null;
@@ -118,7 +119,7 @@ public sealed partial class Plugin : RizMod
             for (int i=0; i<Pages.Length; i++)
             {
                 int tab = i;
-                Need(window.AddButton(new("page" + i, Pages[i], new(22+i*130,108,117,46)), () =>
+                Need(window.AddButton(new("page" + i, Pages[i], new(22+i*114,108,103,46)), () =>
                 {
                     SelectTab(tab);
                 }));
@@ -156,6 +157,7 @@ public sealed partial class Plugin : RizMod
         var result = _developer.Read();
         if (!result.Success)
         {
+            ClearRelations();
             _summary!.SetText("宿主状态暂不可用");
             _body!.SetText(Plain(result.Error!.Message));
             _footer!.SetText("等待下一次采集");
@@ -167,6 +169,7 @@ public sealed partial class Plugin : RizMod
             return;
         }
         var snapshot = result.Value!;
+        if (_tab == RelationsTab) { DrawRelations(snapshot); return; }
         const int size = 10;
         var mods = _tab == 1;
         var detail = _tab == 2 && _detail != null;

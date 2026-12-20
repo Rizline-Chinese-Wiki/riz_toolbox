@@ -10,6 +10,23 @@ internal static class DeveloperPanelChecks
     {
         public bool Ready;
         public int Reads;
+        public int GraphReads;
+        public string? LastMod;
+        public OperationResult<DeveloperModRelations> ReadRelations(string modId)
+        {
+            ++GraphReads;
+            LastMod = modId;
+            if (modId != "a")
+                return OperationResult<DeveloperModRelations>.Fail(ErrorCode.TargetMissing, "模组已撤回");
+            return OperationResult<DeveloperModRelations>.Ok(new(modId, new(1,0), true, new DeveloperModRule[]
+            {
+                new(DeveloperModRuleKind.Required, "a", new(1,0), true, "base", new(2,0), true, new(1,0), new(3,0), true),
+                new(DeveloperModRuleKind.Optional, "a", new(1,0), true, "absent", null, false, new(1,0), null, null),
+                new(DeveloperModRuleKind.Conflict, "opposite", new(1,0), false, "a", new(1,0), true, null, new(2,0), true),
+                new(DeveloperModRuleKind.LoadAfter, "a", new(1,0), true, "ordered", null, false, null, null, null),
+                new(DeveloperModRuleKind.Optional, "optional", new(3,0), true, "a", new(1,0), true, new(2,0), null, false),
+            }, new[] { "indirect", "direct" }));
+        }
         public OperationResult<DeveloperSnapshot> Read()
         {
             ++Reads;
@@ -93,7 +110,23 @@ internal static class DeveloperPanelChecks
         Require(reads == diagnostics.Reads, "idle throttling");
         Click("page1");
         Require(Contains("test.mod") && Contains("需重启") && !Contains("<b>") && !Contains("\nextra"), "mods");
+        Require(diagnostics.GraphReads == 0, "no dependency work on other tabs");
+        Click("page7");
+        Require(Contains("模组已撤回") && diagnostics.LastMod == "test.mod", "unavailable dependency view");
+        Click("activation");
         Click("next");
+        Click("page7");
+        Require(diagnostics.LastMod == "a" && Contains("间接依赖") && Contains("indirect") &&
+            Contains("必需") && Contains("未安装") && Contains("对方声明冲突") && Contains("版本冲突") &&
+            Find("footer").Text.StartsWith("1 / 2"), "current mod dependency report");
+        int graphReads = diagnostics.GraphReads;
+        Tick(1);
+        Click("next");
+        Require(Contains("仅决定加载顺序") && Contains("版本不符") && diagnostics.GraphReads == graphReads,
+            "paging and redraw use the same report");
+        Click("refresh");
+        Require(diagnostics.GraphReads == graphReads + 1 && Contains("仅决定加载顺序"), "read fresh dependency status");
+        Click("activation");
         Require(Contains("新的 DLL") && Find("activation").Text == "停用", "changed row");
         Click("activation");
         Require(Panels() == 0 && f.Backend.Choice?.ReadPrompt().Title == "确认停用模组", "native confirmation");
@@ -193,6 +226,8 @@ internal static class DeveloperPanelChecks
             f.Press("F10");
             Tick();
             Require(Panels()==1, "keyboard open");
+            Click("page1"); Click("next"); Click("page7");
+            Require(Contains("对方声明冲突") && !Contains("已撤回"), "reopen dependencies");
             Click("page4"); Click("refresh"); Click("refresh");
             Require(Contains("Node1100") && f.Backend.TreeItems == f.Backend.TreeReleases, "release hierarchy roots");
             f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
@@ -215,6 +250,6 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
-        Console.WriteLine($"PASS Creator developer panel: seven pages, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: eight pages, mod dependencies, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }
