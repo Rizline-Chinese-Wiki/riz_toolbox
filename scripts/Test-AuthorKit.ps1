@@ -7,6 +7,11 @@ $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ou
 if (Test-Path -LiteralPath $out) { throw 'Select a fresh kit test directory.' }
 $kit=Join-Path $out 'isolated kit'
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $ArchivePath).Path, $kit)
+$sdkFiles=@("$kit/tools/creator/RizToolbox.Sdk.dll", "$kit/tools/observer-host/RizToolbox.Sdk.dll")
+if ((Get-FileHash -LiteralPath $sdkFiles[0]).Hash -cne (Get-FileHash -LiteralPath $sdkFiles[1]).Hash) {
+    throw 'Creator CLI and offline host do not have the same SDK. Rebuild both before testing author projects.'
+}
+if (Test-Path -LiteralPath "$kit/tools/observer-host/profiles") { throw 'Offline preview must not bundle game profiles.' }
 & "$PSScriptRoot/diagnostics/Test-SampleResult.ps1" -ReportPath "$kit/Get-RizRunReport.ps1"
 & "$PSScriptRoot/diagnostics/Test-LocalSongPack.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'song pack regression')
 & "$PSScriptRoot/diagnostics/Test-CreatorCommands.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'creator projects')

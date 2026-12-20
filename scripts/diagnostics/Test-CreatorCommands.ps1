@@ -54,7 +54,46 @@ try {
     Invoke-Creator @('dev',$clock,'--offline','--game',"$out/missing") -Reject
     Invoke-Creator @('dev',$clock,'--offline','--stage') -Reject
     Invoke-Creator @('dev',$clock,'--offline','--once') -Reject
+    Invoke-Creator @('dev',$clock,'--preview','--game',"$out/missing") -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--preview','--game',"$out/missing") -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--preview','--stage') -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--preview','--allow-native') -Reject
+    Invoke-Creator @('dev',$clock,'--offline','--preview','--once','--once') -Reject
+    # A build stage is private to this invocation. A changed assembly or manifest
+    # must fail verification before the callback runs even if the ID is identical.
+    $previewHost=Join-Path $kit 'tools/observer-host/RizToolbox.Creator.ObserverHost.dll'
+    $demoRoot=Join-Path "$clock/obj/riz-stage" ([Guid]::NewGuid().ToString('N'))
+    [IO.Compression.ZipFile]::ExtractToDirectory($file.FullName,$demoRoot)
+    $payload=Join-Path $demoRoot 'studio.timing'
+    $codeHash=(Get-FileHash "$payload/TimingDemo.dll").Hash
+    $metaHash=(Get-FileHash "$payload/plugin.json").Hash
+    $wrong='0'*64
+    foreach ($pair in @(@($wrong,$metaHash),@($codeHash,$wrong))) {
+        $badPreview=(& dotnet $previewHost --preview $payload @pair 2>&1) -join ' '
+        if (!$LASTEXITCODE -or !$badPreview.Contains('changed after compilation') -or $badPreview.Contains('Loaded SDK mod:')) {
+            throw "Replaced preview input accepted. $badPreview"
+        }
+    }
+
+    # Both layouts use the same cached formatter. LOCAL has a smaller text budget.
+    $env:RIZ_GAME="$out/missing"
+    try {
+        [IO.File]::WriteAllText("$clock/Plugin.cs", $src.Replace('$"Fast {t.Fast}    Late {t.Late}"', 'new string(''x'', 37)'))
+        $lines=(& dotnet $cli dev $clock --offline --preview --once 2>&1) -join "`n"
+        if ($LASTEXITCODE -or !$lines.Contains('[offline-1] result: '+('x'*37)) -or
+            !$lines.Contains('[offline-1] LOCAL: (empty)') -or
+            !$lines.Contains('[offline-2] LOCAL: 本局未采集到判定数据') -or
+            !$lines.Contains('Completed 2 synthetic runs.')) {throw "Invalid preview. $lines"}
+        [IO.File]::WriteAllText("$clock/Plugin.cs", $src.Replace('$"Fast {t.Fast}    Late {t.Late}"',
+            'throw new System.Exception("one-shot formatter")'))
+        Invoke-Creator @('dev',$clock,'--offline','--preview','--once') -Reject
+    } finally {
+        [IO.File]::WriteAllText("$clock/Plugin.cs",$src)
+        $env:RIZ_GAME=$null
+    }
+    Write-Output 'PASS Creator result preview, failed callback, text limits and staging fingerprints'
     & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchDemo"
+    & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchPreview" -Preview
     if (Test-Path "$out/missing") {throw 'Unsupported game directory was changed.'}
     Invoke-Creator @('new',"$out/SceneDemo",'--template','mod')
     Invoke-Creator @('check',"$out/SceneDemo")

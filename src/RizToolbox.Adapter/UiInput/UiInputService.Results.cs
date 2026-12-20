@@ -38,8 +38,10 @@ internal sealed partial class UiInputService
 
         // Called through the host's private view when a LOCAL result owns the stock popup.
         internal string LocalSummary(RunFinished result)
-            => Active ? _owner.FormatSections(result, 36) : "";
+            => Active ? _owner.FormatLocalResult(result) : "";
     }
+
+    internal string FormatLocalResult(RunFinished result) => FormatSections(result, 36);
 
     private sealed class Section : IDisposable
     {

@@ -11,12 +11,15 @@ namespace RizToolbox.Creator.ObserverHost;
 
 // Author-only process. The project is trusted code. Never initialize Unity,
 // Doorstop, native interop or a second chainloader in the Player process.
-internal static class Program
+internal static partial class Program
 {
     private static int Main(string[] args)
     {
         try
         {
+            // This path does not load BepInEx, Unity, Doorstop or game assemblies.
+            if (args is ["--preview", var folder, var dllHash, var manifestHash])
+                return Preview(folder, dllHash, manifestHash);
             bool native = args.Length is 6 or 7 && args[^4] == "--allow-native";
             if (!native && args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
             string root = Path.GetFullPath(args[0]);
@@ -44,7 +47,8 @@ internal static class Program
                     files.TryGetValue(assembly.Name ?? "", out var file) ? context.LoadFromAssemblyPath(file) : null;
                 if (native)
                     NativeSession.Register(root, args[1], args[^3], args[^2], args[^1], leases);
-                return Run(root, executable, args[1], args.Length is 3 or 7 ? args[2] : null);
+                return Run(root, args.Length is 3 or 7 ? args[2] : null, null,
+                    (events, main, log) => LoadObservers(root, executable, args[1], events, main, log));
             }
             finally
             {
@@ -61,7 +65,27 @@ internal static class Program
 
     // Defer all references to the vendor assemblies until the resolver is ready.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Run(string root, string executable, string author, string? companion)
+    private static IDisposable LoadObservers(string root, string executable, string author,
+        EventHub events, MainThreadDispatcher main, ConsoleLog log)
+    {
+        var bep = Path.Combine(root, "BepInEx");
+        var session = BepInExSession.LoadApproved(executable, bep,
+            Path.Combine(bep, "plugins", "Community"), events, main, log);
+        var expected = new HashSet<string>(StringComparer.Ordinal) {
+            "riz.observer.settings", "riz.observer.sessions", "riz.observer.summary", author
+        };
+        if (session.Errors.Count != 0 || session.Loaded.Count != 4 || !expected.SetEquals(session.Loaded))
+        {
+            session.Dispose();
+            throw new InvalidOperationException("Expected the three packaged observers and " + author +
+                ". Loaded: " + string.Join(", ", session.Loaded) + ". " + string.Join(" / ",session.Errors));
+        }
+        Console.WriteLine("Loaded be.789: " + string.Join(", ", session.Loaded));
+        return session;
+    }
+
+    private static int Run(string root, string? companion, PluginDiscoveryResult? previewPackage,
+        Func<EventHub, MainThreadDispatcher, ConsoleLog, IDisposable>? loadObservers)
     {
         var log = new ConsoleLog();
         var events = new EventHub(log);
@@ -72,8 +96,9 @@ internal static class Program
                      AdapterOperationCapabilityIds.SceneRead, AdapterOperationCapabilityIds.SceneObserve,
                      AdapterOperationCapabilityIds.RunRead, AdapterOperationCapabilityIds.RunObserve })
             caps.Register<IGameStateService>(id, state);
-        using var packages = companion == null ? PluginLoadResult.Empty :
-            PluginPackageLoader.LoadDirectory(Path.Combine(root,"mods"), log);
+        using var preview = previewPackage == null ? null : new ResultPreview(caps, main, log, state);
+        using var packages = previewPackage != null ? PluginPackageLoader.LoadDiscovered(previewPackage, log) :
+            companion == null ? PluginLoadResult.Empty : PluginPackageLoader.LoadDirectory(Path.Combine(root,"mods"), log);
         using var host = new PluginHost(caps, main, events, log, Path.Combine(root,"sdk-data"));
         if (companion != null)
         {
@@ -85,19 +110,12 @@ internal static class Program
             if (!registration.Success) throw new InvalidOperationException(registration.Error!.Message);
             var activation = host.Enable(companion);
             if (!activation.Success)
-                throw new InvalidOperationException(activation.Error!.Message + " Offline mode provides scene and run snapshots only.");
+                throw new InvalidOperationException(activation.Error!.Message + (preview == null
+                    ? " Offline mode provides scene and run snapshots only."
+                    : " Preview provides scene and run snapshots and result text only."));
             Console.WriteLine("Loaded SDK mod: " + companion);
         }
-        var bep = Path.Combine(root, "BepInEx");
-        using var session = BepInExSession.LoadApproved(executable, bep,
-            Path.Combine(bep, "plugins", "Community"), events, main, log);
-        var expected = new HashSet<string>(StringComparer.Ordinal) {
-            "riz.observer.settings", "riz.observer.sessions", "riz.observer.summary", author
-        };
-        if (session.Errors.Count != 0 || session.Loaded.Count != 4 || !expected.SetEquals(session.Loaded))
-            throw new InvalidOperationException("Expected the three packaged observers and " + author +
-                ". Loaded: " + string.Join(", ", session.Loaded) + ". " + string.Join(" / ",session.Errors));
-        Console.WriteLine("Loaded be.789: " + string.Join(", ", session.Loaded));
+        using var session = loadObservers?.Invoke(events, main, log);
         long revision = 0, scene = 0;
         void Move(string next)
         {
@@ -116,15 +134,24 @@ internal static class Program
             events.Publish(new RunStarted(run, "creator-easy")
                 { SessionId = state.Session, Revision = revision, SceneGeneration = scene });
             state.Current = state.Current with { IsPlaying = false, Revision = ++revision, Paused = null };
-            events.Publish(new RunFinished(run, "creator-easy", n * 400000, n * .4, 10, 8, 0, 2, false, false)
+            var result = new RunFinished(run, "creator-easy", n * 400000, n * .4, 10, 8, 0, 2, false, false)
                 { SessionId = state.Session, Revision = revision, SceneGeneration = scene,
-                  AssociatedWithObservedStart = true, EndReason = RunEndReason.Completed });
+                  Timing = preview != null && n == 1 ? new ResultTiming(3, 1) : null,
+                  AssociatedWithObservedStart = true, EndReason = RunEndReason.Completed };
+            events.Publish(result);
+            if (preview != null)
+            {
+                Move("LevelOver");
+                preview.Show(result);
+            }
             Move("LevelList");
         }
         if (companion != null && !host.Disable(companion).Success)
             throw new InvalidOperationException("The SDK mod failed or did not stop cleanly.");
-        session.Dispose();
-        if (log.Errors > 0) throw new InvalidOperationException($"Observer callbacks failed ({log.Errors}).");
+        session?.Dispose();
+        if (log.Errors > 0)
+            throw new InvalidOperationException(preview == null ? $"Observer callbacks failed ({log.Errors})." :
+                $"SDK preview callbacks failed ({log.Errors}).");
         Console.WriteLine("Completed 2 synthetic runs. No game or Unity runtime started.");
         return 0;
     }
