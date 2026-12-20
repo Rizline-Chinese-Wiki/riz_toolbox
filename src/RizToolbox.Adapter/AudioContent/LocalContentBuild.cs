@@ -10,7 +10,11 @@ internal static class LocalContentBuild
 
     internal const string PlayArgument = "--riztoolbox-local-play";
     internal const string WorkshopArgument = "--riztoolbox-workshop-replacement";
-    internal static readonly bool PlayRequested = Requested(Environment.GetCommandLineArgs(), PlayArgument);
+    // A LOCAL Player carries a fixed request. It cannot grant native admission.
+    // An ordinary Player never inspects local files to decide whether to load protection.
+    internal static readonly bool PlayRequested = Requested(Environment.GetCommandLineArgs(), PlayArgument) ||
+        LocalPlayerOptIn.FromPlayer(Path.GetDirectoryName(Environment.ProcessPath),
+            NativeEngineTransportFirstInstall.ProductionStartupAdmissionKnown);
     internal static readonly bool WorkshopRequested = Requested(Environment.GetCommandLineArgs(), WorkshopArgument);
 
     internal static bool Requested(string[] arguments, string option) =>

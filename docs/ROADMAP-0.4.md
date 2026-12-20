@@ -22,7 +22,7 @@
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
 | 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分只读取当前曲卡。判定分析通过公开设置开关控制结算和日志 | 练习工具及实机验证 |
 | 5 进阶作者 | 现有诊断和只读扩展点 | 绑定生成、原生依赖、独立游玩策略和开发面板 |
-| 6 内容与发行 | Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。主题可从游戏内切换，停用交还颜色、图片和字体。Actions 以同一次构建生成 Player 和 Creator | 主题实机匹配、目录接口、发布验收 |
+| 6 内容与发行 | Player EXE 可导入 Creator 模组、单曲和无代码主题 ZIP。带同版引擎验证的 [LOCAL 构建](Install-V5.md#打包本地游玩版-player)使用相同安装器。主题可从游戏内切换，停用交还颜色、图片和字体。Actions 以同一次构建生成 Player 和 Creator | 本地游玩版与主题实机验证、目录接口、发布验收 |
 
 ## 怎样判断某项能力能否使用
 
@@ -70,7 +70,9 @@ $r.changes | Format-Table
 
 2026-12-17，用[首个可独立结算的交付包](validation/steam-27110683-local-20261217/)复测。安装示例后，独立的测试模组从 `sample.local-library` 选择《Tide Signal》Easy 并请求原版开局。请求至回执约 17.02 秒，回执至独立结算窗口约 12.54 秒，包含游玩时间。实际窗口与 SDK 同为 1 个 Miss。原版结算入口增量为 0，471 条最佳成绩摘要不变。
 
-游玩自制谱需要同版 LOCAL 包。普通 Runtime 或 Basic 可用于浏览曲包。切换包时请勿直接叠加文件。`$game` 指向当前游戏目录。
+玩家请按 [Player 安装说明](Player.md#本地谱怎么开局) 操作。标有「本地游玩」的单文件安装器带有已验证的 LOCAL 启动组件，在启用曲库和本地入口后可以请求独立游玩，无需设置 Steam 启动参数。GitHub 常规构建只开放浏览。原版界面中的实际开局、独立结算和手柄仍待实机核对。
+
+以下是**脚本安装的单独 V5 候选包**操作，不能与 Player 叠加。`$game` 指向当前游戏目录。
 
 如果 LOCAL 包包含 `local-library.json`，可参照[一次安装自制谱曲库](Install-V5.md#一次安装自制谱曲库)，用 `-WithLocalLibrary` 同时安装曲库、浏览器和示例曲。退出游戏，在 LOCAL 包解压目录执行以下命令。之后在 Steam 启动选项中加入 `--riztoolbox-local-play`。
 

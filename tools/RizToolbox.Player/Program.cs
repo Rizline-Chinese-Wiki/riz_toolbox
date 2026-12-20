@@ -37,7 +37,7 @@ internal static class Program
                 }
                 File.WriteAllText(Path.Combine(folder, "verification.json"), JsonSerializer.Serialize(new
                 {
-                    bundle.Fingerprint, bundle.Manifest.TargetSteamBuildId, Count = bundle.Manifest.Files.Length,
+                    bundle.Fingerprint, bundle.Manifest.TargetSteamBuildId, bundle.Manifest.Variant, Count = bundle.Manifest.Files.Length,
                     PreviewMod = item?.Id, Layout = checks, Community = previous
                 }, new JsonSerializerOptions { WriteIndented = true }));
                 return 0;

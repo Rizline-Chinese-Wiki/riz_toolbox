@@ -99,3 +99,29 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 ```powershell
 ./scripts/Uninstall.ps1 -GameDirectory $game
 ```
+
+## 打包本地游玩版 Player
+
+仅供维护者。玩家请使用 [Player](Player.md)。不要向其他人分发游戏目录、引擎验证所用的原版文件或本地验证记录。
+
+1. 在同一份源码上完成 `scripts/Build.ps1 -Steam27110683Profile`、`scripts/New-AuthorKit.ps1` 和 `scripts/Test-AuthorKit.ps1`，保留 Basic 目录、Creator 的 kit 目录和独立示例的 sample-packages 目录。
+2. 用 `scripts/Build-SteamLocalPreview.ps1` 生成同版本的 candidate 目录。私有证据必须同时通过原生传输、托管程序集、引擎、操作入口及成绩隔离所需的现有检查。仅有普通构建无法生成 LOCAL 版。
+3. 从仓库根目录运行下列命令。`$offline` 为供校验的游戏副本，`$candidate` 为上一步生成的 candidate 目录。两个输出目录都要使用新路径。
+
+```powershell
+$common = @{
+    DistributionDirectory = $basic
+    CreatorDirectory = $kit
+    SampleDirectory = $samples
+}
+$regular = ./scripts/New-Player.ps1 @common -OutputDirectory $regularOut -BundleOnly
+$local = ./scripts/New-Player.ps1 @common -OutputDirectory $localOut `
+    -LocalCandidateDirectory $candidate -OfflineGameDirectory $offline
+if ($local.Variant -cne 'LOCAL') { throw 'Expected a LOCAL Player' }
+& $local.Executable --verify
+if ($LASTEXITCODE) { throw 'Player self-check failed' }
+```
+
+该流程复核同版 GameAssembly、UnityPlayer 和游戏主程序，并校验构建快照、公开 SDK 与候选包中的每一项。LOCAL 启动组件原样装入 Player。安装器读取现有的启动声明，运行时仍按版本、启动许可和实际模块需求判断是否唤醒成绩保护。任一条件缺失都不能由清单或模组单独授予游玩权限。常规构建不包含该声明。
+
+`tests/RizToolbox.Installation.Tests` 可将 `$regular.BundlePath` 作为第七个参数，前六项依次为 LOCAL 的 player.zip、同版离线 GameAssembly.dll 的路径、独立测试模组 ZIP、单曲 ZIP、be.789 目录及 Creator 的 riz.dll。此模式只在测试目录复制文件并核对安装事务，不会启动游戏。

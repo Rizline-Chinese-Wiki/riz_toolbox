@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory)][string]$CreatorDirectory,
     [Parameter(Mandatory)][string]$SampleDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$LocalCandidateDirectory,
+    [string]$OfflineGameDirectory,
     [switch]$BundleOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -29,6 +31,16 @@ $loader = Join-Path $repo '.tools/bepinex-789.zip'
 $lock = Get-Content "$repo/dependencies.lock.json" -Raw | ConvertFrom-Json
 if ((Get-DistributionHash $loader) -cne $lock.bepinex.sha256) { throw 'BepInEx source archive mismatch.' }
 
+$variant = 'Runtime'
+$localCandidate = $null
+if ($PSBoundParameters.ContainsKey('LocalCandidateDirectory') -or $PSBoundParameters.ContainsKey('OfflineGameDirectory')) {
+    if (!$LocalCandidateDirectory -or !$OfflineGameDirectory) {
+        throw 'Supply both a verified LOCAL candidate and the offline game image directory.'
+    }
+    . (Join-Path $PSScriptRoot 'PlayerLocal.Common.ps1')
+    $localCandidate = Get-PlayerLocalCandidate $repo $LocalCandidateDirectory $OfflineGameDirectory $package
+    $variant = 'LOCAL'
+}
 $null = New-Item -ItemType Directory -Path $output
 $bundle = Join-Path $output 'player.zip'
 $index = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
@@ -94,7 +106,18 @@ function Add-PlayerMod([string]$Id,[string]$Title,[string]$Description,[bool]$En
 
 $zip = [IO.Compression.ZipFile]::Open($bundle,[IO.Compression.ZipArchiveMode]::Create)
 try {
+    if ($localCandidate) {
+        # Keep all runtime and license files from the verified graph together.
+        # Only independent managed mods come from the ordinary distribution.
+        foreach ($file in $localCandidate.Manifest.files | Sort-Object path) {
+            $bytes = [IO.File]::ReadAllBytes((Get-EnginePackageFile $localCandidate.PackageRoot $file.path))
+            if ((Get-PlayerDigest $bytes) -cne $file.sha256) { throw "LOCAL file changed: $($file.path)" }
+            Add-PlayerFile $file.path $bytes
+        }
+        Add-PlayerFile 'BepInEx/RizToolbox/local-play.json' $utf8.GetBytes('{"schemaVersion":1,"targetSteamBuildId":27110683,"localPlay":true}')
+    }
     foreach ($file in $identity.files | Sort-Object path) {
+        if ($localCandidate -and !$file.path.StartsWith('BepInEx/RizToolbox/mods/basic.theme/')) { continue }
         if ($file.path.StartsWith('BepInEx/RizToolbox/mods/') -and !$file.path.StartsWith('BepInEx/RizToolbox/mods/basic.theme/')) { continue }
         Add-PlayerFile $file.path ([IO.File]::ReadAllBytes("$package/$($file.path)"))
     }
@@ -116,7 +139,9 @@ try {
     Add-PlayerFile 'BepInEx/RizToolbox/runtime.json' $utf8.GetBytes('{"schemaVersion":1,"mode":"Standard","logLevel":"Info","fullAuditEachTick":false,"enableProofPlugins":false}')
     Add-PlayerMod 'riz.mod-manager' '模组管理' '选曲页打开设置，点「模组」查看依赖、启停和诊断。' $true
     Add-PlayerMod 'sample.local-library' '本地曲库' '识别导入的自制谱，整理曲目和难度。' $true
-    Add-PlayerMod 'tools.local-catalog' '本地谱入口' '在选曲页显示曲卡。此预览版仅浏览，暂不支持开局。' $true
+    $catalogText = if ($localCandidate) { '在选曲页的「本地谱」中选曲。成绩隔离就绪后可独立游玩，无需启动参数。' }
+        else { '在选曲页显示曲卡。此预览版仅浏览，暂不支持开局。' }
+    Add-PlayerMod 'tools.local-catalog' '本地谱入口' $catalogText $true
     Add-PlayerMod 'sample.play-keys' '游玩快捷键' '按 F6 暂停或继续，按 F7 重试。' $true
     Add-PlayerMod 'riz.song-scores' '成绩工具' '选曲页点「查分」，查看当前曲目各难度的最佳成绩。' $true
     Add-PlayerMod 'riz.background-play' '后台播放' '切换到其他窗口时让游戏继续运行。' $false
@@ -124,7 +149,7 @@ try {
     Add-PlayerMod 'basic.theme' '自定义主题' '从主题 ZIP 应用颜色、PNG 和内置字体，可随时停用恢复。' $false
     $manifest = [ordered]@{
         schemaVersion=1; version=$identity.version; targetSteamBuildId=27110683; sdkVersion='1.8.0'
-        gameAssemblySha256=$profile.gameAssemblySha256; bepInExSha256=$chainHash; variant='Runtime'
+        gameAssemblySha256=$profile.gameAssemblySha256; bepInExSha256=$chainHash; variant=$variant
         mods=$mods.ToArray()
         files=@(foreach ($pair in $index.GetEnumerator()) { [ordered]@{ path=$pair.Key; sha256=$pair.Value } })
     }
@@ -139,6 +164,7 @@ if (!$BundleOnly) {
     if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing single-file Player.' }
 }
 [pscustomobject]@{
+    Variant=$variant
     BundlePath=$bundle
     Executable=$exe
     Files=$index.Count

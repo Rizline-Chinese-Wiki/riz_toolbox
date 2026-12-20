@@ -52,7 +52,7 @@ internal sealed class LocalRunProtectionModule : IAdapterModule, ILocalRunPlayDi
         // Opt-in controls new installations. Retained hosts must always report
         // their actual cleanup status, including an unresolved prior failure.
         if (!LocalContentBuild.PlayRequested)
-            return ModuleProbe.Unsupported("Experimental LOCAL protection requires " + LocalContentBuild.PlayArgument + ".");
+            return ModuleProbe.Unsupported("LOCAL protection requires the LOCAL Player or " + LocalContentBuild.PlayArgument + ".");
         try
         {
             var transport = NativeLocalRunBoundaryTransport.Resolve(_api, _main, _log, _profile, GetModuleHandle("GameAssembly.dll"), _dobby);

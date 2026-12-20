@@ -37,10 +37,11 @@ internal sealed class MainWindow : Form
         var info = bundle.Manifest;
         AutoScaleMode = AutoScaleMode.None;
         Font = Design.Type(10);
-        Text = $"RizToolbox Player   ·   {info.Version} 预览版";
+        string edition = info.Variant == "LOCAL" ? "本地游玩" : "本地谱仅浏览";
+        Text = $"RizToolbox Player   ·   {info.Version} 预览版   ·   {edition}";
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Design.Paper;
-        _banner = new($"预览版 {info.Version}     /     Steam {info.TargetSteamBuildId}     /     Windows x64");
+        _banner = new($"预览版 {info.Version}    /    Steam {info.TargetSteamBuildId}    /    Windows x64    /    {edition}");
         _target.ForeColor = Design.Muted;
         _target.TextAlign = _count.TextAlign = ContentAlignment.MiddleRight;
         _count.ForeColor = Design.Blue;

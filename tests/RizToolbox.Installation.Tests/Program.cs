@@ -40,7 +40,7 @@ static string? Get(string root, string file) =>
     File.Exists(Under(root, file)) ? File.ReadAllText(Under(root, file)) : null;
 static string Digest(string text) => Hash(new MemoryStream(Encoding.UTF8.GetBytes(text)));
 
-static PlayerBundle Fixture(string revision, bool altered = false)
+static PlayerBundle Fixture(string revision, bool altered = false, string variant = "Runtime", bool marker = false)
 {
     var payload = new Dictionary<string,string>
     {
@@ -56,9 +56,10 @@ static PlayerBundle Fixture(string revision, bool altered = false)
         [Data+"mods/demo.mod/plugin.json"]="{}",
         [code]="demo " + revision
     };
+    if (marker) payload["BepInEx/RizToolbox/local-play.json"] = "{}";
     if (revision=="1") payload["dotnet/old.dll"]="obsolete";
     var manifest = new PlayerManifest(1,27110683,"0.4.0","1.8.0",
-        "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba", Digest("789"),"Runtime",
+        "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba", Digest("789"),variant,
         [new(mod,"Demo","Test",true)],payload.Select(e => new PackageItem(e.Key,Digest(e.Value))).ToArray());
     var bytes = new MemoryStream();
     using (var zip = new ZipArchive(bytes,ZipArchiveMode.Create,true))
@@ -76,6 +77,8 @@ static PlayerBundle Fixture(string revision, bool altered = false)
 
 try
 {
+    Assert(Reject(() => Fixture("1", variant:"LOCAL").Dispose()), "LOCAL needs a verified startup payload");
+    Assert(Reject(() => Fixture("1", marker:true).Dispose()), "regular Player cannot ship a LOCAL request");
     using var first = Fixture("1");
     using var second = Fixture("2");
     var one = new PlayerInstaller(first);
@@ -206,10 +209,59 @@ try
         {
             File.Copy(args[1],Under(target,"GameAssembly.dll"));
             Put(target,"Rizline.exe","inert test marker");
+            if (real.Manifest.Variant=="LOCAL")
+            {
+                var input = Path.GetDirectoryName(Path.GetFullPath(args[1]))!;
+                Assert(!installer.Inspect(target).Supported && Reject(()=>installer.Apply(target)) &&
+                    !File.Exists(Under(target,"winhttp.dll")), "LOCAL refuses a different host before writing");
+                // Copy only the two additional PE inputs into this temporary test root.
+                // No executable in this directory is ever started.
+                File.Copy(Under(input,"Rizline.exe"),Under(target,"Rizline.exe"),true);
+                Assert(!installer.Inspect(target).Supported, "LOCAL needs the matching Unity player");
+                File.Copy(Under(input,"UnityPlayer.dll"),Under(target,"UnityPlayer.dll"));
+                if (args.Length >= 7)
+                {
+                    const string oldKernel = "BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll";
+                    using var basicBundle = new PlayerBundle(File.OpenRead(args[6]));
+                    var basicInstaller = new PlayerInstaller(basicBundle);
+                    basicInstaller.Apply(target);
+                    var previous = File.ReadAllBytes(Under(target,oldKernel));
+                    Put(target,oldKernel,"foreign");
+                    Assert(Reject(()=>installer.Apply(target)) && Get(target,oldKernel)=="foreign" &&
+                        !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
+                        "LOCAL upgrade rejects modified kernel and leaves both roots alone");
+                    File.WriteAllBytes(Under(target,oldKernel),previous);
+                    var beforeUpgrade = Get(target,Activation);
+                    Assert(Reject(()=>installer.ApplyFiles(target,null,false,false,n=>
+                    {
+                        if (n==3) throw new IOException("offline interrupted LOCAL migration");
+                    })), "simulate interrupted migration to LOCAL");
+                    installer.Recover(target);
+                    Assert(basicBundle.Manifest.Files.All(i => Hash(Under(target,i.Path))==i.Sha256) &&
+                        Get(target,Activation)==beforeUpgrade && !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
+                        "interrupted LOCAL migration returns the complete original Player");
+                }
+            }
             installer.Apply(target);
         }
         else installer.ApplyFiles(target,null,false,false);
         Assert(real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),"installed Player matches every packaged byte");
+        if (real.Manifest.Variant=="LOCAL")
+        {
+            Assert(RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,true) &&
+                !RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,false) &&
+                File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
+                File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
+                !File.Exists(Under(target,"BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll")),
+                "installed Player includes the exact LOCAL request and bootstrap pair");
+            if (args.Length >= 7)
+            {
+                using var regular = new PlayerBundle(File.OpenRead(args[6]));
+                Assert(regular.Manifest.Variant=="Runtime" && Reject(() => new PlayerInstaller(regular).Apply(target)) &&
+                    real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),
+                    "ordinary repair cannot silently downgrade a LOCAL Player");
+            }
+        }
         var packaged = real.Manifest.Mods.Select(m => RizToolbox.Hosting.PluginPackageLoader.InspectDirectory(
             Under(target, Data+"mods/"+m.Id)).Metadata.Manifest.Id).ToArray();
         Assert(packaged.SequenceEqual(real.Manifest.Mods.Select(m=>m.Id)) &&
@@ -303,6 +355,11 @@ try
         }
         else installer.Uninstall(target);
         Assert(!File.Exists(Under(target,"winhttp.dll")),"remove the packaged Player");
+        if (real.Manifest.Variant=="LOCAL")
+            Assert(!File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
+                !File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
+                !File.Exists(Under(target,Data+"local-play.json")) &&
+                (args[1]=="-" || installer.Inspect(target).Supported), "LOCAL uninstall preserves all three host inputs");
         if (args.Length >= 5)
         {
             // Original be.789 files in a disposable directory. Nothing is executed.
