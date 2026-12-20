@@ -427,7 +427,8 @@ public sealed class Plugin : RizMod
         if (current?.Service is not null)
         {
             options.Add("本地成绩");
-            options.Add("在选曲页定位");
+            if (_context.Game.GetSnapshot().Value is { Scene: "LevelList", RunId: null, IsPlaying: false })
+                options.Add("在选曲页定位");
         }
         void Back() => ChartActions(song, chart, songPage, page);
         Menu(Short(song.Title, 24) + " · " + Short(chart.Name, 16), options.ToArray(), choice =>
@@ -460,6 +461,8 @@ public sealed class Plugin : RizMod
                 Info("本地成绩", Short(song.Title, 25) + " · " + Short(chart.Name, 16) + "\n" + message, Back);
                 return;
             }
+            if (choice != 2 || options.Count != 3 ||
+                _context.Game.GetSnapshot().Value is not { Scene: "LevelList", RunId: null, IsPlaying: false }) return;
             // The original popup must have relinquished focus. Never reuse a
             // provider instance from before a reload or submit Play on selection.
             Schedule(() =>

@@ -24,19 +24,33 @@ internal sealed partial class NativeUiInputBackend
 
         private void MountMenu(Root body, UiMenuPrompt menu)
         {
+            if (IsMainMenuScene(_owner.SceneName))
+            {
+                using var canvas = _owner.MainSettingsCanvas();
+                _owner.WithMainSettings(canvas, (source, loader, _, current) =>
+                {
+                    MountRows(body, menu, source, loader, current);
+                    return true;
+                });
+                return;
+            }
             var scene = _owner.RequireOfficialScene();
             var meta = _owner._officialChartMetadata ??= new OfficialChartMetadata(_owner);
             using var list = _owner.HoldOfficialObject(Api.ReadStatic<IntPtr>(meta.LevelList, "instance"),
                 "song list", meta.LevelList, unity: true);
             using var listObject = _owner.HoldOfficialOwner(list, scene);
             using var source = _owner.StockTabSource(list);
+            MountRows(body, menu, source, null, () => _owner.RequireOfficialScene() == scene &&
+                Api.ReadStatic<IntPtr>(meta.LevelList, "instance") == list.Target);
+        }
+
+        private void MountRows(Root body, UiMenuPrompt menu, Root source, Root? loader, Func<bool> current)
+        {
             using var parent = _owner.HoldOfficialObject(_owner.Transform(body.Target), "menu body", unity: true);
             // WindowControl can push itself during Start, after the factory has returned.
             bool Current() => Alive && !DidSubmit &&
                 (!Api.Unbox<bool>(Api.CallStatic(_type, "get_HasActiveWindow")) || IsOnlyWindow()) &&
-                Api.Read<IntPtr>(_popup!.Target, "tipTextText") == body.Target &&
-                _owner.RequireOfficialScene() == scene &&
-                Api.ReadStatic<IntPtr>(meta.LevelList, "instance") == list.Target;
+                Api.Read<IntPtr>(_popup!.Target, "tipTextText") == body.Target && current();
 
             var input = _owner.C("Assembly-CSharp.dll", "", "InputActionControl");
             var signature = new[] { "RizlineUIAction" };
@@ -64,7 +78,7 @@ internal sealed partial class NativeUiInputBackend
             for (var row = 0; row < menu.Items.Count; row++)
             {
                 int index = row;
-                var (go, button, text) = _owner.CopyBlankTab(source, parent, Caption(index), Current);
+                var (go, button, text) = _owner.CopyTab(source, parent, Caption(index), Current, loader);
                 _rows.Add((go, button, text, null));
                 var rect = _owner.Transform(go.Target);
                 Api.Call(rect, "set_anchorMin", A.Value(new Vec2(.01f, .98f - (index + 1) * height)));

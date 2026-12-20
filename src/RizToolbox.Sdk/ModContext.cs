@@ -167,7 +167,7 @@ public sealed class ModMenu
     public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
         => Add(id, title, clicked, settings: false);
 
-    /// <summary>Register a button alongside the original settings tabs in LevelList.
+    /// <summary>Register a button in the original settings selector on MainMenu, FakeMainMenu and LevelList.
     /// Requires riz.scenes and riz.ui.windows. The game owns opening and closing settings.</summary>
     public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
         => Add(id, title, clicked, settings: true);

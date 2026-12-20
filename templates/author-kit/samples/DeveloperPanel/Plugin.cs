@@ -67,7 +67,7 @@ public sealed partial class Plugin : RizMod
                 var hotkey = _input.Register(new("panel", new(InputDeviceKind.Keyboard, "F10")), _ => Toggle());
                 _bindingDone = hotkey.Success || hotkey.Error?.Code == ErrorCode.Conflict;
                 if (hotkey.Success) _ctx.Own(hotkey.Value!);
-                else if (_bindingDone) _ctx.Log.Log(LogLevel.Warning, "F10 已占用，请从选曲页设置打开开发面板。");
+                else if (_bindingDone) _ctx.Log.Log(LogLevel.Warning, "F10 已占用，请从主菜单或选曲页的设置打开开发面板。");
             }
         }
         if (!AdvanceAction() || !_open || now < _drawAt) return;
@@ -232,7 +232,7 @@ public sealed partial class Plugin : RizMod
                 yield return $"模组    {snapshot.Mods.Count(x=>x.State==InstalledModState.Enabled)} / {snapshot.Mods.Count}  启用";
                 yield return $"能力    {snapshot.Capabilities.Count(x=>x.Available)} / {snapshot.Capabilities.Count}  可用";
                 yield return "底部页码对应当前分类。F10 收起或打开面板。";
-                yield return "选曲页进入「模组」，可停用、重载和启用单个模组。";
+                yield return "在主菜单或选曲页可停用、重载和启用单个模组。";
                 break;
             case 2:
                 // Always one line per entry. Selection indexes and page numbers

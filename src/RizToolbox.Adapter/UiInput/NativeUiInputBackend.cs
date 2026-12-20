@@ -569,6 +569,14 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
     private NativeRuntime.RootHandle? CurrentEvents()
     { var events = _api.CallStatic(_eventSystem, "get_current"); return Alive(events) ? _api.Root(events) : null; }
     public IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition)
+        => CreateWindow(qualifiedId, definition, mainSettings: false);
+
+    public IUiNativeWindow CreateMainSettings(string qualifiedId, UiWindowDefinition definition)
+        => definition.MountId == UiMountIds.MainMenu && !definition.Modal && HasGamePageProfile
+            ? CreateWindow(qualifiedId, definition, mainSettings: true)
+            : throw new NotSupportedException("No supported main settings mount.");
+
+    private IUiNativeWindow CreateWindow(string qualifiedId, UiWindowDefinition definition, bool mainSettings)
     {
         _main.VerifyAccess(); if (_disposed) throw new ObjectDisposedException(nameof(NativeUiInputBackend));
         if (CurrentEvents() is not { } events) throw new UiBackendException(ErrorCode.NotReady, "Existing game EventSystem is required; this module does not replace it.");
@@ -576,7 +584,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         using var canvas = definition.MountId switch
         {
             UiMountIds.Overlay => OverlayCanvas(),
-            UiMountIds.MainMenu => MenuCanvas(),
+            UiMountIds.MainMenu => mainSettings ? MainSettingsCanvas() : MenuCanvas(),
             UiMountIds.SongSelect => SongSelectCanvas(),
             _ => throw new NotSupportedException("Unknown mount.")
         };
@@ -584,7 +592,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         // global rebuild of the game's UI during every subsequent frame.
         _api.CallStatic(_canvasType, "ForceUpdateCanvases");
         _canvasProjections.Clear();
-        return new NativeWindow(this, qualifiedId, definition, _api.Root(canvas.Target));
+        return new NativeWindow(this, qualifiedId, definition, _api.Root(canvas.Target), mainSettings);
     }
     private NativeRuntime.RootHandle OverlayCanvas()
     {
@@ -777,15 +785,17 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         private UiViewport? _appliedViewport;
         private UiLayout? _appliedLayout;
         private CanvasProjection? _appliedProjection;
-        private bool IsSongList => _definition.MountId == UiMountIds.SongSelect;
-        public bool Alive => !_disposed && (IsSongList || (_root is not null && _owner.Alive(_root.Target))) &&
+        private readonly bool _mainSettings;
+        private bool IsStockSlot => _mainSettings || _definition.MountId == UiMountIds.SongSelect;
+        public bool Alive => !_disposed && (IsStockSlot || (_root is not null && _owner.Alive(_root.Target))) &&
             (_definition.MountId == UiMountIds.Overlay || _owner.Active(_canvas.Target));
-        internal NativeWindow(NativeUiInputBackend owner, string id, UiWindowDefinition definition, NativeRuntime.RootHandle canvas)
+        internal NativeWindow(NativeUiInputBackend owner, string id, UiWindowDefinition definition, NativeRuntime.RootHandle canvas, bool mainSettings)
         {
+            _mainSettings = mainSettings;
             _owner = owner; _canvas = canvas; _definition = definition; _layout = definition.Layout;
             try
             {
-                if (IsSongList) return; // DiscTabControl and LevelList already own the layout.
+                if (IsStockSlot) return; // The original selector owns the layout.
                 _root = owner.NewRect("RizToolbox.Window." + id, owner._api.Call(canvas.Target, "get_transform"));
                 if (definition.Modal) { _blocker = owner.NewRect("ModalBlocker", owner.Transform(_root.Target)); Image(_blocker.Target, new(0, 0, 0, .55f)); }
                 _panel = owner.NewRect("Panel", owner.Transform(_root.Target)); Image(_panel.Target, definition.Theme?.Background ?? new(.06f, .08f, .1f, .97f));
@@ -803,7 +813,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         public void Layout(UiLayout layout)
         {
             if (!Alive) throw new TargetExpiredException("Owned window or mount expired."); _layout = layout;
-            if (IsSongList) return;
+            if (IsStockSlot) return;
             var api = _owner._api; var frame = _owner.ProjectCanvas(_canvas, _definition.MountId == UiMountIds.Overlay);
             var projection = frame.Projection; var view = frame.Fit(layout);
             if (_appliedLayout == layout && _appliedViewport == view && _appliedProjection == projection) return;
@@ -831,7 +841,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             var color = _definition.Theme?.Foreground ?? new(1, 1, 1, 1); api.Call(text, "set_color", A.Value(new Rgba(color.R, color.G, color.B, color.A)));
             api.Call(text, "set_raycastTarget", A.Value(false)); api.Call(text, "set_text", api.Str(value)); return text;
         }
-        public IStockSongView OpenSongs() => Alive && IsSongList ? new StockSongView(_owner, _canvas)
+        public IStockSongView OpenSongs() => Alive && _definition.MountId == UiMountIds.SongSelect ? new StockSongView(_owner, _canvas)
             : throw new NotSupportedException("Expected an active LevelList canvas.");
 
         public IUiNativeControl Add(UiControlKind kind, UiControlDefinition definition, int characterLimit)
@@ -839,11 +849,12 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             var owner = _owner; var api = owner._api; NativeRuntime.RootHandle? go = null, textGo = null, component = null;
             try
             {
-                if (IsSongList)
+                if (IsStockSlot)
                 {
-                    if (kind != UiControlKind.Button || definition.UseDiscTab == definition.UseSettingsTab)
+                    if (kind != UiControlKind.Button || definition.UseDiscTab == definition.UseSettingsTab || (_mainSettings && definition.UseDiscTab))
                         throw new NotSupportedException("Only game disc tabs belong to this mount.");
-                    var tab = definition.UseSettingsTab ? owner.InstantiateSettingsTab(_canvas, definition.Text) :
+                    var tab = _mainSettings ? owner.InstantiateMainSettingsTab(_canvas, definition.Text) :
+                        definition.UseSettingsTab ? owner.InstantiateSettingsTab(_canvas, definition.Text) :
                         owner.InstantiateDiscTab(_canvas, definition.Text);
                     var item = new NativeControl(this, tab.Go, null, tab.Button, tab.Text, kind, definition.Rect);
                     _controls.Add(item);
@@ -870,11 +881,11 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             var api = _owner._api; var camera = api.Unbox<int>(api.Call(_canvas.Target, "get_renderMode")) == 0 ? IntPtr.Zero : api.Call(_canvas.Target, "get_worldCamera");
             return api.Unbox<bool>(api.CallStatic(_owner._rectUtility, "RectangleContainsScreenPoint", A.Ref(_owner.Transform(go)), A.Value(new Vec2(screen.X, screen.Y)), A.Ref(camera)));
         }
-        public bool HitTest(UiPoint screen) => Alive && (IsSongList ? _controls.Any(x => x.HitTest(screen))
+        public bool HitTest(UiPoint screen) => Alive && (IsStockSlot ? _controls.Any(x => x.HitTest(screen))
             : Contains((_blocker ?? _panel)!.Target, screen));
         public void Focus()
         {
-            if (IsSongList) return; // Leave keyboard and gamepad focus with the stock tab.
+            if (IsStockSlot) return; // Leave keyboard and gamepad focus with the stock tab.
             using var events = _owner.CurrentEvents(); if (events is null) throw new TargetExpiredException("Game EventSystem is unavailable.");
             var api = _owner._api;
             var selected = api.Call(events.Target, "get_currentSelectedGameObject");
@@ -913,7 +924,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             if (_disposed) return; _disposed = true;
             try
             {
-                if (!IsSongList) DetachFocus(true);
+                if (!IsStockSlot) DetachFocus(true);
             }
             finally
             {
@@ -951,7 +962,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             public bool HitTest(UiPoint screen) => Alive && _window.Contains(_go.Target, screen);
             internal void Place(float units)
             {
-                if (_window.IsSongList || !Alive) return; Owner.Place(_go.Target, _rect.X * units, _rect.Y * units, _rect.Width * units, _rect.Height * units);
+                if (_window.IsStockSlot || !Alive) return; Owner.Place(_go.Target, _rect.X * units, _rect.Y * units, _rect.Width * units, _rect.Height * units);
                 if (_textGo is not null) Owner.Place(_textGo.Target, 8 * units, 4 * units, Math.Max(1, (_rect.Width - 16) * units), Math.Max(1, (_rect.Height - 8) * units));
                 if (_kind == UiControlKind.Label) Owner._api.Call(_value.Target, "set_fontSize", A.Value(Math.Max(1, (int)Math.Round((_window._definition.Theme?.FontSize ?? 20) * units))));
                 else if (_textGo is not null)

@@ -55,8 +55,8 @@ public sealed partial class Plugin
         else if (changed) yield return "检测到新的 DLL。重载只影响当前进程。";
         if (row.Id == _ctx.Id) yield return "请通过 Creator 管理开发面板。";
         else if (live is null) yield return "未获取到当前模组实例。";
-        else if (_ctx.Game.GetSnapshot().Value is not { Scene:"LevelList", IsPlaying:false, RunId:null })
-            yield return "请返回选曲页后操作。";
+        else if (_ctx.Game.GetSnapshot().Value is not { Scene:"LevelList" or "MainMenu" or "FakeMainMenu", IsPlaying:false, RunId:null })
+            yield return "请返回选曲页或主菜单后操作。";
         else if (live.State is InstalledModState.Enabling or InstalledModState.Disabling)
             yield return "正在切换状态，请稍候。";
         else
@@ -137,7 +137,7 @@ public sealed partial class Plugin
     {
         ErrorCode.Cancelled => "已取消。",
         ErrorCode.TargetExpired => "选曲场景或模组已变化，请重新选择。",
-        ErrorCode.InvalidGameState => "请返回选曲页后操作。",
+        ErrorCode.InvalidGameState => "请返回选曲页或主菜单后操作。",
         ErrorCode.OperationUnsupported => "当前环境或模组不支持此操作。",
         _ => $"{error.Code}    {error.Message}"
     };
