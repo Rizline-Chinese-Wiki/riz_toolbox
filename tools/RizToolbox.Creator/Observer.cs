@@ -133,10 +133,19 @@ internal static partial class Program
             var metadata = Path.Combine(intermediate, "Plugin.g.cs");
             File.WriteAllText(metadata, meta.Generate());
             var output = Path.Combine(intermediate, "out");
-            var feed = Tool("sdk");
-            Run("dotnet","build",csproj, "-c","Release","-m:1","--nologo","-v:q","-o",output,"--source",feed,
-                "-p:NuGetAudit=false", "-p:RestorePackagesPath=" + Ordinary(Path.Combine(project,"obj","riz-sdk")),
-                "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata);
+            // Match New-RizMod: resolve the SDK from this kit, and let SDK 8
+            // restore net6 reference packs on machines without a local fallback.
+            var sdkPackage = $"RizToolbox.Sdk.{SdkInfo.Version}.nupkg";
+            var sdkHash = Hash(Tool("sdk/" + sdkPackage));
+            var packages = Ordinary(Path.Combine(project, "obj", "riz-feed-" + sdkHash[..12]));
+            var properties = new[] { "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata };
+            Run("dotnet", ["restore", csproj, "--configfile", Tool("NuGet.Config"), "--packages", packages,
+                "-p:NuGetAudit=false", "--nologo", "-v:q", .. properties]);
+            var restored = Ordinary(Path.Combine(packages, "riztoolbox.sdk", SdkInfo.Version.ToString(),
+                sdkPackage.ToLowerInvariant()));
+            Require(File.Exists(restored) && Hash(restored) == sdkHash, "Restore selected another SDK.");
+            Run("dotnet", ["build", csproj, "--no-restore", "-c", "Release", "-m:1", "--nologo",
+                "-v:q", "-o", output, .. properties]);
             Require(Hash(path) == fingerprint, "Project declaration changed during build.");
             var assembly = $"Be789.{name}.dll";
             var dll = Ordinary(Path.Combine(output,assembly));

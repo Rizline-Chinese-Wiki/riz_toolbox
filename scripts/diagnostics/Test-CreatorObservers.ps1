@@ -79,6 +79,10 @@ public sealed class Plugin : RizMod
 }
 '@)
     $log = Invoke-ObserverProject @('dev',$observer,'--offline','--from',$BepDirectory,'--with',$sdk) 'Completed 2 synthetic runs.'
+    $restore = Get-Content -Raw -LiteralPath "$observer/obj/project.assets.json" | ConvertFrom-Json -AsHashtable
+    $config = (Resolve-Path -LiteralPath "$KitDirectory/NuGet.Config").Path
+    Assert-ObserverCheck ($restore.project.restore.configFilePaths -contains $config) 'Did not use the Creator package source mapping.'
+    Assert-ObserverCheck ($restore.project.restore.sources.Contains('https://api.nuget.org/v3/index.json')) 'Cannot restore missing .NET reference packs.'
     foreach ($line in 'Loaded SDK mod: creator.companion','Settings loaded, ShowScore=False.',
             'Scene 1 InLevel','Scene 4 LevelList','My observer started offline-1','SDK started offline-1',
             'My observer finished offline-1: 400000','SDK finished offline-1: 400000',

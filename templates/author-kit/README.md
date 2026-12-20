@@ -210,6 +210,8 @@ $bep = 'D:\Tools\be.789\BepInEx'
 .\riz.cmd dev .\Signal --offline --from $bep
 ```
 
+第一次编译时，Creator 会从随包目录读取 RizToolbox SDK 并核对文件指纹。若本机缺少 .NET 6 目标引用包，.NET SDK 会通过 NuGet 下载。`--offline` 指模拟游玩事件，无需启动游戏。
+
 打开 `Signal\Plugin.cs` 写事件处理。首次运行应该看到 `My observer started offline-1`、`My observer finished offline-1: 400000` 和第二局的对应记录。每次 `dev` 启动独立进程，由 be.789 加载作者的 `BasePlugin` 和随包的 Settings、Sessions、Summary。两个模拟局次共用 SDK 的场景、开局和结算事件。命令不会启动游戏，也不会扫描 `$bep\plugins` 或读取那里的配置。
 
 - 在 `plugin.json` 编辑 ID、版本和依赖。Creator 生成 `BepInPlugin` 和 `BepInDependency`，无需在代码重复填写。离线进程可依赖三个随包观察插件。
