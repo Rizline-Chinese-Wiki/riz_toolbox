@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using RizToolbox.Adapter;
 using RizToolbox.Hosting;
+using RizToolbox.Core;
 using RizToolbox.Sdk;
 using RizToolbox.SongPack;
 using static RizToolbox.Installation.Files;
@@ -10,6 +11,7 @@ namespace RizToolbox.Installation;
 public sealed record OfflineItem(string Archive, string Sha256, string Id, string Title, bool IsMod, string[] Dependencies)
 {
     public bool IsTheme { get; init; }
+    public Version? ModVersion { get; init; }
 }
 
 public sealed partial class PlayerInstaller
@@ -42,7 +44,7 @@ public sealed partial class PlayerInstaller
             var m = PluginPackageLoader.InspectDirectory(folder).Metadata.Manifest;
             Require(m.Id == Path.GetFileName(folder), "模组目录名必须与 plugin.json 的 ID 一致。");
             return new(archive, hash, m.Id, $"{m.Id}   v{m.Version}", true,
-                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray());
+                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray()) { ModVersion = m.Version };
         }
         finally
         {
@@ -108,7 +110,7 @@ public sealed partial class PlayerInstaller
         return ImportFiles(root, item);
     }
 
-    internal string ImportFiles(string root, OfflineItem item)
+    internal string ImportFiles(string root, OfflineItem item, PackageRequest? request = null, Action<int>? afterWrite = null)
     {
         using var input = OpenArchive(item.Archive);
         Require(Hash(input) == item.Sha256, "确认后 ZIP 已经变化，请重新选择。");
@@ -118,32 +120,44 @@ public sealed partial class PlayerInstaller
             using var themeZip = new ZipArchive(input,ZipArchiveMode.Read,leaveOpen:true);
             var theme=ThemePackage.Read(themeZip);
             Require(!item.IsMod && theme.Id==item.Id,"主题标识不匹配。");
-            return ImportTheme(root,theme);
+            return ImportTheme(root,theme, request);
         }
         if (!item.IsMod)
         {
             var song = SongArchive.Read(item.Archive, out var id);
             Require(id == item.Id, "谱面标识已变化。");
-            return SongOutput.Deploy(song, root, id, keepBoth: true).Path;
+            var track = SongOutput.Deploy(song, root, id, keepBoth: true).Path;
+            if (request != null) ClearSongRequest(root, request);
+            return track;
         }
 
         input.Position = 0;
         using var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
-        using var tx = new Transaction(root);
+        using var tx = new Transaction(root, afterWrite);
         var staging = Path.GetDirectoryName(tx.Stage(Mods + "incoming"))!;
         var path = UnpackMod(zip, staging);
         var mod = PluginPackageLoader.InspectDirectory(path);
         var m = mod.Metadata.Manifest;
         Require(m.Id == Path.GetFileName(path) && m.Id == item.Id, "模组标识不匹配。");
         var target = Under(root, Mods + m.Id);
-        Require(!Path.Exists(target) && !Manifest.Mods.Any(x => x.Id == m.Id),
-            "已有同 ID 的模组，未覆盖 " + m.Id);
+        var update = request?.Change == PackageChange.Update;
+        var previous = update ? CheckManaged(root, request!.Target!, m.Version) : null;
+        Require(!Manifest.Mods.Any(x => x.Id == m.Id) && m.Id != PanelId,
+            "随包模组和开发面板使用专用安装入口。");
+        if (update)
+            Require(previous!.Id == m.Id && m.Version > previous.Version, "只允许用同 ID 的更高版本更新模组。");
+        else
+            Require(!File.Exists(target) && (!Directory.Exists(target) || !Directory.EnumerateFileSystemEntries(target).Any()),
+                "已有同 ID 的模组，未覆盖 " + m.Id);
         ModInstallPolicy.Check(m, Under(root, Mods.TrimEnd('/')),
-            path => Under(root, Path.GetRelativePath(root, path)), allowUpdate: false);
-        foreach (var (relative, sha) in mod.Fingerprints)
-            tx.Set(Mods + m.Id + "/" + relative, null, sha.ToLowerInvariant());
-        PlanActivation(root, tx, null, importedId: m.Id);
+            path => Under(root, Path.GetRelativePath(root, path)), allowUpdate: update);
+        var receipt = new ManagedReceipt(1, m.Id, m.Version, mod.Fingerprints.Select(pair =>
+            new PackageItem(Name(pair.Key), pair.Value.ToLowerInvariant())).ToArray());
+        PlanMod(root, tx, previous, request?.Target, receipt);
+        if (!update) PlanActivation(root, tx, null, importedId: m.Id);
+        if (request != null) PlanComplete(root, tx, request);
         tx.Commit();
+        if (previous != null) RetireFolders(root, previous);
         return target;
     }
 }

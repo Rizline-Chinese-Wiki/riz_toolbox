@@ -85,6 +85,22 @@ $r.capabilities | Where-Object area -eq '设置' | Format-List id, example, limi
 
 `Declared` 表示引用包声明了该服务，`Reserved` 表示仅预留 ID，`Missing` 表示 SDK 未声明。用 `-Json` 可导出结果。实际能否使用取决于游戏版本、当前场景和宿主状态，需在运行时检查返回值。
 
+## 让玩家选择本地 ZIP
+
+在 `plugin.json` 声明 `riz.packages.catalog`，通过 `ctx.Packages` 使用目录服务。参考 [ModManager](samples/ModManager/Plugin.cs) 的 `OpenPackages` 和 `ConfirmRequest`。首次查询会创建 `BepInEx/RizToolbox/Inbox`，初始列表只含文件名、大小和修改时间。当前实现只读取本机文件，不下载或执行插件。
+
+| 调用 | 回执 |
+| --- | --- |
+| `QueryAsync(scope.Lifetime)` | 收件箱、已登记的外部模组、待办和跳过的异常条目数量 |
+| `RequestAsync(PackageChange.Import, file, cancellation: scope.Lifetime)` | 选中 ZIP 的摘要和待办编号 |
+| `RequestAsync(PackageChange.Update, file, installed, scope.Lifetime)` | 目标模组当前版本、归属记录摘要和更新包摘要 |
+| `RequestAsync(PackageChange.Remove, null, installed, scope.Lifetime)` | 申请卸载已登记的外部模组 |
+| `WithdrawAsync(request, scope.Lifetime)` | 撤销本模组提交的待办 |
+
+在主线程发起操作。保存任务，在帧回调中检查 `IsCompleted` 后再读回执，避免阻塞游戏。文件读取和摘要计算在后台执行。服务每个作用域同时接受一个操作。场景结束时取消未提交的工作，已写入的待办会保留。每个 ZIP 最大 64 MiB，最多显示 256 个文件、512 个模组归属记录和 32 条待办。
+
+让玩家先用原版确认框选择文件。成功回执只表示已提交待办，退出游戏后仍需使用 Player 的「待办」复核。安装器会重新读取 ZIP、核对摘要、模组版本、依赖与文件归属。相同 ID 的模组必须走更新流程。单曲同名保留，主题同 ID 拒绝覆盖。外部安装器的 `IPackageInstaller` 分离目录查询、检查、确认执行和撤销。游戏内模组拿不到文件替换接口。
+
 ## 打开开发面板
 
 先安装同一次构建的 Player，退出游戏，在解压的 Creator 目录运行下面两行。游戏路径可从 Steam 的「浏览本地文件」复制。请使用可信的 Creator 目录，命令会编译其中的 `samples/DeveloperPanel`。

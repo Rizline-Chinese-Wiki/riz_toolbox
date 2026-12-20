@@ -29,6 +29,7 @@ internal static class Program
                 var item = args.Length >= 3 ? PlayerInstaller.InspectArchive(args[2]) : null;
                 using var window = new MainWindow(bundle, preview: true);
                 var checks = window.CheckLayout(folder);
+                PackageWindow.CheckLayout(folder);
                 var previous = args.Length == 4 ? CommunityCatalog.Inspect(args[3]) : null;
                 if (previous != null)
                 {
