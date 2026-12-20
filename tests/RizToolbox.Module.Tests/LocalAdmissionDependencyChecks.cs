@@ -8,6 +8,7 @@ using RizToolbox.Sdk;
 internal static class LocalAdmissionDependencyChecks
 {
     internal static readonly (string Name, Action Run)[] Cases = {
+        ("A Player request requires an exact opt-in and never substitutes for native admission", PlayerRequest),
         ("Production LOCAL manifest requires the real native judgement provider", ManifestContract),
         ("Empty mods keep judgement and LOCAL composition dormant", EmptyMods),
         ("A background-only consumer avoids judgement and LOCAL composition", BackgroundOnly),
@@ -27,6 +28,35 @@ internal static class LocalAdmissionDependencyChecks
             catch (Exception error) { failures++; Console.Error.WriteLine("FAIL " + test.Name + ": " + error.Message); }
         Console.WriteLine($"{Cases.Length - failures}/{Cases.Length} LOCAL admission dependency checks passed.");
         return failures == 0 ? 0 : 1;
+    }
+
+    private static void PlayerRequest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "rtb-local-request-" + Guid.NewGuid().ToString("N"));
+        var file = Path.Combine(root, LocalPlayerOptIn.PathInPlayer);
+        var folder = Path.GetDirectoryName(file)!;
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Check(!LocalPlayerOptIn.FromPlayer(root, true), "A missing profile cannot request LOCAL.");
+            foreach (var invalid in new[] { "", "{}", LocalPlayerOptIn.Stamp + "x",
+                LocalPlayerOptIn.Stamp.Replace("true", "false"), LocalPlayerOptIn.Stamp.Replace("27110683", "25977441") })
+            {
+                File.WriteAllText(file, invalid);
+                Check(!LocalPlayerOptIn.FromPlayer(root, true), "Modified package enabled LOCAL.");
+            }
+            File.WriteAllText(file, LocalPlayerOptIn.Stamp);
+            Check(LocalPlayerOptIn.FromPlayer(root, true), "Matching LOCAL Player did not request play.");
+            Check(!LocalPlayerOptIn.FromPlayer(root, false), "Package marker cannot grant startup admission.");
+            Check(!LocalPlayerOptIn.FromPlayer(null, true) && !LocalPlayerOptIn.FromPlayer(".", true), "No cwd fallback.");
+        }
+        finally
+        {
+            File.Delete(file);
+            Directory.Delete(folder);
+            Directory.Delete(Path.GetDirectoryName(folder)!);
+            Directory.Delete(root);
+        }
     }
 
     private static void ManifestContract()

@@ -223,7 +223,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
                 CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
                 LocalContentBuild.HasPlayBackend(Build.Fingerprint)
                     ? "CheckPlaySupport identifies the configured LOCAL backend. RequestPlay independently checks current admission."
-                    : "Browse and select only. Native LOCAL playback requires the verified startup profile and --riztoolbox-local-play."),
+                    : "Browse and select only. LOCAL playback needs a verified LOCAL Player or the verified profile with --riztoolbox-local-play."),
             new CapabilityOperationInfo("request-play-with-result", OperationThread.MainThread, ObservationMode.NotApplicable,
                 CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
                 "Uses the same admitted LOCAL launch and returns a scoped observation of that one request. Releasing the observation does not cancel gameplay."),

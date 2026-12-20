@@ -48,6 +48,11 @@ public sealed partial class PlayerInstaller
         var previous = !installed && File.Exists(Under(root, Chain));
         var compatible = File.Exists(Under(root, "Rizline.exe")) &&
             Hash(Under(root, "GameAssembly.dll")) == Manifest.GameAssemblySha256;
+        // Match every host image used by verify-engine-transport-production-package.py.
+        // They are read-only installation inputs and never part of the Player payload.
+        if (compatible && Manifest.Variant == "LOCAL")
+            compatible = Hash(Under(root, "Rizline.exe")) == "f9c37f1078619d02c62a7a5815ca48179666efb2dfe7e6e698bfff7858c26e5e" &&
+                Hash(Under(root, "UnityPlayer.dll")) == "43fb0aea1b80c74963dae88ec7fc1c3c1993d893ce94d12972000fcc9b653ad1";
         var choices = Manifest.Mods.ToDictionary(m => m.Id, m => m.Enabled, StringComparer.Ordinal);
         string? activationError = null;
         if (!pending && File.Exists(Under(root, Activation)))
@@ -169,6 +174,15 @@ public sealed partial class PlayerInstaller
         foreach (var file in new[] { "MelonLoader", "version.dll", "dinput8.dll", "doorstop_libs",
                      "RizToolbox.EngineBootstrap.dll", "RizToolbox.EngineNodeKernel.dll" })
             Require(owned.ContainsKey(file) || !Path.Exists(Under(root,file)), "检测到其他加载器 " + file);
+        if (Manifest.Variant == "LOCAL")
+        {
+            // The verified loader resolves the kernel at the root. An old or
+            // unowned second copy cannot be silently kept by the upgrade loop.
+            const string oldKernel = "BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll";
+            var oldPath = Under(root, oldKernel);
+            Require(!Path.Exists(oldPath) || (owned.TryGetValue(oldKernel, out var expected) &&
+                Hash(oldPath) == expected), "旧版启动组件被修改或来源未知，请用原安装器修复后再升级。");
+        }
         if (current != null && Manifest.Variant != "LOCAL")
             Require(!owned.ContainsKey("RizToolbox.EngineBootstrap.dll") && current.Variant != "LOCAL",
                 "已安装 LOCAL 启动组件，请使用同类型的 Player，防止降级。");

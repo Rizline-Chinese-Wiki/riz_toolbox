@@ -214,7 +214,7 @@ internal sealed class LocalCatalogService : IDisposable
         finally { _busy = false; }
     }
     private static Result NoPlayBackend() => Result.Fail(new(ErrorCode.OperationUnsupported,
-        "Browse only. LOCAL playback needs a verified startup profile for this game build and --riztoolbox-local-play.",
+        "Browse only. LOCAL playback needs a verified LOCAL Player or the matching profile with --riztoolbox-local-play.",
         AudioContentCapabilityIds.LocalCatalogSelection));
 
     private Result RequestPlay(Selection selection, CancellationToken token, LocalRunResultObservation? observation = null)
