@@ -49,8 +49,7 @@ internal sealed class ExactRunCancellationModule : IAdapterModule
             return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var cls = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController");
         ControllerEventProfile.RequirePause(_api, cls, terminal: false);
-        var target = _api.ResolveExactHook("framework.lifecycle.retry", GetModuleHandle("GameAssembly.dll"), cls,
-            "Retry", Array.Empty<string>(), 0x3C1310, ExactHookAbi.InstanceVoid);
+        var target = ControllerEventProfile.Retry.Resolve(_api, GetModuleHandle("GameAssembly.dll"), "framework.lifecycle.retry", cls);
         var broker = new ExactHookBroker(_dobby, _main, _log);
         _binding = broker.BindRetainedObservation(target,
             receiver => _api.ExactHookReceiverMatches(receiver, target.DeclaringClass),

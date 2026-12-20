@@ -110,6 +110,21 @@ private void Pause(ModContext ctx)
 
 这些属性按需取得已有服务。先在清单声明所需能力，再调用对应属性。可选功能使用 `ctx.Optional<T>(id)` 判断 `Available`。场景或单局资源可登记到 `ctx.CreateScope("name", ScopeLifetime.Scene)` 或 `ScopeLifetime.Run`。插件级资源用 `ctx.Own(...)`。
 
+## 观察原版方法
+
+13 个示例的入口都继承 `RizMod`。模组 ID、依赖、冲突和能力只写进各自的 `plugin.json`。复用已接收 `IPluginContext` 的组件时，可传入 `ctx.Scope`，它会沿用当前模组的注册和清理范围。
+
+只读取实时分数时声明 `riz.runs.read`，用 `ctx.LiveRun.GetSnapshot()`。需要观察原版调用时声明 `riz.hooks.observe`。例如，在 `OnEnable(ModContext ctx)` 里加上这几行即可记录原版重试方法的返回。
+
+```csharp
+var retry = ctx.Hooks.Subscribe(GameHookPoints.Retry, HookPhase.After, call =>
+    ctx.Log.Log(LogLevel.Info, $"Retry #{call.Invocation}"));
+if (!retry.Success)
+    ctx.Log.Log(LogLevel.Warning, retry.Error!.Message);
+```
+
+查看 [HookMonitor](samples/HookMonitor/Plugin.cs) 了解如何按同一方法的调用编号配对、按局次统计判定，以及在一个回调不可用时继续观察其他方法。`After` 只说明方法返回，实际重试请核对局次变化。订阅在模组停用时自动释放。
+
 ## 先查 SDK 能力
 
 先在 Creator 根目录查一次所需能力，命令不读取游戏进程。
@@ -164,7 +179,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在选曲页可申请启停和重载 |
 | 能力、适配 | 「能力」页点「详情」，逐项查看 SDK 入口、场景、成绩影响、恢复方法和当前可用状态。点「列表」返回。「适配」页显示验证状态与探测次数 |
 | 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。未提供完整的 Unity 层级 |
-| 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的暂停、继续、判定回调，保留最近 32 条。判定的 raw 为回调原始值 |
+| 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
 
 面板复用宿主发布的状态。刷新只会重读当前快照，不会主动扫描游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。

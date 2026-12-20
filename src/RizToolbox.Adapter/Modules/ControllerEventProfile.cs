@@ -8,6 +8,24 @@ namespace RizToolbox.Adapter.Modules;
 /// supported images. No other callers or engine offsets are inferred from that.</summary>
 internal static class ControllerEventProfile
 {
+    // Use the same declaring type, signature and image offsets for public
+    // observation and the stricter lifecycle postconditions. Never infer an
+    // accepted state transition from these calls alone.
+    internal sealed record Method(string Type, string Name, int Rva, ExactHookAbi Abi = ExactHookAbi.InstanceVoid)
+    {
+        internal VerifiedHookTarget Resolve(NativeRuntime api, IntPtr module, string id, IntPtr declaringClass)
+            => api.ResolveExactHook(id, module, declaringClass, Name, Abi == ExactHookAbi.InstanceEnum32SingleVoid
+                ? new[] { "InLevelController.JudgeType", "System.Single" } : Array.Empty<string>(), Rva, Abi);
+    }
+
+    private const string Controller = "NormalModeInLevelController";
+    internal static readonly Method Judge = new(Controller, "GetJudge", 0x3C0310, ExactHookAbi.InstanceEnum32SingleVoid);
+    internal static readonly Method Pause = new(Controller, "Pause", 0x3A2410);
+    internal static readonly Method Resume = new(Controller, "Resume", 0x3A2440);
+    internal static readonly Method Retry = new(Controller, "Retry", 0x3C1310);
+    internal static readonly Method Back = new("PauseUIControl", "Back", 0x3C3A50);
+    internal static readonly Method Skip = new(Controller, "Skip", 0x3C17D0);
+
     internal static bool Supports(string fingerprint, string unityVersion) =>
         unityVersion == "2022.3.62f2" && fingerprint is
             NativeFirstInstallImageProfile.Steam25977441 or NativeFirstInstallImageProfile.Steam27110683;

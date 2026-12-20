@@ -2,26 +2,22 @@ using RizToolbox.Sdk;
 
 namespace JudgementAnalysis;
 
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest => new("sample.judgement-analysis", new(0, 1, 0), new(1, 8, 0), new(2, 0, 0),
-        RequiredCapabilities: new[] { "riz.gameplay.judgements" })
-    { OptionalCapabilities = new[] { GameCapabilityIds.Runs, UiInputCapabilityIds.Windows, ModManagementCapabilityIds.Installed } };
     private string? _run;
     private int _count, _measured, _unknownUnit;
     private readonly int[] _magnitudes = new int[4];
     private GameplayJudgementCounters? _totals;
 
-    public void Enable(IPluginContext context)
+    public override void OnEnable(ModContext context)
     {
         // Show the original final counters where supported. The detailed diagnostic
         // report below still works on hosts that do not offer this result area.
-        var ctx = new ModContext(context);
-        var show = ctx.Settings.AddToggle("showTiming", "结算显示 Fast / Late", true).Value;
-        var detail = ctx.Settings.AddToggle("logDistribution", "记录偏差分布到日志", true).Value;
-        ctx.Results.AddSection("timing", result => show?.Value == false ? null : result.Timing is { } t
+        var show = context.Settings.AddToggle("showTiming", "结算显示 Fast / Late", true).Value;
+        var detail = context.Settings.AddToggle("logDistribution", "记录偏差分布到日志", true).Value;
+        context.Results.AddSection("timing", result => show?.Value == false ? null : result.Timing is { } t
             ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据");
-        var source = context.GetService<IGameplayJudgementService>(JudgementCapabilityIds.Observe).Service!;
+        var source = context.Judgements;
         var sub = source.Subscribe(item =>
         {
             if (detail?.Value == false || !item.OriginalReturned || item.RuntimeNote is not { } note) return;
@@ -60,5 +56,5 @@ public sealed class Plugin : IRizPlugin
         _run = null; _totals = null; _count = _measured = _unknownUnit = 0;
         Array.Clear(_magnitudes, 0, _magnitudes.Length);
     }
-    public void Disable() => Reset();
+    public override void OnDisable() => Reset();
 }

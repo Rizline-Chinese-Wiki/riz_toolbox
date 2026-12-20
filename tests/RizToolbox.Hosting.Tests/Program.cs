@@ -5,6 +5,29 @@ using RizToolbox.Hosting;
 using RizToolbox.Core;
 using RizToolbox.Sdk;
 
+if (args.Length == 2 && args[0] == "--creator-samples")
+{
+    // These are the independently compiled and extracted Creator ZIPs.
+    // No test-host wrappers or linked source participate in this check.
+    var folders = Directory.GetDirectories(args[1]);
+    using var loaded = PluginPackageLoader.LoadDirectory(args[1], new SilentLogger());
+    if (folders.Length == 0 || loaded.Diagnostics.Count != 0 || loaded.Packages.Count != folders.Length)
+        throw new InvalidOperationException($"Loaded {loaded.Packages.Count}/{folders.Length} samples. " +
+            string.Join(" / ", loaded.Diagnostics));
+    foreach (var package in loaded.Packages)
+    {
+        var entry = package.Plugin;
+        var assembly = entry.GetType().Assembly;
+        if (entry is not RizMod || !ReferenceEquals(entry.Manifest, package.Metadata.Manifest) ||
+            entry.GetType().FullName != package.Metadata.EntryType ||
+            assembly.GetReferencedAssemblies().Any(r => r.Name?.StartsWith("RizToolbox.", StringComparison.Ordinal) == true &&
+                r.Name != typeof(RizMod).Assembly.GetName().Name))
+            throw new InvalidOperationException($"Unexpected Creator entry, manifest or private dependency: {package.DirectoryPath}");
+    }
+    Console.WriteLine($"PASS {loaded.Packages.Count}/{folders.Length} independent RizMod samples with host-bound plugin.json and shared SDK.");
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--official-cli-packages")
     return OfficialCliPackageChecks.Run(args[1]);
 

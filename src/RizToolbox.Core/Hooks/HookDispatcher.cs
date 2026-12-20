@@ -11,11 +11,18 @@ public sealed class HookDispatcher : IDisposable
     private long _sequence; private bool _disposed;
     public event Action<string, Exception>? ProviderFaulted;
     public CallbackPerformanceMonitor? Performance { get; set; }
+    /// <summary>One logical listener on the shared runtime entry. Releasing the
+    /// listener leaves other modules and the process-owned trampoline intact.</summary>
+    public sealed record Source(IDisposable Lease, Func<HookDiagnostics> Describe);
+
     private sealed class Target
     {
         public HookTargetDescriptor Descriptor = null!;
         public List<Subscription> Subscriptions = new();
-        public Func<HookDiagnostics>? NativeDiagnostics;
+        public Func<OperationResult<Source>>? Attach;
+        public Source? Active;
+        public HookDiagnostics? Last;
+        public bool Attaching;
         public long Before, After;
     }
     private sealed class Subscription : IDisposable
@@ -26,25 +33,69 @@ public sealed class HookDispatcher : IDisposable
     }
     public HookDispatcher(IMainThreadDispatcher main, ILogger log) { _main = main; _log = log; }
 
-    public OperationResult Declare<T>(HookPoint<T> point, string signature, string fingerprint, string evidence)
+    public OperationResult Declare<T>(HookPoint<T> point, string signature, string fingerprint, string evidence,
+        Func<OperationResult<Source>>? attach = null)
     {
         _main.VerifyAccess();
         if (_disposed || point is null || string.IsNullOrWhiteSpace(point.Id) || point.Version is null || string.IsNullOrWhiteSpace(signature)
             || string.IsNullOrWhiteSpace(fingerprint) || string.IsNullOrWhiteSpace(evidence)) return OperationResult.Fail(ErrorCode.UnsupportedSignature, "Complete hook declaration is required.", HookCapabilityIds.Observe, point?.Id);
-        if (_targets.TryGetValue(point.Id, out var prior)) return prior.Descriptor.Version == point.Version && prior.Descriptor.PayloadType == typeof(T)
+        if (_targets.TryGetValue(point.Id, out var prior)) return prior.Attach == attach && prior.Descriptor.Version == point.Version && prior.Descriptor.PayloadType == typeof(T)
             && prior.Descriptor.Signature == signature && prior.Descriptor.BuildFingerprint == fingerprint ? OperationResult.Ok() : OperationResult.Fail(ErrorCode.UnsupportedSignature, "Hook declaration differs from existing target.", HookCapabilityIds.Observe, point.Id);
-        _targets.Add(point.Id, new() { Descriptor = new(point.Id, point.Version, typeof(T), signature, fingerprint, evidence) });
+        _targets.Add(point.Id, new() { Descriptor = new(point.Id, point.Version, typeof(T), signature, fingerprint, evidence), Attach = attach });
         return OperationResult.Ok();
     }
-    public void SetNativeInstalled(string id, Func<HookDiagnostics> diagnostics)
-    {
-        _main.VerifyAccess(); var target = _targets[id]; target.Descriptor = target.Descriptor with { NativeInstalled = true }; target.NativeDiagnostics = diagnostics;
-    }
-    public void SetNativeDetached(string id)
+    public void Withdraw(string id)
     {
         _main.VerifyAccess();
-        if (_targets.TryGetValue(id, out var target)) target.Descriptor = target.Descriptor with { NativeInstalled = false };
+        if (!_targets.Remove(id, out var target)) return;
+        foreach (var item in target.Subscriptions.ToArray()) item.Dispose();
+        Detach(target);
     }
+
+    private void Detach(Target target)
+    {
+        if (target.Active is not { } source) return;
+        target.Active = null;
+        target.Descriptor = target.Descriptor with { NativeInstalled = false };
+        try { target.Last = source.Describe(); }
+        catch (Exception error) { _log.Log(LogLevel.Warning, "Hook diagnostics unavailable on detach.", error); }
+        finally { source.Lease.Dispose(); }
+    }
+
+    private OperationError? EnsureSource(Target target)
+    {
+        if (target.Attach is null || target.Active is not null) return null;
+        var id = target.Descriptor.Id;
+        if (target.Attaching)
+            return new(ErrorCode.Conflict, "Hook source is already attaching.", HookCapabilityIds.Observe, id);
+        target.Attaching = true;
+        try
+        {
+            var result = target.Attach();
+            if (!result.Success)
+            {
+                target.Descriptor = target.Descriptor with { AttachError = result.Error };
+                return result.Error!;
+            }
+            var source = result.Value!;
+            if (_disposed || !_targets.TryGetValue(id, out var live) || !ReferenceEquals(live, target))
+            {
+                source.Lease.Dispose();
+                return new(ErrorCode.CapabilityUnavailable, "Hook source was withdrawn.", HookCapabilityIds.Observe, id);
+            }
+            target.Active = source;
+            target.Descriptor = target.Descriptor with { NativeInstalled = true, AttachError = null };
+            return null;
+        }
+        catch (Exception error)
+        {
+            var failure = new OperationError(ErrorCode.CapabilityUnavailable, error.Message, HookCapabilityIds.Observe, id);
+            target.Descriptor = target.Descriptor with { AttachError = failure };
+            return failure;
+        }
+        finally { target.Attaching = false; }
+    }
+
     public void Publish<T>(HookPoint<T> point, HookPhase phase, T payload)
     {
         _main.VerifyAccess();
@@ -65,9 +116,18 @@ public sealed class HookDispatcher : IDisposable
         if (target.Descriptor.PayloadType != typeof(T) || target.Descriptor.Version != point.Version || !Enum.IsDefined(typeof(HookPhase), phase))
             return OperationResult<IDisposable>.Fail(ErrorCode.UnsupportedSignature, "Hook version, phase or payload differs.", HookCapabilityIds.Observe, point.Id);
         if (handler is null) return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Hook callback is null.", HookCapabilityIds.Observe, point.Id);
+        if (EnsureSource(target) is { } error) return OperationResult<IDisposable>.Fail(error);
         var item = new Subscription
         {
-            Phase = phase, Priority = priority, Order = _sequence++, Remove = value => { _main.VerifyAccess(); value.Active = false; target.Subscriptions.Remove(value); },
+            Phase = phase, Priority = priority, Order = _sequence++,
+            Remove = value =>
+            {
+                _main.VerifyAccess();
+                if (!value.Active) return;
+                value.Active = false;
+                target.Subscriptions.Remove(value);
+                if (target.Subscriptions.Count == 0) Detach(target);
+            },
             Invoke = payload =>
             {
                 try { context.MainThread.VerifyAccess(); }
@@ -95,10 +155,17 @@ public sealed class HookDispatcher : IDisposable
     public IReadOnlyList<HookDiagnostics> GetDiagnostics()
     {
         _main.VerifyAccess();
-        return _targets.Values.Select(x => (x.NativeDiagnostics?.Invoke() ?? new(x.Descriptor.Id, 0, 0, 0, 0, 0, 0, 0))
+        return _targets.Values.Select(x => (x.Active?.Describe() ?? x.Last ?? new(x.Descriptor.Id, 0, 0, 0, 0, 0, 0, 0))
             with { BeforeDeliveries = x.Before, AfterDeliveries = x.After, Subscribers = x.Subscriptions.Count }).ToArray();
     }
-    public void Dispose() { _main.VerifyAccess(); if (_disposed) return; _disposed = true; foreach (var target in _targets.Values) foreach (var item in target.Subscriptions.ToArray()) item.Dispose(); ProviderFaulted = null; }
+    public void Dispose()
+    {
+        _main.VerifyAccess();
+        if (_disposed) return;
+        _disposed = true;
+        foreach (var id in _targets.Keys.ToArray()) Withdraw(id);
+        ProviderFaulted = null;
+    }
     private sealed class View : IHookService
     {
         private readonly HookDispatcher _owner; private readonly IPluginContext _context; private readonly Action<Exception>? _fault;

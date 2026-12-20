@@ -3,7 +3,7 @@ using RizToolbox.Sdk;
 namespace RizToolbox.BasicPlugins;
 
 /// <summary>Priority color layers owned by one scene scope. Removing the scope delegates baseline restoration to the host.</summary>
-public sealed partial class ThemePlugin : IRizPlugin
+public sealed partial class ThemePlugin
 {
     private const int MaximumThemeTargets = 16;
     private PluginRuntime? _runtime;
@@ -14,8 +14,6 @@ public sealed partial class ThemePlugin : IRizPlugin
     private bool _configurationReady, _cleanupUnconfirmed;
     private double _nextTargetRead;
     private string? _lastWaiting;
-
-    public PluginManifest Manifest => PluginManifests.Theme;
 
     public void Enable(IPluginContext context)
     {

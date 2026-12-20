@@ -53,7 +53,7 @@ internal sealed class ExactSkipTerminationModule : IAdapterModule
             return ModuleProbe.Unsupported("UnsupportedBuild: controller observations require a verified Windows x64 image and Unity version.");
         var cls = _api.Class("Assembly-CSharp.dll", "", "NormalModeInLevelController"); var module = GetModuleHandle("GameAssembly.dll");
         ControllerEventProfile.RequirePause(_api, cls, terminal: true);
-        var skip = _api.ResolveExactHook("framework.lifecycle.skip-terminal", module, cls, "Skip", Array.Empty<string>(), 0x3C17D0, ExactHookAbi.InstanceVoid);
+        var skip = ControllerEventProfile.Skip.Resolve(_api, module, "framework.lifecycle.skip-terminal", cls);
         // Verify the static callee whose enabled transition is used as direct after evidence; do not patch it.
         _api.ResolveExactHook("framework.lifecycle.skip-level-over-proof", module, cls, "LevelOver", Array.Empty<string>(), 0x3C0C00, ExactHookAbi.InstanceVoid);
         var broker = new ExactHookBroker(_dobby, _main, _log);

@@ -50,6 +50,9 @@ internal static class DeveloperPanelChecks
         Declare(GameHookPoints.Pause);
         Declare(GameHookPoints.Resume);
         Declare(GameHookPoints.Judge);
+        Declare(GameHookPoints.Retry);
+        Declare(GameHookPoints.Back);
+        Declare(GameHookPoints.Skip);
         f.Registry.RegisterScoped<IHookService>(HookCapabilityIds.Observe, c => hooks.ForPlugin(c));
         Require(f.Host.Register(loaded.Plugins.Single()).Success && f.Host.Enable(id).Success, "activate");
         double elapsed = 0;
@@ -135,7 +138,16 @@ internal static class DeveloperPanelChecks
         Click("page4");
         Require(Contains("挂点"), "UI");
         Click("page5");
-        Require(Subscribers() == 6, "subscriptions");
+        Require(Subscribers() == 12, "subscriptions");
+        foreach (var phase in new[] { HookPhase.Before, HookPhase.After })
+        {
+            hooks.Publish(GameHookPoints.Retry, phase, new(37));
+            hooks.Publish(GameHookPoints.Back, phase, new(38));
+            hooks.Publish(GameHookPoints.Skip, phase, new(39));
+        }
+        Tick(1);
+        Require(Contains("Retry  #37") && Contains("Pause.Back  #38") && Contains("Skip  #39") &&
+            Contains("Before") && Contains("After"), "controller callbacks");
         for (int i=1; i<=35; ++i) hooks.Publish(GameHookPoints.Pause, HookPhase.Before, new(i));
         hooks.Publish(GameHookPoints.Judge, HookPhase.After, new(36, 3, -0.02f));
         Tick(1);
@@ -157,11 +169,11 @@ internal static class DeveloperPanelChecks
             Tick();
             Require(Panels()==1, "keyboard open");
             Click("page5");
-            Require(Subscribers()==6, "reopen subscribers");
+            Require(Subscribers()==12, "reopen subscribers");
             f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
             Require(Subscribers()==0 && Panels()==0, "scene release");
             Tick();
-            Require(Subscribers()==6 && Panels()==1, "single reattach");
+            Require(Subscribers()==12 && Panels()==1, "single reattach");
             f.Press("F10");
             Tick();
             Require(Panels()==0 && Subscribers()==0, "keyboard close");
@@ -171,7 +183,7 @@ internal static class DeveloperPanelChecks
         }
         f.Press("F10");
         Tick();
-        Require(Subscribers()==6 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
+        Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
         Console.WriteLine($"PASS Creator developer panel: seven pages, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }

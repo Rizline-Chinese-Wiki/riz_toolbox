@@ -14,4 +14,11 @@
     <Compile Include="../../templates/author-kit/samples/JudgementAnalysis/Plugin.cs" Link="Samples/JudgementAnalysis.cs" />
     <Compile Include="../../templates/author-kit/samples/HookMonitor/Plugin.cs" Link="Samples/HookMonitor.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/CreatorSourceFixture.cs" Link="CreatorSourceFixture.cs" />
+    <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
+    <None Include="../../templates/author-kit/samples/LiveInfo/plugin.json" Link="Creator/LiveInfo/plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../templates/author-kit/samples/JudgementAnalysis/plugin.json" Link="Creator/JudgementAnalysis/plugin.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../templates/author-kit/samples/HookMonitor/plugin.json" Link="Creator/HookMonitor/plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
