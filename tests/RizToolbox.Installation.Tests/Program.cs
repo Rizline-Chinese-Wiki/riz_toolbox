@@ -470,6 +470,22 @@ try
                     child.WaitForExit();
                     return child.ExitCode;
                 }
+                var devProject = Path.Combine(directory.FullName, "TimingStudio");
+                const string devId = "studio.dev-timing";
+                string devMod = Under(target,Data+"mods/"+devId+"/TimingStudio.dll");
+                string devManifest = Under(target,Data+"mods/"+devId+"/plugin.json");
+                Assert(RunCreator("new",devProject,"--template","timing","--id",devId)==0 &&
+                    RunCreator("install",devProject,"--game",target)==0 && File.Exists(devMod) &&
+                    Hash(devManifest)==Hash(Path.Combine(devProject,"plugin.json")) &&
+                    !Reject(()=>PlayerInstaller.EnsureDeveloperTarget(target,devId)),
+                    "Creator installs a reloadable SDK project separately from Player-owned mods");
+                var devHash = Hash(devMod);
+                Assert(RunCreator("dev",devProject,"--game",target,"--once")!=0 &&
+                    RunCreator("dev",devProject,"--game",target,"--stage")!=0 &&
+                    Hash(devMod)==devHash && !Directory.Exists(Under(target,Data+"creator-backups/"+devId)),
+                    "No live host means no reload, staged DLL or backup");
+                Assert(RunCreator("install",devProject,"--game",target)!=0 && Hash(devMod)==devHash,
+                    "Creator refuses to overwrite an installed development build");
                 Assert(RunCreator("new",project,"--template","theme")==0 &&
                     RunCreator("install",project,"--game",target)==0 &&
                     JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",

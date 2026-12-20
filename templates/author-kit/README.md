@@ -502,6 +502,18 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 - `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。
 - `-RequireClear` 同时要求原版通关和有效时间差。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。
 
+## 保存代码时自动编译
+
+刚建好第一个模组，还没装游戏时，在 Creator 目录执行以下命令。
+
+```powershell
+.\riz.cmd dev TimingDemo --offline
+```
+
+保存 `Plugin.cs` 后，观察终端里的 DLL 指纹。可以把 `Fast` 改成 `Early` 再保存。语法出错时会打印编译错误，修好后继续编译。输出 `No DLL change.` 表示生成的代码相同。按 Ctrl+C 结束。
+
+离线模式只处理 `reloadable` 为 `true`、只含一个 DLL 和清单的托管项目。它忽略 `RIZ_GAME`，不会连接宿主、加载模组或写入游戏。更改 `plugin.json` 后要重新运行命令。需要保留产物时用 `riz build` 或 `riz pack`。要看实际结算效果，安装到 Player 后使用下面的开发会话。
+
 ## 开发中替换托管代码
 
 先按[打开开发面板](#打开开发面板)启用 Developer 模式。只使用命令行时，也可以在游戏关闭时将 `BepInEx/RizToolbox/runtime.json` 中的 `mode` 设为 `Developer` 并关闭 `enableProofPlugins`，再从 Steam 启动游戏。要自动应用修改，请在已设置 `RIZ_GAME` 的终端运行以下命令。
