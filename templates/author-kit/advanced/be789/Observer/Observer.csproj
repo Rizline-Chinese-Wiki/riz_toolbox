@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>10.0</LangVersion>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <AssemblyName>Be789.$(MSBuildProjectName)</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude="obj/**;bin/**" />
+    <Compile Include="$(CreatorMetadata)" Link="Generated/Plugin.g.cs" Condition="Exists('$(CreatorMetadata)')" />
+    <Reference Include="$(CreatorRoot)/advanced/be789/ref/RizToolbox.Compatibility.BepInEx.dll" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <PackageReference Include="RizToolbox.Sdk" Version="1.8.0" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="RequireCreator" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(CreatorMetadata)') or !Exists('$(BepCore)/BepInEx.Core.dll')"
+           Text="Use riz build with --from pointing to the extracted be.789 BepInEx directory." />
+  </Target>
+</Project>

@@ -1,0 +1,142 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using RizToolbox.Compatibility.BepInEx;
+using RizToolbox.Core;
+using RizToolbox.Hosting;
+using RizToolbox.Loader;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.Creator.ObserverHost;
+
+// Author-only process. The project is trusted code. Never initialize Unity,
+// Doorstop, native interop or a second chainloader in the Player process.
+internal static class Program
+{
+    private static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
+            string root = Path.GetFullPath(args[0]);
+            var executable = Path.Combine(root, "CreatorHost.exe");
+            const string marker = "RizToolbox offline probe";
+            if (Path.GetFileName(root) != "session" || !File.Exists(executable) ||
+                new FileInfo(executable).Length != marker.Length || File.ReadAllText(executable) != marker)
+                throw new InvalidDataException("A fresh Creator session is required.");
+            var core = Path.Combine(root, "BepInEx", "core");
+            var files = new Dictionary<string,string>(StringComparer.Ordinal);
+            var leases = new List<FileStream>();
+            try
+            {
+                foreach (var (name, expected) in Be789Files.RuntimeFiles)
+                {
+                    string path = Path.Combine(core, name + ".dll");
+                    Be789Files.Ordinary(new FileInfo(path));
+                    var stream = File.OpenRead(path);
+                    leases.Add(stream);
+                    if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(expected,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Wrong be.789 component: {name}");
+                    files.Add(name,path);
+                }
+                AssemblyLoadContext.Default.Resolving += (context, assembly) =>
+                    files.TryGetValue(assembly.Name ?? "", out var file) ? context.LoadFromAssemblyPath(file) : null;
+                return Run(root, executable, args[1], args.Length == 3 ? args[2] : null);
+            }
+            finally { foreach (var stream in leases) stream.Dispose(); }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("ObserverHost: " + error.GetBaseException().Message);
+            return 1;
+        }
+    }
+
+    // Defer all references to the vendor assemblies until the resolver is ready.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Run(string root, string executable, string author, string? companion)
+    {
+        var log = new ConsoleLog();
+        var events = new EventHub(log);
+        using var main = new MainThreadDispatcher();
+        var state = new Snapshots();
+        var caps = new CapabilityRegistry(new("Creator offline", "2022.3.62f2", "win-x64", "fixture", false), log);
+        foreach (var id in new[] { GameCapabilityIds.Scenes, GameCapabilityIds.Runs,
+                     AdapterOperationCapabilityIds.SceneRead, AdapterOperationCapabilityIds.SceneObserve,
+                     AdapterOperationCapabilityIds.RunRead, AdapterOperationCapabilityIds.RunObserve })
+            caps.Register<IGameStateService>(id, state);
+        using var packages = companion == null ? PluginLoadResult.Empty :
+            PluginPackageLoader.LoadDirectory(Path.Combine(root,"mods"), log);
+        using var host = new PluginHost(caps, main, events, log, Path.Combine(root,"sdk-data"));
+        if (companion != null)
+        {
+            if (packages.Diagnostics.Count != 0 || packages.Packages.Count != 1 ||
+                packages.Plugins.Single().Manifest.Id != companion)
+                throw new InvalidDataException("Expected one independently built SDK project: " + companion);
+            var plugin = packages.Plugins.Single();
+            var registration = host.Register(plugin);
+            if (!registration.Success) throw new InvalidOperationException(registration.Error!.Message);
+            var activation = host.Enable(companion);
+            if (!activation.Success)
+                throw new InvalidOperationException(activation.Error!.Message + " Offline mode provides scene and run snapshots only.");
+            Console.WriteLine("Loaded SDK mod: " + companion);
+        }
+        var bep = Path.Combine(root, "BepInEx");
+        using var session = BepInExSession.LoadApproved(executable, bep,
+            Path.Combine(bep, "plugins", "Community"), events, main, log);
+        var expected = new HashSet<string>(StringComparer.Ordinal) {
+            "riz.observer.settings", "riz.observer.sessions", "riz.observer.summary", author
+        };
+        if (session.Errors.Count != 0 || session.Loaded.Count != 4 || !expected.SetEquals(session.Loaded))
+            throw new InvalidOperationException("Expected the three packaged observers and " + author +
+                ". Loaded: " + string.Join(", ", session.Loaded) + ". " + string.Join(" / ",session.Errors));
+        Console.WriteLine("Loaded be.789: " + string.Join(", ", session.Loaded));
+        long revision = 0, scene = 0;
+        void Move(string next)
+        {
+            var previous = state.Current.Scene;
+            state.Current = new(next, null, null, false)
+                { SessionId = state.Session, Revision = ++revision, SceneGeneration = ++scene };
+            events.Publish(new GameSceneChanged(previous, next)
+                { SessionId = state.Session, Revision = revision, SceneGeneration = scene });
+        }
+        for (int n = 1; n <= 2; n++)
+        {
+            string run = "offline-" + n;
+            Move("InLevel");
+            state.Current = new("InLevel", run, "creator-easy", true)
+                { SessionId = state.Session, Revision = ++revision, SceneGeneration = scene, Paused = false };
+            events.Publish(new RunStarted(run, "creator-easy")
+                { SessionId = state.Session, Revision = revision, SceneGeneration = scene });
+            state.Current = state.Current with { IsPlaying = false, Revision = ++revision, Paused = null };
+            events.Publish(new RunFinished(run, "creator-easy", n * 400000, n * .4, 10, 8, 0, 2, false, false)
+                { SessionId = state.Session, Revision = revision, SceneGeneration = scene,
+                  AssociatedWithObservedStart = true, EndReason = RunEndReason.Completed });
+            Move("LevelList");
+        }
+        if (companion != null && !host.Disable(companion).Success)
+            throw new InvalidOperationException("The SDK mod failed or did not stop cleanly.");
+        session.Dispose();
+        if (log.Errors > 0) throw new InvalidOperationException($"Observer callbacks failed ({log.Errors}).");
+        Console.WriteLine("Completed 2 synthetic runs. No game or Unity runtime started.");
+        return 0;
+    }
+
+    private sealed class Snapshots : IGameStateService
+    {
+        internal string Session { get; } = Guid.NewGuid().ToString("N");
+        internal GameStateSnapshot Current;
+        internal Snapshots() => Current = new("LevelList", null, null, false) { SessionId = Session };
+        public OperationResult<GameStateSnapshot> GetSnapshot() => OperationResult<GameStateSnapshot>.Ok(Current);
+    }
+
+    private sealed class ConsoleLog : ILogger
+    {
+        internal int Errors { get; private set; }
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (level == LogLevel.Error || exception != null) Errors++;
+            Console.WriteLine($"[{level}] {message} {exception?.GetBaseException().Message}".TrimEnd());
+        }
+    }
+}

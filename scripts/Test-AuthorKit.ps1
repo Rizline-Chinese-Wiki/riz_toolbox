@@ -24,6 +24,7 @@ foreach ($id in 'Settings','Summary','Sessions') {
     if (!(Test-Path -LiteralPath "$advanced/$id/bin/Release/net6.0/RizToolbox.Be789.$id.dll")) { throw "Missing observer $id." }
 }
 Write-Output 'PASS external kit builds three be.789 BasePlugin projects'
+& "$PSScriptRoot/diagnostics/Test-CreatorObservers.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'observer projects') -BepDirectory (Split-Path -Parent $bepCore)
 $game=Join-Path $out 'test game'
 $null=[IO.Directory]::CreateDirectory("$game/BepInEx/plugins/RizToolbox")
 [IO.File]::WriteAllText("$game/BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll", 'fixture')

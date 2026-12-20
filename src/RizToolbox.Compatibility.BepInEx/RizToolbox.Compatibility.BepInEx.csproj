@@ -8,6 +8,7 @@
     <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
     <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
     <InternalsVisibleTo Include="RizToolbox.Compatibility.Tests" />
+    <InternalsVisibleTo Include="RizToolbox.Creator.ObserverHost" />
     <InternalsVisibleTo Include="RizToolbox.Loader" />
   </ItemGroup>
 </Project>

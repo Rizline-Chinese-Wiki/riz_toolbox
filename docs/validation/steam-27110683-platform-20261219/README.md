@@ -224,3 +224,11 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - Creator 的 13 个独立 ZIP 由正式加载器读取，均使用 RizMod 和清单身份。随包 SDK 的 64 条目录包含 50 个强类型入口、13 个细分查询和 1 项预留。离线编译通过成绩查询和重试回调教程。运行监视和错误恢复、安装与重复 ID 保护、游戏内管理、F10、查分、判定分析、练习和快捷键均在隔离环境验证。
 - 普通版安装 78/78、本地游玩版安装 86/86。两版和 Creator 中共同打包的 7 个模组 DLL 及清单逐项比对一致。新版本的回调顺序、UI 输入和帧耗时尚未实机验收。
 - Player 9 项模组、226 个安装文件，指纹为 `a4835ea81a3e3ba6bd15b582048a4c5b4134825809dbcb05f6f015a833374c03`。本地 EXE 的 SHA-256 为 `814106cbea4fc7a0648b5d05fd627cf4ba693c152eac4b71d896b5eed4305df0`，内部 player.zip 为 `e6249d6a63aa5d18655ef7fda46b57ed16f24bf9fb66660b452df72dc8b94bf8`，Creator 为 `69ee70aab8a1e7dad5b216d66672606ef9352e72b1e71fb3841c2173cea0ab22`。
+
+## Creator 离线调试 be.789 与 SDK 模组
+
+- `riz new Signal --template be789 --id studio.signal` 创建单一清单工程。`check/build/pack` 校验 be.789 引用和声明。`dev Signal --offline --from <BepInEx> [--with <SDK 工程>]` 在独立进程内复用实际插件加载和配置机制。仅运行可信代码，进程隔离不提供安全沙箱。
+- 直接解包 Creator 验证 42 项。新作者的 BasePlugin、三份随包 BasePlugin 和独立 SDK 模组共享两次模拟开局与结算，检查 400000、800000 两次成绩归属、配置保留、失败退出和错误声明拒绝。13/13 SDK 示例可独立加载。复测快捷键、练习、查分、结算扩展、重载和安装。
+- 本地谱运行时 1145 项检查、两个隔离进程通过。普通与本地谱单文件安装器分别通过 78、86 项检查，两种运行时的 7 份共用模组 DLL 和清单均与 Creator 对齐。作者观察器 ZIP 只用于离线测试，不可直接装入 Player。未执行游戏或 Unity，不认证任意 BepInEx 插件、原生依赖或类型绑定。
+- Player 9 项模组、226 个安装文件，指纹为 `1194591c1538acac9a72a217b8483ad61ee42f74bfdc319fd984b0529afcdbac`。本地 EXE 的 SHA-256 为 `f4ba418dbd2a47639e65be269cf0c1432b3e1d4329c32324a85ff376d9c17f04`，内部 player.zip 为 `3eb9122ef7f285097ace528eb7afae1e35e7bfc67bfb3414135fc1b2b4211a24`，Creator 为 `e72740c7e60a34fd2c94ad159f7a73e221be82c75562105bd4ac6ea1cf48a4c6`。
+- 首次 GitHub 构建在 Creator 步骤报 NU1101。作者工程改用随包 NuGet 配置并核对 SDK 包，缺少的 .NET 6 引用包可按需还原。关闭本机备用包目录、使用空缓存重新验证，44 项通过。上面的 Creator 指纹保留作初版记录。

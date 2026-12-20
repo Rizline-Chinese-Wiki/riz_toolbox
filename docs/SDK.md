@@ -10,6 +10,10 @@
 
 SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集和[能力目录](../src/RizToolbox.Sdk/CapabilityGuide.json)生成。Player 和 Creator 使用同一份目录。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
 
+### 与 BepInEx 插件一起调试
+
+[Creator 的 be.789 流程](../templates/author-kit/README.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。两边共享同一批模拟场景、开局和结算事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
+
 ### 查找原版能力
 
 在 Creator 中运行 `.\riz.cmd doctor --capability riz.gameplay.controls`，或者在编辑器中输入 `ctx.Gameplay`。普通模组仅需在 `plugin.json` 声明依赖。SDK 1.8.0 有 50 个强类型服务入口，另有 13 个按操作细分的能力 ID，可使用 `ctx.Optional<T>(id)`。`riz.practice` 仅预留，不提供服务。仅声明 `riz.runs.read` 时用 `ctx.LiveRun` 读当前局次，`ctx.Run` 对应 `riz.runs`。向已有 SDK 组件传递 `ctx.Scope` 时，它仍使用当前模组的权限和生命周期。

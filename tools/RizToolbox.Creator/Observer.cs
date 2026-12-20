@@ -1,0 +1,266 @@
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using RizToolbox.Community;
+using RizToolbox.Sdk;
+
+namespace RizToolbox.Creator;
+
+internal static partial class Program
+{
+    private const string Be789 = "bepinex-il2cpp-6.0.0-be.789";
+    private const string ObserverTemplate = "advanced/be789/Observer";
+    private static readonly string[] StockObservers = ["Settings", "Sessions", "Summary"];
+
+    private static void NewObserver(string path, string name, string id)
+    {
+        Require(!id.StartsWith("riz.observer.", StringComparison.Ordinal), "This ID is reserved by the bundled observers.");
+        Directory.CreateDirectory(path);
+        File.Copy(Tool(ObserverTemplate + "/Plugin.cs"), Path.Combine(path, "Plugin.cs"));
+        File.Copy(Tool(ObserverTemplate + "/Observer.csproj"), Path.Combine(path, name + ".csproj"));
+        using var stream = File.Open(Path.Combine(path,"plugin.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        JsonSerializer.Serialize(stream, new
+        {
+            id, version = "1.0.0", runtime = Be789, targetSteamBuildId = 27110683,
+            platform = "win-x64", sdk = SdkInfo.Version.ToString(),
+            dependencies = new[] { "riz.observer.sessions" }, nativeDependencies = Array.Empty<string>(),
+            reloadable = false, scorePolicy = "isolated"
+        }, new JsonSerializerOptions { WriteIndented = true });
+        Console.WriteLine($"Created {path}\nNext: riz dev \"{path}\" --offline --from <BepInEx>");
+    }
+
+    // The normal Player manifest reader deliberately rejects this distinct runtime.
+    // Derive vendor attributes from this single document, never from a second ID in Plugin.cs.
+    private sealed record Observer(string Id, string Version, string[] Dependencies)
+    {
+        internal string Generate()
+        {
+            var lines = Dependencies.Select(id => $"[BepInDependency(\"{id}\")]");
+            return $"using BepInEx;\nnamespace Observer;\n[BepInPlugin(\"{Id}\", \"{Id}\", \"{Version}\")]\n" +
+                   string.Join('\n',lines) + "\npublic sealed partial class Plugin { }\n";
+        }
+    }
+
+    private static Observer ReadObserver(string manifest)
+    {
+        Require(new FileInfo(manifest).Length <= 65536, "plugin.json exceeds 64 KiB.");
+        var data = Document(manifest);
+        var fields = new HashSet<string>(StringComparer.Ordinal) {
+            "id", "version", "runtime", "targetSteamBuildId", "platform", "sdk", "dependencies",
+            "nativeDependencies", "reloadable", "scorePolicy"
+        };
+        foreach (var p in data.EnumerateObject()) Require(fields.Remove(p.Name), "Unknown or duplicate field: " + p.Name);
+        Require(fields.Count == 0, "Missing fields: " + string.Join(", ",fields));
+        Require(data.GetProperty("runtime").GetString() == Be789 &&
+            data.GetProperty("targetSteamBuildId").GetInt32() == 27110683 &&
+            data.GetProperty("platform").GetString() == "win-x64" &&
+            data.GetProperty("sdk").GetString() == SdkInfo.Version.ToString(),
+            "Only BepInEx 6 IL2CPP be.789, Windows x64, Steam 27110683 and this Creator SDK are supported.");
+        Require(!data.GetProperty("reloadable").GetBoolean() && data.GetProperty("scorePolicy").GetString() == "isolated" &&
+            data.GetProperty("nativeDependencies").GetArrayLength() == 0,
+            "Offline observers require isolated scoring, a fresh process and no native dependencies.");
+        static string ReadId(JsonElement field)
+        {
+            var value = field.GetString() ?? "";
+            Require(value.Length <= 128 && Regex.IsMatch(value, @"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+\z"),
+                "Expected a dotted observer ID.");
+            return value;
+        }
+        var id = ReadId(data.GetProperty("id"));
+        Require(!id.StartsWith("riz.observer.", StringComparison.Ordinal), "Reserved observer ID.");
+        var version = data.GetProperty("version").GetString() ?? "";
+        Require(Version.TryParse(version,out var parsed) && parsed.ToString() == version &&
+            parsed.Build >= 0 && parsed.Revision == -1, "Expected a three-part version.");
+        var dependencies = data.GetProperty("dependencies").EnumerateArray().Select(ReadId).ToArray();
+        Require(dependencies.Length == dependencies.Distinct(StringComparer.Ordinal).Count() &&
+            !dependencies.Contains(id) && dependencies.Length <= 128, "Invalid observer dependencies.");
+        var supported = StockObservers.Select(label => "riz.observer." + label.ToLowerInvariant());
+        var missing = dependencies.Except(supported, StringComparer.Ordinal).ToArray();
+        Require(missing.Length == 0, "The offline host does not provide: " + string.Join(", ", missing));
+        return new(id, version, dependencies);
+    }
+
+    private static void Advanced(string cmd, string project, Dictionary<string,string> options)
+    {
+        Require(cmd is "build" or "check" or "pack" || cmd == "dev" && options.ContainsKey("--offline"),
+            "Use riz dev <project> --offline --from <BepInEx>. Player installation and live reload are unavailable for advanced observers.");
+        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with") && cmd == "dev"),
+            "Use --from with dev --offline [--with <SDK project>] or pack [--output <folder>].");
+        Require(!File.Exists(Path.Combine(project, "song.json")) && !File.Exists(Path.Combine(project,"theme.json")),
+            "Only one project type is permitted.");
+        var sdk = CheckSdk();
+        var name = Path.GetFileName(project);
+        var csproj = Ordinary(Path.Combine(project, name + ".csproj"));
+        Require(Regex.IsMatch(name,@"^[A-Za-z_][A-Za-z_0-9]{0,62}\z") && File.Exists(csproj),
+            "Expected an observer project matching the folder name.");
+        var path = Ordinary(Path.Combine(project,"plugin.json"));
+        var fingerprint = Hash(path);
+        var meta = ReadObserver(path);
+        Console.WriteLine($"{meta.Id} {meta.Version} | {Be789} | Steam 27110683 | offline only");
+        if (!options.TryGetValue("--from",out var from))
+        {
+            Require(cmd == "check", "Use --from with the extracted be.789 BepInEx directory.");
+            Console.WriteLine("Manifest only. Provide --from to verify be.789.");
+            return;
+        }
+        var runtime = CommunityCatalog.ReadObserverRuntime(Ordinary(from));
+        if (cmd == "check")
+        {
+            Console.WriteLine("Verified be.789 components. No plugin executed.");
+            return;
+        }
+
+        // Use an isolated tree even if --from points at a real installation.
+        // Copy only pinned libraries. Do not search its plugins, cache or configuration.
+        var workspace = Ordinary(Path.Combine(project, "obj", "riz-be789"));
+        var intermediate = Ordinary(Path.Combine(workspace, Guid.NewGuid().ToString("N")));
+        var session = Path.Combine(intermediate, "session");
+        var bep = Path.Combine(session, "BepInEx");
+        var core = Path.Combine(bep, "core");
+        var plugins = Path.Combine(bep, "plugins", "Community");
+        Directory.CreateDirectory(plugins);
+        Directory.CreateDirectory(core);
+        var files = new List<string>();
+        try
+        {
+            foreach (var (file, bytes) in runtime)
+            {
+                var copy = Path.Combine(core,file);
+                using var stream = File.Open(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                files.Add(copy);
+                stream.Write(bytes);
+            }
+            var metadata = Path.Combine(intermediate, "Plugin.g.cs");
+            File.WriteAllText(metadata, meta.Generate());
+            var output = Path.Combine(intermediate, "out");
+            // Match New-RizMod: resolve the SDK from this kit, and let SDK 8
+            // restore net6 reference packs on machines without a local fallback.
+            var sdkPackage = $"RizToolbox.Sdk.{SdkInfo.Version}.nupkg";
+            var sdkHash = Hash(Tool("sdk/" + sdkPackage));
+            var packages = Ordinary(Path.Combine(project, "obj", "riz-feed-" + sdkHash[..12]));
+            var properties = new[] { "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata };
+            Run("dotnet", ["restore", csproj, "--configfile", Tool("NuGet.Config"), "--packages", packages,
+                "-p:NuGetAudit=false", "--nologo", "-v:q", .. properties]);
+            var restored = Ordinary(Path.Combine(packages, "riztoolbox.sdk", SdkInfo.Version.ToString(),
+                sdkPackage.ToLowerInvariant()));
+            Require(File.Exists(restored) && Hash(restored) == sdkHash, "Restore selected another SDK.");
+            Run("dotnet", ["build", csproj, "--no-restore", "-c", "Release", "-m:1", "--nologo",
+                "-v:q", "-o", output, .. properties]);
+            Require(Hash(path) == fingerprint, "Project declaration changed during build.");
+            var assembly = $"Be789.{name}.dll";
+            var dll = Ordinary(Path.Combine(output,assembly));
+            var staging = Path.Combine(plugins,assembly);
+            File.Copy(dll,staging);
+            var host = Tool("tools/observer-host");
+            foreach (var sample in StockObservers)
+            {
+                var file = $"RizToolbox.Be789.{sample}.dll";
+                File.Copy(Path.Combine(host,file), Path.Combine(plugins,file));
+            }
+            var report = CommunityCatalog.Inspect(bep);
+            var author = report.Items.FirstOrDefault(i => i.Id == meta.Id);
+            Require(author != null && author.File == "Community/" + assembly && author.Sha256 == Hash(dll) &&
+                author.Version == meta.Version && author.Dependencies.SequenceEqual(meta.Dependencies) &&
+                report.Items.Length == 4 && report.WithIssues == 0 && report.RequiresInterop == 0,
+                "Cannot load observer. Check identity, dependencies and unsupported Unity references. " +
+                string.Join(" / ",report.Items.SelectMany(item => item.Issues.Concat(item.GameReferences))));
+            if (cmd == "build") { Console.WriteLine(dll); return; }
+            if (cmd == "dev")
+            {
+                Console.WriteLine("Running trusted project code outside the game. This is not a sandbox.");
+                File.WriteAllText(Path.Combine(session,"CreatorHost.exe"), "RizToolbox offline probe");
+                var launch = new List<string> { Path.Combine(host,"RizToolbox.Creator.ObserverHost.dll"), session, meta.Id };
+                if (options.TryGetValue("--with", out var companion))
+                {
+                    var source = Ordinary(companion);
+                    var sdkMod = CheckMod(source, sdk, null);
+                    Require(sdkMod.Manifest.Id != meta.Id, "Use distinct IDs for the two mods.");
+                    var payload = Build(source, true, null).Payload;
+                    var folder = Directory.CreateDirectory(Path.Combine(session,"mods",sdkMod.Manifest.Id));
+                    foreach (var file in Directory.EnumerateFiles(payload, "*", SearchOption.AllDirectories))
+                    {
+                        var destination = Path.Combine(folder.FullName, Path.GetRelativePath(payload, Ordinary(file)));
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                        File.Copy(file, destination);
+                    }
+                    launch.Add(sdkMod.Manifest.Id);
+                }
+                var config = Path.Combine(workspace,"config",meta.Id + ".cfg");
+                var sessionConfig = Path.Combine(bep,"config",meta.Id + ".cfg");
+                var before = ReadConfig(config);
+                if (before != null)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(sessionConfig)!);
+                    using var file = File.Open(sessionConfig, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    file.Write(before);
+                }
+                Run("dotnet", launch.ToArray());
+                if (ReadConfig(sessionConfig) is { } saved)
+                {
+                    SaveConfig(config, before, saved);
+                    Console.WriteLine("Observer settings: " + config);
+                }
+                return;
+            }
+
+            var dest = Ordinary(options.GetValueOrDefault("--output") ?? Path.GetDirectoryName(project)!);
+            Require(!dest.Equals(project,StringComparison.OrdinalIgnoreCase) &&
+                !dest.StartsWith(project + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                "Choose a pack destination outside the project.");
+            Directory.CreateDirectory(dest);
+            var archive = Ordinary(Path.Combine(dest,$"{meta.Id}-{meta.Version}-be789.zip"));
+            using var memory = new MemoryStream();
+            using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen:true))
+            {
+                zip.CreateEntryFromFile(path,meta.Id + "/plugin.json");
+                zip.CreateEntryFromFile(staging,meta.Id + "/" + assembly);
+            }
+            Require(Hash(path) == fingerprint && Hash(staging) == author!.Sha256, "Observer changed while packing.");
+            using var target = File.Open(archive,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            memory.Position = 0;
+            memory.CopyTo(target);
+            Console.WriteLine($"be.789 development archive: {archive}");
+        }
+        finally
+        {
+            // Only the exact temporary copies created above. Never touch the supplied BepInEx.
+            foreach (var copy in files) File.Delete(Ordinary(copy));
+        }
+    }
+
+    private static byte[]? ReadConfig(string path)
+    {
+        Ordinary(path);
+        if (!File.Exists(path)) return null;
+        using var stream = File.OpenRead(path);
+        Require(stream.Length <= 1024*1024, "Observer configuration exceeds 1 MiB.");
+        var data = new byte[(int)stream.Length];
+        stream.ReadExactly(data);
+        return data;
+    }
+
+    // Persist just the author's own configuration after a successful process.
+    // Never import live-game settings or overwrite a concurrent author edit.
+    private static void SaveConfig(string path, byte[]? before, byte[] saved)
+    {
+        if (before != null && saved.AsSpan().SequenceEqual(before)) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(Ordinary(path))!);
+        var temp = Ordinary(path + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        using (var stream = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(saved);
+        try
+        {
+            if (before == null) File.Move(temp, path);
+            else
+            {
+                using var current = new FileStream(Ordinary(path),FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete);
+                Require(current.Length == before.Length, "Observer settings changed while running. Kept your edits.");
+                var actual = new byte[before.Length];
+                current.ReadExactly(actual);
+                Require(actual.AsSpan().SequenceEqual(before), "Observer settings changed while running. Kept your edits.");
+                File.Replace(temp, path, null);
+            }
+        }
+        finally { if (File.Exists(temp)) File.Delete(Ordinary(temp)); }
+    }
+}
