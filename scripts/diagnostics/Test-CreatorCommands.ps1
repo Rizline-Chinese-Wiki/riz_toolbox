@@ -54,10 +54,7 @@ try {
     if (Test-Path "$out/missing") {throw 'Unsupported game directory was changed.'}
     Invoke-Creator @('new',"$out/SceneDemo",'--template','mod')
     Invoke-Creator @('check',"$out/SceneDemo")
-    Invoke-Creator @('new',$song,'--template','song')
-    Invoke-Creator @('check',$song)
-    Invoke-Creator @('pack',$song,'--output',"$out/packs")
-    if (!(Test-Path "$out/packs/my-song.zip")) {throw 'Missing song archive.'}
+    & "$PSScriptRoot/Test-CreatorSongs.ps1" -KitDirectory $kit -OutputDirectory $out
     $theme=Join-Path $out 'mint-sky'
     Invoke-Creator @('new',$theme,'--template','theme')
     Invoke-Creator @('check',$theme)

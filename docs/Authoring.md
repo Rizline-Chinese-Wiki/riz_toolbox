@@ -4,6 +4,8 @@
 
 ## 从 Creator 开始
 
+制作自制谱可直接阅读[三难度曲包教程](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)。`riz new my-song --template song --charts easy,hard,insane --audio "D:\Music\demo.ogg"` 生成可编辑的曲目目录。谱师只需修改清单和素材，使用 `riz pack my-song` 生成单曲 ZIP。
+
 第一次开发建议先完成[原版 Fast/Late 结算教程](../templates/author-kit/README.md)，使用 `riz new`、`riz check` 和 `riz pack`。成品 ZIP 可通过 [Player](Player.md) 导入。下方保留底层脚本用法，适合已有工程。
 
 解压 `RizToolbox-Creator-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。

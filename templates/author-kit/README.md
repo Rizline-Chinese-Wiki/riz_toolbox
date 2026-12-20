@@ -334,6 +334,33 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
 
 使用支持本地开局的 LOCAL 试玩包时，在原版曲卡上点 **PLAY**。准备期间重复点击只提交一次。请求发出前切换曲目或难度、退出本地谱、离开选曲页、撤回曲目或停用浏览器都会取消请求。看到「开局中…」后请等游戏切场。打完后确认可重试，取消可返回选曲页。
 
+### 用自己的音乐制作三难度曲包
+
+在 Creator 解压目录打开 PowerShell。准备好自己的音乐、曲绘和 Rizline 谱面。转换音频需要把 FFmpeg 的 `ffmpeg` 和 `ffprobe` 加入 PATH。成品交给玩家时只需发 ZIP。
+
+```powershell
+.\riz.cmd new my-song --template song --charts easy,hard,insane --audio "D:\Music\我的音乐.ogg"
+```
+
+打开 `my-song` 文件夹，按下表替换示例。三个难度起初是相同的示范谱，工具不会自动编谱。只做一个难度时可用 `--charts hard`，它会保留 HARD 的原版编号 1。
+
+| 文件 | 用途 |
+| --- | --- |
+| `song.json` | 改写曲名、曲师、画师、主题色，以及每张谱的谱师、MaxHit 和 MaxScore。这两个数需要谱师填写 |
+| `music.ogg` | 新建时复制进来的音频，保留原文件 |
+| `cover.png` | 曲绘 |
+| `easy.json`、`hard.json`、`insane.json` | 各难度的独立谱面 |
+
+```powershell
+.\riz.cmd check my-song
+.\riz.cmd build my-song --output .\preview
+.\riz.cmd pack my-song --output .\packs
+```
+
+`check` 报告各难度的 BPM、音符数、音频和资源开销。`build` 将玩家所需的文件写入 `preview\my-song`，可试听其中的 `song.wav`。`pack` 直接从源目录生成 `packs\my-song.zip`，可以跳过预览。目标已存在时另选输出目录。游戏关闭后可运行 `.\riz.cmd install my-song --game "D:\SteamLibrary\steamapps\common\Rizline" --keep-both`，或在 Player 里导入 ZIP。
+
+**换音乐时**，目录中只留一份 `music.ogg`、`music.flac`、`music.mp3`、`music.wav` 或合规的 PCM16 `song.wav`。若有两份，使用 `--audio "完整文件路径"` 指定本次音频。曲包内只保留一份 `song.wav`，源文件不变。原样使用 `song.wav` 时无需 FFmpeg。`--mono` 会请求单声道转换。
+
 ### 检查和打包自己的曲目
 
 解压作者包，在根目录打开 PowerShell 7.2 或更高版本，需要 .NET 8。下面的命令会创建可编辑的 `my-song` 文件夹。把曲名、作者、难度和计数填入 `song.json`，替换谱面、曲绘和音频。标题、曲师、画师和谱师支持中文。
