@@ -17,7 +17,7 @@
 
 | 阶段 | 进度 | 剩余验收 |
 | --- | --- | --- |
-| 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789 共存原型](validation/steam-27110683-platform-20261219/)通过三个隔离进程的 26 项检查。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、迁移后兼容插件的按需加载和实际游玩回调 |
+| 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789](validation/steam-27110683-platform-20261219/)已接到 Developer 模式。[三个只读示例](../templates/author-kit/README.md#bepinex-只读示例)复用单一宿主的配置、依赖、场景、开局与结算通知。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、第三方插件准入和实机同局回调 |
 | 2 开发体验 | RizMod、ModContext、可选能力和单一清单可用。Creator 已提供 [Fast/Late 教程和七个 riz 命令](../templates/author-kit/README.md)，复用现有宿主、曲包工具和回执机制 | 真实 Developer 会话的文件监听、热重载和实机画面 |
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可注册按场景重建的选曲页按钮。原版结算标签和本地弹窗共享同一批注册。[设置与列表菜单](Ui-input-navigation.md)使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
 | 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分只读取当前曲卡。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停 | 实际判定、暂停、重试和模组共存验证 |

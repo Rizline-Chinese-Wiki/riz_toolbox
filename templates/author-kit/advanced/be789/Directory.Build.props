@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <ObserverKit>true</ObserverKit>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>10.0</LangVersion>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <Version>0.4.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(MSBuildThisFileDirectory)ref/RizToolbox.Compatibility.BepInEx.dll" Private="false" />
+    <PackageReference Include="RizToolbox.Sdk" Version="1.8.0" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="RequireBe789" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(BepCore)/BepInEx.Core.dll') or !Exists('$(BepCore)/BepInEx.Unity.IL2CPP.dll')"
+           Text="Supply -p:BepCore=PATH pointing at the extracted be.789 BepInEx/core directory." />
+  </Target>
+</Project>

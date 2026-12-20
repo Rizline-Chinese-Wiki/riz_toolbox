@@ -7,4 +7,29 @@
     <ProjectReference Include="../RizToolbox.Adapter/RizToolbox.Adapter.csproj" />
     <ProjectReference Include="../RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
   </ItemGroup>
+  <!-- No be.789 references in the six runtime components. Only the small, reviewed
+       observer assemblies are embedded. The optional vendor libraries stay external. -->
+  <PropertyGroup>
+    <BepCore Condition="'$(BepCore)' == ''">$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepCore>
+    <BuildObservers Condition="Exists('$(BepCore)/BepInEx.Core.dll') and Exists('$(BepCore)/BepInEx.Unity.IL2CPP.dll')">true</BuildObservers>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BuildObservers)' == 'true'">
+    <_Observer Include="../RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" />
+    <_Observer Include="../RizToolbox.Compatibility.Samples/Settings/Settings.csproj" />
+    <_Observer Include="../RizToolbox.Compatibility.Samples/Sessions/Sessions.csproj" />
+    <_Observer Include="../RizToolbox.Compatibility.Samples/Summary/Summary.csproj" />
+    <ProjectReference Include="@(_Observer)" ReferenceOutputAssembly="false" Private="false" GlobalPropertiesToRemove="OutputPath;OutDir" />
+  </ItemGroup>
+  <Target Name="EmbedObservers" BeforeTargets="PrepareResourceNames" DependsOnTargets="ResolveProjectReferences"
+          Condition="'$(BuildObservers)' == 'true'">
+    <MSBuild Projects="@(_Observer)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)"
+             RemoveProperties="TargetFramework;OutputPath;OutDir" BuildInParallel="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_ObserverAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <EmbeddedResource Include="@(_ObserverAssembly)" WithCulture="false" Type="Non-Resx">
+        <LogicalName>Observers.%(_ObserverAssembly.Filename)%(_ObserverAssembly.Extension)</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
 </Project>

@@ -19,6 +19,7 @@ internal static partial class Program
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --game <Rizline> [--once]
         riz dev --panel on|off --game <Rizline>    (close the game first)
+        riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
@@ -74,7 +75,7 @@ internal static partial class Program
                 "build" => ["--audio", "--mono"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--once", "--panel"],
+                "dev" => ["--game", "--once", "--panel", "--bepinex", "--from"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -104,6 +105,19 @@ internal static partial class Program
             if (cmd is "install" or "dev") Require(!string.IsNullOrWhiteSpace(game), "Supply --game <Rizline> or set RIZ_GAME.");
             var sdk = CheckSdk();
             if (game != null) game = VerifyGame(game);
+            if (cmd == "dev" && options.TryGetValue("--bepinex", out var observers))
+            {
+                string? from = options.GetValueOrDefault("--from");
+                Require(folder == null && !options.ContainsKey("--once") && !options.ContainsKey("--panel") &&
+                    (observers == "on" || observers == "off" && from == null),
+                    "Use riz dev --bepinex on|off --game <Rizline>. Only on accepts --from <BepInEx>.");
+                Installation.PlayerInstaller.SetBe789Observers(game!, observers == "on", from);
+                Console.WriteLine(observers == "on" ?
+                    "Three bundled be.789 observers installed for the next Developer session. See F10 and toolbox.log." :
+                    "be.789 observers off. Configuration retained.");
+                return 0;
+            }
+            Require(!options.ContainsKey("--from"), "Only dev --bepinex on accepts --from.");
             if (cmd == "dev" && options.TryGetValue("--panel", out var switchTo))
             {
                 Require(folder == null && !options.ContainsKey("--once") && switchTo is "on" or "off",

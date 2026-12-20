@@ -22,6 +22,7 @@ internal sealed partial class ToolboxHost
     {
         private HostStatusCopy? _source;
         private DeveloperSnapshot? _snapshot;
+        internal string? ObserverStatus { get; set; }
 
         internal void Publish(HostStatusCopy value)
         {
@@ -33,7 +34,7 @@ internal sealed partial class ToolboxHost
         {
             if (_source is not { } copy)
                 return OperationResult<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for host status.", retryable:true);
-            return OperationResult<DeveloperSnapshot>.Ok(_snapshot ??= Project(copy));
+            return OperationResult<DeveloperSnapshot>.Ok(_snapshot ??= Project(copy) with { ObserverStatus = ObserverStatus });
         }
 
         private static DeveloperSnapshot Project(HostStatusCopy copy)

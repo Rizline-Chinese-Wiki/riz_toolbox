@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>RizToolbox.Be789.Sessions</AssemblyName>
+    <BepCore Condition="'$(BepCore)' == ''">$(MSBuildThisFileDirectory)../../../.tools/bepinex-789/BepInEx/core</BepCore>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Condition="'$(ObserverKit)' != 'true'" Include="../../RizToolbox.Compatibility.BepInEx/RizToolbox.Compatibility.BepInEx.csproj" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+  </ItemGroup>
+</Project>

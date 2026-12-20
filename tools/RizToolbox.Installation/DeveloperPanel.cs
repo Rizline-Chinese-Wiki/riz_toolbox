@@ -141,6 +141,7 @@ public sealed partial class PlayerInstaller
         var hash = Hash(Under(root, DeveloperReceipt));
         if (hash == null) return;
         var saved = CheckedPanel(root);
+        PlanObserverRemoval(root, tx);
         // On full uninstall, also retire a factory config. A user's original config stays.
         bool factory = uninstall?.Remove(RuntimePath, out var expected) == true &&
             expected == OriginalHash(saved.Original);

@@ -10,6 +10,20 @@ $kit=Join-Path $out 'isolated kit'
 & "$PSScriptRoot/diagnostics/Test-SampleResult.ps1" -ReportPath "$kit/Get-RizRunReport.ps1"
 & "$PSScriptRoot/diagnostics/Test-LocalSongPack.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'song pack regression')
 & "$PSScriptRoot/diagnostics/Test-CreatorCommands.ps1" -KitDirectory $kit -OutputDirectory (Join-Path $out 'creator projects')
+# The runtime always uses its own approved code. Check the examples separately with
+# the same public SDK and a caller-supplied, pinned be.789 directory.
+$advanced="$kit/advanced/be789"
+if (@(Get-ChildItem -LiteralPath $advanced -Recurse -Filter '*.dll').Count -ne 1 -or
+    !(Test-Path -LiteralPath "$advanced/ref/RizToolbox.Compatibility.BepInEx.dll")) { throw 'Unexpected observer kit binaries.' }
+$bepCore=(Resolve-Path -LiteralPath "$PSScriptRoot/../.tools/bepinex-789/BepInEx/core").Path
+foreach ($id in 'Summary','Sessions') {
+    & dotnet build "$advanced/$id/$id.csproj" -c Release -m:1 --nologo -v:q "-p:BepCore=$bepCore" "-p:RestorePackagesPath=$out/observer-nuget" | Out-Host
+    if ($LASTEXITCODE) {throw "Observer kit sample failed $id"}
+}
+foreach ($id in 'Settings','Summary','Sessions') {
+    if (!(Test-Path -LiteralPath "$advanced/$id/bin/Release/net6.0/RizToolbox.Be789.$id.dll")) { throw "Missing observer $id." }
+}
+Write-Output 'PASS external kit builds three be.789 BasePlugin projects'
 $game=Join-Path $out 'test game'
 $null=[IO.Directory]::CreateDirectory("$game/BepInEx/plugins/RizToolbox")
 [IO.File]::WriteAllText("$game/BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll", 'fixture')

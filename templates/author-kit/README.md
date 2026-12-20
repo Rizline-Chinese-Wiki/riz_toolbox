@@ -125,6 +125,39 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
 
+## BepInEx 只读示例
+
+这三个示例用于验证同一个启动入口下的配置、依赖和游戏事件。仅适用于 Windows x64、Steam 27110683 和 BepInEx 6 IL2CPP `6.0.0-be.789`。普通 SDK 开发与游玩无需这项功能。
+
+先退出游戏，按上节启用开发面板。如果曾从 be.789 迁移，工具会查找原来的 `BepInEx/core`。全新安装可以用 `--from` 指向另一份已解压的 `BepInEx` 目录，无需把启动文件复制到游戏里。两种方式任选一种。
+
+```powershell
+.\riz.cmd dev --bepinex on
+.\riz.cmd dev --bepinex on --from 'D:\Tools\be.789\BepInEx'
+```
+
+下次启动后，按 F10 打开「模组」查看状态。在 `BepInEx/RizToolbox/toolbox.log` 中搜索 `[be.789]`。如果调整过日志级别，设为 `Info` 才会显示观察记录。
+
+| 项目 | 观察内容 |
+| --- | --- |
+| `Settings` | 通过 BepInEx 配置服务读取 `Report.ShowScore`，默认关闭 |
+| `Sessions` | 订阅场景变更和开局事件，记录场景代次及局次编号 |
+| `Summary` | 声明对 Settings 的依赖，只为已关联到开局的结算按配置记录分数 |
+
+要在本地日志中显示分数，请退出游戏，打开 `BepInEx/RizToolbox/observers-be789/config/riz.observer.settings.cfg`，在 `[Report]` 段设置 `ShowScore = true`，再重新启动。
+
+`advanced/be789` 里有对应的三个项目和编译引用。下面命令会同时构建 Summary 所依赖的 Settings。编译使用解压后的官方 `core` 目录和本包的 SDK。
+
+```powershell
+$core = 'D:\Tools\be.789\BepInEx\core'
+dotnet build advanced/be789/Sessions -c Release "-p:BepCore=$core"
+dotnet build advanced/be789/Summary -c Release "-p:BepCore=$core"
+```
+
+当前 Player 只加载随该版本编译的三个示例。自行编译的 DLL 仅供学习和离线开发。未经验证的第三方插件、游戏类型绑定及原生库仍未开放。请保留 `.riz-toolbox/observers-be789.json`。有额外文件、DLL 被修改或记录版本不符时，本次运行会跳过观察插件。
+
+退出游戏后运行 `.\riz.cmd dev --bepinex off` 可单独移除观察组件。关闭开发面板、卸载 Player 或更新到不同的启动器时也会移除。示例配置保留，升级后需要再次启用。
+
 ## 查看模组运行情况
 
 在 Developer 模式下启动游戏，执行 `./Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。用 `-Overview -Json` 可在输出的 `overview` 中取到当前场景、局次和原版对象观测、最近 16 条事件、模组错误、资源数和耗时。50 ms 以上的次数按会话累计，P95、P99 和峰值来自最近的采样窗口。

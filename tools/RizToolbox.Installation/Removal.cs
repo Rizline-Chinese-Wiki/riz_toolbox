@@ -43,6 +43,7 @@ public sealed partial class PlayerInstaller
         using var tx = new Transaction(root);
         var panel = File.Exists(Under(root, DeveloperReceipt));
         if (panel) PlanPanelRemoval(root, tx, files);
+        else PlanObserverRemoval(root, tx);
         foreach (var name in files.Keys.Union(restore.Keys, Comparison))
         {
             var current = Hash(Under(root, name));

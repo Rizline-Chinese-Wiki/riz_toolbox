@@ -25,15 +25,7 @@ public static class CommunityCatalog
     public const string Version = "6.0.0-be.789";
     // BepInEx 6.0.0-be.789+6cea286 Win x64. Offline metadata inspection does not call
     // Initialize, instantiate plugins, load arbitrary references, or take a game entry point.
-    private static readonly Dictionary<string,string> ReaderFiles = new(StringComparer.Ordinal)
-    {
-        ["BepInEx.Core"]="26D79570FC2A491ED18F9D4557AE6CAA34882591219D55E3D236A5F04E7107F2",
-        ["BepInEx.Unity.IL2CPP"]="82B34446C073B50F0C7AE9A3007FE61DAF1114C12DAA94084764A4B10EE16AE7",
-        ["Il2CppInterop.Runtime"]="65AB051A681C2C1E52DF7596FF738BE401AAE72CFF882FF18241CF54A3EA38A4",
-        ["Il2CppInterop.Common"]="070E04F2276A8963A6D2A7EB52D43B644F3AE9AA3816C34541124D3862F1B37F",
-        ["Mono.Cecil"]="769A59793D4B8885BBBFBC5AEE8F57A0D4E34D275C56C60C03994309B87F67E9",
-        ["SemanticVersioning"]="A5B57607225A0EBDE049E93469F49E5B2D07A7D602A03864CE3A72CCF57103A2",
-    };
+    private static IReadOnlyDictionary<string,string> ReaderFiles => RizToolbox.Loader.Be789Files.ReaderFiles;
 
     public static CommunityReport Inspect(string bepDirectory)
     {

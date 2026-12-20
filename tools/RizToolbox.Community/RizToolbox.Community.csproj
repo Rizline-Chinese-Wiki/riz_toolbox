@@ -5,6 +5,7 @@
     <BepRoot>$(MSBuildThisFileDirectory)../../.tools/bepinex-789/BepInEx/core</BepRoot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/RizToolbox.Loader/Be789Files.cs" Link="Format/Be789Files.cs" />
     <!-- Resolve only the verified be.789 libraries on opt-in. Never ship them beside Player. -->
     <Reference Include="$(BepRoot)/BepInEx.Core.dll" Private="false" />
     <Reference Include="$(BepRoot)/BepInEx.Unity.IL2CPP.dll" Private="false" />
