@@ -74,6 +74,14 @@ if (!registration.Success)
 
 ## 先查 SDK 能力
 
+先在 Creator 根目录查一次所需能力，命令不读取游戏进程。
+
+```powershell
+.\riz.cmd doctor --capability riz.gameplay.controls
+```
+
+结果包括 `ctx.Gameplay`、适用场景、成绩影响和恢复方法。声明 `requiredCapabilities` 后可以直接读对应属性。可选功能使用 `ctx.Optional<T>(id)` 并检查返回值。使用 `SdkCapabilityGuide.Find(id)` 可以得到同一份说明，查询不会启动游戏模块。
+
 打开 [sdk/API.md](sdk/API.md) 查看各项能力的用途、使用条件、C# 服务查询示例和接口成员。机器可读索引在 `sdk/sdk-contracts.json`。以下命令需要 PowerShell 7.2 或更高版本，无需启动游戏。
 
 ```powershell
@@ -116,7 +124,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | --- | --- |
 | 会话 | 最近一次宿主采集的场景、局次、谱面、暂停状态和原版对象观测 |
 | 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在选曲页可申请启停和重载 |
-| 能力、适配 | 服务版本、未就绪原因、模块验证状态与探测次数 |
+| 能力、适配 | 「能力」页点「详情」，逐项查看 SDK 入口、场景、成绩影响、恢复方法和当前可用状态。点「列表」返回。「适配」页显示验证状态与探测次数 |
 | 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。未提供完整的 Unity 层级 |
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的暂停、继续、判定回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |

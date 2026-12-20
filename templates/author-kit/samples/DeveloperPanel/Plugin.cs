@@ -165,14 +165,25 @@ public sealed partial class Plugin : RizMod
         var snapshot = result.Value!;
         const int size = 10;
         var mods = _tab == 1;
-        var rows = mods ? Array.Empty<string>() : Rows(snapshot).ToArray();
+        var detail = _tab == 2 && _detail != null;
+        var rows = mods || detail ? Array.Empty<string>() : Rows(snapshot).ToArray();
         int count = Math.Max(1, mods ? snapshot.Mods.Count : (rows.Length+size-1)/size);
         _part = (_part % count + count) % count;
         if (mods) rows = ModRows(snapshot).ToArray();
+        if (detail)
+        {
+            var sorted = Capabilities(snapshot).ToArray();
+            count = Math.Max(1, sorted.Length);
+            var index = Array.FindIndex(sorted, x => x.Id == _detail);
+            _part = Math.Max(0, index);
+            if (index >= 0) rows = CapabilityRows(sorted[index], snapshot).ToArray();
+            else rows = new[] { "该能力已撤回，请回到列表重新选择。" };
+        }
         var first = !mods ? "模组" : _selected is null ? "返回概览" : _selected.ExplicitlyDisabled ? "启用" : "停用";
-        var second = _canReload ? "重载 DLL" : "刷新";
+        var second = _canReload ? "重载 DLL" : detail ? "列表" :
+            _tab == 2 && rows.Length > 0 ? "详情" : "刷新";
         var title = Plain($"{Pages[_tab]}    /    {snapshot.Scene ?? "等待场景"}    ·    {snapshot.Phase?.ToString() ?? "—"}    ·    {snapshot.ChartId ?? "—"}");
-        var lines = rows.Length==0 ? "此页暂无记录" : string.Join("\n",rows.Skip(mods ? 0 : _part*size).Take(size).Select(Plain));
+        var lines = rows.Length==0 ? "此页暂无记录" : string.Join("\n",rows.Skip(mods || detail ? 0 : _part*size).Take(size).Select(Plain));
         string footer = $"{_part+1} / {count}    ·    快照 {snapshot.Revision}" +
             (snapshot.TruncatedValues > 0 ? "    ·    已截断" : "");
         var next = first + second + title + "\n" + lines + "\n" + footer;
@@ -222,11 +233,11 @@ public sealed partial class Plugin : RizMod
                 yield return "选曲页进入「模组」，可停用、重载和启用单个模组。";
                 break;
             case 2:
-                foreach (var x in snapshot.Capabilities.OrderBy(x=>x.Available).ThenBy(x=>x.Id,StringComparer.Ordinal))
-                {
-                    yield return $"{(x.Available?"可用":"未就绪")}    {x.Id}    v{x.Version}    #{x.Generation}";
-                    if (!x.Available) yield return "    " + (x.UnavailableReason ?? "当前未发布");
-                }
+                // Always one line per entry. Selection indexes and page numbers
+                // must refer to the same group, including unavailable capabilities.
+                foreach (var x in Capabilities(snapshot))
+                    yield return $"{(x.Available?"可用":"未就绪")}    {x.Id}    v{x.Version}    " +
+                        (x.Available ? $"#{x.Generation}" : x.UnavailableReason ?? "当前未发布");
                 break;
             case 3:
                 foreach (var x in snapshot.Modules)
@@ -260,6 +271,29 @@ public sealed partial class Plugin : RizMod
                     yield return $"{x.P95Milliseconds:F2} / {x.P99Milliseconds:F2} / {x.WindowMaximumMilliseconds:F2}    {x.Owner} / {x.Operation}";
                 break;
         }
+    }
+
+    private string? _detail;
+
+    private static IEnumerable<DeveloperCapabilityInfo> Capabilities(DeveloperSnapshot snapshot)
+        => snapshot.Capabilities.OrderBy(x=>x.Available).ThenBy(x=>x.Id,StringComparer.Ordinal);
+
+    private static IEnumerable<string> CapabilityRows(DeveloperCapabilityInfo live, DeveloperSnapshot snapshot)
+    {
+        yield return $"{live.Id}    v{live.Version}    #{live.Generation}";
+        yield return live.Available ? "当前服务可用，请逐项检查操作" : $"未就绪    {live.UnavailableReason ?? "当前未发布"}";
+        var row = SdkCapabilityGuide.Find(live.Id);
+        if (row is null) { yield return "此项未列入当前 SDK 的公共目录。"; yield break; }
+        var accessor = row.ContextMember is { } member ? "ctx." + member : row.Service?.Split('.').Last();
+        yield return $"{row.Usage}    {accessor}";
+        yield return $"入口    {row.Source}    {row.Provider}";
+        var module = snapshot.Modules.FirstOrDefault(m => m.Id == row.Provider);
+        yield return $"验证    {module?.Verification.ToString() ?? (row.Provider=="host" ? "宿主" : "无当前记录")}    {row.Mode}";
+        yield return $"条件    {row.Scenes}    {row.Access}";
+        yield return $"限制    {row.Limit}";
+        yield return $"成绩影响    {row.Score}    以本局实际保护状态为准";
+        yield return $"恢复    {row.Recovery}";
+        yield return "上一页、下一页切换条目。点「列表」返回。";
     }
 
     private void Append(string line)

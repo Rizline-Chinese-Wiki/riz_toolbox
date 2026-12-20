@@ -57,13 +57,16 @@ internal static class PackageChecks
         check(sdk.QueryAsync(new CancellationToken(true)).Result.Error?.Code==ErrorCode.Cancelled, "catalog cancelled");
         check(sdk.RequestAsync(PackageChange.Import, new("../bad.zip",1,1)).Result.Error?.Code==ErrorCode.InvalidArgument &&
             sdk.RequestAsync(PackageChange.Update,null).Result.Error?.Code==ErrorCode.InvalidArgument, "invalid names and partial updates denied");
-        string MakeZip(string name, string version, string id="test.external")
+        string MakeZip(string name, string version, string id="test.external",
+            string[]? required = null, string[]? optional = null)
         {
             // Real Creator DLL and a single-source manifest like a third-party RizMod.
             string path = Path.Combine(inbox,name);
             var data = JsonNode.Parse(File.ReadAllText(Path.Combine(payload,"plugin.json")))!.AsObject();
             data["id"]=id;
             data["version"]=version;
+            if (required != null) data["requiredCapabilities"] = JsonSerializer.SerializeToNode(required);
+            if (optional != null) data["optionalCapabilities"] = JsonSerializer.SerializeToNode(optional);
             using var zip = ZipFile.Open(path,ZipArchiveMode.Create);
             using (var output = zip.CreateEntry(id+"/plugin.json").Open()) JsonSerializer.Serialize(output,data);
             var entry = data["entryAssembly"]!.GetValue<string>();
@@ -161,6 +164,35 @@ internal static class PackageChecks
         check(Query() is { ManagedMods.Count:0, Pending.Count:0 } && !Directory.Exists(path) &&
             !activation.Inspect().Value!.Any(x=>x.Id==after.Id) && File.ReadAllText(storage)=="saved" &&
             File.Exists(original),"remove retires only owned code, not storage or source ZIPs");
+        var unknown = MakeZip("unknown.zip","1.0.0","test.unknown", ["riz.not-in-sdk"]);
+        var reserved = MakeZip("reserved.zip","1.0.0","test.reserved", [CapabilityIds.Practice]);
+        check(Fails(()=>PlayerInstaller.PreviewImport(root,unknown)) && Fails(()=>PlayerInstaller.InspectArchive(reserved)),
+            "unknown framework requirements and reserved capabilities cannot be installed");
+        var optional = MakeZip("optional.zip","1.0.0","test.optional", [GameCapabilityIds.Scenes],
+            ["riz.not-in-sdk", CapabilityIds.Practice, DeveloperCapabilityIds.Inspect,
+                GameplayCapabilityIds.Controls, AudioContentCapabilityIds.LocalCatalogSelection]);
+        var preview = PlayerInstaller.PreviewImport(root,optional);
+        check(new[] { "riz.not-in-sdk", CapabilityIds.Practice, "仅限开发模式", "成绩", "独立结算" }
+            .All(text=>preview.CapabilityNotes.Any(line=>line.Contains(text))), "missing optionals and gameplay effects are explained");
+        var dev = MakeZip("dev.zip","1.0.0","test.author",[DeveloperCapabilityIds.Inspect]);
+        var request = Wait(sdk.RequestAsync(PackageChange.Import, Query().Archives.Single(x=>x.Name=="dev.zip")));
+        check(Fails(()=>installer.ReviewFiles(root,request)) && Fails(()=>PlayerInstaller.PreviewImport(root,dev)),
+            "Standard blocks Developer-only imports before approval");
+        string config = Under(root, Data+"runtime.json");
+        string initial = File.ReadAllText(config);
+        File.WriteAllText(config,"{\"mode\":\"Developer\",\"enableProofPlugins\":true}");
+        check(Fails(()=>PlayerInstaller.PreviewImport(root,dev)), "proof session has no Developer diagnostics");
+        File.WriteAllText(config,"{\"mode\":\"Developer\"}");
+        var approved = installer.ReviewFiles(root,request);
+        check(approved.Archive!.CapabilityNotes.Any(x=>x.Contains(DeveloperCapabilityIds.Inspect)),
+            "Developer preview includes the required host mode");
+        File.WriteAllText(config,initial);
+        check(Fails(()=>installer.ApplyReview(root,approved)) && Fails(()=>installer.ImportFiles(root,approved.Archive!)) &&
+            !Directory.Exists(Under(root,Data+"mods/test.author")) && Query().Pending.Contains(request),
+            "recheck mode on both import paths without writing code");
+        Wait(sdk.WithdrawAsync(request));
+        installer.ImportFiles(root,preview);
+        check(Query().ManagedMods.Single().Id=="test.optional", "optional gaps do not block import");
         check(host.Disable("editor").Success && sdk.QueryAsync().Result.Error?.Code==ErrorCode.ScopeExpired,
             "catalog view expires with client");
     }

@@ -23,6 +23,12 @@ $prior=$env:RIZ_GAME
 try {
     $env:RIZ_GAME=$null
     Invoke-Creator @('doctor')
+    $info=@(& dotnet $cli doctor --capability riz.gameplay.controls) -join ' '
+    if ($LASTEXITCODE -or $info -notmatch 'ctx\.Gameplay' -or $info -notmatch 'Conditional' -or
+        $info -notmatch 'rizline\.gameplay-primitives') { throw 'Missing Creator capability information.' }
+    Invoke-Creator @('doctor','--capability','riz.practice')
+    Invoke-Creator @('doctor','--capability','riz.unknown') -Reject
+    Invoke-Creator @('doctor','--capability','riz.hooks.observe','--game',$out) -Reject
     Invoke-Creator @('new',$clock,'--template','timing','--id','studio.timing')
     Invoke-Creator @('new',$clock,'--template','mod') -Reject
     Invoke-Creator @('check',$clock)

@@ -219,6 +219,7 @@ function Read-SdkGuide([string]$Directory) {
     if ($manifest.schemaVersion -ne 1 -or $guide.schemaVersion -ne 2 -or
         $manifest.sdkContractVersion -cnotmatch '^\d+\.\d+\.\d+\z' -or
         $manifest.package -cne "RizToolbox.Sdk.$($manifest.sdkContractVersion).nupkg" -or
+        $guide.target -cne 'steam-27110683' -or $guide.guideSha256 -cnotmatch '^[a-f0-9]{64}$' -or
         $guide.sdkVersion -cne $manifest.sdkContractVersion -or
         $guide.packageSha256 -cne $manifest.sha256 -or
         $manifest.sha256 -cne (Get-FileHash -LiteralPath (Join-Path $dir $manifest.package)).Hash.ToLowerInvariant() -or
@@ -229,6 +230,7 @@ function Read-SdkGuide([string]$Directory) {
     if (!$guide.capabilities -or !$guide.publicInterfaces) {throw 'Empty SDK index.'}
     foreach ($row in $guide.capabilities) {
         if ($row.id -cnotmatch '^riz\.[a-z0-9._-]+\z' -or !$seen.Add($row.id) -or
+            !$row.provider -or !$row.source -or !$row.scenes -or !$row.recovery -or $row.verification -cne 'Declared' -or
             !$row.usage -or !$row.limit -or $row.PSObject.Properties['state'] -or
             ($row.service -and $guide.publicInterfaces -cnotcontains $row.service) -or
             ((!$row.service) -ne ($row.id -ceq 'riz.practice'))) {throw "Invalid SDK row for $($row.id)."}
@@ -237,6 +239,7 @@ function Read-SdkGuide([string]$Directory) {
     }
     [pscustomobject][ordered]@{
         kind='RizToolbox.Sdk/2'; sdk=$guide.sdkVersion; packageSha256=$guide.packageSha256
+        target=$guide.target;guideSha256=$guide.guideSha256
         runtimeAvailabilityMustBeQueried=$true; capabilities=$guide.capabilities; publicInterfaces=$guide.publicInterfaces
     }
 }

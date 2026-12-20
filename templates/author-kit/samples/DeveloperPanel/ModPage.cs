@@ -17,6 +17,7 @@ public sealed partial class Plugin
     private void SelectTab(int tab)
     {
         if (_tab == 5 && tab != 5) StopWatching();
+        _detail = null;
         _tab = tab;
         _part = 0;
         Move(0);
@@ -24,7 +25,14 @@ public sealed partial class Plugin
 
     private void Move(int direction)
     {
-        _part += direction;
+        if (_tab == 2 && _detail != null && _developer.Read().Value is { } copy)
+        {
+            var rows = Capabilities(copy).ToArray();
+            int index = Array.FindIndex(rows, x => x.Id == _detail);
+            if (index >= 0) _detail = rows[(index + direction + rows.Length) % rows.Length].Id;
+            else { _detail = null; _part = 0; }
+        }
+        else _part += direction;
         _selected = null;
         _canReload = false;
         _drawAt = 0;
@@ -72,6 +80,12 @@ public sealed partial class Plugin
 
     private void Refresh()
     {
+        if (_tab == 2 && _developer.Read().Value is { } copy)
+        {
+            var items = Capabilities(copy).ToArray();
+            if (_detail == null) _detail = items.ElementAtOrDefault(_part * 10)?.Id;
+            else { _part = Math.Max(0, Array.FindIndex(items, x => x.Id == _detail)) / 10; _detail = null; }
+        }
         if (_canReload && _selected is { } target) _queued ??= (target, true);
         _drawAt = 0;
     }
@@ -80,6 +94,7 @@ public sealed partial class Plugin
     {
         _queued = null;
         _appliedRevision = -1;
+        _detail = null;
         _replacement = null;
         _activation = null;
     }

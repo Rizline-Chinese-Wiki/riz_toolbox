@@ -43,7 +43,7 @@ foreach ($row in @($native.inputs) + @($native.files)) {
     if ((Hash $row.path) -ne $row.sha256) { throw "Native layout evidence changed: $($row.path)" }
 }
 function Sources {
-    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj')
+    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj' -g 'CapabilityGuide.json')
     if ($LASTEXITCODE -ne 0) { throw 'Source inventory failed.' }
     @($relative | ForEach-Object { Join-Path $repo $_ }) + @(
         (Join-Path $repo 'Directory.Build.props'), (Join-Path $repo 'global.json'),

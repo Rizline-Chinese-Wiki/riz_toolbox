@@ -19,7 +19,7 @@ $manifest=[ordered]@{schemaVersion=1;kind='sdk-distribution-snapshot-checks';pas
     foundationProof=[ordered]@{path=$proofPath;sha256=Hash $proofPath};additionalSources=@();result=$null;failure=$null;gameExecuted=$false;installed=$false}
 $locks=[Collections.Generic.List[IDisposable]]::new()
 try{
-    $relative=@('scripts/Pack-Sdk.ps1','scripts/Export-SdkContracts.ps1','scripts/SdkCapabilityGuide.csv',
+    $relative=@('scripts/Pack-Sdk.ps1','scripts/Export-SdkContracts.ps1','src/RizToolbox.Sdk/CapabilityGuide.json',
         'scripts/Test-SdkDistribution.ps1','packaging/sdk/README.md')
     foreach($name in $relative){$path=Join-Path $repo $name;$locks.Add([IO.File]::Open($path,'Open','Read','Read'))
         $row=[ordered]@{path=$path;sha256=Hash $path};$manifest.additionalSources+=,$row

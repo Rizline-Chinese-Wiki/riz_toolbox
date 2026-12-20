@@ -12,6 +12,7 @@ public sealed record OfflineItem(string Archive, string Sha256, string Id, strin
 {
     public bool IsTheme { get; init; }
     public Version? ModVersion { get; init; }
+    public string[] CapabilityNotes { get; init; } = [];
 }
 
 public sealed partial class PlayerInstaller
@@ -20,7 +21,14 @@ public sealed partial class PlayerInstaller
     private const int MiB = 1024 * 1024;
 
     // The UI displays this exact archive hash before allowing executable content to be imported.
-    public static OfflineItem InspectArchive(string archive)
+    public static OfflineItem InspectArchive(string archive) => InspectArchive(archive, null, false);
+
+    /// <summary>Preflight in the selected installation, without loading any mod code.
+    /// Import rechecks the package and its requirements under the installer lock.</summary>
+    public static OfflineItem PreviewImport(string game, string archive)
+        => InspectArchive(archive, Root(game), false);
+
+    private static OfflineItem InspectArchive(string archive, string? root, bool update)
     {
         archive = Path.GetFullPath(archive);
         using var input = OpenArchive(archive);
@@ -43,8 +51,12 @@ public sealed partial class PlayerInstaller
             var folder = UnpackMod(zip, Root(temp.FullName));
             var m = PluginPackageLoader.InspectDirectory(folder).Metadata.Manifest;
             Require(m.Id == Path.GetFileName(folder), "模组目录名必须与 plugin.json 的 ID 一致。");
+            var notes = CheckModCapabilities(m, root);
+            if (root != null)
+                ModInstallPolicy.Check(m, Under(root, Mods.TrimEnd('/')),
+                    path => Under(root, Path.GetRelativePath(root, path)), allowUpdate:update);
             return new(archive, hash, m.Id, $"{m.Id}   v{m.Version}", true,
-                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray()) { ModVersion = m.Version };
+                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray()) { ModVersion = m.Version, CapabilityNotes = notes };
         }
         finally
         {
@@ -139,6 +151,7 @@ public sealed partial class PlayerInstaller
         var mod = PluginPackageLoader.InspectDirectory(path);
         var m = mod.Metadata.Manifest;
         Require(m.Id == Path.GetFileName(path) && m.Id == item.Id, "模组标识不匹配。");
+        CheckModCapabilities(m, root);
         var target = Under(root, Mods + m.Id);
         var update = request?.Change == PackageChange.Update;
         var previous = update ? CheckManaged(root, request!.Target!, m.Version) : null;

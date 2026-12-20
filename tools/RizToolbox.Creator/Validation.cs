@@ -16,13 +16,16 @@ internal static partial class Program
         var hash = Hash(Tool("sdk/" + name));
         Require(manifest.GetProperty("package").GetString() == name &&
             manifest.GetProperty("sha256").GetString() == hash &&
+            guide.GetProperty("guideSha256").GetString() == SdkCapabilityGuide.Sha256 &&
+            guide.GetProperty("target").GetString() == SdkCapabilityGuide.Target &&
             guide.GetProperty("sdkVersion").GetString() == SdkInfo.Version.ToString() &&
             guide.GetProperty("packageSha256").GetString() == hash && guide.GetProperty("schemaVersion").GetInt32() == 2,
             "Creator, SDK and capability index differ. Extract one complete Creator package.");
         var known = guide.GetProperty("capabilities").EnumerateArray().Where(c =>
             c.TryGetProperty("service", out var service) && !string.IsNullOrEmpty(service.GetString())).Select(c =>
             c.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
-        Require(known.Count > 0, "Empty SDK catalog.");
+        Require(known.SetEquals(SdkCapabilityGuide.Entries.Where(x => x.Service != null).Select(x => x.Id)),
+            "The Creator capability index differs from the installed SDK.");
         return known;
     }
 
@@ -34,10 +37,10 @@ internal static partial class Program
         Require(File.Exists(Ordinary(Path.Combine(folder, name + ".csproj"))) &&
             info.EntryAssembly == name + ".dll" && info.EntryType == name + ".Plugin",
             "Expected a Creator project matching the folder name and plugin.json entry.");
+        foreach (var note in Installation.PlayerInstaller.CheckModCapabilities(m, game))
+            Console.WriteLine(note);
         foreach (var id in m.RequiredCapabilities!)
             Require(sdk.Contains(id), $"Required capability '{id}' is not provided by this SDK.");
-        foreach (var id in m.OptionalCapabilities!)
-            if (!sdk.Contains(id)) Console.WriteLine($"Optional capability {id} is not in this SDK.");
         if (game != null) CheckDependencies(m, game);
         else foreach (var dep in m.Dependencies!) Console.WriteLine($"Needs {dep.Id} >= {dep.MinVersion} (use --game to verify).");
         Console.WriteLine($"{m.Id} {m.Version} | SDK {SdkInfo.Version} | {m.RequiredCapabilities!.Count} required, {m.OptionalCapabilities!.Count} optional");

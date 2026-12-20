@@ -34,7 +34,7 @@ try{
     # Freeze a narrow, complete build graph into an isolated source snapshot.
     # Adapter writers can continue independently; this UCO entry uses Runtime
     # and SDK directly, and does not compile the unrelated Adapter project.
-    $sources=@(& rg --files src/RizToolbox.Runtime src/RizToolbox.Sdk -g '*.cs' -g '*.csproj');if($LASTEXITCODE){throw 'Managed source inventory failed.'}
+    $sources=@(& rg --files src/RizToolbox.Runtime src/RizToolbox.Sdk -g '*.cs' -g '*.csproj' -g 'CapabilityGuide.json');if($LASTEXITCODE){throw 'Managed source inventory failed.'}
     $sources+=@('tests/RizToolbox.Runtime.Tests/TransportOwnedAdoptionFixture.cs')
     $paths=@(@($sources|ForEach-Object{Join-Path $repo $_})+@($build.files|ForEach-Object{$_.path})+@(
         $buildPath,$PSCommandPath,$generator,$profileSource,$hostFxrPath,

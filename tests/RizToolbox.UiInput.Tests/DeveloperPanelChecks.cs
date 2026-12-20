@@ -21,7 +21,7 @@ internal static class DeveloperPanelChecks
                     new DeveloperModInfo("a", InstalledModState.Enabled, true, 1, 0, 1, null, null, false)
                         { EntryChanged = true },
                     new DeveloperModInfo("riz.developer-panel", InstalledModState.Enabled, true, 1, 0, 1, null, null, false) },
-                Enumerable.Range(0, 23).Select(i => new DeveloperCapabilityInfo($"cap.{i:00}", new(1,0),
+                Enumerable.Range(0, 23).Select(i => new DeveloperCapabilityInfo(i == 0 ? GameplayCapabilityIds.Controls : $"cap.{i:00}", new(1,0),
                     i>0, 1, i==0 ? "not yet" : null)).ToArray(),
                 new[] { new DeveloperModuleInfo("ui.input", AdapterModuleState.Active,
                     AdapterVerificationTier.RuntimeProbed, 1, null, null) }, Array.Empty<DeveloperLifecycleInfo>()));
@@ -117,6 +117,13 @@ internal static class DeveloperPanelChecks
         Require(Contains("通过 Creator") && Find("activation").Text == "返回概览", "no self-replacement");
         Click("page2");
         Require(Contains("not yet") && Find("footer").Text.StartsWith("1 / 3"), "capabilities");
+        Click("refresh");
+        Require(Contains("riz.gameplay.controls") && Contains("Conditional") && Contains("not yet") &&
+            Contains("任意跳转关闭") && Find("refresh").Text == "列表", "static and live capability details");
+        Click("next");
+        Require(Contains("cap.01") && Contains("未列入"), "unknown provider stays explicit");
+        Click("refresh");
+        Require(Find("footer").Text.StartsWith("1 / 3"), "return to the current group");
         Click("prev");
         Require(Contains("cap.22"), "previous wraps");
         Click("next");

@@ -75,15 +75,54 @@ void ContractIndex()
     var rows = root.GetProperty("capabilities").EnumerateArray().ToDictionary(row => row.GetProperty("id").GetString()!, StringComparer.Ordinal);
     Check(rows.Count == declared.Count && rows[BackgroundPlayCapability.Id].GetProperty("service").GetString() == typeof(IBackgroundPlayService).FullName,
         "Incomplete capability list or missing background-play service.");
+    Check(root.GetProperty("guideSha256").GetString() == SdkCapabilityGuide.Sha256 &&
+        root.GetProperty("target").GetString() == SdkCapabilityGuide.Target && SdkCapabilityGuide.Target == "steam-27110683" &&
+        SdkCapabilityGuide.Entries.Count == declared.Count && SdkCapabilityGuide.Find("riz.unknown") is null,
+        "The embedded runtime guide is not the one used for the documentation.");
+    Check(SdkCapabilityGuide.Find(CapabilityIds.Practice) is { Mode:CapabilityMode.Reserved, Access:CapabilityAccess.None } &&
+        SdkCapabilityGuide.Find(DeveloperCapabilityIds.Inspect)?.Mode == CapabilityMode.Developer &&
+        SdkCapabilityGuide.Find(GameplayCapabilityIds.Controls)?.Score == CapabilityScoreEffect.Conditional,
+        "Wrong availability or score type.");
     foreach (var (id, symbol) in declared)
     {
         var row = rows[id];
+        var entry = SdkCapabilityGuide.Find(id)!;
+        var access = row.GetProperty("access").EnumerateArray().Aggregate(CapabilityAccess.None,
+            (acc, item) => acc | Enum.Parse<CapabilityAccess>(item.GetString()!));
+        Check(entry.Id == id && entry.Service == row.GetProperty("service").GetString() &&
+            entry.Area == row.GetProperty("area").GetString() && entry.Limit == row.GetProperty("limit").GetString() &&
+            entry.Usage == row.GetProperty("usage").GetString() && entry.Access == access &&
+            entry.Mode.ToString() == row.GetProperty("mode").GetString() &&
+            entry.Score.ToString() == row.GetProperty("score").GetString() &&
+            entry.Source == row.GetProperty("source").GetString() && entry.Provider == row.GetProperty("provider").GetString() &&
+            entry.Scenes == row.GetProperty("scenes").GetString() && entry.Recovery == row.GetProperty("recovery").GetString() &&
+            row.GetProperty("verification").GetString()=="Declared", "Inconsistent static guide row for " + id);
         Check(row.GetProperty("declaration").GetString() == symbol &&
             new[] { "area", "usage", "limit" }.All(k => !string.IsNullOrWhiteSpace(row.GetProperty(k).GetString())), "Invalid guide row for " + id);
         var service = row.GetProperty("service").GetString();
         var members = row.GetProperty("members").EnumerateArray().Select(m => m.GetString()!).OrderBy(m => m, StringComparer.Ordinal);
         if (id == CapabilityIds.Practice) { Check(service is null && !members.Any(), "Practice has no provider."); continue; }
         var type = interfaces[service!];
+        Check(entry.ContextMember == row.GetProperty("contextMember").GetString(), "Wrong context member for " + id);
+        if (entry.ContextMember is { } member)
+        {
+            Check(row.GetProperty("modExample").GetString() == "ctx." + member, "Unusable example for " + id);
+            var trace = new LookupTrace();
+            object value = new ModContext(trace);
+            Check(trace.Calls == 0, "Eager lookup in ModContext.");
+            try
+            {
+                foreach (var part in member.Split('.'))
+                    value = value.GetType().GetProperty(part)!.GetValue(value)!;
+                if (value is ModSettings settings) settings.Describe();
+            }
+            catch (TargetInvocationException error) when (error.InnerException is LookupTrace.Lookup) { }
+            catch (LookupTrace.Lookup) { }
+            Check(trace.Calls == 1 && trace.Id == id && trace.Contract == type,
+                $"ctx.{member} used {trace.Id} ({trace.Contract}) instead of {id} ({type}).");
+        }
+        else Check(row.GetProperty("modExample").GetString()!.StartsWith("ctx.Optional<",StringComparison.Ordinal),
+            "Operation-specific service needs an explicit lookup.");
         var expected = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
             .Where(m => !m.IsSpecialName || m.Name.StartsWith("get_", StringComparison.Ordinal))
             .Select(m => m.IsSpecialName ? m.Name[4..] : m.Name + "(" + string.Join(", ", m.GetParameters().Select(p => p.Name)) + ")")
@@ -273,4 +312,28 @@ sealed class HostFixture:IDisposable
     public int ProviderCalls(string id)=>ProbeValue<int>(id,"ProviderCalls");
     public void Start(){foreach(var p in _packages.Plugins)if(!Host.Enable(p.Manifest.Id).Success)throw new InvalidDataException("Template activation failed.");}
     public void Dispose(){Host.Dispose();Services.Dispose();_packages.Dispose();Main.Dispose();}
+}
+
+// Stop at the first provider boundary. No game objects or mocks of the target
+// service are needed to check the exact ID and generic service type.
+sealed class LookupTrace : IPluginContext
+{
+    public sealed class Lookup : Exception { }
+    public int Calls;
+    public Type? Contract;
+    public string? Id;
+    public string PluginId => "test.lookup";
+    public ILogger Log => throw new NotSupportedException();
+    public IMainThreadDispatcher MainThread => throw new NotSupportedException();
+    public IEventBus Events => throw new NotSupportedException();
+    public GameBuildDescriptor GameBuild => throw new NotSupportedException();
+    public CapabilityDescriptor GetCapability(string id) => throw new NotSupportedException();
+    public T Own<T>(T resource) where T : IDisposable => throw new NotSupportedException();
+    public ServiceLookup<T> GetService<T>(string id) where T : class
+    {
+        ++Calls;
+        Id = id;
+        Contract = typeof(T);
+        throw new Lookup();
+    }
 }

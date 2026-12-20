@@ -23,7 +23,7 @@ public abstract class RizMod : IRizPlugin
 
 /// <summary>A typed view of the existing enable scope. No lookup happens before a property is read.
 /// Declare services you need in requiredCapabilities. Use Optional for an optional operation.</summary>
-public sealed class ModContext
+public sealed partial class ModContext
 {
     private readonly IPluginContext _context;
     public ModContext(IPluginContext context)
@@ -75,7 +75,7 @@ public sealed class ModContext
     public IDeveloperDiagnosticsService Developer => Get<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect);
     public IPerformanceService Diagnostics => Get<IPerformanceService>(PerformanceCapabilityIds.Read);
     public IHookService Hooks => Get<IHookService>(HookCapabilityIds.Observe);
-    private T Get<T>(string id) where T : class
+    internal T Get<T>(string id) where T : class
     {
         var result = _context.GetService<T>(id);
         return result.Available && result.Service is not null ? result.Service :
@@ -92,6 +92,11 @@ public sealed class ModSettings : IGameSettingsReadService
 {
     private readonly ModContext _context;
     internal ModSettings(ModContext context) => _context = context;
+
+    /// <summary>Game settings samples. Requires riz.settings.changes.</summary>
+    public IGameSettingsChangeService Changes => _context.Get<IGameSettingsChangeService>(GameSettingsCapabilityIds.Changes);
+    /// <summary>Temporary game settings layers. Requires riz.settings.override.</summary>
+    public IGameSettingsOverrideService Overrides => _context.Get<IGameSettingsOverrideService>(GameSettingsCapabilityIds.Override);
 
     /// <summary>Requires riz.mods.installed. A missing manager leaves optional features free
     /// to use their own defaults. Only the owning mod can register a control under its ID.</summary>

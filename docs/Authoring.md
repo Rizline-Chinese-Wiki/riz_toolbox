@@ -69,7 +69,7 @@ $r | Format-List Succeeded, Outcome, Receipt
 
 程序集身份固定为 `RizToolbox.Sdk, Version=1.0.0.0`，契约版本为 `SdkInfo.Version == 1.8.0`。插件清单包含最小兼容 SDK 与排他的上限；运行时还须按能力 ID 查询服务及细分操作。引用 SDK 里的接口不代表当前游戏构建提供相应服务。
 
-`artifacts/sdk/sdk-contracts.json` 由分发检查从当前 SDK 反射生成，列出能力声明和公开接口；它是 API 清单，不能充当能力运行证明。实际支持与验收范围见 [开发清单](ROADMAP-0.4.md)。接口用法见 [SDK](SDK.md)，原生时钟、控制、UI、资源与内容均有各自限制。
+`artifacts/sdk/sdk-contracts.json` 由当前 SDK 引用程序集与版本能力目录生成，列出服务、条件、已声明的操作和接口。实际运行状态请另查宿主。实际支持与验收范围见 [开发清单](ROADMAP-0.4.md)。接口用法见 [SDK](SDK.md)，原生时钟、控制、UI、资源与内容均有各自限制。
 
 `OperationResult` / `OperationResult<T>` 和已有的 `Result` / `Result<T>` 都以 `OperationError` 表示失败。服务视图在作用域失效或错误线程访问时返回 `ScopeExpired` / `WrongThread`，携带所请求能力，并在已知目标时保留目标 ID；拒绝分支不会调用后端。`GetService<T>` 的失败字段是 `Error`，无需解析文本原因。返回普通列表或原始值的方法仍可能抛失效异常。完整工厂与代码目录见 [操作错误](Operation-errors.md)。
 

@@ -29,7 +29,7 @@ function WriteJson([object]$Value, [string]$Path) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 16), [Text.UTF8Encoding]::new($false))
 }
 function Sources {
-    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj' -g '!**/obj/**' -g '!**/bin/**')
+    $relative = @(& rg --files src tests -g '*.cs' -g '*.csproj' -g 'CapabilityGuide.json' -g '!**/obj/**' -g '!**/bin/**')
     if ($LASTEXITCODE -ne 0) { throw 'Source inventory failed.' }
     @($relative | ForEach-Object { Join-Path $repo $_ }) + @(
         (Join-Path $repo 'Directory.Build.props'), (Join-Path $repo 'global.json'),
