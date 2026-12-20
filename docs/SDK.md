@@ -6,7 +6,20 @@
 
 ## SDK 1.8.0
 
-SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集生成，服务用途和限制见[能力说明源表](../scripts/SdkCapabilityGuide.csv)。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
+SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集和[能力目录](../src/RizToolbox.Sdk/CapabilityGuide.json)生成。Player 和 Creator 使用同一份目录。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
+
+### 查找原版能力
+
+在 Creator 中运行 `.\riz.cmd doctor --capability riz.gameplay.controls`，或者在编辑器中输入 `ctx.Gameplay`。普通模组仅需在 `plugin.json` 声明依赖。SDK 1.8.0 有 49 个强类型服务入口，另有 14 个按操作细分的能力 ID，可使用 `ctx.Optional<T>(id)`。`riz.practice` 仅预留，不提供服务。
+
+| 要查看的内容 | 使用方式 |
+| --- | --- |
+| 目标版本、原版入口、场景、读写和恢复条件 | `SdkCapabilityGuide.Find(id)`，未知 ID 返回空 |
+| 当前会话有没有服务、来自哪个版本、有哪些操作 | 声明 `riz.capability-metadata` 后调用 `ctx.Capabilities.Describe(id)` |
+| 当前服务能否执行某个动作 | 查询该服务的支持状态，执行后检查回执 |
+| 需要时才读取的可选服务 | 检查 `ctx.Optional<T>(id).Available`，不可用时只关闭相关功能 |
+
+`CapabilityGuideEntry.Score` 只描述对应接口可能产生的效果。`Conditional` 要结合实际操作判断，`Isolated` 涉及的游玩必须独立结算。`Neutral` 不为模组的其他行为担保。静态说明不授予成绩提交权限。
 
 [ModManager 示例](../templates/author-kit/samples/ModManager/Plugin.cs)通过 `ctx.Menu.AddSettingsButton` 和 `ctx.UI.ShowMenu` 在选曲设置中增加入口。服务 `ctx.InstalledMods` 对应 `riz.mods.installed`。`Read()` 返回注册快照，`RequestActivationAsync` 使用原版确认框，回执区分等待和运行。启停还要求 `riz.scenes` 和 `riz.ui.windows`。不要同步等待，也不要用旧快照对同 ID 的新包操作。
 

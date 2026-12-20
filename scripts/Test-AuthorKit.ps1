@@ -43,7 +43,7 @@ $examples=@($guide.capabilities | Where-Object state -ceq 'Declared')
 $api=Get-Content -LiteralPath "$kit/sdk/API.md" -Raw -Encoding utf8
 if ($guide.sdk -cne '1.8.0' -or !$guide.runtimeAvailabilityMustBeQueried -or
     $examples.id -cnotcontains 'riz.window.background-play' -or $examples.Count -ne ($guide.capabilities.Count-1) -or
-    @($examples | Where-Object { !$_.example -or !$api.Contains($_.example) }).Count) { throw 'Incomplete SDK reference.' }
+    @($examples | Where-Object { !$_.example -or !$api.Contains($_.example) -or !$_.modExample -or !$api.Contains($_.modExample) }).Count) { throw 'Incomplete SDK reference.' }
 $probe="$out/reference-probe.json"
 @{id='demo.reference';minSdk='2.0.0';requiredCapabilities=@('riz.practice','riz.unknown','riz.window.background-play')} |
     ConvertTo-Json | Set-Content -LiteralPath $probe
@@ -68,7 +68,8 @@ if (!$snippet.Success) {throw 'Missing SDK introductory example.'}
     'using RizToolbox.Sdk;'
     'static class GuideExamples { public static void Check(IPluginContext context) {'
     $snippet.Groups[1].Value
-    foreach ($entry in $examples) { '_ = '+$entry.example+';' }
+    'var ctx = new ModContext(context);'
+    foreach ($entry in $examples) { '_ = '+$entry.example+';'; '_ = '+$entry.modExample+';' }
     '} }'
 ) | Set-Content -LiteralPath "$out/StarChart/GuideExamples.cs" -Encoding utf8
 try { & $make -Project "$out/StarChart" -GameDirectory $game; throw 'Overwrote an installed mod.' }

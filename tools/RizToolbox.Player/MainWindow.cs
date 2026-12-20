@@ -339,6 +339,14 @@ internal sealed class MainWindow : Form
         });
     }
 
+    private static string CapabilityNotes(OfflineItem item)
+    {
+        if (item.CapabilityNotes.Length == 0) return "";
+        var lines = item.CapabilityNotes.Take(5).Select(x => x.Length <= 100 ? x : x[..97] + "…");
+        return "\n\n" + string.Join("\n", lines) +
+            (item.CapabilityNotes.Length > 5 ? $"\n另有 {item.CapabilityNotes.Length - 5} 条提示" : "");
+    }
+
     private async Task ReviewPending()
     {
         if (_status is not { } state) return;
@@ -370,7 +378,7 @@ internal sealed class MainWindow : Form
             _busyBar.Visible = false;
             var archive = review.Archive;
             var detail = archive == null ? "只移除安装器登记的模组文件，保留配置与存档。" :
-                archive.Title + (archive.Dependencies.Length > 0 ? "\n依赖    " + string.Join("、",archive.Dependencies) : "") +
+                archive.Title + (archive.Dependencies.Length > 0 ? "\n依赖    " + string.Join("、",archive.Dependencies) : "") + CapabilityNotes(archive) +
                 "\n\nSHA-256    " + archive.Sha256 + "\n\n" +
                 (archive.IsMod ? "此模组能执行本机代码，请确认可信。" +
                     (selected.Target == null ? "导入后将自动启用。" : "将替换当前版本，保留启停选择。") :
@@ -398,12 +406,12 @@ internal sealed class MainWindow : Form
         var file = dialog.FileName;
         await RunBusy("正在检查 ZIP 文件…",async ()=>
         {
-            var item=await Task.Run(()=>PlayerInstaller.InspectArchive(file));
+            var item=await Task.Run(()=>PlayerInstaller.PreviewImport(state.Directory, file));
             var question=item.IsTheme ? "将启用「自定义主题」并切换到此主题。保留已导入的其他主题，确认导入吗？" :
                 item.IsMod ? "模组可以执行本机代码，请仅安装信任的模组。导入并启用此模组吗？" :
                 "同名曲目会自动编号并保留两份。确认导入吗？";
             var dependencies=item.Dependencies.Length>0 ? "\n依赖 " + string.Join("、",item.Dependencies) : "";
-            if (!Confirm("导入 " + item.Id, item.Title + dependencies + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
+            if (!Confirm("导入 " + item.Id, item.Title + dependencies + CapabilityNotes(item) + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
                 return "已取消导入。";
             var installed=await Task.Run(()=>_installer.Import(state.Directory,item));
             if (item.IsTheme) return "已导入主题「" + item.Title + "」，下次启动游戏时生效。";

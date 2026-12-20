@@ -70,7 +70,7 @@ public sealed partial class PlayerInstaller : IPackageInstaller
         OfflineItem? archive = null;
         if (request.Archive is { } file)
         {
-            archive = InspectArchive(provider.ArchivePath(file));
+            archive = InspectArchive(provider.ArchivePath(file), root, request.Change == PackageChange.Update);
             Require(archive.Sha256 == request.ArchiveSha256, "申请后 ZIP 已发生变化。请撤销本项，重新选择文件。");
         }
         if (request.Target is { } mod)

@@ -72,14 +72,29 @@ try {
     }
 } finally { $pe.Dispose(); $buffer.Dispose() }
 
-$guide=Import-Csv -LiteralPath "$PSScriptRoot/SdkCapabilityGuide.csv" -Encoding utf8
+$guidePath=Join-Path $PSScriptRoot '../src/RizToolbox.Sdk/CapabilityGuide.json'
+$catalog=Get-Content -LiteralPath $guidePath -Raw -Encoding utf8 | ConvertFrom-Json
+if ($catalog.schema -ne 1 -or $catalog.target -cne 'steam-27110683') {throw 'Unexpected capability guide target.'}
+$guide=$catalog.capabilities
+$guideHash=(Get-FileHash -LiteralPath $guidePath).Hash.ToLowerInvariant()
 $rows=@(foreach ($entry in $guide) {
     $id=$entry.id
     if (!$declarations.ContainsKey($id) -or !$entry.area -or !$entry.usage -or !$entry.limit) { throw "Unexpected or incomplete capability $id." }
+    if (!$entry.provider -or !$entry.source -or !$entry.scenes -or !$entry.recovery -or
+        $entry.mode -cnotin 'Runtime','Developer','Experimental','LocalPlay','Reserved' -or
+        $entry.score -cnotin 'Neutral','Conditional','Isolated','Unknown' -or
+        ($entry.mode -ceq 'Reserved') -ne ($id -ceq 'riz.practice') -or
+        ($entry.mode -ceq 'Reserved') -ne ($entry.access.Count -eq 0) -or
+        @($entry.access | Where-Object {$_ -cnotin 'Read','Observe','Execute','Modify'}).Count -gt 0 -or
+        @($entry.access | Sort-Object -Unique).Count -ne $entry.access.Count) {throw "Invalid support entry $id."}
     $type=if ($entry.service) { "RizToolbox.Sdk.$($entry.service)" }
     if ((!$type -and $id -cne 'riz.practice') -or ($type -and !$interfaces.ContainsKey($type))) {throw "Missing public service for $id."}
     [pscustomobject][ordered]@{
         id=$id;declaration=$declarations[$id];service=$type;area=$entry.area;usage=$entry.usage;limit=$entry.limit
+        provider=$entry.provider;source=$entry.source;scenes=$entry.scenes;access=@($entry.access)
+        score=$entry.score;mode=$entry.mode;recovery=$entry.recovery;verification='Declared'
+        contextMember=$entry.context
+        modExample=if ($entry.context) { 'ctx.'+$entry.context } elseif ($type) { 'ctx.Optional<'+$entry.service+'>('+$declarations[$id].Substring('RizToolbox.Sdk.'.Length)+')' }
         example=if ($type) { 'context.GetService<'+$entry.service+'>('+$declarations[$id].Substring('RizToolbox.Sdk.'.Length)+')' }
         members=if ($type) { ,$interfaces[$type] } else { ,@() }
     }
@@ -88,7 +103,7 @@ $rows=@(foreach ($entry in $guide) {
 if ($declarations.Count) {throw "Missing SDK guide rows for $($declarations.Keys -join ', ')."}
 $inventory=[ordered]@{
     schemaVersion=2;sdkVersion=$manifest.sdkContractVersion;packageSha256=$hash
-    assemblyIdentity=$identity.FullName
+    assemblyIdentity=$identity.FullName;guideSha256=$guideHash;target=$catalog.target
     runtimeAvailabilityMustBeQueried=$true;capabilities=$rows;publicInterfaces=@($interfaces.Keys|Sort-Object -CaseSensitive)
 }
 $inventory | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$dir/sdk-contracts.json" -Encoding utf8
@@ -105,20 +120,34 @@ $lines=@(
     '    context.Log.Log(LogLevel.Info, $"Settings ready = {service.GetSnapshot().Success}");'
     '~~~'
     ''
-    '使用下表的表达式前，请引入 RizToolbox.Sdk 命名空间。一个接口可能对应多项能力，方法名和形参仅供检索，实际开放的操作请查询宿主。完整类型签名与注释可在 IDE 中查看。'
+    '普通模组通过 ModContext 的 ctx 属性读取已声明的必需服务。可选服务请用 ctx.Optional 并检查 Available。下表还列出 IPluginContext 的查询方式。一个接口可能对应多项能力，实际开放的操作请查询宿主。'
     foreach ($group in ($rows|Group-Object area)) {
         ''
         "## $($group.Name)"
         ''
-        '| 能力 ID | 获取服务的 C# 表达式 | 用途 | 条件和限制 |'
-        '| --- | --- | --- | --- |'
+        '| 能力 ID | ModContext | IPluginContext | 用途 | 条件和限制 |'
+        '| --- | --- | --- | --- | --- |'
         foreach ($row in $group.Group) {
             $short=if ($row.example) {[char]96+$row.example+[char]96} else {'未提供'}
-            '| '+$row.id+' | '+$short+' | '+$row.usage+' | '+$row.limit+' |'
+            $accessor=if ($row.modExample) {[char]96+$row.modExample+[char]96} else {'未提供'}
+            '| '+$row.id+' | '+$accessor+' | '+$short+' | '+$row.usage+' | '+$row.limit+' |'
         }
     }
     ''
+    "## $($catalog.target) 能力与使用条件"
+    ''
+    '静态表仅描述 SDK 契约。运行时请查看 F10 能力页或 Get-RizCapabilities.ps1 的实际状态。'
+    'LocalPlay 表示浏览可用，开局需要带保护的本地游玩包。Developer 仅在开发模式提供。Experimental 需要额外适配条件。Reserved 尚无服务。'
+    '成绩影响仅针对该服务。Neutral 表示无直接改动，Conditional 需逐项核实，Isolated 需要独立游玩，Unknown 缺少证据。任何一项都不能代替成绩隔离检查。'
+    ''
+    '| 能力 ID | 提供模块 | 游戏或框架入口 | 适用范围 | 操作 | 模式 | 成绩影响 | 恢复或重新获取 |'
+    '| --- | --- | --- | --- | --- | --- | --- | --- |'
+    foreach ($row in $rows) {
+        '| '+$row.id+' | '+$row.provider+' | '+$row.source+' | '+$row.scenes+' | '+($row.access -join '、')+' | '+$row.mode+' | '+$row.score+' | '+$row.recovery+' |'
+    }
+    ''
     '## 接口成员'
+
     ''
     '以下列出各接口自身声明的公共方法和属性。'
     foreach ($name in $inventory.publicInterfaces) {

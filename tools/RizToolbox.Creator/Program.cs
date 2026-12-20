@@ -22,6 +22,7 @@ internal static partial class Program
         riz dev --panel on|off --game <Rizline>    (close the game first)
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
+        riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
         Only build trusted projects. check reads the package manifest without running the mod.
@@ -72,7 +73,7 @@ internal static partial class Program
             {
                 "new" => new[] { "--template", "--id" },
                 "check" => ["--game", "--audio", "--mono"],
-                "doctor" => ["--game", "--bepinex"],
+                "doctor" => ["--game", "--bepinex", "--capability"],
                 "build" => ["--audio", "--mono"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
@@ -89,6 +90,24 @@ internal static partial class Program
                 if (arg is "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
+            }
+
+            if (cmd == "doctor" && options.TryGetValue("--capability", out var capability))
+            {
+                Require(options.Count == 1, "Use --capability separately from --game or --bepinex.");
+                CheckSdk();
+                var entry = SdkCapabilityGuide.Find(capability)
+                    ?? throw new InvalidDataException($"当前 SDK 没有声明 {capability}。请检查拼写或升级 Creator。");
+                Console.WriteLine($"{entry.Id}   ·   SDK {SdkInfo.Version}   ·   {SdkCapabilityGuide.Target}");
+                Console.WriteLine($"{entry.Usage}    {entry.Service ?? "未开放服务"}");
+                if (entry.ContextMember is { } member) Console.WriteLine($"C#    ctx.{member}");
+                Console.WriteLine($"入口    {entry.Source}    {entry.Provider}");
+                Console.WriteLine($"条件    {entry.Scenes}    {entry.Mode}");
+                Console.WriteLine($"操作    {entry.Access}    成绩影响    {entry.Score}");
+                Console.WriteLine($"限制    {entry.Limit}");
+                Console.WriteLine($"恢复    {entry.Recovery}");
+                Console.WriteLine("以上为静态说明。当前游戏的可用状态请在 F10 能力页查看。");
+                return 0;
             }
 
             if (cmd == "doctor" && options.TryGetValue("--bepinex", out var legacy))

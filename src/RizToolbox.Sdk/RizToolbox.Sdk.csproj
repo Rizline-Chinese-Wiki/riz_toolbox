@@ -24,6 +24,7 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackSdkReference</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="CapabilityGuide.json" LogicalName="RizToolbox.Sdk.CapabilityGuide.json" />
     <None Include="../../packaging/sdk/README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
   <Target Name="PackSdkReference">
