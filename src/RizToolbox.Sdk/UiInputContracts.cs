@@ -42,7 +42,12 @@ public sealed record UiViewport(float ScreenWidth, float ScreenHeight, float? Dp
 /// the caller owns selection, authorization, music and independent scores.</summary>
 public sealed record UiSongRow(LocalSongSnapshot Song, string Title, bool Favorite);
 public sealed record UiSongList(IReadOnlyList<UiSongRow> Songs, int SelectedIndex,
-    int ChartIndex, bool CanPlay, string Notice = "", RunFinished? LastResult = null);
+    int ChartIndex, bool CanPlay, string Notice = "", RunFinished? LastResult = null)
+{
+    /// <summary>Optional independent record for the selected chart. The original card
+    /// displays Best when present. LastResult remains the live, exact-revision receipt.</summary>
+    public LocalScoreRecord? LocalRecord { get; init; }
+}
 public enum UiSongCommandKind { Select, Chart, Play, Favorite, Return }
 /// <summary>Indices address the exact view passed to ShowSongList. Discard a stale view.</summary>
 public sealed record UiSongCommand(UiSongCommandKind Kind, int Index = 0);
@@ -66,6 +71,10 @@ public interface IUiWindowHandle : IDisposable
     /// <summary>Creates a real game disc tab. It never registers a new official disc ID.</summary>
     Result<IUiControlHandle> AddDiscTab(string id, string title, Action clicked)
         => AddButton(new(id, title, new(0, 0, 1, 1)) { UseDiscTab = true }, clicked);
+    /// <summary>Check whether the stock list can be presented now, without taking focus or changing selection.
+    /// Conflict means a modal dialog or a different song list currently owns input.</summary>
+    Result CheckSongListAccess()
+        => Result.Fail(new(ErrorCode.OperationUnsupported, "Stock song list unavailable."));
     /// <summary>Borrow a stock list and card presentation. Only one scope may own this at a time.
     /// The callback is main-thread and scoped. It cannot submit a stock score or select a Steam item.</summary>
     Result ShowSongList(UiSongList list, Action<UiSongCommand> action)

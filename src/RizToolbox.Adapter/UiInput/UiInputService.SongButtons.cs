@@ -91,8 +91,9 @@ internal sealed partial class UiInputService
                     { UseDiscTab = !_settings, UseSettingsTab = _settings };
                 var control = window.AddButton(definition, () =>
                 {
-                    // Popup, scope and scene ownership are also checked by the normal UI dispatcher.
-                    if (!_disposed && _view.Active && ReferenceEquals(window, _window) && _owner._songs is null)
+                    // Only disc navigation competes with a mounted song list. The game's
+                    // settings tab can open a modal, still subject to normal focus checks.
+                    if (!_disposed && _view.Active && ReferenceEquals(window, _window) && (_settings || _owner._songs is null))
                         _clicked();
                 });
                 if (!control.Success) { Failed(control.Error!); return; }

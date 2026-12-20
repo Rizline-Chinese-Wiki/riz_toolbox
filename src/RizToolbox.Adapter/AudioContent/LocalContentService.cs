@@ -19,6 +19,7 @@ internal sealed partial class LocalContentService:IDisposable
     private sealed class Entry
     {
         internal LocalContentSnapshot Snapshot=null!;internal object? Payload;internal long Bytes;internal int References=1;internal bool Published=true;
+        internal string? ContentDigest;
         internal Entry[] Dependencies=Array.Empty<Entry>();
         internal Entry[]? Group;
     }
@@ -49,7 +50,7 @@ internal sealed partial class LocalContentService:IDisposable
         if(string.IsNullOrWhiteSpace(consumerRunId)||consumerRunId.Length>128)return Result<ValidatedContentLease>.Fail(new(ErrorCode.InvalidArgument,"A bounded host consumer/run identity is required."));
         if(!_published.TryGetValue(id,out var entry))return Result<ValidatedContentLease>.Fail(new(ErrorCode.TargetMissing,"Content is withdrawn or absent."));
         entry.References++;return Result<ValidatedContentLease>.Ok(new(entry.Snapshot,entry.Payload!,consumerRunId,
-            new ActionLease(()=>Release(entry)),_main.VerifyAccess));
+            new ActionLease(()=>Release(entry)),_main.VerifyAccess) { ContentDigest = entry.ContentDigest });
     }
     internal Result<ValidatedContentLease> ResolveGameChart(LocalContentId id,string runId)
         =>Result<ValidatedContentLease>.Fail(new(ErrorCode.OperationUnsupported,"This build has no adapted game chart resolution boundary.",AudioContentCapabilityIds.LocalContent,id.Namespace+":"+id.Id));
@@ -110,6 +111,7 @@ internal sealed class ValidatedContentLease:IDisposable
 {
     internal LocalContentSnapshot Snapshot{get;}internal object Payload{get;}internal string ConsumerRunId{get;}private IDisposable? _release;
     private readonly Action _verifyAccess;
+    internal string? ContentDigest { get; init; }
     internal ValidatedContentLease(LocalContentSnapshot snapshot,object payload,string runId,IDisposable release,Action verifyAccess)
     {Snapshot=snapshot;Payload=payload;ConsumerRunId=runId;_release=release;_verifyAccess=verifyAccess;}
     public void Dispose(){_verifyAccess();var release=_release;_release=null;release?.Dispose();}

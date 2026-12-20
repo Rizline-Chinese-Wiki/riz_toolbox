@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using RizToolbox.Core;
 using RizToolbox.Sdk;
 
@@ -12,27 +13,32 @@ internal sealed partial class LocalContentService
     private readonly CancellationTokenSource _shutdown = new();
     private int _pendingBatches;
 
-    private sealed record PreparedAsset(object Payload, long Bytes);
+    private sealed record PreparedAsset(object Payload, long Bytes, string? Digest = null);
     private sealed record PreparedBatch(ContentFileAccess.Roots Roots, PreparedAsset[] Assets);
 
     private PreparedAsset ReadAsset(ContentFileAccess files, string owner, LocalContentRequest request,
         CancellationToken token)
     {
         if (request.Kind == LocalContentKind.Audio && request.FormatVersion == 2)
-            return new(new IndexedWave(files, owner, request.File, token, _files), LocalContentFormat.WaveIndexBytes);
+        {
+            // Reuse the streaming index. Score identity must never reopen the WAV on selection.
+            var indexed = new IndexedWave(files, owner, request.File, token, _files);
+            return new(indexed, LocalContentFormat.WaveIndexBytes, indexed.ContentDigest);
+        }
 
         var bytes = files.Read(owner, request.File, token);
         if (request.Kind == LocalContentKind.Audio)
         {
             var audio = WavDecoder.Decode(bytes, token);
-            return new(audio, audio.EstimatedBytes);
+            return new(audio, audio.EstimatedBytes, Convert.ToHexString(SHA256.HashData(bytes)));
         }
         if (request.Kind == LocalContentKind.Cover)
         {
             var image = LocalContentFormat.DecodeCover(bytes);
             return new(image, LocalContentFormat.CoverBytes(image));
         }
-        return new(ChartJsonValidator.Validate(bytes, token), LocalContentFormat.ChartBytes(bytes.Length));
+        return new(ChartJsonValidator.Validate(bytes, token), LocalContentFormat.ChartBytes(bytes.Length),
+            Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
     private async Task<Result<ILocalContentBatchRegistration>> PrepareAsync(IPluginContext context, Gate gate,

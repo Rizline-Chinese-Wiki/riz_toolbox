@@ -10,7 +10,7 @@ public sealed class LocalCatalogBrowserPlugin : IRizPlugin
             AudioContentCapabilityIds.LocalCatalog,
             AudioContentCapabilityIds.LocalCatalogSelection,
             UiInputCapabilityIds.Windows
-        });
+        }) { OptionalCapabilities = new[] { StorageCapabilityIds.Storage, InterPluginCapabilityIds.Services } };
 
     public void Enable(IPluginContext context) => LocalCatalogRuntimeProbe.StartBrowser(context, observeResults: true);
 

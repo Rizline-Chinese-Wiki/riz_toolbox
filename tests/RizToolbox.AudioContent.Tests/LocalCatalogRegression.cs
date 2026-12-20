@@ -10,6 +10,7 @@ internal static partial class LocalCatalogRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Local catalog publishes complete namespaced songs and immutable chart metadata", Namespaces),
+        ("LOCAL score identity tracks approved bytes and scoring, independent of artwork and decoding path", ScoreIdentity),
         ("Local catalog cancellation and missing content publish no item or revision", Cancellation),
         ("Local catalog rejects stale resources after the same content ID is reconstructed", Reconstruction),
         ("Local catalog ownership callback resource withdrawal prevents publication", OwnershipWithdrawal),
@@ -39,6 +40,46 @@ internal static partial class LocalCatalogRegression
         var snapshot = Need(av.Read()); Equal(2, snapshot.Songs.Count); Equal("easy", first.Snapshot.Charts[0].Id);
         Check(snapshot.Songs.All(x => !x.AvailableForGamePlayback));
         Equal(ErrorCode.Conflict, av.RegisterSong(ar).Error!.Code); first.Dispose(); Equal(1, Need(av.Read()).Songs.Count);
+    }
+    private static void ScoreIdentity()
+    {
+        using var f = new CatalogFixture();
+        using var owner = f.Context();
+        var provider = f.Catalog.ForPlugin(owner);
+        var scoring = new LocalChartPlaybackMetadata(0, 1, 1000, "Easy", "Designer", new(1, 1, 1));
+        string? Key(int version = 1, LocalChartPlaybackMetadata? metadata = null, bool displayOnly = false)
+        {
+            var song = f.Resources(owner, version);
+            using var batch = f.LastResources!;
+            using var registration = Need(provider.RegisterSong(song with
+            {
+                Charts = new[] { song.Charts[0] with { Playback = displayOnly ? null : metadata ?? scoring } }
+            }));
+            return registration.Snapshot.Charts.Single().ScoreKey;
+        }
+        var baseline = Key();
+        Check(baseline is { Length: 64 });
+        Check(Key(displayOnly: true) is null);
+        Equal(baseline, Key(version: 2));
+        Equal(baseline, Key(metadata: scoring with { Designer = "New author", DifficultyText = "EZ" }));
+        Check(Key(metadata: scoring with { DifficultyIndex = 1 }) != baseline);
+        Check(Key(metadata: scoring with { MaxHit = 2 }) != baseline);
+        Check(Key(metadata: scoring with { MaxScore = 1001 }) != baseline);
+        f.ChangeArtwork();
+        Equal(baseline, Key());
+        File.AppendAllText(Path.Combine(f.AssetRoot, "chart.json"), " ");
+        var newChart = Key();
+        Check(newChart is not null && newChart != baseline);
+        Equal(newChart, Key(version: 2));
+        var wave = Wav();
+        wave[^1] ^= 1;
+        File.WriteAllBytes(Path.Combine(f.AssetRoot, "tone.wav"), wave);
+        var newMusic = Key(version: 2);
+        Check(newMusic is not null && newMusic != newChart && newMusic != baseline);
+        Equal(newMusic, Key());
+        File.WriteAllText(Path.Combine(f.AssetRoot, "chart.json"), ChartJson());
+        File.WriteAllBytes(Path.Combine(f.AssetRoot, "tone.wav"), Wav());
+        Equal(baseline, Key(version: 2));
     }
     private static void Cancellation()
     {
@@ -384,10 +425,12 @@ internal static partial class LocalCatalogRegression
             Catalog = new(_f.Main, _f.Content, new Logger(), play);
         }
         internal Context Context(string id = "local.test") => _f.Context(id);
-        internal LocalSongRequest Resources(Context context)
+        internal string AssetRoot => _f.Directory;
+        internal void ChangeArtwork() => File.WriteAllBytes(Path.Combine(AssetRoot, "cover.png"), Png(0));
+        internal LocalSongRequest Resources(Context context, int waveVersion = 1)
         {
             LastResources = Need(_f.Content.BatchForPlugin(context).RegisterBatch(new[] {
-                new LocalContentRequest("music", LocalContentKind.Audio, "wav.pcm16", 1, new(ContentFileArea.Package, "tone.wav")),
+                new LocalContentRequest("music", LocalContentKind.Audio, "wav.pcm16", waveVersion, new(ContentFileArea.Package, "tone.wav")),
                 new LocalContentRequest("cover", LocalContentKind.Cover, "png.rgba8", 1, new(ContentFileArea.Package, "cover.png")),
                 new LocalContentRequest("chart", LocalContentKind.Chart, "rizline.chart.json", 0, new(ContentFileArea.Package, "chart.json")) }));
             return new("song", "Same title", "Artist", new(context.PluginId, "music"), new(context.PluginId, "cover"),
@@ -397,11 +440,11 @@ internal static partial class LocalCatalogRegression
         {
             Catalog.Dispose(); File.Delete(Path.Combine(_f.Directory, "tone.wav")); File.Delete(Path.Combine(_f.Directory, "cover.png")); _f.Dispose();
         }
-        private static byte[] Png()
+        private static byte[] Png(byte red = 255)
         {
             using var output = new MemoryStream(); output.Write(new byte[] { 137,80,78,71,13,10,26,10 });
             var header = new byte[13]; BinaryPrimitives.WriteInt32BigEndian(header, 1); BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), 1); header[8] = 8; header[9] = 6;
-            Chunk(output, "IHDR", header); using var data = new MemoryStream(); using (var z = new ZLibStream(data, CompressionLevel.Fastest, true)) z.Write(new byte[] {0,255,255,255,255});
+            Chunk(output, "IHDR", header); using var data = new MemoryStream(); using (var z = new ZLibStream(data, CompressionLevel.Fastest, true)) z.Write(new byte[] {0,red,255,255,255});
             Chunk(output, "IDAT", data.ToArray()); Chunk(output, "IEND", Array.Empty<byte>()); return output.ToArray();
         }
         private static void Chunk(Stream output, string kind, byte[] data)

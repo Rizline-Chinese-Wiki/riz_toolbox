@@ -13,6 +13,7 @@
     <None Include="../../templates/riz-song/assets/*" Link="Fixtures/LocalSong/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.cs" Link="Examples/LocalCatalogRuntimeProbe.cs" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.SongSelect.cs" Link="Examples/LocalCatalogRuntimeProbe.SongSelect.cs" />
+    <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogRuntimeProbe.Scores.cs" Link="Examples/LocalCatalogRuntimeProbe.Scores.cs" />
     <Compile Include="../../examples/RizToolbox.Examples/LocalCatalogValidationProvider.cs" Link="Examples/LocalCatalogValidationProvider.cs" />
   </ItemGroup>
 </Project>

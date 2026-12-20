@@ -397,13 +397,15 @@ internal sealed partial class NativeUiInputBackend
             Active(_favorite, entry is not null);
             if (entry is not null) Api.Call(_favControl!.Target, "set_State", A.Value(entry.Favorite ? 1 : 0));
             void Number(Root field, string text) => Api.Call(field.Target, "set_text", Api.Str(text));
-            var result = list.LastResult;
-            Number(_message, result?.Score.ToString() ?? "—");
+            var result = list.LastResult is { Skipped: false, EndReason: RunEndReason.Completed or RunEndReason.Failed } run
+                ? run : null;
+            var local = list.LocalRecord?.Best ?? list.LocalRecord?.Latest;
+            Number(_message, (local?.Score ?? result?.Score)?.ToString() ?? "—");
             // The captured counters are separate. Only the game's own score
             // model can supply a Hit total or accuracy for this field.
             Number(_hits!, "—");
-            Number(_bad!, result?.Bad.ToString() ?? "—");
-            Number(_miss!, result?.Miss.ToString() ?? "—");
+            Number(_bad!, (local?.Bad ?? result?.Bad)?.ToString() ?? "—");
+            Number(_miss!, (local?.Miss ?? result?.Miss)?.ToString() ?? "—");
             Number(_accuracy!, "—");
         }
 
@@ -600,7 +602,7 @@ internal sealed partial class NativeUiInputBackend
 
     internal static bool SameSongView(UiSongList a, UiSongList b)
         => a.SelectedIndex == b.SelectedIndex && a.ChartIndex == b.ChartIndex &&
-            a.CanPlay == b.CanPlay && a.Notice == b.Notice && a.LastResult == b.LastResult &&
+            a.CanPlay == b.CanPlay && a.Notice == b.Notice && a.LastResult == b.LastResult && a.LocalRecord == b.LocalRecord &&
             a.Songs.Count == b.Songs.Count && a.Songs.Zip(b.Songs).All(x =>
                 ReferenceEquals(x.First.Song, x.Second.Song) && x.First.Title == x.Second.Title && x.First.Favorite == x.Second.Favorite);
 }

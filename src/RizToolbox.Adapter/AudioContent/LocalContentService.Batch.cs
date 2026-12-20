@@ -62,6 +62,7 @@ internal sealed partial class LocalContentService
                 object payload = asset.Payload is ValidatedChartJson chart
                     ? parser!.Parse(chart, token) : asset.Payload;
                 var decoded = asset.Bytes;
+                entries[i].ContentDigest = asset.Digest;
                 entries[i].Payload=payload;entries[i].Bytes=decoded;bytesAdded=checked(bytesAdded+decoded);
                 if(payload is IDisposable)pending.Add(entries[i]);
                 if(ownedBytes+bytesAdded>MaximumOwnerBytes||totalBytes+bytesAdded>MaximumBytes)

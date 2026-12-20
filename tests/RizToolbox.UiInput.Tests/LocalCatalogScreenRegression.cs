@@ -167,8 +167,9 @@ internal static partial class LocalCatalogScreenRegression
             Verify(f.Host.Register(browser).Success && f.Host.Enable(id).Success, "start the ordinary plugin");
             Verify(f.Host.GetRequiredCapabilityDemand().ToHashSet().SetEquals(new[]
             {
-                AudioContentCapabilityIds.LocalCatalog, AudioContentCapabilityIds.LocalCatalogSelection, UiInputCapabilityIds.Windows
-            }), "declare demand for the browser's services");
+                AudioContentCapabilityIds.LocalCatalog, AudioContentCapabilityIds.LocalCatalogSelection, UiInputCapabilityIds.Windows,
+                StorageCapabilityIds.Storage, InterPluginCapabilityIds.Services
+            }) && browser.Manifest.RequiredCapabilities!.Count == 3, "browser declares optional storage and services without requiring them");
 
             f.Events.Publish(new FrameUpdate(0));
             Verify(f.Backend.LiveWindows == 0, "the player plugin does not own the main menu");
