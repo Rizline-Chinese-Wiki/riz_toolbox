@@ -175,7 +175,8 @@ internal sealed partial class GameplayService
             && first.ControllerAvailable == second.ControllerAvailable && first.LoadOver == second.LoadOver
             && first.TimeReady == second.TimeReady && first.Playing == second.Playing && first.Paused == second.Paused
             && first.LevelOver == second.LevelOver && first.Crashed == second.Crashed && first.CanDoOperation == second.CanDoOperation
-            && first.CurrentOwner == second.CurrentOwner && first.Modifications.SequenceEqual(second.Modifications);
+            && first.CurrentOwner == second.CurrentOwner && first.LocalAttempt == second.LocalAttempt
+            && first.Modifications.SequenceEqual(second.Modifications);
     }
 
     private static bool SameControlOperations(IReadOnlyList<GameplayControlAvailability> first, IReadOnlyList<GameplayControlAvailability> second)

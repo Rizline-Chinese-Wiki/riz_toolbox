@@ -7,6 +7,8 @@ internal static class ControlObservationChecks
 {
     internal static IEnumerable<(string Name, Action Run)> All => new (string, Action)[]
     {
+        ("Control leases retire on release and only the active scope can cancel a queued pause", ControlLifetime),
+        ("LOCAL-only commands require an exact live protected run through final dispatch", LocalAttemptGate),
         ("control observations preserve actual run, per-action support and unavailable outcomes", ActualChanges),
         ("game-state readiness publishes countdown, pause-menu and per-action changes without dispatch", SampledActionReadiness),
         ("Seek waits for the pause transition on observation, preparation and commit", SeekTransitionReadiness),
@@ -25,6 +27,78 @@ internal static class ControlObservationChecks
         ("a source change observed between ticks cannot revive the old publication", ObservedSourceReturn),
         ("native observation consumes the sampled controller root without a second inventory scan", SharedNativeController)
     };
+
+    private static void ControlLifetime()
+    {
+        using var f = new Fixture(values:true);
+        using var other = new Context("keyboard", f.Main);
+        var keys = f.Service.ControlsForPlugin(other);
+        int baseline = f.Context.Resources.Count;
+        for (int i = 0; i < 100; ++i)
+        {
+            using var lease = Need(f.Controls.Acquire(true));
+            Error(keys.Acquire(true), ErrorCode.Conflict);
+        }
+        Check(baseline == f.Context.Resources.Count, "released controls retained until disable");
+        using var next = Need(keys.Acquire(true));
+        var request = new GameplayControlRequest(GameplayControlAction.Pause, next.ControllerGeneration, next.ObservedRunId);
+        var command = Need(next.Submit(request));
+        f.Context.Dispose();
+        Check(command.Snapshot.State == GameplayControlCommandState.Queued, "unrelated scope cancelled command");
+        other.Dispose();
+        f.Service.PumpControlCommand();
+        Check(command.Snapshot.State == GameplayControlCommandState.Cancelled && f.Backend.Dispatches.Count == 0,
+            "owner shutdown let an old pause through");
+    }
+
+    private static void LocalAttemptGate()
+    {
+        var expected = new GameplayLocalAttempt("controlled-session", "controlled-run", 1, "local-1", 7,
+            new("library", "demo"), 4, "easy");
+        foreach (var variant in new[] { "ordinary", "wrong-run", "wrong-session", "wrong-scene", "withdrawn",
+                     "during-prepare", "changed-song", "resolver-fault", "success" })
+        {
+            GameplayLocalAttempt? active = variant switch
+            {
+                "ordinary" => null, "wrong-run" => expected with { ObservedRunId = "old" },
+                "wrong-session" => expected with { SessionId = "different" },
+                "wrong-scene" => expected with { SceneGeneration = 2 },
+                _ => expected
+            };
+            using var f = new Fixture(values:true, localAttempt:(controller, information) =>
+            {
+                if (variant == "resolver-fault") throw new InvalidOperationException("no local receiver");
+                return controller == 22 && information == 11 ? active : null;
+            });
+            f.Backend.ControllerIdentity = 22;
+            f.Backend.Identity = 11;
+            var state = Need(f.SampledControlState());
+            var command = new GameplayControlRequest(GameplayControlAction.Pause, state.ControllerGeneration,
+                state.ObservedRunId) { RequiredLocalAttempt = expected };
+            using var lease = Need(f.Controls.Acquire(true));
+            if (variant is "ordinary" or "wrong-run" or "wrong-session" or "wrong-scene" or "resolver-fault")
+            {
+                Check(state.LocalAttempt is null, variant);
+                Error(lease.Submit(command), ErrorCode.TargetExpired);
+                Check(f.Backend.Dispatches.Count == 0, variant);
+                Need(lease.Execute(command with { RequiredLocalAttempt = null }));
+                Check(f.Backend.Dispatches.SequenceEqual(new[]{GameplayControlAction.Pause}), "ordinary pause unavailable");
+                continue;
+            }
+            Check(state.LocalAttempt == expected, "missing protected attempt");
+            Error(lease.Submit(command with { RequiredLocalAttempt = expected with { RunGeneration = 8 } }), ErrorCode.TargetExpired);
+            var queued = Need(lease.Submit(command));
+            if (variant == "withdrawn") active = null;
+            if (variant == "changed-song") active = expected with { ChartId = "hard" };
+            if (variant == "during-prepare") f.Backend.OnStockPrepare = () => active = null;
+            f.Service.PumpControlCommand();
+            if (variant == "success")
+                Check(queued.Snapshot.State == GameplayControlCommandState.Succeeded &&
+                    f.Backend.Dispatches.SequenceEqual(new[] { GameplayControlAction.Pause }), "no stock pause");
+            else Check(queued.Snapshot is { State:GameplayControlCommandState.Rejected, Error.Code:ErrorCode.TargetExpired }
+                && f.Backend.Dispatches.Count == 0, "stale practice command: " + variant);
+        }
+    }
 
     private static void SampledActionReadiness()
     {

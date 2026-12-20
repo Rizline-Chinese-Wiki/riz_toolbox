@@ -109,6 +109,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 通过 `GetSnapshot()` 读取原版显示。只有与当前局匹配的结算才记为最终成绩 |
 | 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
+| 在本地谱失误后暂停 | [Practice](samples/Practice/Plugin.cs) | 只对原版返回后确实增加的计数做反应。通过保护中的局次和控制权请求原版暂停 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
 | 在设置里管理模组 | [ModManager](samples/ModManager/Plugin.cs) | 复用设置栏与确认框，管理启停和模组公开的开关 |
@@ -169,6 +170,15 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 注册成功后，框架会等原版曲卡就绪再显示按钮。离开场景时撤下按钮，下次进入自动重建。停用模组后释放注册。`Best` 为空代表没有原版记录，请保留已记录的零分。此操作不会开局或写入成绩。
 
+## 只对本地游玩生效的操作
+
+[Practice](samples/Practice/Plugin.cs) 展示如何在一次失误后请求原版暂停。它只引用 SDK，依赖 `riz.gameplay.judgements`、`riz.gameplay.controls` 和 `riz.mods.installed`。
+
+1. 读取真实回调的 `OriginalReturned`、`RuntimeNote`、`CountersBefore` 和 `CountersAfter`。只记录关联音符的计数变化。不要在判定回调里执行游戏控制。
+2. 在下一次帧事件读取 `ctx.Gameplay.GetState()`。`LocalAttempt` 只在宿主确认了本地曲目、当前控制器、谱面与独立结算保护时有值。核对 `SessionId`、`ObservedRunId` 和 `SceneGeneration`。缺失时不请求。
+3. 获得控制权后，把 `state.LocalAttempt` 原样赋给 `GameplayControlRequest.RequiredLocalAttempt`，并用 `Submit` 提交。保护被撤回、局次已变化或控制权已失效时，命令在调用原版前拒绝。此约束由调用者显式设置，空值不表示只允许本地游玩。
+4. 在后续帧读取 `command.Snapshot`，区分排队、执行、拒绝、已返回和结果不明。结束后释放控制权。遇到未知结果时不要自动重发。模组停用时取消排队请求，保留玩家在原版菜单里的选择。
+
 ## 不写代码制作主题
 
 ```powershell
@@ -215,7 +225,7 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
 
 管理其他托管模组还要声明 `riz.mods.installed`。用 `ctx.InstalledMods.Read()` 取出当前快照，再把其中的一项交给 `RequestActivationAsync(item, enable)`。宿主会显示带有请求方、目标和版本的原版确认框。请在后续帧读取已完成的任务，避免阻塞游戏线程。`Waiting` 表示启用请求已记录，缺少的依赖或能力就绪后才会运行。原版入口不可用时应报告失败。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十一个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十二个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
 
 ## 直接放入自制谱
 

@@ -3,6 +3,9 @@ using RizToolbox.Core;
 using RizToolbox.Core.Diagnostics;
 using RizToolbox.Sdk;
 
+if (args.Length == 2 && args[0] == "--creator-practice-package")
+    return PracticePackageChecks.Run(args[1]);
+
 if (args.Length == 2 && args[0] == "--mapped-playback-stock-checks")
     return NativePlaybackStockMetadataChecks.RunMapped(args[1]);
 if (args.Length == 2 && args[0] == "--mapped-steam-occurrence-checks")
@@ -443,12 +446,13 @@ sealed class Fixture : IDisposable
     public Fixture(GameplayControlAction? unsupported = null, Action<RunModificationInput>? record = null, bool values = false,
         Func<double>? monotonicSeconds = null, Func<long, long, string, long, bool>? matchesCurrentGameplayRun = null,
         CallbackPerformanceMonitor? performance = null, ILogger? log = null,
-        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null)
+        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null,
+        Func<long, long, GameplayLocalAttempt?>? localAttempt = null)
     {
         if (values) Lifecycle = new("controlled-session", 1, 1, "NormalMode", "controlled-run", "chart", RunLifecyclePhase.Playing, false, true, true, true, Array.Empty<OperationError>());
         Backend = new(unsupported, values);
         Service = new(Backend, Main, () => Lifecycle, record, monotonicSeconds, matchesCurrentGameplayRun,
-            controlSource: () => ControlSource, performance: performance, log: log, playbackPreparation: playbackPreparation);
+            controlSource: () => ControlSource, performance: performance, log: log, playbackPreparation: playbackPreparation, localAttempt: localAttempt);
         Context = new("plugin", Main);
         Clocks = Service.ClockForPlugin(Context); Controls = Service.ControlsForPlugin(Context);
     }
@@ -468,7 +472,7 @@ sealed class Backend : IGameplayBackend
     internal ValueBackendState Values = ValueBackendState.Initial;
     internal bool AudioReady = true, GameReady = true, RestoreFails, RestoreThrows, WrongConfirmationUnit, NonfiniteConfirmation, ConfirmationFails, MappingFails, WrongConversionUnit;
     internal int CommitFaultStage, Preparations, ValueCommits, ValueConfirmations, Restorations, RestorationReadbacks, PreparationDisposals, Conversions;
-    internal Action? OnPrepare, OnValueCommit, OnValueConfirm, OnRestore, OnReadMapping, OnConvert;
+    internal Action? OnPrepare, OnStockPrepare, OnValueCommit, OnValueConfirm, OnRestore, OnReadMapping, OnConvert;
     internal Func<GameplayControlRequest, GameplayPreparedControl>? PreparedOverride;
     internal string? NonfiniteClock;
     internal bool NonfiniteDsp, NonfiniteMapping;
@@ -520,8 +524,13 @@ sealed class Backend : IGameplayBackend
                 : new(true, field == "nowTime" ? 12.5 : field == "nowRealTime" ? 13 : 13.5, GameplayClockUnit.RawGameUnits, field);
         }
         internal override GameplayPreparedControl Prepare(GameplayControlRequest request)
-            => _owner.PreparedOverride?.Invoke(request) ?? (_owner.ValuesSupported && request.Action is GameplayControlAction.SetSpeed or GameplayControlAction.Seek
+        {
+            var prepared = _owner.PreparedOverride?.Invoke(request) ?? (_owner.ValuesSupported && request.Action is GameplayControlAction.SetSpeed or GameplayControlAction.Seek
                 ? ValuePreparation.Prepare(_owner, request) : base.Prepare(request));
+            if (request.Action is not (GameplayControlAction.SetSpeed or GameplayControlAction.Seek))
+                _owner.OnStockPrepare?.Invoke();
+            return prepared;
+        }
         internal override GameplayTimeConversion ConvertTime(GameplayTimeConversionRequest request)
         {
             if (!_owner.ValuesSupported) return base.ConvertTime(request);

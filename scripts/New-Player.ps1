@@ -146,6 +146,9 @@ try {
     Add-PlayerMod 'riz.song-scores' '成绩工具' '选曲页点「查分」，查看当前曲目各难度的最佳成绩。' $true
     Add-PlayerMod 'riz.background-play' '后台播放' '切换到其他窗口时让游戏继续运行。' $false
     Add-PlayerMod 'sample.judgement-analysis' '判定分析' '在结算页显示 Fast 和 Late 次数。' $false
+    $practiceText = if ($localCandidate) { '本地谱 Miss 后打开原版暂停菜单。可在模组设置中调整触发条件。' }
+        else { '需要本地游玩版。不会暂停官方曲目。' }
+    Add-PlayerMod 'riz.practice-tools' '练习工具' $practiceText $false
     Add-PlayerMod 'basic.theme' '自定义主题' '从主题 ZIP 应用颜色、PNG 和内置字体，可随时停用恢复。' $false
     $manifest = [ordered]@{
         schemaVersion=1; version=$identity.version; targetSteamBuildId=27110683; sdkVersion='1.8.0'

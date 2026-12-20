@@ -25,6 +25,7 @@ internal sealed class GameplayModule : IAdapterModule
     private readonly CallbackPerformanceMonitor? _performance;
     private readonly ILogger? _log;
     private readonly string? _gameAssemblyFingerprint;
+    private readonly Func<long, long, GameplayLocalAttempt?>? _localAttempt;
     private GameplayService? _service;
     public AdapterModuleManifest Manifest { get; } = new("rizline.gameplay-primitives", new(1, 0),
         new[] { GameplayCapabilityIds.Clock, GameplayCapabilityIds.Controls }, Array.Empty<string>(), Array.Empty<string>(),
@@ -37,7 +38,7 @@ internal sealed class GameplayModule : IAdapterModule
         INativePlaybackRateProvider? rateProvider = null, bool pumpAfterObservation = false,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<NativeRuntime.RootHandle?>? observedController = null,
         CallbackPerformanceMonitor? performance = null, ILogger? log = null, Func<bool>? playbackRequested = null,
-        string? gameAssemblyFingerprint = null)
+        string? gameAssemblyFingerprint = null, Func<long, long, GameplayLocalAttempt?>? localAttempt = null)
     {
         _api = api; _main = main; _lifecycle = lifecycle; _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun ?? throw new ArgumentNullException(nameof(matchesCurrentGameplayRun));
@@ -49,6 +50,7 @@ internal sealed class GameplayModule : IAdapterModule
         _performance = performance;
         _log = log;
         _gameAssemblyFingerprint = gameAssemblyFingerprint;
+        _localAttempt = localAttempt;
     }
     public ModuleProbe Probe()
     {
@@ -57,7 +59,7 @@ internal sealed class GameplayModule : IAdapterModule
             _recordModification, matchesCurrentGameplayRun: _matchesCurrentGameplayRun, controlBoundary: _controlBoundary,
             controlSource: _rateProvider is NativePlaybackStockRateHost stock ? () => stock.PublishedObservationSource : null,
             performance: _performance, log: _log, playbackPreparation: _rateProvider is NativePlaybackStockRateHost playback
-                ? () => playback.PlaybackPreparation : null);
+                ? () => playback.PlaybackPreparation : null, localAttempt: _localAttempt);
         return ModuleProbe.Available;
     }
     public void Register(ModuleRegistration registration)

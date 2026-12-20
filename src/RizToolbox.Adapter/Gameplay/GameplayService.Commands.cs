@@ -34,6 +34,8 @@ internal sealed partial class GameplayService
             || request.ControllerGeneration != lease.ControllerGeneration || request.ObservedRunId != _observedRunId
             || request.ObservedRunId != lease.ObservedRunId)
             return ControlError(new(ErrorCode.TargetExpired, "The control lease, observed run or controller generation has ended."), request.Action);
+        if (request.RequiredLocalAttempt is { } expected && expected != CurrentLocalAttempt())
+            return ControlError(new(ErrorCode.TargetExpired, "The protected LOCAL attempt is no longer current."), request.Action);
         return null;
     }
 

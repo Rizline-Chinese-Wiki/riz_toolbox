@@ -51,13 +51,24 @@ public interface IGameplayClockService
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>An active host-owned LOCAL attempt matching the observed controller, chart and
+/// result protection. Contains no native handle. SessionId belongs to the judgement stream,
+/// LocalSessionId to the independent result. Retry invalidates the previous identity.</summary>
+public sealed record GameplayLocalAttempt(string SessionId, string ObservedRunId, long SceneGeneration,
+    string LocalSessionId, long RunGeneration, LocalContentId Song, long SongRevision, string ChartId);
+
 public enum GameplayControlAction { Pause, Resume, Retry, Skip, SetSpeed, Seek, Back }
 public enum GameplayControlValueUnit { None, PlaybackRateMultiplier, GameSeconds, ChartCoordinates }
 /// <summary>Every explicit request targets one observed run and controller generation. SetSpeed requires a
 /// positive finite playback-rate multiplier; Seek requires a finite position with an explicit game-time unit.
 /// The backend validates its supported ranges and prepares all affected audio/game state before committing.</summary>
 public sealed record GameplayControlRequest(GameplayControlAction Action, long ControllerGeneration,
-    string? ObservedRunId, double? Value = null, GameplayControlValueUnit Unit = GameplayControlValueUnit.None);
+    string? ObservedRunId, double? Value = null, GameplayControlValueUnit Unit = GameplayControlValueUnit.None)
+{
+    /// <summary>When set, the request must still target this exact protected LOCAL attempt at
+    /// submission, preparation and commit. A stale, official or unassociated run is refused.</summary>
+    public GameplayLocalAttempt? RequiredLocalAttempt { get; init; }
+}
 public enum GameplayControlTransactionState { Dispatched, Confirmed, Restored, SideEffectsUnknown }
 public sealed record GameplayControlAvailability(GameplayControlAction Action, bool Supported, string Evidence, OperationError? Error = null)
 {
@@ -71,6 +82,9 @@ public sealed record GameplayControlSnapshot(long ControllerGeneration, string? 
     IReadOnlyList<GameplayControlAvailability> Operations, IReadOnlyList<GameplayModification> Modifications,
     string? CurrentOwner = null)
 {
+    /// <summary>Null unless the host has a live, protected LOCAL association at sampling time.
+    /// Copy it into RequiredLocalAttempt for actions that must never affect a normal song.</summary>
+    public GameplayLocalAttempt? LocalAttempt { get; init; }
     public long ObservationRevision { get; init; }
     public long HostTickSequence { get; init; }
     public double ObservedAtMonotonicSeconds { get; init; }
