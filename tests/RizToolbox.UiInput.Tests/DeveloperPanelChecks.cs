@@ -1,0 +1,141 @@
+using RizToolbox.Core;
+using RizToolbox.Core.Diagnostics;
+using RizToolbox.Core.Hooks;
+using RizToolbox.Hosting;
+using RizToolbox.Sdk;
+
+internal static class DeveloperPanelChecks
+{
+    private sealed class Diagnostics : IDeveloperDiagnosticsService
+    {
+        public bool Ready;
+        public int Reads;
+        public OperationResult<DeveloperSnapshot> Read()
+        {
+            ++Reads;
+            if (!Ready) return OperationResult<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for snapshot");
+            return OperationResult<DeveloperSnapshot>.Ok(new(77, 312, "LevelList", 2, "run-42", "song-Easy",
+                RunLifecyclePhase.Playing, false, true, null, 4,
+                new[] { new DeveloperModInfo("test.mod", InstalledModState.Enabled, true, 1, 4, 2,
+                    ErrorCode.NotReady, "<b>name</b>\nextra", true) },
+                Enumerable.Range(0, 23).Select(i => new DeveloperCapabilityInfo($"cap.{i:00}", new(1,0),
+                    i>0, 1, i==0 ? "not yet" : null)).ToArray(),
+                new[] { new DeveloperModuleInfo("ui.input", AdapterModuleState.Active,
+                    AdapterVerificationTier.RuntimeProbed, 1, null, null) }, Array.Empty<DeveloperLifecycleInfo>()));
+        }
+    }
+
+    public static void Run(string packages)
+    {
+        using var loaded = PluginPackageLoader.LoadDirectory(packages, new CaptureLog());
+        using var f = new Fixture();
+        const string id = "riz.developer-panel";
+        void Require(bool ok, string step)
+        {
+            if (!ok) throw new InvalidOperationException($"Developer panel {step}. " +
+                string.Join(" ", f.Log.Messages.TakeLast(5)));
+        }
+        Require(loaded.Diagnostics.Count == 0 && loaded.Plugins.Single().Manifest.Id == id, "external package");
+        var manager = f.InstallManagement(out _);
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        f.Registry.Register<IPerformanceService>(PerformanceCapabilityIds.Read, new CallbackPerformanceMonitor());
+        var diagnostics = new Diagnostics();
+        f.Registry.Register<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect, diagnostics);
+        using var hooks = new HookDispatcher(f.Main, f.Log);
+        void Declare<T>(HookPoint<T> point)
+            => Require(hooks.Declare(point, "test", "test", "test").Success, point.Id);
+        Declare(GameHookPoints.Pause);
+        Declare(GameHookPoints.Resume);
+        Declare(GameHookPoints.Judge);
+        f.Registry.RegisterScoped<IHookService>(HookCapabilityIds.Observe, c => hooks.ForPlugin(c));
+        Require(f.Host.Register(loaded.Plugins.Single()).Success && f.Host.Enable(id).Success, "activate");
+        double elapsed = 0;
+        void Tick(double delta = .1)
+        {
+            manager.Pump();
+            f.Backend.Frame = new(Array.Empty<InputBinding>(), null, false, false, false, InputActionContext.Menu);
+            f.Service.Tick();
+            f.Events.Publish(new FrameUpdate(elapsed += delta));
+        }
+        int Subscribers() => hooks.GetDiagnostics().Sum(x => x.Subscribers);
+        int Panels() => f.Backend.Windows.Count(x => x.Alive && x.MountId == UiMountIds.Overlay);
+        NativeControl Find(string key) => f.Backend.Windows.Single(x => x.Alive && x.MountId == UiMountIds.Overlay)
+            .Controls.Single(x => x.Id == key);
+        void Click(string key)
+        {
+            var control = Find(key);
+            control.UsesNativeActivation = true;
+            control.QueueActivations();
+            Tick();
+        }
+        bool Contains(string text) => Find("body").Text.Contains(text, StringComparison.Ordinal);
+        Tick();
+        Tick(2);
+        Require(diagnostics.Reads == 0 && Subscribers() == 0 && Panels() == 0, "closed at startup");
+        var settings = f.Backend.Windows.Where(x => x.Alive).SelectMany(x => x.Controls)
+            .Single(x => x.Definition.UseSettingsTab && x.Text == "开发");
+        settings.UsesNativeActivation = true;
+        settings.QueueActivations();
+        Tick();
+        Require(Panels()==1 && Contains("Waiting for snapshot"),
+            $"settings tab and unavailable capture (panels {Panels()}, reads {diagnostics.Reads}, created {f.Backend.Created}, clicks {settings.DrainCount}, pending {settings.PendingActivations}, state {f.Host.Statuses.Single(x=>x.Id==id).State}, focus {string.Join(',', f.Input("a").GetFocusStack())})");
+        diagnostics.Ready = true;
+        Tick(1);
+        Require(Contains("run-42") && Contains("song-Easy") && Find("footer").Text.Contains("已截断"), "session");
+        var reads = diagnostics.Reads;
+        Tick();
+        Require(reads == diagnostics.Reads, "idle throttling");
+        Click("page1");
+        Require(Contains("test.mod") && Contains("需重启") && !Contains("<b>") && !Contains("\nextra"), "mods");
+        Click("page2");
+        Require(Contains("not yet") && Find("footer").Text.StartsWith("1 / 3"), "capabilities");
+        Click("prev");
+        Require(Contains("cap.22"), "previous wraps");
+        Click("next");
+        Require(Contains("not yet"), "next wraps");
+        Click("page3");
+        Require(Contains("ui.input"), "modules");
+        Click("page4");
+        Require(Contains("挂点"), "UI");
+        Click("page5");
+        Require(Subscribers() == 6, "subscriptions");
+        for (int i=1; i<=35; ++i) hooks.Publish(GameHookPoints.Pause, HookPhase.Before, new(i));
+        hooks.Publish(GameHookPoints.Judge, HookPhase.After, new(36, 3, -0.02f));
+        Tick(1);
+        Require(Contains("After") && Contains("Judge  #36") && Contains("Before") &&
+            Find("footer").Text.StartsWith("1 / 4"), "bounded trace");
+        Click("prev");
+        Require(Contains("Pause  #5") && !Contains("Pause  #4"), "oldest event expired");
+        Click("page6");
+        Require(Contains("P95") && Subscribers()==0, "performance and release");
+        Click("close");
+        Require(Panels()==0, "close button");
+        PluginResourceCounts? stable = null;
+        for (int i=0; i<20; ++i)
+        {
+            reads = diagnostics.Reads;
+            Tick(1);
+            Require(reads==diagnostics.Reads, "no work while closed");
+            f.Press("F10");
+            Tick();
+            Require(Panels()==1, "keyboard open");
+            Click("page5");
+            Require(Subscribers()==6, "reopen subscribers");
+            f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
+            Require(Subscribers()==0 && Panels()==0, "scene release");
+            Tick();
+            Require(Subscribers()==6 && Panels()==1, "single reattach");
+            f.Press("F10");
+            Tick();
+            Require(Panels()==0 && Subscribers()==0, "keyboard close");
+            var retained = f.Host.GetResourceCounts().Single(x=>x.PluginId==id);
+            stable ??= retained;
+            Require(stable==retained, $"resource growth in cycle {i}");
+        }
+        f.Press("F10");
+        Tick();
+        Require(Subscribers()==6 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
+        Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
+        Console.WriteLine($"PASS Creator developer panel: seven pages, real dispatcher, 20 cycles, {stable}.");
+    }
+}

@@ -66,6 +66,12 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     return 0;
 }
 
+if (args.Length == 2 && args[0] == "--creator-developer-package")
+{
+    DeveloperPanelChecks.Run(args[1]);
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--creator-manager-package")
 {
     using var loaded = RizToolbox.Hosting.PluginPackageLoader.LoadDirectory(args[1], new CaptureLog());

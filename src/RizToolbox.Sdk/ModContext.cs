@@ -70,6 +70,8 @@ public sealed class ModContext
     public IPluginLocalizationService Localization => Get<IPluginLocalizationService>(StorageCapabilityIds.Localization);
     public IInstalledModService InstalledMods => Get<IInstalledModService>(ModManagementCapabilityIds.Installed);
     public IPluginServices Mods => Get<IPluginServices>(InterPluginCapabilityIds.Services);
+    /// <summary>Shared host status, only available in a valid Developer session.</summary>
+    public IDeveloperDiagnosticsService Developer => Get<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect);
     public IPerformanceService Diagnostics => Get<IPerformanceService>(PerformanceCapabilityIds.Read);
     public IHookService Hooks => Get<IHookService>(HookCapabilityIds.Observe);
     private T Get<T>(string id) where T : class

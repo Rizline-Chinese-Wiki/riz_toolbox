@@ -41,6 +41,8 @@ public sealed partial class PlayerInstaller
         var files = receipt.Files.ToDictionary(i => Name(i.Path), i => i.Sha256, Comparison);
         int removed = 0;
         using var tx = new Transaction(root);
+        var panel = File.Exists(Under(root, DeveloperReceipt));
+        if (panel) PlanPanelRemoval(root, tx, files);
         foreach (var name in files.Keys.Union(restore.Keys, Comparison))
         {
             var current = Hash(Under(root, name));
@@ -67,6 +69,7 @@ public sealed partial class PlayerInstaller
         if (receipt.RestorePrevious) tx.Set(Legacy, Hash(Under(root, Legacy)), null);
         tx.Set(Owner, hash, null);
         tx.Commit();
+        if (panel) RemoveEmptyPanelFolder(root);
         // Keep activation, user charts, plugin storage and unknown files. Retire only
         // empty directories from installed packages so discovery cannot see ghosts.
         foreach (var name in files.Keys.OrderByDescending(k => k.Length))

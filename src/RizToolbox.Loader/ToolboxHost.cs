@@ -90,6 +90,7 @@ internal sealed partial class ToolboxHost
         // Inspect metadata before creating game services or executing plugin code.
         _discovery = PluginPackageLoader.DiscoverDirectory(mods, log);
         var packageDirectories = new Dictionary<string, string>(StringComparer.Ordinal);
+        RegisterDeveloperView();
         _capabilities.Register<IPerformanceService>(PerformanceCapabilityIds.Read, _performance);
         DeclareHostCapability(PerformanceCapabilityIds.Read, "snapshot", "Bounded host-thread callback windows, inclusive duration and thread allocations; no unmeasured frame or GPU guarantee.");
         if (configuration.AllowOptionalWrites && OperatingSystem.IsWindows())
@@ -113,8 +114,7 @@ internal sealed partial class ToolboxHost
         DeclareHostCapability(InterPluginCapabilityIds.Services, "publish-lookup-watch-message", "Versioned shared-contract services and read-only messages; providers withdraw with their activation scope.");
         // Bundled validation examples contain opt-in runtime probes. Their old
         // per-plugin files must not activate those probes in a Standard session.
-        _packages = PluginPackageLoader.LoadDiscovered(_discovery, log, package =>
-            configuration.AllowOptionalWrites && (configuration.EnableProofPlugins || !IsBundledValidationPackage(package.Metadata)));
+        _packages = PluginPackageLoader.LoadDiscovered(_discovery, log, package => CanLoadPackage(package.Metadata));
         _loadedPackageIds = new HashSet<string>(_packages.Packages.Select(package => package.Metadata.Manifest.Id), StringComparer.Ordinal);
         _packageUpdates = Array.AsReadOnly(_packages.Packages.Select(package =>
             new PackageUpdateView(package.Metadata.Manifest.Id, null, Array.Empty<string>(),
@@ -174,6 +174,10 @@ internal sealed partial class ToolboxHost
         WriteStatus();
         _ = Task.Run(WatchCommands);
     }
+
+    private bool CanLoadPackage(PluginPackageMetadata metadata)
+        => _configuration.AllowOptionalWrites && (_configuration.EnableProofPlugins || !IsBundledValidationPackage(metadata)) &&
+            (metadata.Manifest.Id != "riz.developer-panel" || _developer is not null);
 
     private static bool IsBundledValidationPackage(PluginPackageMetadata metadata)
         => string.Equals(Path.GetFileName(metadata.EntryAssembly), "RizToolbox.Examples.dll", StringComparison.OrdinalIgnoreCase) && metadata.Manifest.Id is
@@ -616,6 +620,7 @@ internal sealed partial class ToolboxHost
             }
             var revision = ++_statusRevision;
             var copy = CaptureStatus(revision);
+            _developer?.Publish(copy);
             if (!writer.Publish(revision, copy, terminal: _stopped))
                 return new(Error: new(ErrorCode.ScopeExpired, "The host status writer is closed."));
             // Reserved for explicit checks; normal ticks and shutdown never
@@ -684,8 +689,7 @@ internal sealed partial class ToolboxHost
             packageDiagnostics = budget.Rows(_packages.Diagnostics, item => item with
                 { PackagePath = budget.Text(item.PackagePath)!, Code = budget.Text(item.Code)!, Message = budget.Text(item.Message)! });
             discovered = budget.Rows(_discovery.Packages, item => new StatusDiscoveredPackage(budget.Text(item.Metadata.Manifest.Id)!,
-                _loadedPackageIds.Contains(item.Metadata.Manifest.Id), !_configuration.AllowOptionalWrites ||
-                    (!_configuration.EnableProofPlugins && IsBundledValidationPackage(item.Metadata))));
+                _loadedPackageIds.Contains(item.Metadata.Manifest.Id), !CanLoadPackage(item.Metadata)));
         }
         var demand = _lastCapabilityDemand is null ? null : budget.Strings(_lastCapabilityDemand);
         var failures = budget.Strings(_shutdownFailures);

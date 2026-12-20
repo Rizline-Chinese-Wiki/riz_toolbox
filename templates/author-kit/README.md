@@ -85,6 +85,30 @@ $r.capabilities | Where-Object area -eq '设置' | Format-List id, example, limi
 
 `Declared` 表示引用包声明了该服务，`Reserved` 表示仅预留 ID，`Missing` 表示 SDK 未声明。用 `-Json` 可导出结果。实际能否使用取决于游戏版本、当前场景和宿主状态，需在运行时检查返回值。
 
+## 打开开发面板
+
+先安装同一次构建的 Player，退出游戏，在解压的 Creator 目录运行下面两行。游戏路径可从 Steam 的「浏览本地文件」复制。请使用可信的 Creator 目录，命令会编译其中的 `samples/DeveloperPanel`。
+
+```powershell
+$env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
+.\riz.cmd dev --panel on
+```
+
+从 Steam 启动后按 **F10**，或进入选曲页的设置并点「开发」。若其他模组已占用 F10，使用设置入口。面板随场景重建，按 F10 或点「收起」即可关闭窗口。
+
+| 页面 | 能看到什么 |
+| --- | --- |
+| 会话 | 最近一次宿主采集的场景、局次、谱面、暂停状态和原版对象观测 |
+| 模组 | 启用状态、作用域、资源和服务数量、异常及重启提示 |
+| 能力、适配 | 服务版本、未就绪原因、模块验证状态与探测次数 |
+| 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。未提供完整的 Unity 层级 |
+| 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的暂停、继续、判定回调，保留最近 32 条。判定的 raw 为回调原始值 |
+| 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
+
+面板复用宿主发布的状态。刷新只会重读当前快照，不会主动扫描游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
+
+退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
+
 ## 查看模组运行情况
 
 在 Developer 模式下启动游戏，执行 `./Get-RizCapabilities.ps1 -GameDirectory $game -Overview`。用 `-Overview -Json` 可在输出的 `overview` 中取到当前场景、局次和原版对象观测、最近 16 条事件、模组错误、资源数和耗时。50 ms 以上的次数按会话累计，P95、P99 和峰值来自最近的采样窗口。
@@ -109,6 +133,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 通过 `GetSnapshot()` 读取原版显示。只有与当前局匹配的结算才记为最终成绩 |
 | 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
+| 查看会话、回调和耗时 | [DeveloperPanel](samples/DeveloperPanel/Plugin.cs) | 仅由 Creator 在开发模式安装，使用公开的只读诊断接口 |
 | 在本地谱失误后暂停 | [Practice](samples/Practice/Plugin.cs) | 只对原版返回后确实增加的计数做反应。通过保护中的局次和控制权请求原版暂停 |
 | 注册快捷键 | [PlayKeys](samples/PlayKeys/Plugin.cs) | 检查按键占用和当局状态。重试从原版暂停菜单发起 |
 | 切窗后保持播放 | [BackgroundPlay](samples/BackgroundPlay/Plugin.cs) | 进入游玩后再切窗。手动暂停保留。单独安装，离开时漏键仍算 Miss |
@@ -225,7 +250,7 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
 
 管理其他托管模组还要声明 `riz.mods.installed`。用 `ctx.InstalledMods.Read()` 取出当前快照，再把其中的一项交给 `RequestActivationAsync(item, enable)`。宿主会显示带有请求方、目标和版本的原版确认框。请在后续帧读取已完成的任务，避免阻塞游戏线程。`Waiting` 表示启用请求已记录，缺少的依赖或能力就绪后才会运行。原版入口不可用时应报告失败。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集中的十二个 ZIP 可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集含十三个 ZIP。开发面板使用上面的专用命令安装。其余示例可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
 
 ## 直接放入自制谱
 
@@ -344,7 +369,7 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 
 ## 开发中替换托管代码
 
-首次安装后，在游戏关闭时将 `BepInEx/RizToolbox/runtime.json` 中的 `mode` 设为 `Developer`，保留其他个人设置并关闭 `enableProofPlugins`，再从 Steam 启动游戏。要自动应用修改，请在已设置 `RIZ_GAME` 的终端运行以下命令。
+先按[打开开发面板](#打开开发面板)启用 Developer 模式。只使用命令行时，也可以在游戏关闭时将 `BepInEx/RizToolbox/runtime.json` 中的 `mode` 设为 `Developer` 并关闭 `enableProofPlugins`，再从 Steam 启动游戏。要自动应用修改，请在已设置 `RIZ_GAME` 的终端运行以下命令。
 
 ```powershell
 .\riz.cmd dev TimingDemo

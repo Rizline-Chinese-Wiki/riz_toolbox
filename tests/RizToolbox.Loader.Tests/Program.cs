@@ -26,6 +26,7 @@ Directory.CreateDirectory(Path.Combine(executableDirectory, "BepInEx", "RizToolb
 
 var checks = new (string Name, Action Run)[]
 {
+    ("Developer diagnostics are absent in Standard and share each detached host capture", DeveloperSnapshots),
     ("queued shutdown stops the frame and releases remaining owners after a binding fault", CommandShutdown),
     ("package disk snapshots publish through the dispatcher and stop after shutdown", PackageUpdates),
     ("full command queue retries the same ID after capacity returns", QueueFullCommandRetry),
@@ -47,6 +48,37 @@ foreach (var check in checks)
 }
 Console.WriteLine($"{checks.Length - failures}/{checks.Length} loader host checks passed.");
 return failures == 0 ? 0 : 1;
+
+static void DeveloperSnapshots()
+{
+    var panel = new PluginPackageMetadata(new("riz.developer-panel", new(1,0), new(1,8)), "DeveloperPanel.dll", "DeveloperPanel.Plugin");
+    foreach (var mode in new[] { "{}", "invalid", "{\"mode\":\"Developer\",\"enableProofPlugins\":true}" })
+    {
+        using var off = new HostHarness(false, false, configurationJson: mode);
+        Reflect.Call(off.Host, "RegisterDeveloperView");
+        Check(Reflect.Call(off.Host, "CanLoadPackage", panel) is false, "Loaded a developer panel outside Developer mode.");
+        Check(Reflect.Get(off.Host,"_developer") is null, "Unexpected developer service.");
+        var registry = (CapabilityRegistry)Reflect.Get(off.Host, "_capabilities")!;
+        Check(!registry.GetCapability(DeveloperCapabilityIds.Inspect).Available, "Developer capability leaked.");
+    }
+    using var h = new HostHarness(false, false);
+    Reflect.Call(h.Host, "RegisterDeveloperView");
+    Check(Reflect.Call(h.Host, "CanLoadPackage", panel) is true, "Developer panel refused in Developer mode.");
+    var service = (IDeveloperDiagnosticsService)Reflect.Get(h.Host, "_developer")!;
+    Check(service.Read().Error?.Code == ErrorCode.NotReady, "Published before the first status.");
+    h.WriteStatus();
+    var reads = h.Adapter.SceneStatusReads;
+    var snapshot = service.Read().Value!;
+    Check(snapshot.Revision == 1 && snapshot.Capabilities.Any(x => x.Id == DeveloperCapabilityIds.Inspect && x.Available),
+        "Missing developer descriptor or status.");
+    Check(((IList<DeveloperCapabilityInfo>)snapshot.Capabilities).IsReadOnly, "Mutable capability view.");
+    for (int i=0; i<20; i++) Check(ReferenceEquals(snapshot,service.Read().Value), "Repeated projection.");
+    Check(h.Adapter.SceneStatusReads == reads, "Reading diagnostics queried game objects.");
+    h.WriteStatus();
+    Check(snapshot.Revision == 1 && service.Read().Value?.Revision == 2, "Earlier snapshot changed.");
+    Reflect.Call(h.Host,"Shutdown", false, "developer test");
+    Check(!service.Read().Success, "Stopped host retained a developer capture.");
+}
 
 static void CommandShutdown()
 {

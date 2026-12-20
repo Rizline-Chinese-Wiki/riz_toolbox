@@ -18,6 +18,7 @@ internal static partial class Program
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --game <Rizline> [--once]
+        riz dev --panel on|off --game <Rizline>    (close the game first)
         riz doctor [--game <Rizline>]
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Song folders also accept --audio <wav> and --mono. Set RIZ_GAME for doctor, install or dev.
@@ -73,7 +74,7 @@ internal static partial class Program
                 "build" => ["--audio", "--mono"],
                 "pack" => ["--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--once"],
+                "dev" => ["--game", "--once", "--panel"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -103,6 +104,17 @@ internal static partial class Program
             if (cmd is "install" or "dev") Require(!string.IsNullOrWhiteSpace(game), "Supply --game <Rizline> or set RIZ_GAME.");
             var sdk = CheckSdk();
             if (game != null) game = VerifyGame(game);
+            if (cmd == "dev" && options.TryGetValue("--panel", out var switchTo))
+            {
+                Require(folder == null && !options.ContainsKey("--once") && switchTo is "on" or "off",
+                    "Use riz dev --panel on|off --game <Rizline> without a project or --once.");
+                var payload = switchTo == "on" ? Build(Ordinary(Tool("samples/DeveloperPanel")), true, null).Payload : null;
+                Installation.PlayerInstaller.SetDeveloperPanel(game!, payload);
+                Console.WriteLine(payload != null
+                    ? "Developer panel installed. Start Rizline, then press F10 or use the Developer tab in song settings."
+                    : "Developer panel off. Previous runtime settings restored.");
+                return 0;
+            }
             if (cmd == "doctor")
             {
                 Console.WriteLine($"SDK {SdkInfo.Version} verified | {sdk.Count} declared services");

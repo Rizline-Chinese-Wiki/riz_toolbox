@@ -18,7 +18,7 @@ riz.data.read,IDataSnapshotService,曲库,分页读取同一修订的曲库成�
 riz.navigation.official-chart-selection,IOfficialChartSelectionService,曲库,读取选中卡片的各难度最佳成绩并选择官方 EASY,只处理当前曲包的原版曲卡。选中后另行请求 Play
 riz.navigation.menu,IGameNavigationService,曲库,查询可用导航并提交原版操作,命令返回后仍需观察场景和开局
 riz.gameplay.clock,IGameplayClockService,游玩,读取播放时钟及其来源,时间单位与准备状态以返回值为准
-riz.gameplay.controls,IGameplayControlService,游玩,申请控制并调用原版操作,逐项查询支持。任意跳转关闭。变速默认关闭
+riz.gameplay.controls,IGameplayControlService,游玩,申请控制并调用原版操作,本地限定请求须带 RequiredLocalAttempt。逐项查询支持。任意跳转关闭。变速默认关闭
 riz.gameplay.judgements,IGameplayJudgementService,游玩,订阅音符判定与时间偏差,只统计已关联且单位已确认的有效时间。Miss 不填零
 riz.gameplay.modifications,IRunModificationService,游玩,读取本局修改记录,记录有容量上限。未知关联保持为空
 riz.window.background-play,IBackgroundPlayService,游玩,在模组启用期间申请后台游玩,限已适配的 Windows 游戏窗口。停用自动撤销
@@ -56,8 +56,9 @@ riz.extensions,IExtensionService,扩展,订阅带版本的扩展点,要求版本
 riz.targets,ITargetService,扩展,获取有生命周期的语义目标,目标失效需重新获取
 riz.mutations,IMutationService,扩展,协调多个模组的临时修改,检查优先级归属和清理责任
 riz.services,IPluginServices,协作,提供和获取插件共享服务,提供者撤回后要重新获取服务
-riz.mods.installed,IInstalledModService,协作,查看已注册模组并请求启停,选曲页由原版弹窗确认。异步回执区分等待与运行
+riz.mods.installed,IInstalledModService,协作,查看已注册模组和公开设置并请求启停,选曲页由原版弹窗确认。异步回执区分等待与运行
 riz.plugin-dependencies,IPluginDependencyService,协作,查看依赖及其生命周期,依赖状态可能在运行中变化
 riz.plugin-storage,IPluginStorageService,协作,读写模组自己的持久数据与缓存,仅限当前模组的存储空间
 riz.localization,IPluginLocalizationService,协作,读取插件语言表,不修改游戏语言设置
+riz.developer.inspect,IDeveloperDiagnosticsService,诊断,读取宿主状态与最近事件,限有效的 Developer 会话。关闭验证插件。复用已发布快照
 riz.performance.read,IPerformanceService,诊断,读取框架与插件回调耗时,分位数基于采样窗口。不能代替整帧或 GPU 耗时
