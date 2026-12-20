@@ -59,6 +59,8 @@ internal interface IUiInputBackend : IDisposable
     IReadOnlyList<UiMountInfo> GetMounts();
     IReadOnlyList<InputDeviceInfo> GetDevices();
     IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition);
+    IUiNativeWindow CreateMainSettings(string qualifiedId, UiWindowDefinition definition)
+        => throw new NotSupportedException("No verified main settings selector.");
     // Polling backends still need a frame to discover edges. A queued backend can
     // avoid focus and pointer queries while there are no owned windows or edges.
     bool HasPendingInput => true;
@@ -274,7 +276,7 @@ internal sealed partial class UiInputService : IDisposable
         }
 
         private Result<IUiWindowHandle> Open(UiWindowDefinition definition, UiChoicePrompt? prompt,
-            Action<UiChoiceAnswer>? answered, UiMenuPrompt? menu = null)
+            Action<UiChoiceAnswer>? answered, UiMenuPrompt? menu = null, bool mainSettings = false)
         {
             if (Check() is { } expired) return Result<IUiWindowHandle>.Fail(expired);
             if (definition is null || !UiLocalIds.IsValid(definition.Id) || !UiCoordinates.Valid(definition.Layout) || string.IsNullOrWhiteSpace(definition.Title) || definition.Title.Length > 512)
@@ -300,9 +302,10 @@ internal sealed partial class UiInputService : IDisposable
             try
             {
                 if (_owner._windows.Count == 0) _owner.SynchronizeScene();
-                native = menu is not null ? _owner._backend.OpenMenu(menu) :
+                native = mainSettings ? _owner._backend.CreateMainSettings(id, definition) :
+                    menu is not null ? _owner._backend.OpenMenu(menu) :
                     prompt is null ? _owner._backend.Create(id, definition) : _owner._backend.OpenChoice(prompt);
-                window = new(_owner, this, id, definition, native) { Answered = answered, ReleaseOnAnswer = menu is not null };
+                window = new(_owner, this, id, definition, native) { Answered = answered, ReleaseOnAnswer = menu is not null, MainSettings = mainSettings };
                 native = null;
                 _owner._windows.Add(id, window); Own(window);
                 if (definition.Modal) { var focused = window.Focus(); if (!focused.Success) { window.Dispose(); return Result<IUiWindowHandle>.Fail(focused.Error!); } }
@@ -415,6 +418,7 @@ internal sealed partial class UiInputService : IDisposable
         internal OperationError? Check() => View.Check() ?? (!IsAlive ? new(ErrorCode.TargetExpired, "UI window expired.", UiInputCapabilityIds.Windows, Id) : null);
         internal Action<UiChoiceAnswer>? Answered;
         internal bool ReleaseOnAnswer { get; init; }
+        internal bool MainSettings { get; init; }
         internal int? SubmittedIndex { get; private set; }
         internal bool ChoicePending => Answered is not null;
 
@@ -529,9 +533,11 @@ internal sealed partial class UiInputService : IDisposable
             bool stockTab = definition.UseDiscTab || definition.UseSettingsTab;
             if (definition.UseDiscTab && definition.UseSettingsTab)
                 return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "Choose a single stock tab location.");
+            if (MainSettings && !definition.UseSettingsTab)
+                return Fail<IUiControlHandle>(ErrorCode.OperationUnsupported, "Only a settings tab belongs in the main settings selector.");
             if (_definition.MountId == UiMountIds.SongSelect && !stockTab)
                 return Fail<IUiControlHandle>(ErrorCode.OperationUnsupported, "This native slot only accepts game disc tabs.");
-            if (stockTab && (kind != UiControlKind.Button || _definition.MountId != UiMountIds.SongSelect ||
+            if (stockTab && (kind != UiControlKind.Button || (!MainSettings && _definition.MountId != UiMountIds.SongSelect) ||
                 !ValidTabTitle(definition.Text)))
                 return Fail<IUiControlHandle>(ErrorCode.InvalidArgument, "A short disc tab title and an inline song-list button are required.");
             if (_controls.ContainsKey(definition.Id)) return Fail<IUiControlHandle>(ErrorCode.Conflict, "Control ID already exists in " + Id);

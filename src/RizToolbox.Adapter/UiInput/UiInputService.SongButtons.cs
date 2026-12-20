@@ -14,6 +14,12 @@ internal sealed partial class UiInputService
         public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
             => RegisterTab(id, title, clicked, settings: true);
 
+        // Keep a semantic settings button separate from a regular MainMenu window.
+        // If the game has no usable selector, never create an overlay in its place.
+        internal Result<IUiWindowHandle> OpenTab(string id, string title, string mount)
+            => Open(new(id, mount, title, new(new(0, 0, 1920, 1080))), null, null,
+                mainSettings: mount == UiMountIds.MainMenu);
+
         private OperationResult<IDisposable> RegisterTab(string id, string title, Action clicked, bool settings)
         {
             if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
@@ -54,19 +60,28 @@ internal sealed partial class UiInputService
         private IDisposable? _scenes, _frames;
         private Window? _window;
         private readonly bool _settings;
-        private bool _inList, _disposed;
+        private string? _mount;
+        private bool _disposed;
         private ErrorCode? _reported;
         private double _next;
 
         internal SongButton(UiInputService owner, View view, string key, string id, string title, Action clicked, bool settings)
             => (_owner, _view, _key, _id, _title, _clicked, _settings) = (owner, view, key, id, title, clicked, settings);
 
+        private string? Mount(string scene) => scene switch
+        {
+            "LevelList" => UiMountIds.SongSelect,
+            "MainMenu" or "FakeMainMenu" when _settings => UiMountIds.MainMenu,
+            _ => null
+        };
+
         internal void Start(IEventBus events)
         {
-            _inList = _owner._backend.SceneIdentity.EndsWith(":LevelList", StringComparison.Ordinal);
+            var scene = _owner._backend.SceneIdentity;
+            _mount = Mount(scene[(scene.IndexOf(':') + 1)..]);
             _scenes = events.Subscribe<GameSceneChanged>(change =>
             {
-                _inList = change.Scene == "LevelList";
+                _mount = Mount(change.Scene);
                 _reported = null;
                 _next = 0;
                 ReleaseTab();
@@ -77,12 +92,12 @@ internal sealed partial class UiInputService
         private void TryAttach(FrameUpdate frame)
         {
             // Live controls are already monitored by Window.Tick. This check is managed only.
-            if (_disposed || !_inList || _window?.HasControl(Button) == true || frame.ElapsedSeconds < _next ||
+            if (_disposed || _mount is not { } mount || _window?.HasControl(Button) == true || frame.ElapsedSeconds < _next ||
                 !_view.Active) return;
             _next = frame.ElapsedSeconds + .5;
             ReleaseTab();
             _owner.SynchronizeScene();
-            var result = _view.CreateWindow(new(_id, UiMountIds.SongSelect, _title, new(new(0,0,1920,1080))));
+            var result = _view.OpenTab(_id, _title, mount);
             if (!result.Success) { Failed(result.Error!); return; }
             var window = (Window)result.Value!;
             try
@@ -97,7 +112,7 @@ internal sealed partial class UiInputService
                         _clicked();
                 });
                 if (!control.Success) { Failed(control.Error!); return; }
-                if (_disposed || !_inList || !_view.Active) return;
+                if (_disposed || _mount != mount || !_view.Active) return;
                 _window = window;
                 _reported = null;
             }
@@ -110,7 +125,7 @@ internal sealed partial class UiInputService
                 ErrorCode.OperationUnsupported or ErrorCode.InvalidArgument) _next = double.PositiveInfinity;
             if (_reported == error.Code) return;
             _reported = error.Code;
-            _owner.Report(LogLevel.Warning, $"Stock song tab {_key} unavailable ({error.Code}): {error.Message}");
+            _owner.Report(LogLevel.Warning, $"Stock tab {_key} unavailable ({error.Code}): {error.Message}");
         }
 
         private void ReleaseTab()

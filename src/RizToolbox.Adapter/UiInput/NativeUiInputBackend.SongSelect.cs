@@ -100,16 +100,22 @@ internal sealed partial class NativeUiInputBackend
             _api.Read<IntPtr>(list.Target, "discTabControl") == tabs.Target && RequireOfficialScene() == scene);
     }
 
-    // Stock slots share the serialized, unbound template. Never clone a live tab
-    // with page listeners, localization updates or an entry in the game's page array.
+    // LevelList still accepts only its serialized, unbound prefab.
     private (Root Go, Root Button, Root Text) CopyBlankTab(Root prefab, Root parent, string title, Func<bool> verify)
+        => CopyTab(prefab, parent, title, verify, null);
+
+    private (Root Go, Root Button, Root Text) CopyTab(Root prefab, Root parent, string title,
+        Func<bool> verify, Root? translator)
     {
         var buttonType = C("UnityEngine.UI.dll", "UnityEngine.UI", "Button");
         var textType = C("UnityEngine.UI.dll", "UnityEngine.UI", "Text");
         using var parentObject = HoldOfficialObject(_api.Call(parent.Target, "get_gameObject"), "tab owner", unity: true);
         using var original = HoldOfficialObject(_api.Call(prefab.Target, "get_gameObject"), "tab prefab", unity: true);
-        if (ObjectScene(original) != 0 || ObjectName(original) != "DiscTabItem" || !verify())
-            throw UnavailableOfficialChart("Missing original tab prefab or destination.");
+        bool validSource = translator is null
+            ? ObjectScene(original) == 0 && ObjectName(original) == "DiscTabItem"
+            : ObjectScene(original) != 0 && ObjectName(original) == "GameplayTabItem" && IsMainMenuScene(SceneName);
+        if (!validSource || !verify())
+            throw UnavailableOfficialChart("Missing original tab source or destination.");
         var scene = ObjectScene(parentObject);
 
         void RequireBlank(IntPtr button)
@@ -120,24 +126,43 @@ internal sealed partial class NativeUiInputBackend
         }
 
         RequireBlank(prefab.Target);
+        using var originalClick = HoldOfficialObject(_api.Call(prefab.Target, "get_onClick"), "stock tab action");
         var clone = _api.Method(_object, "Instantiate", 3, true,
             new[] { "UnityEngine.Object", "UnityEngine.Transform", "System.Boolean" });
-        NativeRuntime.RootHandle? go = null, button = null, text = null;
+        NativeRuntime.RootHandle? go = null, button = null, text = null, staging = null;
         try
         {
-            button = HoldOfficialObject(_api.Invoke(clone, IntPtr.Zero, A.Ref(prefab.Target), A.Ref(parent.Target), A.Value(false)),
+            if (translator is not null)
+            {
+                staging = NewGo("RizToolbox.InactiveTab");
+                _api.Call(staging.Target, "SetActive", A.Value(false));
+                if (_api.Unbox<bool>(_api.Call(staging.Target, "get_activeSelf")))
+                    throw new TargetExpiredException("The temporary tab parent is still active.");
+            }
+            var destination = staging is null ? parent.Target : Transform(staging.Target);
+            button = HoldOfficialObject(_api.Invoke(clone, IntPtr.Zero, A.Ref(prefab.Target), A.Ref(destination), A.Value(false)),
                 "new disc tab", buttonType, unity: true);
             if (button.Target == prefab.Target) throw new InvalidOperationException("Disc tab clone aliased its source.");
             go = HoldOfficialObject(_api.Call(button.Target, "get_gameObject"), "owned tab", unity: true);
+            if (go.Target == original.Target || _api.Call(Transform(go.Target), "get_parent") != destination)
+                throw new TargetExpiredException("Tab clone has an unexpected owner.");
+            text = HoldOfficialObject(GetComponent(go.Target, textType), "tab text", textType, unity: true);
+            if (translator is not null)
+            {
+                PrepareMainTab(prefab, translator, originalClick, button, go, staging!, text);
+                if (!verify()) throw new TargetExpiredException("Settings changed before attaching the new tab.");
+                _api.Call(go.Target, "set_name", _api.Str("RizToolbox.SettingsTab"));
+                _api.CallTyped(Transform(go.Target), "SetParent", new[] { "UnityEngine.Transform", "System.Boolean" },
+                    A.Ref(parent.Target), A.Value(false));
+            }
             // The settings selector is intentionally inactive until the page opens.
-            if (go.Target == original.Target || ObjectScene(go) != scene ||
+            if (ObjectScene(go) != scene ||
                 _api.Call(button.Target, "get_gameObject") != go.Target ||
                 !_api.Unbox<bool>(_api.Call(go.Target, "get_activeSelf")) ||
                 _api.Unbox<bool>(_api.Call(go.Target, "get_activeInHierarchy")) !=
                     _api.Unbox<bool>(_api.Call(parentObject.Target, "get_activeInHierarchy")))
                 throw new TargetExpiredException("The new button is not under its intended owner.");
             RequireBlank(button.Target);
-            text = HoldOfficialObject(GetComponent(go.Target, textType), "disc tab text", textType, unity: true);
             if (_api.Call(Transform(go.Target), "get_parent") != parent.Target || !verify())
                 throw new TargetExpiredException("The disc selector changed while adding a tab.");
             _api.Call(text.Target, "set_supportRichText", A.Value(false));
@@ -152,5 +177,6 @@ internal sealed partial class NativeUiInputBackend
             else if (go is not null) Destroy(go);
             throw;
         }
+        finally { Destroy(staging); }
     }
 }

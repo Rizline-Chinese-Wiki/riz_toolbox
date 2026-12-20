@@ -6,6 +6,19 @@ namespace RizToolbox.Adapter.UiInput;
 
 internal sealed partial class NativeUiInputBackend
 {
+    // Call only for a new, inactive copy. A selected stock tab or card may have
+    // been disabled by its owner. Never inherit that state or its listeners.
+    private void PrepareStockButton(IntPtr button, IntPtr type)
+    {
+        using var click = _api.NewExact(_api.NestedClass(type, "ButtonClickedEvent"), Array.Empty<string>());
+        _api.Call(button, "set_onClick", A.Ref(click.Target));
+        _api.Call(button, "set_interactable", A.Value(true));
+        if (_api.Call(button, "get_onClick") != click.Target ||
+            _api.Unbox<int>(_api.Call(click.Target, "GetPersistentEventCount")) != 0 ||
+            !_api.Unbox<bool>(_api.Call(button, "get_interactable")))
+            throw new UnsupportedSignatureException("The stock button copy did not accept a clean, interactive action.");
+    }
+
     private Root StockTabSource(Root list)
     {
         var meta = _officialChartMetadata!;
@@ -48,6 +61,16 @@ internal sealed partial class NativeUiInputBackend
         using var settings = HoldOfficialObject(_api.Read<IntPtr>(list.Target, "settingsControl"),
             "settings control", control, unity: true);
         using var source = StockTabSource(list);
+        bool Current() => RequireOfficialScene() == scene &&
+            _api.ReadStatic<IntPtr>(meta.LevelList, "instance") == list.Target &&
+            _api.Read<IntPtr>(list.Target, "settingsControl") == settings.Target;
+        return WithSettingsSelector(canvas, settings, scene, Current,
+            (parent, verify) => CopyBlankTab(source, parent, title, verify));
+    }
+
+    private T WithSettingsSelector<T>(Root canvas, Root settings, int scene, Func<bool> current,
+        Func<Root, Func<bool>, T> use)
+    {
         using var root = HoldOfficialObject(Transform(settings.Target), "settings transform", unity: true);
         using var window = StockChild(root, "Window");
         using var bar = StockChild(window, "TopBar");
@@ -60,11 +83,13 @@ internal sealed partial class NativeUiInputBackend
         {
             using var sibling = StockChild(parent, name);
         }
-        bool Verify() => RequireOfficialScene() == scene && ObjectScene(go) == scene &&
-            _api.ReadStatic<IntPtr>(meta.LevelList, "instance") == list.Target &&
-            _api.Read<IntPtr>(list.Target,"settingsControl") == settings.Target &&
+        bool Verify() => current() && Alive(group.Target) && Alive(settings.Target) && ObjectScene(go) == scene &&
             _api.Call(root.Target, "get_parent") == Transform(canvas.Target) &&
-            _api.Call(parent.Target, "get_parent") == selector.Target && Alive(group.Target);
-        return CopyBlankTab(source, parent, title, Verify);
+            _api.Call(window.Target, "get_parent") == root.Target &&
+            _api.Call(bar.Target, "get_parent") == window.Target &&
+            _api.Call(selector.Target, "get_parent") == bar.Target &&
+            _api.Call(parent.Target, "get_parent") == selector.Target;
+        if (!Verify()) throw new TargetExpiredException("The game settings selector changed.");
+        return use(parent, Verify);
     }
 }

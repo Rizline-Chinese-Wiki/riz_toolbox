@@ -82,7 +82,9 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
     Equal("riz.mod-manager",plugin.Manifest.Id);
     using var data = new OptionTestData();
     using var f=new Fixture(data.Root);
-    var manager=f.InstallManagement(out _);
+    var manager=f.InstallManagement(out var menuScene);
+    menuScene.Scene="MainMenu";
+    f.Backend.SceneIdentity="2:MainMenu";
     using var services=new RizToolbox.Core.Services.InterPluginServiceRegistry(f.Main,f.Log);
     f.Registry.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services,c=>services.ForPlugin(c));
     Check(f.Host.Register(plugin).Success);
@@ -102,7 +104,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         }
         Frame();
         var tab=f.Backend.Last.Controls.Single();
-        Check(tab.Definition.UseSettingsTab && tab.Text=="模组");
+        Check(f.Backend.MainSettingsRequests == 1 && tab.Definition.UseSettingsTab && tab.Text=="模组");
         tab.UsesNativeActivation=true;
         FakeGameChoice Visible(string title)
         {
@@ -213,7 +215,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Check(!tab.Alive && closing.Disposals==1 && f.Backend.LiveWindows==0);
         Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
         Equal(1, f.Backend.Created);
-        Console.WriteLine($"PASS Creator ModManager, 4 pages, saved switches, list selection, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
+        Console.WriteLine($"PASS Creator ModManager, MainMenu settings, 4 pages, saved switches, list selection, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. {retained}");
     }
     finally { File.Delete(file); }
     return 0;
@@ -562,7 +564,7 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.TargetExpired,a.RequestActivationAsync(mods[1],true).Result.Error!.Code);
     }),
     ("Stale scene, new installation, removed requester and destroyed window cannot replay a player answer", () => {
-        foreach(var mode in new[]{"scene","changed","disabled","closed"})
+        foreach(var mode in new[]{"scene","scene-name","changed","disabled","closed"})
         {
             using var f = new Fixture();
             var manager=f.InstallManagement(out var game);
@@ -575,6 +577,7 @@ var checks = new (string Name, Action Run)[]
             if(mode=="changed") Check(f.Host.Register(new Plugin("c",_=>{})).Success);
             if(mode=="disabled") Check(f.Host.Disable("a").Success);
             if(mode=="scene") game.Generation++;
+            if(mode=="scene-name") game.Scene="FakeMainMenu";
             manager.Pump();
             Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
             Equal(mode switch { "disabled"=>ErrorCode.ScopeExpired, "closed"=>ErrorCode.Cancelled, _=>ErrorCode.TargetExpired },
@@ -618,27 +621,118 @@ var checks = new (string Name, Action Run)[]
         f.Registry.Register<object>("fixture.wait",new());
         Equal(InstalledModState.Enabled,a.Read().Value!.Single(x=>x.Id=="waiting").State);
     }),
-    ("Settings button borrows LevelList without becoming a disc or a persistent page", () => {
+    ("Settings registration follows menu scenes without becoming a disc or a persistent page", () => {
         using var f = new Fixture();
         f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
         var calls = 0;
         var menu = new ModContext(f.Contexts["a"]).Menu;
         using var registration = menu.AddSettingsButton("manage","模组",()=>calls++).Value!;
+        using var disc = menu.AddSongSelectButton("disc", "查分", () => calls += 100).Value!;
         f.Events.Publish(new FrameUpdate(0));
-        Equal(0, f.Backend.Created);
-        f.Backend.SceneIdentity = "2:LevelList";
-        f.Events.Publish(new GameSceneChanged("MainMenu","LevelList"));
+        Equal(1, f.Backend.MainSettingsRequests);
+        Equal(1, f.Backend.LiveWindows);
+        var first = f.Backend.Last.Controls.Single();
+        Check(first.Definition.UseSettingsTab && !first.Definition.UseDiscTab && first.Text == "模组");
+        var reads = f.Backend.SceneReads;
+        for (int i = 1; i <= 60; i++) f.Events.Publish(new FrameUpdate(i / 100d));
+        Equal(reads, f.Backend.SceneReads);
+        first.UsesNativeActivation = true;
+        first.QueueActivations(); f.Service.Tick();
+        Equal(1, calls);
+        first.QueueActivations();
+        f.Backend.SceneIdentity = "2:FakeMainMenu";
+        f.Events.Publish(new GameSceneChanged("MainMenu","FakeMainMenu"));
+        f.Events.Publish(new FrameUpdate(.7));
+        f.Service.Tick();
+        Check(!first.Alive && f.Backend.MainSettingsRequests == 2 && calls == 1);
+        var fake = f.Backend.Last.Controls.Single();
+        Check(fake.Definition.UseSettingsTab && f.Backend.LiveWindows == 1);
+        fake.UsesNativeActivation = true;
+        fake.QueueActivations(); f.Service.Tick();
+        Equal(2, calls);
+        f.Backend.SceneIdentity = "3:LevelList";
+        f.Events.Publish(new GameSceneChanged("FakeMainMenu","LevelList"));
         f.Events.Publish(new FrameUpdate(1));
-        var tab = f.Backend.Last.Controls.Single();
+        Check(!fake.Alive && f.Backend.LiveWindows == 2);
+        disc.Dispose();
+        var tab = f.Backend.Windows.Single(w => w.Alive).Controls.Single();
         Check(!tab.Definition.UseDiscTab && tab.Definition.UseSettingsTab && tab.Text=="模组");
         tab.UsesNativeActivation = true;
         tab.QueueActivations();
         f.Service.Tick();
-        Equal(1, calls);
+        Equal(3, calls);
         tab.QueueActivations();
         registration.Dispose();
         f.Service.Tick();
-        Check(calls==1 && !tab.Alive && f.Backend.LiveWindows==0);
+        Check(calls==3 && !tab.Alive && f.Backend.LiveWindows==0);
+    }),
+    ("Main settings reject stale runs and release one live entry across twenty menu cycles", () => {
+        using var f = new Fixture();
+        var manager = f.InstallManagement(out var game);
+        var ctx = new ModContext(f.Contexts["a"]);
+        var target = ctx.InstalledMods.Read().Value!.Single(x => x.Id=="b");
+        var calls = 0;
+        for (int i=0; i<20; ++i)
+        {
+            var previous = game.Scene;
+            game.Scene = i % 2 == 0 ? "MainMenu" : "FakeMainMenu";
+            f.Backend.SceneIdentity = $"{++game.Generation}:{game.Scene}";
+            f.Events.Publish(new GameSceneChanged(previous,game.Scene));
+            using var registration = ctx.Menu.AddSettingsButton("manage", "模组", () => ++calls).Value!;
+            f.Events.Publish(new FrameUpdate(2*i));
+            Check(f.Backend.LiveWindows==1 && f.Backend.MainSettingsRequests==i+1);
+            var tab = f.Backend.Last.Controls.Single();
+            tab.UsesNativeActivation = true;
+            tab.QueueActivations();
+            f.Service.Tick();
+            Equal(i+1, calls);
+            game.Run = "in-progress";
+            Equal(ErrorCode.InvalidGameState, ctx.InstalledMods.RequestActivationAsync(target,false).Result.Error!.Code);
+            game.Run = null;
+            game.Playing = true;
+            Equal(ErrorCode.InvalidGameState, ctx.InstalledMods.RequestActivationAsync(target,false).Result.Error!.Code);
+            game.Playing = false;
+            var pending = ctx.InstalledMods.RequestActivationAsync(target,false);
+            Check(!pending.IsCompleted);
+            f.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+            f.Service.Tick();
+            game.Run = "new-run";
+            manager.Pump();
+            Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
+            game.Run = null;
+            tab.QueueActivations();
+            registration.Dispose();
+            f.Service.Tick();
+            Check(!tab.Alive && f.Backend.LiveWindows==0 && calls==i+1 && !f.Input("a").GetFocusStack().Any());
+        }
+        Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
+    }),
+    ("Missing main settings never fall back to an overlay and retries stop for unsupported selectors", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+        f.Backend.MenuReady = false;
+        var menu = new ModContext(f.Contexts["a"]).Menu;
+        using var registration = menu.AddSettingsButton("mods", "模组", () => throw new Exception()).Value!;
+        f.Events.Publish(new FrameUpdate(0));
+        Equal(0, f.Backend.MainSettingsRequests);
+        f.Backend.MenuReady = true;
+        f.Backend.MainSettingsSupported = false;
+        for (int i=1; i<=20; i++) f.Events.Publish(new FrameUpdate(i));
+        Equal(1, f.Backend.MainSettingsRequests);
+        Equal(0, f.Backend.Created);
+        f.Backend.MainSettingsSupported = true;
+        f.Backend.SceneIdentity = "2:Level";
+        f.Events.Publish(new GameSceneChanged("MainMenu","Level"));
+        f.Events.Publish(new FrameUpdate(21));
+        Equal(0, f.Backend.Created);
+        f.Backend.SceneIdentity = "3:MainMenu";
+        f.Events.Publish(new GameSceneChanged("Level","MainMenu"));
+        f.Events.Publish(new FrameUpdate(22));
+        Equal(1, f.Backend.Created);
+        using var window = f.Ui("b").CreateWindow(Window("separate") with { MountId = UiMountIds.MainMenu }).Value!;
+        var forged = window.AddButton(new UiControlDefinition("stale","模组",new(0,0,1,1)){UseSettingsTab=true}, () => {});
+        Equal(ErrorCode.InvalidArgument, forged.Error!.Code);
+        Equal(2, f.Backend.MainSettingsRequests);
     }),
     ("Stock menu takes a snapshot, confirms one selection and releases before callbacks", () => {
         using var f = new Fixture();
@@ -1771,9 +1865,11 @@ sealed class ManagerThemes : IPluginDataService
 sealed class ManagerScene : IGameStateService
 {
     public string Scene="LevelList";
+    public string? Run;
+    public bool Playing;
     public long Generation=2;
     public OperationResult<GameStateSnapshot> GetSnapshot() =>
-        OperationResult<GameStateSnapshot>.Ok(new(Scene,null,null,false){SceneGeneration=Generation,SessionId="fixture"});
+        OperationResult<GameStateSnapshot>.Ok(new(Scene,Run,null,Playing){SceneGeneration=Generation,SessionId="fixture"});
 }
 sealed class Fixture : IDisposable
 {
@@ -1889,6 +1985,15 @@ sealed class Backend : IUiInputBackend, IStockResultBackend
     }
     public IStockChoiceWindow OpenChoice(UiChoicePrompt prompt)
         => ChoiceSupported ? Choice = new(prompt) : throw new NotSupportedException("Not a verified build.");
+    public int MainSettingsRequests;
+    public bool MainSettingsSupported = true;
+    public IUiNativeWindow CreateMainSettings(string qualifiedId, UiWindowDefinition definition)
+    {
+        ++MainSettingsRequests;
+        if (!MainSettingsSupported) throw new NotSupportedException("Selector absent.");
+        if (definition.MountId != UiMountIds.MainMenu || definition.Modal) throw new Exception("Wrong selector.");
+        return Create(qualifiedId, definition);
+    }
     public IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition)
     { if (FailCreate) throw new InvalidOperationException("creation fault"); Created++; var window = new NativeWindow(definition); Windows.Add(window); return window; }
     public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings)

@@ -13,6 +13,7 @@ FILES = {
     "GameAssembly.dll": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
     "Rizline_Data/globalgamemanagers.assets": "0b40ece56a0a01b0aa91d3ccfca44144177bc1507db23b0d6a9e75483112149f",
     "Rizline_Data/level0": "885a5f05cab9e83b9c59ea17964077c8934d54c119fd19c833f4f71ebbf2b1c0",
+    "Rizline_Data/level2": "db333ad0c4ebd568579cf8d7af5143ac15f43354c52c543a732201440e554133",
     "Rizline_Data/level4": "24c3708c2c72ccb0c775a82ff7820c88bda76a3bd429f23cf7db2bf692cb60a4",
     "Rizline_Data/sharedassets0.assets": "31c08ad304e70c3ab8a9073bfba77011d47edc3d614f766dc2a3d919f2872e86",
     "Rizline_Data/sharedassets4.assets": "9ce70e43cce6526d2850af368d46994bb37c3758745f919ee104de3215a98f88",
@@ -110,6 +111,35 @@ def inspect(game):
         require(settings[tab][0].read().m_SizeDelta.y == prefab["DiscTabItem"][0].read().m_SizeDelta.y == 60,
                 "matching tab height")
 
+    main = load("level2")
+    component(tree(main, 78), "MainMenuCanvas", "MainMenuControl")
+    menu = tree(main, 43)
+    require(main[43].read().m_IsActive and not menu["SettingCanvas"][0].read().m_Father.m_PathID,
+            "separate active menu settings root")
+    for kind_name in ("Canvas", "GraphicRaycaster", "DontDestroyOnLoad"):
+        component(menu, "SettingCanvas", kind_name)
+    menu_control = component(menu, "SettingCanvas/Settings", "LevelListSettingsControl")
+    require(not main[243].read().m_IsActive and menu_control.path_id == 2247, "menu settings start closed")
+    menu_group = "SettingCanvas/" + group
+    component(menu, menu_group, "HorizontalLayoutGroup")
+    children = menu[menu_group][0].read().m_Children
+    require(len(children) == len(members) and integer(menu_control, 308) == 4, "main settings tab count")
+    for index, name in enumerate(members):
+        item = menu_group + "/" + name
+        tab = component(menu, item, "Button")
+        label = component(menu, item, "Text")
+        require([kind(c) for c in menu[item]] ==
+                ["RectTransform", "CanvasRenderer", "Text", "Button", "MultiLanguageTextLoader"],
+                name + " components before cloning")
+        require(children[index].m_PathID == menu[item][0].path_id and
+                pointer(menu_control, 312 + index * 12) == tab.path_id and
+                pointer(tab, 296) == label.path_id and integer(tab, 308) == 0 and
+                menu[item][0].read().m_SizeDelta.y == 60, name + " button references and callbacks")
+    gameplay_tab = menu_group + "/GameplayTabItem"
+    require(len(menu[gameplay_tab][0].read().m_Children) == 1 and
+            [kind(c) for c in menu[gameplay_tab + "/Click Area Expander"]] ==
+            ["RectTransform", "CanvasRenderer", "Image"], "menu tab child is a plain hit area")
+
     def row(nodes, path, group, main=False):
         for child in ("Title", "Artist"):
             text = component(nodes, path + "/" + child, "TextScrollControl")
@@ -182,7 +212,8 @@ def inspect(game):
     return {"steamBuild": 27110683, "status": "PASS", "evidence": "serialized game UI only",
             "files": FILES, "tabPersistentActions": 0, "rowOffsets": list(range(-3, 7)),
             "cardDifficultySlots": 3, "originalActions": sorted(actions),
-            "settingsTabs": list(members), "popupBody": [700, 250],
+            "settingsTabs": list(members), "mainSettingsTabs": list(members),
+            "mainTabPersistentActions": 0, "mainTabHasTranslator": True, "popupBody": [700, 250],
             "popupType": 1, "confirm": 1, "cancel": 0}
 
 

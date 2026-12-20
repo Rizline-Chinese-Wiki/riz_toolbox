@@ -163,7 +163,7 @@ internal sealed partial class ToolboxHost
             _modManager = CreateModManager();
             _capabilities.RegisterScoped<IInstalledModService>(ModManagementCapabilityIds.Installed, _modManager.ForPlugin);
             DeclareHostCapability(ModManagementCapabilityIds.Installed, "read-request-activation-options-and-developer-reload",
-                "Installed packages and mod toggles. Reload in Developer only. Changes require stock confirmation in LevelList.");
+                "Installed packages and mod toggles. Reload in Developer only. Changes require stock confirmation in the main menu or song selection.");
         }
         var commands = runValidation
             ? ReadJson(Path.Combine(Bootstrap.DataRoot, "validation-plan.json"), Array.Empty<ValidationCommand>())

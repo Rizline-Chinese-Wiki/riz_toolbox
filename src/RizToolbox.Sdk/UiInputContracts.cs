@@ -112,7 +112,7 @@ public interface IOwnedUiService
     /// lasts until disposed or the mod is disabled. No fallback window is created.</summary>
     OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock song buttons are unavailable.");
-    /// <summary>Attach to the stock settings selector inside LevelList, without changing the game's page array.</summary>
+    /// <summary>Attach to the main menu and song selection settings selectors without changing the game's page arrays.</summary>
     OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
         => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock settings buttons are unavailable.");
     /// <summary>A transient list in a game-owned dialog. No answer is sent on release or scene change.</summary>

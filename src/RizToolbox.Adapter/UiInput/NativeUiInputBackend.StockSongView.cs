@@ -196,13 +196,7 @@ internal sealed partial class NativeUiInputBackend
             var button = Component(go, _buttonType);
             // A scene clone carries serialized persistent callbacks. Replace the
             // event on this inactive copy before any player input can reach it.
-            var clickType = Api.NestedClass(_buttonType, "ButtonClickedEvent");
-            using var click = Api.NewExact(clickType, Array.Empty<string>());
-            Api.Call(button.Target, "set_onClick", A.Ref(click.Target));
-            if (Api.Call(button.Target, "get_onClick") != click.Target ||
-                Api.Unbox<int>(Api.Call(click.Target, "GetPersistentEventCount")) != 0)
-                throw new UnsupportedSignatureException("Copied button retained a stock action.");
-            Api.Call(button.Target, "set_interactable", A.Value(true));
+            _owner.PrepareStockButton(button.Target, _buttonType);
             _observers.Push(_owner.RegisterButtonActivation(button.Target, () =>
             {
                 if (_disposed || _view is null || _command is not null || !_owner.Active(button.Target) ||

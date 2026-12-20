@@ -30,7 +30,7 @@ public sealed partial class InstalledModManager
         if (_pending is not null) return Fail(ErrorCode.Conflict, "A player confirmation is already pending.");
         if (expected.Id == view.Context.PluginId)
             return Fail(ErrorCode.OperationUnsupported, "A mod cannot replace itself.");
-        if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open song selection first.");
+        if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open the main menu or song selection first.");
         var before = _host.ReadInstalled();
         var target = before.FirstOrDefault(x => Same(x, expected));
         if (target is null) return Fail(ErrorCode.TargetExpired, "The selected package changed.");

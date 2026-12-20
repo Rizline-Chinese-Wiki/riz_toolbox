@@ -61,7 +61,7 @@ public sealed partial class InstalledModManager
     {
         var game = author.Context.GetService<IGameStateService>(GameCapabilityIds.Scenes);
         return game.Available && game.Service?.GetSnapshot().Value is
-            { Scene: "LevelList", IsPlaying: false, RunId: null } snapshot ? snapshot : null;
+            { Scene: "LevelList" or "MainMenu" or "FakeMainMenu", IsPlaying: false, RunId: null } snapshot ? snapshot : null;
     }
 
     private static bool Same(InstalledMod a, InstalledMod b) =>
@@ -110,7 +110,7 @@ public sealed partial class InstalledModManager
         static Task<OperationResult<T>> Fail(ErrorCode code, string message)
             => Task.FromResult(OperationResult<T>.Fail(code, message));
         if (_pending is not null) return Fail(ErrorCode.Conflict, "A player confirmation is already pending.");
-        if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open song selection first.");
+        if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open the main menu or song selection first.");
         var source = new TaskCompletionSource<OperationResult<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var p = new Pending(view, scene, before, () => source.TrySetResult(commit()),
             error => source.TrySetResult(OperationResult<T>.Fail(error)), option);
@@ -143,7 +143,8 @@ public sealed partial class InstalledModManager
     private bool Unchanged(Pending p)
     {
         var scene = Scene(p.Author);
-        if (scene is null || scene.SessionId != p.Scene.SessionId || scene.SceneGeneration != p.Scene.SceneGeneration)
+        if (scene is null || scene.Scene != p.Scene.Scene || scene.SessionId != p.Scene.SessionId ||
+            scene.SceneGeneration != p.Scene.SceneGeneration)
             return false;
         var current = _host.ReadInstalled();
         return current.Count == p.Before.Count && current.Zip(p.Before, Same).All(equal => equal);

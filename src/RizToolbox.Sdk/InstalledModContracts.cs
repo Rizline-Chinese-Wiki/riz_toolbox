@@ -64,20 +64,20 @@ public interface IInstalledModService
     OperationResult<IModChoice> AddChoice(string id, string label, string defaultValue, params ModChoiceItem[] items);
     /// <summary>Only returns controls explicitly registered by this running instance.</summary>
     OperationResult<IReadOnlyList<ModSettingSnapshot>> ReadSettings(InstalledMod expected);
-    /// <summary>Ask the player to invert one current option in LevelList. Same confirmation,
+    /// <summary>Ask the player to invert one option in the main menu or song selection. Same confirmation,
     /// scene and cancellation rules as activation. A successful receipt includes the saved value.</summary>
     Task<OperationResult<ModToggleSnapshot>> RequestToggleAsync(ModToggleSnapshot expected);
     /// <summary>Ask for stock confirmation before changing a list selection. Requires a fresh
     /// row and a different registered option ID. Does not write when cancelled.</summary>
     Task<OperationResult<ModChoiceSnapshot>> RequestChoiceAsync(ModChoiceSnapshot expected, string itemId);
 
-    /// <summary>Request a stock confirmation in LevelList. Requires riz.scenes and riz.ui.windows.
+    /// <summary>Request a stock confirmation in the main menu or song selection. Requires riz.scenes and riz.ui.windows.
     /// The host alone handles the player's answer. The task finishes at a later host boundary, or
     /// fails on cancel, withdrawal, stale data or persistence errors. Never wait on the game thread.</summary>
     Task<OperationResult<ModActivationReceipt>> RequestActivationAsync(InstalledMod expected, bool enable);
 
     /// <summary>Developer only. Request a new managed instance for a disabled, reloadable external
-    /// mod in LevelList. Requires riz.developer.inspect, riz.scenes and riz.ui.windows. Stages the
+    /// mod in the main menu or song selection. Requires riz.developer.inspect, riz.scenes and riz.ui.windows. Stages the
     /// changed DLL before stock confirmation and never edits disk or activates the replacement.
     /// Call from the main thread and observe completion asynchronously.</summary>
     Task<OperationResult<ModReloadReceipt>> RequestReloadAsync(InstalledMod expected);
