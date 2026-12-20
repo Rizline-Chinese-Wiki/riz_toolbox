@@ -104,6 +104,9 @@ foreach ($name in $names) {
     if ($name -ceq 'DeveloperPanel') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'developer-package'))
     }
+    if ($name -ceq 'PlayKeys') {
+        [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'play-keys-package'))
+    }
     if ($name -ceq 'Practice') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'practice-package'))
     }

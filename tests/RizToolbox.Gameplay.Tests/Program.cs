@@ -3,6 +3,9 @@ using RizToolbox.Core;
 using RizToolbox.Core.Diagnostics;
 using RizToolbox.Sdk;
 
+if (args.Length == 2 && args[0] == "--creator-play-keys-package")
+    return PlayKeysPackageChecks.Run(args[1]);
+
 if (args.Length == 2 && args[0] == "--creator-practice-package")
     return PracticePackageChecks.Run(args[1]);
 

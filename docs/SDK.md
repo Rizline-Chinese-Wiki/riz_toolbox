@@ -6,6 +6,8 @@
 
 ## SDK 1.8.0
 
+[请求一次原版操作](../templates/author-kit/README.md#排队调用原版暂停)可用 `ctx.Gameplay.Request`。暂停、继续、重试、跳过和返回共享宿主的控制权。`command.Completion` 给出派发终态，后续场景与新局通过游戏事件确认。需要连续持有控制权时使用 `Acquire` 并显式释放。
+
 SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集和[能力目录](../src/RizToolbox.Sdk/CapabilityGuide.json)生成。Player 和 Creator 使用同一份目录。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
 
 ### 查找原版能力

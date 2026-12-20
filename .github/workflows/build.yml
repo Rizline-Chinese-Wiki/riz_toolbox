@@ -289,6 +289,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Independent stock mod manager failed.' }
           dotnet run --project tests/RizToolbox.Gameplay.Tests -c Release --no-build -- --creator-practice-package "$env:RUNNER_TEMP/external-sample-builds/practice-package"
           if ($LASTEXITCODE) { throw 'Independent practice mod failed.' }
+          dotnet run --project tests/RizToolbox.Gameplay.Tests -c Release --no-build -- --creator-play-keys-package "$env:RUNNER_TEMP/external-sample-builds/play-keys-package"
+          if ($LASTEXITCODE) { throw 'Independent play keys mod failed.' }
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release --no-build -- --creator-developer-package "$env:RUNNER_TEMP/external-sample-builds/developer-package"
           if ($LASTEXITCODE) { throw 'Independent developer panel failed.' }
           dotnet run --project tests/RizToolbox.Creator.Tests -c Release -- "$env:RUNNER_TEMP/external-sample-builds/result-packages/sample.timing-report"

@@ -786,6 +786,9 @@ internal sealed class ControlService : IGameplayControlService
     public Result<IGameplayControlSubscription> Subscribe(Action<GameplayControlObservationSnapshot> handler,
         CancellationToken cancellationToken = default)
         => Result<IGameplayControlSubscription>.Fail(new(ErrorCode.OperationUnsupported, "Subscription is supplied by the fixture."));
+    public Result<IGameplayControlCommand> Request(GameplayControlAction action, GameplayControlSnapshot expected,
+        bool allowExperimental = false, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This probe tests explicit control leases.");
     public Result<IGameplayControlLease> Acquire(bool allowExperimental = false, CancellationToken cancellationToken = default)
     {
         Acquires++;

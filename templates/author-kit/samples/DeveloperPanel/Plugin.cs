@@ -198,6 +198,8 @@ public sealed partial class Plugin : RizMod
     }
 
     // Native labels can parse rich text. Keep external names to one plain line.
+    private const int LineWidth = 76;
+
     private static string Plain(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "—";
@@ -206,7 +208,7 @@ public sealed partial class Plugin : RizMod
         foreach (var rune in value.EnumerateRunes())
         {
             width += rune.IsAscii ? 1 : 2;
-            if (width > 76) { b.Append('…'); break; }
+            if (width > LineWidth) { b.Append('…'); break; }
             if (System.Text.Rune.IsControl(rune) || rune.Value is '<' or '>' or 0x2028 or 0x2029 ||
                 System.Text.Rune.GetUnicodeCategory(rune) == System.Globalization.UnicodeCategory.Format)
                 b.Append(' ');
@@ -290,10 +292,27 @@ public sealed partial class Plugin : RizMod
         var module = snapshot.Modules.FirstOrDefault(m => m.Id == row.Provider);
         yield return $"验证    {module?.Verification.ToString() ?? (row.Provider=="host" ? "宿主" : "无当前记录")}    {row.Mode}";
         yield return $"条件    {row.Scenes}    {row.Access}";
-        yield return $"限制    {row.Limit}";
+        // Long restrictions get the optional navigation hint's row. Never push score
+        // impact or recovery off the ten-row page. Keep SDK identifiers intact.
+        var limit = $"限制 {row.Limit}";
+        var boundary = 0;
+        var width = 0;
+        for (var i = 0; i < limit.Length; ++i)
+        {
+            width += limit[i] < 128 ? 1 : 2;
+            if (width > LineWidth) break;
+            if (limit[i] == '。') boundary = i + 1;
+        }
+        var wrap = width > LineWidth && boundary > 0;
+        if (wrap)
+        {
+            yield return limit[..boundary];
+            yield return "     " + limit[boundary..];
+        }
+        else yield return limit;
         yield return $"成绩影响    {row.Score}    以本局实际保护状态为准";
         yield return $"恢复    {row.Recovery}";
-        yield return "上一页、下一页切换条目。点「列表」返回。";
+        if (!wrap) yield return "上一页、下一页切换条目。点「列表」返回。";
     }
 
     private void Append(string line)

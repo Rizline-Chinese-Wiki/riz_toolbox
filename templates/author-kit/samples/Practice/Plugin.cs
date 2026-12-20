@@ -11,7 +11,6 @@ public sealed class Plugin : RizMod
     private IGameplayControlService _controls = null!;
     private GameplayLocalAttempt? _pausedAttempt;
     private GameplayJudgementObservation? _pending;
-    private IGameplayControlLease? _lease;
     private IGameplayControlCommand? _command;
 
     public override void OnEnable(ModContext ctx)
@@ -53,8 +52,6 @@ public sealed class Plugin : RizMod
             var outcome = _command.Snapshot;
             if (outcome.State is GameplayControlCommandState.Queued or GameplayControlCommandState.Executing) return;
             _command = null;
-            _lease?.Dispose();
-            _lease = null;
             if (outcome.State is GameplayControlCommandState.Succeeded or GameplayControlCommandState.Unknown)
                 _pausedAttempt = outcome.Request.RequiredLocalAttempt;
             if (outcome.Error is { } error) _ctx.Log.Log(LogLevel.Warning, error.Message);
@@ -69,19 +66,11 @@ public sealed class Plugin : RizMod
             _once.Value && local == _pausedAttempt ||
             !state.Operations.Any(op => op is { Action:GameplayControlAction.Pause, Supported:true,
                 StateReadiness.Success:true })) return;
-        var claim = _controls.Acquire(allowExperimental:true);
-        if (!claim.Success || claim.Value is not { } lease) return;
-        try
-        {
-            if (lease.ControllerGeneration != state.ControllerGeneration || lease.ObservedRunId != note.ObservedRunId) return;
-            var request = new GameplayControlRequest(GameplayControlAction.Pause, state.ControllerGeneration, note.ObservedRunId)
-                { RequiredLocalAttempt = local };
-            var submitted = lease.Submit(request);
-            if (!submitted.Success) { _ctx.Log.Log(LogLevel.Warning, submitted.Error!.Message); return; }
-            _command = submitted.Value!;
-            _lease = lease;
-        }
-        finally { if (_lease is null) lease.Dispose(); }
+        // Request carries the exact protected attempt from this sample. The host
+        // releases ownership even if the scope is disabled before the next frame.
+        var submitted = _controls.Request(GameplayControlAction.Pause, state, allowExperimental:true);
+        if (!submitted.Success) { _ctx.Log.Log(LogLevel.Warning, submitted.Error!.Message); return; }
+        _command = submitted.Value!;
     }
 
     private void Clear()
@@ -90,8 +79,6 @@ public sealed class Plugin : RizMod
         _pausedAttempt = null;
         _command?.Cancel();
         _command = null;
-        _lease?.Dispose();
-        _lease = null;
     }
 
     public override void OnDisable() => Clear();
