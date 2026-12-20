@@ -239,3 +239,11 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 - 使用同版本原版场景文件检查 `SettingCanvas`、标签、确认窗口和返回流程。主菜单和选曲页的模组按钮均使用原版标签。UI、游戏、模块、基础插件四组分别通过 159、99、64、21 项。新建场景时销毁旧入口和未完成的弹窗，主菜单可查看本地记录，仅选曲页提供谱面定位。用新包的管理模组和本地浏览器重放两个主菜单与选曲页之间的切换，同一难度成绩保持 813 分，全程只发生一次开局。
 - Creator 13 个独立示例、be.789 离线作者工程 44 项、查分、结算、20 轮启停和快捷键通过。LOCAL 构建通过 1,145 项音频与内容检查、六组件编译和两个独立 CLR 进程的预初始化验证。浏览版与 LOCAL 的隔离安装各通过 78 和 86 项，两版各对照 Creator 核对七个模组的清单与 DLL。未启动游戏，原版画面布局、输入、过场与帧耗时仍需实机验证。
 - Player 9 项模组、226 个安装文件，指纹为 `2b37f77625a838cc79763ce11d1bfa8a796c65d291533b51cbf252bcfdf331b3`。本地 EXE 的 SHA-256 为 `85369135b0ec60f789582e8ee221e44914b25586c25dc4a0d66ea8d4bdda2e18`，内部 player.zip 为 `d4d206d51b98a1c3e8cd5e9e1f67b5a9d2018a1dee0ba3ef552bf49d39765302`，Creator 为 `31b44291ab2427ba83c2a54b427dfc34473e264577539062267ef227ee21bb29`。
+
+
+## Creator 原生依赖与 Player 拒绝提示（PR #217）
+
+- `riz new --template be789-native` 会生成 `RizScore.cpp`、`Build-Native.ps1` 和带 `nativeDependencies` 的单一 `plugin.json`。Creator 仅接受项目目录内 `native/win-x64` 的 Windows x64 PE32+ DLL，逐项核对 SHA-256、导出表、无 CLR 元数据、大小和文件名，不加载 DLL 来完成 `check`。
+- `build` 和 `pack` 只复制清单中声明的库。`dev --offline` 每次都要求 `--allow-native`，在新的 ObserverHost 进程中再次校验作者 DLL、插件摘要和清单摘要，只向作者程序集安装 `DllImportResolver`，不改变进程级 DLL 搜索路径。正常 Player 不导入 `*-be789.zip`，会提示作者使用 Creator 的 `riz dev`。
+- 真实 x64 C++ 示例和 SDK companion 共同运行两局模拟结算，分别输出差值 350000 和 0。修改配置后重启输出 510000 和 110000。Creator 检查为 77 项，包含错误摘要、路径、系统 DLL 名、托管 DLL、未授权选项、归档内容和临时库清理。安装器拒绝两个开发归档，UI/input 159 项、浏览版 78 项、本地游玩版 86 项通过。
+- 这些是 Windows x64 离线作者检查，不等于 Rizline 实机原生插件准入。Player 仍不加载第三方 BepInEx、原生库或 Unity 类型绑定。
