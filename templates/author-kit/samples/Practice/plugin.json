@@ -1,0 +1,15 @@
+{
+  "id": "riz.practice-tools",
+  "version": "0.1.0",
+  "entryAssembly": "Practice.dll",
+  "entryType": "Practice.Plugin",
+  "minSdk": "1.8.0",
+  "maxSdkExclusive": "2.0.0",
+  "dependencies": [],
+  "requiredCapabilities": [
+    "riz.gameplay.judgements",
+    "riz.gameplay.controls",
+    "riz.mods.installed"
+  ],
+  "reloadable": true
+}

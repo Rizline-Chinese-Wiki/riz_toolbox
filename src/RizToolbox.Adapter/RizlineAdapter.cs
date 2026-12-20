@@ -132,7 +132,8 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             controlBoundary: _state.GameplayObservationBoundary,
             observedController: runs.AcquireObservedGameplayController, performance: events.Performance, log: log,
             playbackRequested: () => _modules.HasPlannedCapability(GameplayCapabilityIds.Controls),
-            gameAssemblyFingerprint: profile.GameAssemblySha256);
+            gameAssemblyFingerprint: profile.GameAssemblySha256,
+            localAttempt: (controller, information) => _state.ObservedLocalRun?.ReadAttempt(controller, information));
         RegisterModule(_gameplay);
         RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, settings.CaptureDataSettings, () =>
         {

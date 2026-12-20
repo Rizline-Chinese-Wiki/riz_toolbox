@@ -308,6 +308,7 @@ public sealed class Plugin : RizMod
         "sample.local-library" => "本地曲库",
         "tools.local-catalog" => "本地谱入口",
         "sample.play-keys" => "游玩快捷键",
+        "riz.practice-tools" => "练习工具",
         "riz.background-play" => "后台播放",
         "sample.judgement-analysis" => "判定分析",
         "basic.theme" => "自定义主题",

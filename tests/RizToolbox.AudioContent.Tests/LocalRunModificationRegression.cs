@@ -72,8 +72,15 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         audit.State.Scene("Level");
         _ = audit.State.Controller(information, true, false, "chart", controller);
         Check(!local.MatchesActiveController(controller, information));
+        Check(local.ReadAttempt(controller, information) is null);
         local.Observe();
         Check(local.MatchesActiveController(controller, information));
+        var attempt = local.ReadAttempt(controller, information);
+        Check(attempt is not null && attempt.Song == fixture.Launch.Identity.Song &&
+            attempt.ObservedRunId == audit.State.RunId && attempt.SessionId == audit.State.SessionId &&
+            attempt.RunGeneration == fixture.Launch.Identity.RunGeneration &&
+            attempt.LocalSessionId == fixture.Launch.Identity.SessionId &&
+            local.ReadAttempt(controller + 1, information) is null);
         Check(!local.MatchesActiveController(controller + 1, information));
         Check(!local.MatchesActiveController(controller, information + 1));
         audit.State.ControllerUnavailable();
@@ -82,6 +89,7 @@ internal static partial class NativeLocalRunTerminationBoundaryStateRegression
         Check(local.MatchesActiveController(controller, information));
         fixture.Host.Sessions.MarkProviderWithdrawn(fixture.Session);
         Check(!local.MatchesActiveController(controller, information));
+        Check(local.ReadAttempt(controller, information) is null);
     }
 
     private static void ModificationTerminalClaim()

@@ -13,6 +13,7 @@ internal sealed partial class GameplayService : IDisposable
     private readonly Action<RunModificationInput>? _recordModification;
     private readonly ILogger? _log;
     private readonly Func<GameplayPlaybackPreparationStage>? _playbackPreparation;
+    private readonly Func<long, long, GameplayLocalAttempt?>? _localAttempt;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Func<double> _monotonicSeconds;
     private readonly GameplayClockObservation _clockObservation = new();
@@ -35,18 +36,41 @@ internal sealed partial class GameplayService : IDisposable
         Func<long, long, string, long, bool>? matchesCurrentGameplayRun = null,
         Func<GameplayObservationBoundary>? controlBoundary = null, Func<object?>? controlSource = null,
         CallbackPerformanceMonitor? performance = null, ILogger? log = null,
-        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null)
+        Func<GameplayPlaybackPreparationStage>? playbackPreparation = null,
+        Func<long, long, GameplayLocalAttempt?>? localAttempt = null)
     {
         _backend = backend; _main = main; _lifecycle = lifecycle ?? (() => null); _recordModification = recordModification;
         _matchesCurrentGameplayRun = matchesCurrentGameplayRun;
         _controlBoundary = controlBoundary; _controlSource = controlSource;
         _playbackPreparation = playbackPreparation;
+        _localAttempt = localAttempt;
         _performance = performance;
         _log = log;
         _monotonicSeconds = monotonicSeconds ?? (() => _clock.Elapsed.TotalSeconds); _ = backend.Probe();
     }
     internal IGameplayClockService ClockForPlugin(IPluginContext context) => new ClockView(this, context);
-    internal IGameplayControlService ControlsForPlugin(IPluginContext context) => new ControlsView(this, context);
+    internal IGameplayControlService ControlsForPlugin(IPluginContext context)
+    {
+        // Each scoped view keeps one cleanup owner. Registering every short-lived
+        // lease would retain one disposed object per keypress until mod shutdown.
+        context.Own(new ControlLifetime(this, context));
+        return new ControlsView(this, context);
+    }
+
+    private sealed class ControlLifetime : IDisposable
+    {
+        private readonly GameplayService _service;
+        private readonly IPluginContext _context;
+
+        internal ControlLifetime(GameplayService service, IPluginContext context)
+            => (_service, _context) = (service, context);
+
+        public void Dispose()
+        {
+            if (_service._owner is { } lease && ReferenceEquals(lease.Context, _context))
+                lease.Dispose();
+        }
+    }
     internal GameplayProbe Probe => _backend.Probe();
 
     private GameplayCapture Capture(bool observation = false)
@@ -363,6 +387,20 @@ internal sealed partial class GameplayService : IDisposable
         return publication.State is { } state ? Result<GameplayControlSnapshot>.Ok(state)
             : Result<GameplayControlSnapshot>.Fail(publication.Error!);
     }
+    private GameplayLocalAttempt? CurrentLocalAttempt()
+    {
+        if (_observedRunId is null || _observedSessionId is null || _controllerIdentity == 0 || _identity == 0)
+            return null;
+        // A failed optional LOCAL lookup must never take down ordinary stock controls.
+        try
+        {
+            var row = _localAttempt?.Invoke(_controllerIdentity, _identity);
+            return row is not null && row.SessionId == _observedSessionId && row.ObservedRunId == _observedRunId &&
+                row.SceneGeneration == _observedSceneGeneration ? row : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     private Result<GameplayControlSnapshot> CaptureControlState(out IReadOnlyList<GameplayControlAvailability> operations, out OperationError? probeError)
     {
         operations = Array.Empty<GameplayControlAvailability>(); probeError = null;
@@ -377,7 +415,8 @@ internal sealed partial class GameplayService : IDisposable
             {
                 var state = new GameplayControlSnapshot(_generation, _observedRunId, true, capture.LoadOver, capture.TimeReady,
                     capture.Playing, capture.Paused, capture.LevelOver, capture.Crashed, capture.CanDoOperation,
-                    Array.Empty<GameplayControlAvailability>(), Array.AsReadOnly(_modifications.ToArray()), _owner?.PluginId);
+                    Array.Empty<GameplayControlAvailability>(), Array.AsReadOnly(_modifications.ToArray()), _owner?.PluginId)
+                { LocalAttempt = CurrentLocalAttempt() };
                 probed = true;
                 try { operations = Operations(); }
                 catch (Exception ex) { probeError = ControlError(Error(ex)); throw; }
@@ -417,8 +456,7 @@ internal sealed partial class GameplayService : IDisposable
             var owner = new ControlLease(this, context, _generation, _observedRunId);
             _owner = owner;
             _controlObservationDirty = true;
-            try { return Result<IGameplayControlLease>.Ok(context.Own<IGameplayControlLease>(owner)); }
-            catch { owner.Dispose(); throw; }
+            return Result<IGameplayControlLease>.Ok(owner);
         }
         catch (Exception ex) { return Result<IGameplayControlLease>.Fail(ControlError(Error(ex))); }
         finally { EndExecution(); }

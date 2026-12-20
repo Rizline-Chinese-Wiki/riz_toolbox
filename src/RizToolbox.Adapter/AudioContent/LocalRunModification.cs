@@ -57,6 +57,16 @@ internal sealed class LocalRunModification
             && session.Identity == _launch.Identity && _launch.CanObserveLiveSong;
     }
 
+    private GameplayLocalAttempt? _attempt;
+
+    internal GameplayLocalAttempt? ReadAttempt(long controller, long information)
+    {
+        if (!MatchesActiveController(controller, information)) return null;
+        var source = _launch.Identity;
+        return _attempt ??= new(_observed.SessionId!, _observed.RunId!, _observed.SceneGeneration,
+            source.SessionId, source.RunGeneration, source.Song, source.SongRevision, source.ChartId);
+    }
+
     private bool _confirmedBack;
 
     internal void ObserveConfirmedBack(ObservedRunCancellationToken token)
