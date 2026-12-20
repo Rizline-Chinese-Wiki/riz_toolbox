@@ -274,3 +274,21 @@ Steam 27110683，框架 0.4.0，SDK 1.8.0。Player 提供八项模组。Creator 
 ## be.789 类型绑定状态
 
 在隔离目录中使用 be.789 自带的 Cpp2IL 读取 Steam 27110683 的原始游戏文件，工具在初始化时拒绝当前元数据格式。没有生成游戏类型绑定，也没有向玩家环境加载第三方原生代码。此失败与原版界面层级的只读查询无关。
+
+### PR #220 包验证
+
+[PR #220](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/pull/220) 与 [main](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/runs/50640863481) 的 39 个步骤均通过。下表为同一源码树 `5fdc04d2884bb9c500bf331540e394f1f61b2410` 在本地构建的预览包。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| 本地谱 Player | `54a1726f6c1343a256fdd368de6e7544437a194e8f088868e3aaeca7c19faf67` |
+| Creator | `6e96aab46c4b9911c01beb43a692b53ce9aec4eef2f5a2c8c6254fa2b7efad0c` |
+
+- 常规包 78 项、本地谱包 86 项安装检查通过。7 个共有模组的 DLL 和清单一致。本地构建通过 1,145 项音频与内容检查、六组件构建和两次独立 CLR 初始化测试。
+- 首次使用上次构建的 Hosting 测试宿主只能加载 12/13 个示例，缺少 `DeveloperUiNode`。重编宿主后核对 SDK 指纹一致，再加载同一批 ZIP，13/13 通过。面板、结算、曲卡查分、HUD、练习和启停的专项检查通过。
+
+## Creator 结算文字预览
+
+- `riz dev TimingDemo --offline --preview --once` 从模板构建独立的 SDK 模组。子进程校验清单及 DLL 后使用正式的 PluginHost、事件分发、作用域、结果注册和文本限制。只读模拟场景和两次结算，不加载游戏。第一局提供 Fast 3、Late 1，第二局不给偏差统计。
+- 37 个字符能出现在普通结果，无法放入本地弹窗。回调抛错后仍可观察第二次结果，单次模式返回非零。文件监听模式经过编译失败、回调失败、原子替换修复、重复保存和清单变更停止。错误的 DLL 或清单指纹均在加载前拒绝。
+- 对应 UI 和输入 168/168，Hosting 25/25，Creator 替换与回滚 8 个场景通过。离线预览不验证原生界面、手柄、真实判定或 Steam 会话中的热重载。

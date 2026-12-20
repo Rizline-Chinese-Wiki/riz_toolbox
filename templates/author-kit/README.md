@@ -25,7 +25,7 @@ public sealed class Plugin : RizMod
 }
 ```
 
-1. 在解压后的 Creator 目录运行 `.\riz.cmd new TimingDemo --template timing --id wiki.timing`，再执行 `.\riz.cmd pack TimingDemo`。成品在 `TimingDemo/bin/packages`。
+1. 在解压后的 Creator 目录运行 `.\riz.cmd new TimingDemo --template timing --id wiki.timing`，按下文[预览两次结算](#预览两次结算)。执行 `.\riz.cmd pack TimingDemo` 后，成品在 `TimingDemo/bin/packages`。
 2. 关闭游戏，执行 `.\riz.cmd install TimingDemo --game 'D:\SteamLibrary\steamapps\common\Rizline'`，替换成自己的游戏目录。
 3. 启用 `wiki.timing`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地曲目复用游戏原有的确认弹窗。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
 4. 切换到下一局检查数据是否更新。停用模组就会释放注册，也可以在主线程调用 `registration.Value?.Dispose()` 提前移除。
@@ -253,7 +253,7 @@ $bep = 'D:\Tools\be.789\BepInEx'
 .\riz.cmd pack .\Signal --from $bep --output .\out
 ```
 
-`--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目的 `dev --offline` 仍然只监听文件并编译。
+`--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目加上 `--preview` 就可以[单独预览结算](#预览两次结算)，无需 BepInEx。
 
 `*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看[只读示例](#bepinex-只读示例)。
 
@@ -617,6 +617,27 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 - `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。
 - `-RequireClear` 同时要求原版通关和有效时间差。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。
 
+## 预览两次结算
+
+在 Creator 根目录执行以下命令。`--preview` 会在独立进程中运行模组代码，拥有当前用户的权限，请只预览可信项目。无需启动游戏或安装 BepInEx。
+
+```powershell
+.\riz.cmd dev TimingDemo --offline --preview --once
+```
+
+终端会分别打印普通结算和本地弹窗能容纳的文字。第一局提供模拟的 Fast/Late，第二局故意省略这项统计。模板会输出以下内容。
+
+```text
+[offline-1] result: Fast 3    Late 1
+[offline-1] LOCAL: Fast 3    Late 1
+[offline-2] result: 本局未采集到判定数据
+[offline-2] LOCAL: 本局未采集到判定数据
+```
+
+去掉 `--once` 后试着把 `Fast` 改成 `Early` 并保存。每次生成不同的 DLL 都会启动新进程再跑两局。编译或回调报错后可以继续修改。重复保存相同代码不会重复执行。`--once` 遇到错误会返回非零退出码。
+
+`(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地弹窗。预览支持场景和局次快照、开局与结束事件，以及 `ctx.Results.AddSection` 文字。它复用游戏适配层的排版限制，不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
+
 ## 保存代码时自动编译
 
 刚建好第一个模组，还没装游戏时，在 Creator 目录执行以下命令。
@@ -627,7 +648,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 保存 `Plugin.cs` 后，观察终端里的 DLL 指纹。可以把 `Fast` 改成 `Early` 再保存。语法出错时会打印编译错误，修好后继续编译。输出 `No DLL change.` 表示生成的代码相同。按 Ctrl+C 结束。
 
-离线模式只处理 `reloadable` 为 `true`、只含一个 DLL 和清单的托管项目。它忽略 `RIZ_GAME`，不会连接宿主、加载模组或写入游戏。更改 `plugin.json` 后要重新运行命令。需要保留产物时用 `riz build` 或 `riz pack`。要看实际结算效果，安装到 Player 后使用下面的开发会话。
+离线模式只处理 `reloadable` 为 `true`、只含一个 DLL 和清单的托管项目。它忽略 `RIZ_GAME`，不会连接游戏或写入游戏目录。省略 `--preview` 时只编译，不加载模组。更改 `plugin.json` 后要重新运行命令。需要保留产物时用 `riz build` 或 `riz pack`。要看实际结算效果，安装到 Player 后使用下面的开发会话。
 
 ## 开发中替换托管代码
 

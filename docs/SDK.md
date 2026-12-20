@@ -2,7 +2,7 @@
 
 当前基线为 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。新作者推荐继承 `RizMod`，只在 `plugin.json` 中填写 ID、版本和能力。运行时由宿主绑定清单，`OnEnable(ModContext ctx)` 提供强类型入口。下文的 `IRizPlugin` 是较底层的显式接口，直接使用时仍要让 `Manifest` 和磁盘清单一致。
 
-[Fast/Late 教程](../templates/author-kit/README.md) · [模板与构建](Authoring.md) · [玩家安装](Player.md) · [当前开发清单和能力查询](ROADMAP-0.4.md)
+[Fast/Late 教程](../templates/author-kit/README.md) · [离线预览结算](../templates/author-kit/README.md#预览两次结算) · [模板与构建](Authoring.md) · [玩家安装](Player.md) · [当前开发清单和能力查询](ROADMAP-0.4.md)
 
 ## SDK 1.8.0
 

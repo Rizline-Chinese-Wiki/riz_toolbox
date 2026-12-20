@@ -96,14 +96,32 @@ internal static partial class Program
         });
     }
 
-    private static void WatchOffline(string project, PluginPackageMetadata initial)
+    private static void WatchOffline(string project, PluginPackageMetadata initial, bool preview, bool once)
     {
         Require(initial.Reloadable, "Offline watching requires a single-DLL project with reloadable set to true.");
         string? previous = null;
-        Console.WriteLine("Offline watch. No installation, game connection or live reload.");
-        WatchBuilds(project, initial, Hash(Ordinary(Path.Combine(project, "plugin.json"))), false, (_, hash) =>
+        Console.WriteLine(preview
+            ? "Offline preview runs trusted mod code in a separate process with your permissions. No game or sandbox."
+            : "Offline watch. No installation, game connection or live reload.");
+        var manifest = Hash(Ordinary(Path.Combine(project, "plugin.json")));
+        WatchBuilds(project, initial, manifest, once, (entry, hash) =>
         {
-            Console.WriteLine(previous == hash ? "No DLL change." : $"Compiled {initial.Manifest.Id} | SHA-256 {hash}");
+            if (previous == hash) { Console.WriteLine("No DLL change."); return; }
+            Console.WriteLine($"Compiled {initial.Manifest.Id} | SHA-256 {hash}");
+            if (preview)
+            {
+                try
+                {
+                    Run("dotnet", Tool("tools/observer-host/RizToolbox.Creator.ObserverHost.dll"),
+                        "--preview", Path.GetDirectoryName(entry)!, hash, manifest);
+                }
+                catch (IOException ex) when (!once)
+                {
+                    Console.Error.WriteLine("Preview failed. Edit and save to try again. " + ex.Message);
+                    previous = null;
+                    return;
+                }
+            }
             previous = hash;
         });
     }
