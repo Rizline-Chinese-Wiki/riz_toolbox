@@ -6,6 +6,19 @@ namespace RizToolbox.Adapter.UiInput;
 
 internal sealed partial class NativeUiInputBackend
 {
+    // Call only for a new, inactive copy. A selected stock tab or card may have
+    // been disabled by its owner. Never inherit that state or its listeners.
+    private void PrepareStockButton(IntPtr button, IntPtr type)
+    {
+        using var click = _api.NewExact(_api.NestedClass(type, "ButtonClickedEvent"), Array.Empty<string>());
+        _api.Call(button, "set_onClick", A.Ref(click.Target));
+        _api.Call(button, "set_interactable", A.Value(true));
+        if (_api.Call(button, "get_onClick") != click.Target ||
+            _api.Unbox<int>(_api.Call(click.Target, "GetPersistentEventCount")) != 0 ||
+            !_api.Unbox<bool>(_api.Call(button, "get_interactable")))
+            throw new UnsupportedSignatureException("The stock button copy did not accept a clean, interactive action.");
+    }
+
     private Root StockTabSource(Root list)
     {
         var meta = _officialChartMetadata!;

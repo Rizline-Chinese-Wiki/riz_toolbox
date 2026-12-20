@@ -81,12 +81,11 @@ internal sealed partial class NativeUiInputBackend
             _api.ObjectClass(copyClick.Target) != _api.ObjectClass(click.Target))
             throw new TargetExpiredException("The new settings button is not an isolated, inactive clone.");
 
-        using var empty = _api.NewExact(_api.ObjectClass(click.Target), Array.Empty<string>());
-        _api.Call(button.Target, "set_onClick", A.Ref(empty.Target));
+        PrepareStockButton(button.Target, _api.ObjectClass(button.Target));
         var remove = _api.Method(_object, "DestroyImmediate", 2, true, new[] { "UnityEngine.Object", "System.Boolean" });
         _api.Invoke(remove, IntPtr.Zero, A.Ref(translation.Target), A.Value(false));
         if (Alive(translation.Target) || Alive(GetComponent(go.Target, kind)) || !Alive(loader.Target) ||
-            _api.Call(button.Target, "get_onClick") != empty.Target ||
+            _api.Call(button.Target, "get_onClick") == click.Target ||
             _api.Call(source.Target, "get_onClick") != click.Target)
             throw new TargetExpiredException("The cloned settings action and label could not be separated.");
     }

@@ -564,7 +564,7 @@ var checks = new (string Name, Action Run)[]
         Equal(ErrorCode.TargetExpired,a.RequestActivationAsync(mods[1],true).Result.Error!.Code);
     }),
     ("Stale scene, new installation, removed requester and destroyed window cannot replay a player answer", () => {
-        foreach(var mode in new[]{"scene","changed","disabled","closed"})
+        foreach(var mode in new[]{"scene","scene-name","changed","disabled","closed"})
         {
             using var f = new Fixture();
             var manager=f.InstallManagement(out var game);
@@ -577,6 +577,7 @@ var checks = new (string Name, Action Run)[]
             if(mode=="changed") Check(f.Host.Register(new Plugin("c",_=>{})).Success);
             if(mode=="disabled") Check(f.Host.Disable("a").Success);
             if(mode=="scene") game.Generation++;
+            if(mode=="scene-name") game.Scene="FakeMainMenu";
             manager.Pump();
             Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
             Equal(mode switch { "disabled"=>ErrorCode.ScopeExpired, "closed"=>ErrorCode.Cancelled, _=>ErrorCode.TargetExpired },
@@ -664,6 +665,47 @@ var checks = new (string Name, Action Run)[]
         registration.Dispose();
         f.Service.Tick();
         Check(calls==3 && !tab.Alive && f.Backend.LiveWindows==0);
+    }),
+    ("Main settings reject stale runs and release one live entry across twenty menu cycles", () => {
+        using var f = new Fixture();
+        var manager = f.InstallManagement(out var game);
+        var ctx = new ModContext(f.Contexts["a"]);
+        var target = ctx.InstalledMods.Read().Value!.Single(x => x.Id=="b");
+        var calls = 0;
+        for (int i=0; i<20; ++i)
+        {
+            var previous = game.Scene;
+            game.Scene = i % 2 == 0 ? "MainMenu" : "FakeMainMenu";
+            f.Backend.SceneIdentity = $"{++game.Generation}:{game.Scene}";
+            f.Events.Publish(new GameSceneChanged(previous,game.Scene));
+            using var registration = ctx.Menu.AddSettingsButton("manage", "模组", () => ++calls).Value!;
+            f.Events.Publish(new FrameUpdate(2*i));
+            Check(f.Backend.LiveWindows==1 && f.Backend.MainSettingsRequests==i+1);
+            var tab = f.Backend.Last.Controls.Single();
+            tab.UsesNativeActivation = true;
+            tab.QueueActivations();
+            f.Service.Tick();
+            Equal(i+1, calls);
+            game.Run = "in-progress";
+            Equal(ErrorCode.InvalidGameState, ctx.InstalledMods.RequestActivationAsync(target,false).Result.Error!.Code);
+            game.Run = null;
+            game.Playing = true;
+            Equal(ErrorCode.InvalidGameState, ctx.InstalledMods.RequestActivationAsync(target,false).Result.Error!.Code);
+            game.Playing = false;
+            var pending = ctx.InstalledMods.RequestActivationAsync(target,false);
+            Check(!pending.IsCompleted);
+            f.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+            f.Service.Tick();
+            game.Run = "new-run";
+            manager.Pump();
+            Check(pending.IsCompletedSuccessfully && !pending.Result.Success);
+            game.Run = null;
+            tab.QueueActivations();
+            registration.Dispose();
+            f.Service.Tick();
+            Check(!tab.Alive && f.Backend.LiveWindows==0 && calls==i+1 && !f.Input("a").GetFocusStack().Any());
+        }
+        Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
     }),
     ("Missing main settings never fall back to an overlay and retries stop for unsupported selectors", () => {
         using var f = new Fixture();
@@ -1823,9 +1865,11 @@ sealed class ManagerThemes : IPluginDataService
 sealed class ManagerScene : IGameStateService
 {
     public string Scene="LevelList";
+    public string? Run;
+    public bool Playing;
     public long Generation=2;
     public OperationResult<GameStateSnapshot> GetSnapshot() =>
-        OperationResult<GameStateSnapshot>.Ok(new(Scene,null,null,false){SceneGeneration=Generation,SessionId="fixture"});
+        OperationResult<GameStateSnapshot>.Ok(new(Scene,Run,null,Playing){SceneGeneration=Generation,SessionId="fixture"});
 }
 sealed class Fixture : IDisposable
 {
