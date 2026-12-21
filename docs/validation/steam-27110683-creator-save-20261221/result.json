@@ -1,0 +1,87 @@
+{
+  "steam": "27110683",
+  "sdk": "1.8.0",
+  "playerFingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+  "creatorSha256": "cf14a47aa0189904f327534e8d49168830d5a08d46534387906b59c55a0dbaef",
+  "cliSha256": "36AF211AE36C0162CFE4256F13A129C7A8A987AFD27D4729B791A197733FA2BE",
+  "creatorChecks": 8,
+  "offline": [
+    "PASS Creator result preview, failed callback, text limits and staging fingerprints",
+    "PASS overlapping editor saves discard the intermediate build and publish the latest source",
+    "PASS Creator offline watch, compiler recovery, editor replacement, unchanged DLL and manifest stop",
+    "PASS overlapping editor saves discard the intermediate build and publish the latest source",
+    "PASS Creator SDK preview, two result layouts, callback failure and recovery",
+    "PASS Creator offline watch, compiler recovery, editor replacement, unchanged DLL and manifest stop",
+    "PASS Creator multi-chart song, PCM fidelity, preview, ZIP, dual sources and invalid options",
+    "PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code",
+    "PASS Creator package doctor, Player ZIP rules, extracted mod, hashes, SDK, capabilities, song and theme",
+    "PASS Creator SDK and no-code projects, single manifest, validation and version guards"
+  ],
+  "live": [
+    {
+      "case": "settings",
+      "session": "20261221T103409747Z-5535698a230f4d5084c27e4d45578d6d",
+      "firstDll": "9309E2AA67D5427FBAEE4D862FCD56A5F7C95EB31B13DF3258F3F89B0E86A09E",
+      "finalDll": "72A1C6CA03C4EE6FDF92666A5AF129539F3AD7CFD11D7436FE11DAB1BA0C31F7",
+      "activations": 2,
+      "creator": {
+        "backupVerified": true,
+        "matchesArchive": true,
+        "unchangedSkipped": true,
+        "watch": {
+          "compilerErrorPreservedActive": true,
+          "discardedDrafts": 1,
+          "reloads": 1,
+          "stoppedOnManifestChange": true
+        }
+      },
+      "levelList": [
+        {
+          "generation": 3,
+          "writable": 4
+        },
+        {
+          "generation": 3,
+          "writable": 4
+        }
+      ],
+      "newProvider": true,
+      "exitCode": 0
+    },
+    {
+      "case": "local-chart",
+      "session": "20261221T103638663Z-09a5fe6e9a2948a18478bb83623670eb",
+      "firstDll": "A85D231C2C9ABBEB0D6CD768ABCF6BAC1FE4B0CB12E9D70E2D4EEE9AC5C85CFE",
+      "finalDll": "0BA7582122AB7E536CFE215404F785A7181725331BB551EBE86ABF2B96488C01",
+      "activations": 2,
+      "creator": {
+        "backupVerified": true,
+        "matchesArchive": true,
+        "unchangedSkipped": true,
+        "watch": {
+          "compilerErrorPreservedActive": true,
+          "discardedDrafts": 1,
+          "reloads": 1,
+          "stoppedOnManifestChange": true
+        }
+      },
+      "levelList": [
+        {
+          "generation": 3,
+          "writable": 0
+        },
+        {
+          "generation": 3,
+          "writable": 0
+        }
+      ],
+      "newProvider": true,
+      "exitCode": 0,
+      "localChart": {
+        "pageOpens": 2,
+        "staleRefusals": 2,
+        "browserWithdrawals": 2
+      }
+    }
+  ]
+}
