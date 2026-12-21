@@ -36,7 +36,9 @@ if (args[1] == "wrong-root")
     Console.WriteLine($"PASS scenario={args[1]} checks={checks} gameExecuted=false nativeInterop=false");
     return;
 }
+var priorListeners = BepInEx.Logging.Logger.Listeners.ToArray();
 using var session = Open(approved);
+Check(BepInEx.Logging.Logger.Listeners.SequenceEqual(priorListeners), "startup listener removed after plugin discovery");
 var chain = IL2CPPChainloader.Instance;
 Console.WriteLine("Loaded " + string.Join(",", session.Loaded) + ". " + string.Join(", ", session.Errors));
 var observed = chain.Plugins["fixture.riz.events"].Instance!;
@@ -45,6 +47,8 @@ if (args[1] == "missing")
 {
     Check(session.Loaded.SequenceEqual(new[] { "fixture.riz.events" }) && session.Errors.Count > 0,
         "missing dependency skips only consumer");
+    Check(log.Startup.Any(message => session.Errors.Any(error => message.Contains(error, StringComparison.Ordinal))),
+        "vendor dependency error reached host diagnostics");
 }
 else
 {
@@ -73,8 +77,10 @@ Console.WriteLine($"PASS scenario={args[1]} checks={checks} gameExecuted=false n
 internal sealed class TestLog : ILogger
 {
     internal int HandlerFaults;
+    internal List<string> Startup { get; } = new();
     public void Log(LogLevel level, string message, Exception? exception = null)
     {
+        if (message.StartsWith("[be.789 startup] ", StringComparison.Ordinal)) Startup.Add(message);
         if (exception?.Message == "controlled observer failure") HandlerFaults++;
         else if (level >= LogLevel.Warning) Console.WriteLine($"{level}: {message} {exception?.Message}");
     }

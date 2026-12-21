@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using BepInEx;
+using BepInEx.Bootstrap;
 using BepInEx.Unity.IL2CPP;
 using RizToolbox.Sdk;
+using VendorLog = BepInEx.Logging;
 
 namespace RizToolbox.Compatibility.BepInEx;
 
@@ -41,7 +43,8 @@ internal sealed class BepInExSession : IDisposable
             new[] { "riz.observer.sessions", "riz.observer.settings", "riz.observer.summary" }))
         {
             session.Dispose();
-            throw new InvalidOperationException("The three be.789 observers did not load. Restart after reviewing the installation.");
+            throw new InvalidOperationException($"The three be.789 observers did not load. Loaded {session.Loaded.Count}/3 " +
+                $"[{string.Join(", ", session.Loaded)}]. Dependency errors: {session.Errors.Count}. See startup messages before restarting.");
         }
         return session;
     }
@@ -85,19 +88,61 @@ internal sealed class BepInExSession : IDisposable
         // Execute and LoadPlugins both use BepInEx discovery, ordering, config and BasePlugin.Load.
         // Never call IL2CPPChainloader.Initialize, which owns an independent runtime-invoke detour.
         Paths.SetExecutablePath(executable, root, Path.Combine(root, "interop"));
+        // Creator's be.789 projects target net6.0. BepInEx's metadata scanner
+        // does not include the private CoreCLR reference directory in its Cecil
+        // resolver, so it rejects System.Runtime before it ever sees a plugin.
+        // Add the game-local runtime directory only for this approved scan.
         if (IL2CPPChainloader.Instance is not null)
             throw new InvalidOperationException("An IL2CPP chainloader is already active.");
         var observers = string.Equals(ObserverRoot(executable), root, StringComparison.OrdinalIgnoreCase);
+        if (observers)
+        {
+            var runtime = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable))!, "dotnet");
+            if (!Directory.Exists(runtime) || !File.Exists(Path.Combine(runtime, "System.Runtime.dll")))
+                throw new InvalidDataException("The game-local CoreCLR reference directory is missing.");
+            TypeLoader.CecilResolver.AddSearchDirectory(runtime);
+        }
         IL2CPPChainloader loader = observers ? new ObserverChain(path) : new IL2CPPChainloader();
         IL2CPPChainloader.Instance = loader;
         RizEvents.Begin(log);
         try
         {
-            if (observers) loader.Execute();
-            else loader.LoadPlugins(path);
+            // Execute may log and consume a discovery or constructor exception. The
+            // stand-alone chainloader log is not installed in our single-host setup.
+            using (var startup = new StartupListener(log))
+            {
+                if (observers) loader.Execute();
+                else loader.LoadPlugins(path);
+            }
             return new BepInExSession(loader, events);
         }
         catch { RizEvents.Close(); throw; }
+    }
+
+    private sealed class StartupListener : VendorLog.ILogListener
+    {
+        private readonly ILogger _log;
+        internal StartupListener(ILogger log)
+        {
+            _log = log;
+            VendorLog.Logger.Listeners.Add(this);
+        }
+
+        public VendorLog.LogLevel LogLevelFilter =>
+            VendorLog.LogLevel.Fatal | VendorLog.LogLevel.Error | VendorLog.LogLevel.Warning;
+
+        public void LogEvent(object sender, VendorLog.LogEventArgs args)
+        {
+            if ((args.Level & LogLevelFilter) == 0) return;
+            try
+            {
+                var level = args.Level == VendorLog.LogLevel.Warning ? LogLevel.Warning : LogLevel.Error;
+                _log.Log(level, $"[be.789 startup] {args.Data}");
+            }
+            catch { /* A diagnostic sink must not change plugin discovery or execution. */ }
+        }
+
+        public void Dispose() => VendorLog.Logger.Listeners.Remove(this);
     }
 
     // Reuse the vendor loader's normal load order and plugin initialization. Disallow

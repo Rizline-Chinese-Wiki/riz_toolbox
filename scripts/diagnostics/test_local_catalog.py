@@ -6,7 +6,7 @@ import unittest
 import wave
 from pathlib import Path
 
-from check_local_catalog import check, check_folder_commands, focus_samples, MissingEvidence, OWNER, SONG
+from check_local_catalog import check, check_folder_commands, check_observers, focus_samples, MissingEvidence, OWNER, SONG
 from local_soak import extend, summarize, validate_tail
 
 
@@ -64,6 +64,50 @@ def with_return(retry=False):
     retired.update(UnretiredSessions=0, HandlerWorkPending=False)
     rows.extend([dict(rows[8], message="LocalRunProtection " + json.dumps(retired)), event("returned LevelList 7"), finish])
     return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
+
+
+class ObserverEvidence(unittest.TestCase):
+    @staticmethod
+    def sample(shown):
+        def observer(message):
+            return dict(eventCode="log", context={}, message="[be.789] " + message)
+
+        def boundary(code, run):
+            return dict(eventCode=f"game.run.{code}", context={"runId": run}, message=code)
+
+        report = dict(runIds=["first", "second"], attempts=[{"result": {"Score": score}} for score in (0, 400000)])
+        rows = [observer(f"Settings loaded, ShowScore={shown}."),
+                observer("Settings, Sessions and Summary loaded under the existing host."),
+                scene("LevelList", "Level", 7), observer("Scene 7 Level")]
+        for run, attempt in zip(report["runIds"], report["attempts"]):
+            suffix = f" score={attempt['result']['Score']}" if shown else ""
+            rows.extend([boundary("started", run), observer(f"Started {run}"),
+                         boundary("finished", run), observer(f"Finished {run}{suffix}")])
+        rows.extend([scene("Level", "LevelList", 8), observer("Scene 8 LevelList")])
+        return rows, report
+
+    def test_same_runs_scenes_and_dependent_configuration(self):
+        for shown, mode in ((True, "shown"), (False, "hidden")):
+            rows, report = self.sample(shown)
+            self.assertEqual(check_observers(rows, report, mode), dict(plugins=3, scenes=2, runs=2, scoreMode=mode))
+            with self.assertRaises(MissingEvidence):
+                check_observers(rows, report, "hidden" if shown else "shown")
+
+    def test_reject_unrelated_missing_duplicate_or_failed_callbacks(self):
+        rows, report = self.sample(True)
+        for i in range(len(rows)):
+            with self.subTest(missing=i), self.assertRaises(MissingEvidence):
+                check_observers(rows[:i] + rows[i + 1:], report, "shown")
+            with self.subTest(duplicate=i), self.assertRaises(MissingEvidence):
+                check_observers(rows[:i] + [rows[i]] + rows[i:], report, "shown")
+        for index, change in ((5, {"context": {"pluginId": OWNER}}), (8, {"context": {"runId": "first"}}),
+                              (11, {"message": "[be.789] Finished second score=0"})):
+            with self.subTest(index=index), self.assertRaises(MissingEvidence):
+                changed = list(rows)
+                changed[index] = dict(rows[index], **change)
+                check_observers(changed, report, "shown")
+        with self.assertRaises(MissingEvidence):
+            check_observers(rows + [dict(rows[1], message="BepInEx event callback failed.")], report, "shown")
 
 
 class LocalCatalogTests(unittest.TestCase):

@@ -1,4 +1,12 @@
-# 当前续接点（2026-11-26，优先读本页）
+# 当前续接点（2026-12-21，优先读本页）
+
+## 12 月 21 日，be.789 观察插件已在当前源码隔离实测闭合
+
+本轮修复了 BepInEx 元数据扫描缺少游戏随附 CoreCLR 引用目录的问题。观察插件启动前，当前 Loader 只对已批准的 be.789 扫描把隔离游戏的 `dotnet` 目录加入 Mono.Cecil resolver，并把 BepInEx 启动错误接入宿主诊断。观察收据仍校验当前 Player MVID、固定 vendor 哈希和每个插件文件，旧 Player 收据会被拒绝，不能混用。
+
+当前源码构建的 Loader 在 Steam 27110683 隔离副本完成一次 LOCAL 曲目流程。三个只读 be.789 插件均加载，记录 4 个场景、1 次开局和 1 次结束，返回 `LevelList`。成绩模式为 hidden，原版结果调用为 0，471 条官方成绩摘要保持不变。证据见 [be.789 隔离实测](../docs/validation/steam-27110683-bepinex-observers-20261221/)。
+
+离线回归通过 Compatibility tests、Python diagnostics 88 项、LOCAL 事件 3 项，以及 BepInEx 共存检查 shared 13、missing 12、wrong-root 4、community catalog 18 项。当前没有把这次隔离实测扩展为第三方插件准入、原生插件安全性或真实 Steam 发行包验收。下一步继续统一 Player 与 Creator 的当前源码包，然后再做发布候选的安装升级回归。
 
 ## 12 月 5 日，新版可用命令行开局
 
