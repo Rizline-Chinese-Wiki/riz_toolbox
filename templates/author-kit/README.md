@@ -211,6 +211,25 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
 
+### 从自己的模组打开诊断页
+
+在 `plugin.json` 的 `optionalCapabilities` 中加入 `riz.services`。以下代码适合放在调试按钮的点击回调里。当开发面板未安装或已停用时，隐藏该按钮即可。普通玩家无需安装 Creator。
+
+```csharp
+var services = ctx.Optional<IPluginServices>(InterPluginCapabilityIds.Services).Service;
+var view = services?.Lookup<IPluginDataService>(
+    new("riz.developer-panel.navigation", new(1, 0), new(2, 0)));
+if (view is { Available: true, Descriptor.ProviderId: "riz.developer-panel", Service: { } panel })
+{
+    var reply = panel.Invoke(new("show", new Dictionary<string, string> { ["page"] = "events" }));
+    if (!reply.Success) ctx.Log.Log(LogLevel.Warning, reply.Error!.Message);
+}
+```
+
+可用页面依次为 `session`、`mods`、`capabilities`、`modules`、`ui`、`events`、`performance`、`dependencies`、`modifications`。
+
+`show` 受理后通常返回 `pending`。在后续帧中调用 `panel.Invoke(new("status"))`，当 `Value.Value` 为 `ready` 且 `Value.Fields["page"]` 对应目标页时，面板已完成该页的控件更新。等待时请设置超时。面板停用后丢弃旧引用，重新查询服务。发送 `close` 可收起面板，状态变为 `closed`。确认操作或文本输入期间切页会返回 `Conflict`。导航服务仅控制页面显示，启停和重载仍由用户在原版弹窗中确认。
+
 ### 查看模组依赖与冲突
 
 1. 按 F10 打开「模组」，翻到要检查的模组，再点「依赖」。最上面列出停用它时受影响的运行中模组，包含间接依赖。

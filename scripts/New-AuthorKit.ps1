@@ -43,6 +43,7 @@ Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/ModPag
 Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/DependencyPage.cs" -Destination "$kit/samples/DeveloperPanel"
 Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/ModificationPage.cs" -Destination "$kit/samples/DeveloperPanel"
 Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/HierarchyPage.cs" -Destination "$kit/samples/DeveloperPanel"
+Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/PanelNavigation.cs" -Destination "$kit/samples/DeveloperPanel"
 # Ship source plus a reference assembly. The optional vendor dependencies are local inputs.
 $advanced=Join-Path $kit 'advanced/be789'
 $null=[IO.Directory]::CreateDirectory("$advanced/ref")

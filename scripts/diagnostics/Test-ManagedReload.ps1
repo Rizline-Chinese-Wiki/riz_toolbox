@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
       [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart,
-      [switch]$ContinuousSaves)
+      [switch]$ContinuousSaves, [switch]$DeveloperPages)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
@@ -17,6 +17,10 @@ if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline
     throw 'Use an idle, isolated test copy outside Steam.'
 }
 if ($TestSettingRestore) { $OpenSettings=$true }
+if ($DeveloperPages) {
+    if (!$UseCreator -or $OpenSettings -or $ShowLocalChart) { throw 'Use -DeveloperPages with -UseCreator and an unoccupied selection page.' }
+    $AtLevelList=$true
+}
 if ($ShowLocalChart) {
     if (!$UseCreator -or $OpenSettings) { throw 'Use -ShowLocalChart with -UseCreator and a closed settings page.' }
     $AtLevelList=$true
@@ -60,6 +64,12 @@ if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'U
 foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
 $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
 $browser='tools.local-catalog'
+$panelId='riz.developer-panel'
+if ($DeveloperPages) {
+    if ((Read-Status "$data/mods/$panelId/plugin.json").id -cne $panelId) { throw 'Install the extracted Creator panel first.' }
+    $settings.data=@($settings.data | Where-Object id -cne $panelId)+@(
+        [ordered]@{id=$panelId;desiredEnabled=$true;explicitlyDisabled=$false})
+}
 if ($ShowLocalChart) {
     $provider='sample.local-library'
     $folder="$data/plugin-storage/storage/plugin-$provider/data/Charts/tide-signal"
@@ -191,17 +201,17 @@ function Wait-SettingsWithdrawal([string]$phase) {
             @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 5 }).Count -eq 1
     } "$phase settings provider withdrawal"
 }
-function Disable-StockBrowser {
-    Send-Checked disable -PluginId $browser
+function Disable-CheckedScope([string]$ownerId) {
+    Send-Checked disable -PluginId $ownerId
     Wait-Observation 20 {
         $status=Read-Status "$data/status.json"
-        $scope=@($status.pluginResources | Where-Object PluginId -ceq $browser)
-        $entry=@($status.plugins | Where-Object Id -ceq $browser)
+        $scope=@($status.pluginResources | Where-Object PluginId -ceq $ownerId)
+        $entry=@($status.plugins | Where-Object Id -ceq $ownerId)
         $status -and !$status.stopped -and $status.processResources.processId -eq $child.Id -and
             $status.diagnostics.SessionId -ceq $session -and $entry.Count -eq 1 -and $entry[0].State -eq 0 -and
             !$entry[0].LastError -and $scope.Count -eq 1 -and !$scope[0].Scopes -and
             !$scope[0].RetainedOwnedResources -and !$scope[0].CachedServiceViews
-    } 'release of the LOCAL list and browser scope'
+    } "release of $ownerId resources and scopes"
 }
 try {
     if ($UseCreator) { Invoke-CreatorProbe 'new' @('new',$project,'--template','mod','--id',$id) }
@@ -215,12 +225,17 @@ try {
         $manifest.requiredCapabilities=@('riz.settings.changes')
         if ($AtLevelList) { $manifest.requiredCapabilities+=@('riz.lifecycle.observe','riz.navigation.menu') }
         if ($ShowLocalChart) { $manifest.requiredCapabilities+=@('riz.content.local.catalog','riz.services') }
+        if ($DeveloperPages) { $manifest.requiredCapabilities+=@('riz.input.actions','riz.services') }
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
         $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
         if ($AtLevelList) {
             $source="#define AT_LEVEL_LIST" + [char]10 + $source.Replace('__TEST_SESSION__',$tag)
         }
         if ($ShowLocalChart) { $source="#define SHOW_LOCAL_CHART" + [char]10 + $source }
+        if ($DeveloperPages) {
+            $source="#define DEVELOPER_PAGES" + [char]10 + $source
+            Copy-Item -LiteralPath "$PSScriptRoot/settings-probe/PanelProbe.cs" -Destination "$project/PanelProbe.cs"
+        }
         $marker='__ACTIVATION__'
     }
     if (!$source.Contains($marker)) {throw 'Unknown template.'}
@@ -311,8 +326,12 @@ try {
     }
     Send-Checked reload rejected
     if ($ShowLocalChart) {
-        Disable-StockBrowser
+        Disable-CheckedScope $browser
         Send-Checked enable -PluginId $browser
+    }
+    if ($DeveloperPages) {
+        Disable-CheckedScope $panelId
+        Send-Checked enable -PluginId $panelId
     }
     if ((Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -ne $before) {throw 'Unexpected file change.'}
     if ($UseCreator) {
@@ -340,7 +359,8 @@ try {
         }
     }
     Send-Checked disable
-    if ($ShowLocalChart) { Disable-StockBrowser }
+    if ($ShowLocalChart) { Disable-CheckedScope $browser }
+    if ($DeveloperPages) { Disable-CheckedScope $panelId }
     if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
     if ($WithBackgroundPlay) {
         # Renew the exclusive window owner after it has been withdrawn.
@@ -390,6 +410,19 @@ try {
             if ($details.count -lt 1 -or $details.favoriteTab -ne $true) {throw 'Missing stock rows or favorite tab.'}
         }
         $result.localChart=[ordered]@{pageOpens=$pages.Count; staleRefusals=2; browserWithdrawals=2}
+    }
+    if ($DeveloperPages) {
+        $generations=@(foreach ($line in $lines) {
+            if ($line -cnotmatch ' panel=([1-9][0-9]*) pages=9 f10=1 LevelList ') { throw 'Missing panel generation or F10 registration.' }
+            $Matches[1]
+        })
+        if ($generations[0] -ceq $generations[1]) { throw 'Stale service generation after panel restart.' }
+        $pages=@('session','mods','capabilities','modules','ui','events','performance','dependencies','modifications')
+        $actual=@(Read-LocalSessionLog $data $session 'PanelProbe ready' | Where-Object Owner -ceq $id | ForEach-Object Message)
+        $expected=@(foreach ($gen in $generations) { foreach ($page in $pages) { "[$id] PanelProbe ready $gen $page" } })
+        if (($actual -join '|') -cne ($expected -join '|')) { throw 'Duplicate, missing or out-of-order panel readback.' }
+        $actual | Set-Content -LiteralPath "$Out/panel.log"
+        $result.panel=[ordered]@{pages=$pages;generations=$generations;readyCount=$actual.Count;f10BindingsPerInstance=1;releases=2}
     }
     if ($WithSettings) {
         $providers=@(foreach ($line in $lines) {

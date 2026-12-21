@@ -94,6 +94,8 @@ internal static class DeveloperPanelChecks
         var modifications = new Modifications();
         f.Registry.RegisterScoped<IRunModificationService>(RunModificationCapabilityIds.Read, _ => modifications);
         using var hooks = new HookDispatcher(f.Main, f.Log);
+        using var services = new RizToolbox.Core.Services.InterPluginServiceRegistry(f.Main, f.Log);
+        f.Registry.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services, c => services.ForPlugin(c));
         void Declare<T>(HookPoint<T> point)
             => Require(hooks.Declare(point, "test", "test", "test").Success, point.Id);
         Declare(GameHookPoints.Pause);
@@ -104,6 +106,12 @@ internal static class DeveloperPanelChecks
         Declare(GameHookPoints.Skip);
         f.Registry.RegisterScoped<IHookService>(HookCapabilityIds.Observe, c => hooks.ForPlugin(c));
         Require(f.Host.Register(loaded.Plugins.Single()).Success && f.Host.Enable(id).Success, "activate");
+        var peers = services.ForPlugin(f.Contexts["b"]);
+        var query = new ServiceQuery("riz.developer-panel.navigation", new(1, 0), new(2, 0));
+        var view = peers.Lookup<IPluginDataService>(query);
+        Require(view.Available && view.Descriptor?.ProviderId == id, "publish optional navigation");
+        OperationResult<ServiceData> Navigate(string operation, string? page = null)
+            => view.Service!.Invoke(new(operation, page == null ? null : new Dictionary<string, string> { ["page"] = page }));
         double elapsed = 0;
         void Tick(double delta = .1)
         {
@@ -127,6 +135,9 @@ internal static class DeveloperPanelChecks
         Tick();
         Tick(2);
         Require(diagnostics.Reads == 0 && Subscribers() == 0 && Panels() == 0, "closed at startup");
+        Require(Navigate("status").Value?.Value == "closed" && Navigate("show", "bad").Error?.Code == ErrorCode.InvalidArgument &&
+            Navigate("reload").Error?.Code == ErrorCode.InvalidArgument && !Navigate("close", "events").Success &&
+            !Navigate("show").Success && diagnostics.Reads == 0 && Panels() == 0, "reject unknown panel requests without work");
         var settings = f.Backend.Windows.Where(x => x.Alive).SelectMany(x => x.Controls)
             .Single(x => x.Definition.UseSettingsTab && x.Text == "开发");
         settings.UsesNativeActivation = true;
@@ -162,6 +173,8 @@ internal static class DeveloperPanelChecks
         Require(Contains("新的 DLL") && Find("activation").Text == "停用", "changed row");
         Click("activation");
         Require(Panels() == 0 && f.Backend.Choice?.ReadPrompt().Title == "确认停用模组", "native confirmation");
+        Require(Navigate("show", "events").Error?.Code == ErrorCode.Conflict &&
+            Navigate("close").Error?.Code == ErrorCode.Conflict && Subscribers() == 0, "no navigation over a native confirmation");
         void Answer(UiChoiceAnswer answer)
         {
             f.Backend.Choice!.Submitted = answer;
@@ -311,6 +324,22 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
+        Require(!peers.Lookup<IPluginDataService>(query).Available, "withdraw navigation");
+        Require(f.Host.Enable(id).Success, "restore developer panel");
+        var current = peers.Lookup<IPluginDataService>(query);
+        Require(current.Available && current.Descriptor!.Generation != view.Descriptor!.Generation, "new navigation generation");
+        view = current;
+        foreach (var page in new[] { "session", "mods", "capabilities", "modules", "ui", "events", "performance", "dependencies", "modifications" })
+        {
+            Require(Navigate("show", page).Value?.Value == "pending", $"request {page} before its first draw");
+            Tick(1);
+            var shown = Navigate("status").Value;
+            Require(shown?.Value == "ready" && shown.Fields!["page"] == page &&
+                Navigate("show", page).Value?.Value == "ready" && Panels() == 1, $"confirm {page} once");
+            Require(Subscribers() == (page == "events" ? 12 : 0), $"trace demand {page}");
+        }
+        Require(Navigate("close").Value?.Value == "closed" && Navigate("close").Success && Panels() == 0 &&
+            f.Host.Disable(id).Success, "close navigation twice and clean up");
         Console.WriteLine($"PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }

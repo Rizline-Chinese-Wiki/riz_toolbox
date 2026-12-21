@@ -1,0 +1,42 @@
+{
+  "steam": "27110683",
+  "sdk": "1.8.0",
+  "playerFingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+  "creatorSha256": "3f0955d4e241c850c60f0f5d08efebacf9407e44b64c38287d76e2af06b49b35",
+  "panelDll": "4CFD33BBFF548F9432B38A2C619788FA715BADFD9F6E81D016E0D32D77568027",
+  "test": "PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, PluginResourceCounts { PluginId = riz.developer-panel, Scopes = 1, RetainedOwnedResources = 13, CachedServiceViews = 8 }.",
+  "session": "20261221T105014059Z-b28e3803fcc84d2f8a9e57c2f01fd85d",
+  "scene": "LevelList",
+  "generations": [
+    3,
+    3
+  ],
+  "activations": 2,
+  "creator": {
+    "backupVerified": true,
+    "matchesArchive": true,
+    "unchangedSkipped": true
+  },
+  "panel": {
+    "pages": [
+      "session",
+      "mods",
+      "capabilities",
+      "modules",
+      "ui",
+      "events",
+      "performance",
+      "dependencies",
+      "modifications"
+    ],
+    "generations": [
+      "1",
+      "2"
+    ],
+    "readyCount": 18,
+    "f10BindingsPerInstance": 1,
+    "releases": 2
+  },
+  "exitCode": 0,
+  "runtimeAndActivationRestored": true
+}
