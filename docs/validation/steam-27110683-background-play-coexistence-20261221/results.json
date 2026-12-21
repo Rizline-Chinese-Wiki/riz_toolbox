@@ -1,0 +1,168 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "runtimeSource": "2b60791a281ae9d2dc5c19f97f16164f21f33a09",
+  "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "candidateManifest": "a0308fbaa846da54a9d180392134e422b0e3a0acc52b0b8dd75a15d277b3e3e6",
+  "creator": "965f26340afd2891263d8f65243cf9f722f9d3a32e1881995679907d85804d1c",
+  "creatorBuild": "539065a0073824142b46a525c84214b6c85dd58aed3e44c1adc21b17a5cf1da4",
+  "sampleBuild": "4d11887b0ab36efcbd77380377fca0be657c14548e5dd6937c824d570bd0271e",
+  "independentSamples": 13,
+  "player": {
+    "Runtime": {
+      "executable": "8c31d4fb75f7138f55bae99cb4120bb78475a62dc5f3d62cb6127ef1280035fc",
+      "payload": "42b93063ca6dcdf0971f507e83c129d03118168118abca7c88033442340d79b2",
+      "mods": 9,
+      "files": 224,
+      "checks": "87 installation checks passed."
+    },
+    "LOCAL": {
+      "executable": "4be987e03eb6a7bd2c6ed5947d0abdadfdcdf04f542d10635224f25b97cf990e",
+      "payload": "7e2f824d44d9ee68afeef262d10548d38e6796e4999bf9ed34dcd213d9ca5545",
+      "mods": 9,
+      "files": 226,
+      "checks": "96 installation checks passed."
+    }
+  },
+  "installed": {
+    "before": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "after": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "managed": {
+      "RizToolbox.Adapter.dll": "cabfe78d6e05c2d266962b1eb3de82571390c9c52c75c96b52af252192321ec5",
+      "RizToolbox.Core.dll": "b0bb8c298c6dccfb4b0e15173696f6f86c692336f2f8cb9be706829acab4e637",
+      "RizToolbox.Hosting.dll": "7ac258e91c5cec7c00cc1cbde12c9e9c3fc00c55fc8315a4be20d6e545cf104d",
+      "RizToolbox.Loader.dll": "fe8b3ffdc9e58b58c1e2c56cc9cd0aa58fa53040e1d2dba8360aa761f4ef5de4",
+      "RizToolbox.Runtime.dll": "c4ebd87b51bfd1e87d94362ad4be17f3da3ec8729dbeaa7c905004d142e7a47e",
+      "RizToolbox.Sdk.dll": "9c97761c6e02359b4da75441fe47de06bcdeb3123b250f4203a4115f5273ff9d"
+    },
+    "repairFiles": 0,
+    "content": "tide-signal",
+    "zip": "368b316484a695bbf74da2ec346905932549bbe6947a416813aee7e94a0bd996",
+    "activation": "24FBA83CF9BD521572714753B0C7F7822C9C9276DDEE5B1A46EF6DF778ECF1D3",
+    "runtime": "B98F4C8B78BAA06570947B8D8926941B3A48A7D48111961D8BAF7F37232A5142"
+  },
+  "checks": "9/9 background play window checks passed.",
+  "runtimeMode": "Standard",
+  "proofPlugins": false,
+  "activeMods": [
+    "basic.theme",
+    "riz.background-play",
+    "riz.mod-manager",
+    "riz.practice-tools",
+    "riz.song-scores",
+    "sample.judgement-analysis",
+    "sample.local-library",
+    "sample.play-keys",
+    "tools.local-catalog"
+  ],
+  "testPlugin": "fixture.local-catalog",
+  "runtimeRestored": true,
+  "activationRestored": true,
+  "testPluginRemoved": true,
+  "optIn": {
+    "pid": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "localPlaySha256": "144f212ea8934c117b5672683e425d2eb730115a85ae7e4ca53b2705ff574403",
+    "playArgument": false
+  },
+  "exit": {
+    "processId": 19700,
+    "closed": true,
+    "exitCode": 0
+  },
+  "catalog": {
+    "launched": true,
+    "result": {
+      "localSessionId": "d485cda3b2ca405d89ae1314ecef52a9",
+      "Song": {
+        "Namespace": "sample.local-library",
+        "Id": "tide-signal"
+      },
+      "SongRevision": 1,
+      "ChartId": "easy",
+      "RunGeneration": 2,
+      "Score": 0,
+      "RawCompletion": 0,
+      "Perfect": 0,
+      "MaxPerfect": 0,
+      "Bad": 0,
+      "Miss": 1,
+      "Crashed": false,
+      "Skipped": false,
+      "endReason": "Completed"
+    },
+    "windowId": "framework.local-result/local-result-2",
+    "protection": true,
+    "localLevelOverClaims": 2,
+    "originalResultCalls": 0,
+    "officialScores": {
+      "count": 471,
+      "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+      "unchanged": true
+    },
+    "runIds": [
+      "c37bcf2815b948cb8b255e5d9f7523e1",
+      "1558c62738c84d50879179332a10e124"
+    ],
+    "resultAction": "RetryAndReturn",
+    "attempts": [
+      {
+        "result": {
+          "localSessionId": "d485cda3b2ca405d89ae1314ecef52a9",
+          "Song": {
+            "Namespace": "sample.local-library",
+            "Id": "tide-signal"
+          },
+          "SongRevision": 1,
+          "ChartId": "easy",
+          "RunGeneration": 1,
+          "Score": 0,
+          "RawCompletion": 0,
+          "Perfect": 0,
+          "MaxPerfect": 0,
+          "Bad": 0,
+          "Miss": 1,
+          "Crashed": false,
+          "Skipped": false,
+          "endReason": "Completed"
+        },
+        "windowId": "framework.local-result/local-result-1"
+      },
+      {
+        "result": {
+          "localSessionId": "d485cda3b2ca405d89ae1314ecef52a9",
+          "Song": {
+            "Namespace": "sample.local-library",
+            "Id": "tide-signal"
+          },
+          "SongRevision": 1,
+          "ChartId": "easy",
+          "RunGeneration": 2,
+          "Score": 0,
+          "RawCompletion": 0,
+          "Perfect": 0,
+          "MaxPerfect": 0,
+          "Bad": 0,
+          "Miss": 1,
+          "Crashed": false,
+          "Skipped": false,
+          "endReason": "Completed"
+        },
+        "windowId": "framework.local-result/local-result-2"
+      }
+    ],
+    "returnedTo": "LevelList",
+    "retired": true,
+    "retryLevelGeneration": 6,
+    "observedLatencyMs": {
+      "requestToAccepted": 5248.95,
+      "acceptedToWindow": 15277.71,
+      "returnToVerifiedList": 10746.67,
+      "returnToListScene": 3214.66,
+      "retryToRunning": 9368.19
+    },
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "pid": 19700
+  }
+}

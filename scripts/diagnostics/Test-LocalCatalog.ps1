@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
-      [switch]$UsePlayerLocalOptIn,
+      [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -30,6 +30,13 @@ if ($ResultAction -ceq 'PauseBack' -and !$IsolatedDesktop) {
 if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $TestLatePlayback -or
     $ResultAction -cne 'RetryAndReturn')) {
     throw 'Use -TestPauseRetry on an isolated desktop with a short -RunSong -ResultAction RetryAndReturn.'
+}
+if ($StandardPlayerZip) {
+    if (!$IsolatedDesktop -or !$RunSong -or $ResultAction -cne 'RetryAndReturn' -or $LongChart -or
+        $TestFolderActivation -or $TestPauseRetry -or $TestLatePlayback -or $ObserverScore) {
+        throw 'Use -StandardPlayerZip with -IsolatedDesktop -RunSong -ResultAction RetryAndReturn and no other probes.'
+    }
+    $UsePlayerLocalOptIn=$UseInstalledFolderDemo=$true
 }
 if ($RunSong) { $ProbeProtection=$true }
 
@@ -58,7 +65,10 @@ if ($UsePlayerLocalOptIn) {
 }
 if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $Out)) { throw 'Use a fresh output and an unoccupied test ID.' }
 $config=Get-Content -LiteralPath "$data/runtime.json" -Raw | ConvertFrom-Json
-if ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Use Developer mode without proof plugins.'}
+if ($StandardPlayerZip) {
+    . "$PSScriptRoot/StandardPlayerMods.ps1"
+    $player=Get-VerifiedLocalPlayer $game $kit $StandardPlayerZip
+} elseif ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Use Developer mode without proof plugins.'}
 if ($ObserverScore -and !(Test-Path -LiteralPath "$game/.riz-toolbox/observers-be789.json" -PathType Leaf)) {
     throw 'Enable the bundled be.789 observers with Creator before checking their callbacks.'
 }
@@ -77,7 +87,13 @@ $original=[IO.File]::ReadAllBytes($activation)
 [IO.File]::WriteAllBytes("$Out/activation.before.json",$original)
 $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
 if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'Unexpected activation history for this test ID.'}
-foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
+if ($StandardPlayerZip -and (Compare-Object $player.mods $settings.data.id -CaseSensitive)) {
+    throw 'Expected exactly the bundled mods in the isolated activation file.'
+}
+foreach ($row in $settings.data) {
+    $row.desiredEnabled=[bool]$StandardPlayerZip
+    $row.explicitlyDisabled=!$StandardPlayerZip
+}
 $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
 if ($UseInstalledFolderDemo) {
     $provider='sample.local-library'
@@ -310,7 +326,7 @@ try {
             $observed.before=$current=Read-Status "$data/status.json"
             $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
                 $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
-                (Read-LocalFixtureEvents $data $current.diagnostics.SessionId $tag | Where-Object Kind -ceq 'waiting')
+                (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $current.diagnostics.SessionId $tag) waiting)
         } 'the empty folder catalog on the original song list'
         $before=$observed.before
         $batchSession=$before.diagnostics.SessionId
@@ -335,7 +351,7 @@ try {
         $observed.selected=$s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
-            (Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag | Where-Object Kind -ceq 'selected')
+            (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag) selected)
     } 'registered and selected LOCAL fixture'
     $s=$observed.selected
     $session=$s.diagnostics.SessionId
@@ -387,6 +403,11 @@ try {
                         $current.stopped -or !$testDesktop.HasPlayer([uint32]$child.Id)) {
                         throw 'The isolated desktop does not own this Unity player.'
                     }
+                    if ($StandardPlayerZip) {
+                        if ($current.scene -cne 'Level') { return $false }
+                        if ($runs -ne $notice.checked+1) { throw 'Missed an attempt while collecting active mod evidence.' }
+                        Save-PlayerModObservation $player $current $session $child.Id "playing-$runs" $Out
+                    }
                     $notice.checked=$runs
                     @{pid=$child.Id;session=$session;tag=$tag;runs=$runs} | ConvertTo-Json |
                         Set-Content -LiteralPath "$Out/test-desktop.json"
@@ -396,6 +417,14 @@ try {
         } 'LOCAL request and result'
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
+        if ($StandardPlayerZip) {
+            if ($notice.checked -ne 2) { throw 'Expected two live attempts with all bundled mods.' }
+            Wait-Observation 25 {
+                $observed.returned=Read-Status "$data/status.json"
+                $observed.returned.scene -ceq 'LevelList'
+            } 'stock level list after retry'
+            Save-PlayerModObservation $player $observed.returned $session $child.Id 'returned' $Out
+        }
         $verifyResult=$true
         if ($TestPauseRetry -or $ResultAction -ceq 'PauseBack') {
             # Retire the test plugin's scoped window observer on the host
@@ -515,5 +544,15 @@ try {
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `
             --pid $child.Id --tag $tag --out $Out --result-action $ResultAction @timing
         if ($LASTEXITCODE) {throw 'LOCAL playback, result display or score isolation was not verified.'}
+        if ($StandardPlayerZip) {
+            if ($child.ExitCode -ne 0 -or $player.runtime -cne (Get-FileHash "$data/runtime.json").Hash) {
+                throw 'Player configuration changed or the isolated game did not exit cleanly.'
+            }
+            $catalog=Get-Content -LiteralPath "$Out/catalog.json" -Raw | ConvertFrom-Json
+            $messages=@(Read-LocalSessionLog $data $session @('Judgement analysis ','Background play armed '))
+            Confirm-PlayerReports $messages $catalog.runIds |
+                Set-Content -LiteralPath "$Out/player-reports.log" -Encoding utf8
+            Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports on retry.'
+        }
     }
 }

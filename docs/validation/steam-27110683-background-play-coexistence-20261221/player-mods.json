@@ -1,0 +1,68 @@
+[
+  {
+    "stage": "playing-1",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "scene": "Level",
+    "generation": 4,
+    "tick": 15106,
+    "mode": "Standard",
+    "active": [
+      "basic.theme",
+      "fixture.local-catalog",
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys",
+      "tools.local-catalog"
+    ]
+  },
+  {
+    "stage": "playing-2",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "scene": "Level",
+    "generation": 6,
+    "tick": 16483,
+    "mode": "Standard",
+    "active": [
+      "basic.theme",
+      "fixture.local-catalog",
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys",
+      "tools.local-catalog"
+    ]
+  },
+  {
+    "stage": "returned",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "scene": "LevelList",
+    "generation": 7,
+    "tick": 18648,
+    "mode": "Standard",
+    "active": [
+      "basic.theme",
+      "fixture.local-catalog",
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys",
+      "tools.local-catalog"
+    ]
+  }
+]

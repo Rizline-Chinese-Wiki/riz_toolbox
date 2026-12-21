@@ -503,7 +503,7 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
 
 管理其他托管模组还要声明 `riz.mods.installed`。用 `ctx.InstalledMods.Read()` 取出当前快照，再把其中的一项交给 `RequestActivationAsync(item, enable)`。宿主会显示带有请求方、目标和版本的原版确认框。请在后续帧读取已完成的任务，避免阻塞游戏线程。`Waiting` 表示启用请求已记录，缺少的依赖或能力就绪后才会运行。原版入口不可用时应报告失败。
 
-后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。只有一个模组能持有该功能，停用后随作用域释放。示例集含十三个 ZIP。开发面板使用上面的专用命令安装。其余示例可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择，避免和 Basic 的选曲、主题模组同时启用。
+后台播放示例单独使用 SDK 的 `IBackgroundPlayService`，不要求安装 PlayKeys。先在前台开局，再切出窗口。已失焦或已暂停时不会自动恢复。宿主为同一进程的多个模组共享一个窗口监听，最后一个模组停用后才释放。示例集含十三个 ZIP。开发面板使用上面的专用命令安装。其余示例可单独解压到 `BepInEx/RizToolbox/mods/`。请按需选择。
 
 ## 直接放入自制谱
 
