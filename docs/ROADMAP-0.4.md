@@ -4,7 +4,7 @@
 
 | 批次 | 本轮实现与验证 | 仍需完成 |
 | --- | --- | --- |
-| 1 运行成本、版本和生命周期 | 宿主只常驻场景观察。其余模块由启用的插件声明唤醒。曲库按场景、设置、原对象身份和结果变化失效。9 个旧跳转实现移至历史测试。添加能力快照及差异命令。原版 Retry、Back、Skip、GetJudge、Pause、Resume 按当前已核对的入口接入。已核验空框架与 Basic 的游玩开销，连续换曲 20 轮通过 | 正常通关的完整生命周期 |
+| 1 运行成本、版本和生命周期 | 宿主只常驻场景观察。其余模块由启用的插件声明唤醒。曲库按场景、设置、原对象身份和结果变化失效。9 个旧跳转实现移至历史测试。添加能力快照及差异命令。原版 Retry、Back、Skip、GetJudge、Pause、Resume 按当前已核对的入口接入。已核验空框架与 Basic 的游玩开销，连续换曲 20 轮通过。BepInEx be.789 元数据扫描已补上隔离游戏的 CoreCLR 引用目录，并在当前源码隔离局中完成三插件、场景、开局和结束回调验证 | 正常通关的完整生命周期、真实发行包验收 |
 | 2 曲库、成绩、判定 | 曲师、谱师、谱面上限、收藏、高难度解锁、实时连击与原版显示值。SongBrowser 支持组合筛选、排序、选中当前曲包的 EASY 和单独请求原版 Play | 正常通关结算和有实际打击的偏差样本 |
 | 3 界面与设置 | Steam 27110683 标题页已核对四个原版音量属性和模组重载。仅取数据时不搜索滑块。选曲页复用原版设置按钮，临时调整和释放后四项原值已在实机核对。PlayKeys 等键盘可用再注册。两个模组各自持有一个作用域，颜色与音量覆盖在 20 轮交替停用和启用异常后均恢复 | 用户拖动滑块与多个模组同时覆盖的现场表现 |
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过 | 仍需观察更长游玩期间的内存和切场景开销 |
@@ -17,7 +17,7 @@
 
 | 阶段 | 进度 | 剩余验收 |
 | --- | --- | --- |
-| 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789](validation/steam-27110683-platform-20261219/)已接到 Developer 模式。[三个只读示例](../templates/author-kit/README.md#bepinex-只读示例)复用单一宿主的配置、依赖、场景、开局与结算通知。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。Creator 可[离线调试作者的 BasePlugin](../templates/author-kit/README.md#离线调试-bepinex-插件)，与三个随包观察插件和一个独立 SDK 模组共享两局模拟事件。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、第三方插件准入和实机同局回调 |
+| 1 统一启动与安装 | [BepInEx 6 IL2CPP be.789](validation/steam-27110683-platform-20261219/)已接到 Developer 模式。[三个只读示例](../templates/author-kit/README.md#bepinex-只读示例)复用单一宿主的配置、依赖、场景、开局与结算通知。当前源码已在 [27110683 隔离局](validation/steam-27110683-bepinex-observers-20261221/)验证三插件均加载，解决 Mono.Cecil 缺少游戏 dotnet 引用的问题。[Player](Player.md) 统一安装运行时，支持 be.789 启动文件备份和卸载还原。Creator 可[离线调试作者的 BasePlugin](../templates/author-kit/README.md#离线调试-bepinex-插件)，与三个随包观察插件和一个独立 SDK 模组共享两局模拟事件。迁移前可逐项检查插件，Creator 的 `riz doctor --bepinex` 共用这份报告 | Unity 类型绑定、第三方插件准入、真实发行包安装升级和实机同局回调 |
 | 2 开发体验 | 13 个独立示例统一使用 RizMod、ModContext 和单一清单。Creator 已提供 [Fast/Late 教程和七个 riz 命令](../templates/author-kit/README.md)，共用[能力目录](SDK.md#查找原版能力)，提供 50 个强类型入口和 13 个细分查询。安装器预检必需、可选和开发专用能力，F10 可对照运行状态。[单次控制](../templates/author-kit/README.md#排队调用原版暂停)绑定当前局次并提供异步回执。`riz dev --offline` 支持[自动编译](../templates/author-kit/README.md#保存代码时自动编译)，加 `--preview` 可在独立进程[预览普通和本地结算](../templates/author-kit/README.md#预览两次结算)。[`riz doctor --package`](../templates/author-kit/README.md#交付前检查包) 复用 Player 离线检查模组、单曲和主题 ZIP，支持模组目录和 JSON 报告，不执行模组代码 | 真实 Developer 会话的宿主热重载和实机画面 |
 | 3 原版 UI | 已接入本地曲包栏、曲卡和双按钮确认框。SDK 可在主菜单和选曲页的原版设置中注册按钮。已验证 20 轮离线重建、启停和过期确认，选曲操作仅在选曲页可用。原版结算标签和本地弹窗共享同一批注册。[LiveInfo](../templates/author-kit/README.md#在游玩和暂停时显示连击) 已改用原版游玩 HUD 和暂停菜单，两处共用本局数据。[设置与列表菜单](Ui-input-navigation.md)支持持久化开关和 2 至 4 项单选，均使用原版按钮和确认框 | 实际布局与键鼠、手柄输入验证 |
 | 4 官方模组 | Player 已集成[模组管理](../templates/author-kit/samples/ModManager/Plugin.cs)、本地曲库、原版曲包栏入口、游玩快捷键、后台播放、判定分析、主题和[查分](../templates/author-kit/samples/SongScores/Plugin.cs)，可独立选择。启停由玩家确认，复用宿主依赖处理和激活记录。查分仅在点击时读取一次当前曲卡，可选全部难度、当前难度或未通关与无记录。本地曲目可按难度[查看最佳、最近成绩和定位曲卡](Player.md#查看本地成绩和定位谱面)。原版弹窗停留、内容更新和记录恢复已通过离线联测。判定分析通过公开设置开关控制结算和日志。[练习工具](../templates/author-kit/samples/Practice/Plugin.cs)在受保护的本地局次中复用原版暂停。它与 PlayKeys 共用单次请求，已各通过 20 轮模拟验证 | 实际判定、暂停、重试和模组共存验证 |

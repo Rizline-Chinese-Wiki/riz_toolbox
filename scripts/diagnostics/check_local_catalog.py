@@ -432,6 +432,50 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     return report
 
 
+def check_observers(rows, report, score_mode):
+    """Compare read-only be.789 callbacks with the host and the SDK fixture in this session."""
+    expected_runs = report.get("runIds")
+    attempts = report.get("attempts")
+    require(score_mode in ("hidden", "shown") and expected_runs and attempts
+            and len(attempts) == len(expected_runs), "Observer checks require completed LOCAL attempts.")
+    host = [row for row in rows if not obj(row.get("context")).get("pluginId")]
+    ready = "Settings, Sessions and Summary loaded under the existing host."
+    expected = [f"Settings loaded, ShowScore={score_mode == 'shown'}.", ready]
+    callbacks = []
+    scenes = []
+    runs = []
+    for row in host:
+        message = row["message"]
+        code = row["eventCode"]
+        if code == "log":
+            require(not message.startswith(("BepInEx event callback failed.", "[be.789] Optional observers unavailable.")),
+                    "The be.789 loader or a callback failed.")
+            if message.startswith("[be.789] "):
+                callbacks.append(message.removeprefix("[be.789] ").rstrip())
+            continue
+        if ready not in callbacks:
+            continue
+        context = obj(row.get("context"))
+        if code == "game.scene.changed":
+            match = re.search(r", Scene = ([^,]+), .*SceneGeneration = (\d+) \}", message)
+            require(match and int(match[2]) == context.get("sceneGeneration"), "Invalid host scene for observers.")
+            scenes.append(match[1])
+            expected.append(f"Scene {match[2]} {match[1]}")
+        elif code in ("game.run.started", "game.run.finished"):
+            run = context.get("runId")
+            start = code == "game.run.started"
+            require(run in expected_runs, "The host run does not match the SDK result.")
+            runs.append((start, run))
+            score = attempts[expected_runs.index(run)]["result"]["Score"]
+            suffix = f" score={score}" if not start and score_mode == "shown" else ""
+            expected.append(f"{'Started' if start else 'Finished'} {run}{suffix}")
+    require("Level" in scenes and scenes[-1] == "LevelList", "Missing be.789 gameplay or return scene.")
+    require(runs == [(start, run) for run in expected_runs for start in (True, False)],
+            "Observer run boundaries differ from the SDK.")
+    require(callbacks == expected, "Missing, repeated, misconfigured or out-of-order be.789 callbacks.")
+    return dict(plugins=3, scenes=len(scenes), runs=len(expected_runs), scoreMode=score_mode)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--events", type=Path, required=True)
@@ -445,6 +489,7 @@ def main():
     parser.add_argument("--dense-tail", action="store_true")
     parser.add_argument("--test-folder-activation", action="store_true")
     parser.add_argument("--test-pause-retry", action="store_true")
+    parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
         closed = load(args.out / "closure.json", "game exit")
@@ -472,6 +517,8 @@ def main():
                 raise MissingEvidence("Missing or malformed folder activation receipts.") from None
             check_folder_commands(batch, last, args.session)
         report.update(session=args.session, pid=args.pid)
+        if args.observer_score:
+            report["be789"] = check_observers(rows, report, args.observer_score)
         require(not args.dense_tail or args.long_chart, "A dense tail requires the long chart.")
         if args.long_chart:
             from local_soak import summarize, validate_tail

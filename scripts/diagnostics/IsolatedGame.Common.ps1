@@ -3,6 +3,14 @@
 if (!('RizControlProbeWindow' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'RizControlProbeWindow.cs')
 }
+function Assert-IsolatedSteamClient {
+    # Steam may relaunch the installed game when the isolated copy starts
+    # without a client. A pending steam.exe launch request is not a client.
+    $client = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\Valve\Steam\ActiveProcess' -Name pid -ErrorAction SilentlyContinue
+    if (!$client -or $client -notin @(Get-Process -Name steam -ErrorAction SilentlyContinue | ForEach-Object Id)) {
+        throw 'Start the Steam client before launching the isolated LOCAL fixture.'
+    }
+}
 function Read-Status($path) {
     # Release the file before decoding. The host may replace even a large
     # Developer snapshot while the diagnostic client is reading it.

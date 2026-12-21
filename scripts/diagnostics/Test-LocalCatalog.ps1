@@ -4,7 +4,11 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
+      [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
+if ($ObserverScore -and (!$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn' -or $TestPauseRetry)) {
+    throw 'Check be.789 observers on an isolated desktop with Return or RetryAndReturn and no interrupted run.'
+}
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
 if ($IsolatedDesktop -and (!$RunSong -or !$IsWindows)) { throw 'An isolated desktop requires Windows and -RunSong.' }
@@ -45,6 +49,10 @@ $target=Join-Path $data "mods/$id"
 if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $Out)) { throw 'Use a fresh output and an unoccupied test ID.' }
 $config=Get-Content -LiteralPath "$data/runtime.json" -Raw | ConvertFrom-Json
 if ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Use Developer mode without proof plugins.'}
+if ($ObserverScore -and !(Test-Path -LiteralPath "$game/.riz-toolbox/observers-be789.json" -PathType Leaf)) {
+    throw 'Enable the bundled be.789 observers with Creator before checking their callbacks.'
+}
+if ($IsolatedDesktop) { Assert-IsolatedSteamClient }
 foreach ($p in @("$game/Rizline.exe",$activation,"$data/mods")) {
     while ($p) {
         if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked path refused: $p" }
@@ -272,6 +280,7 @@ try {
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($IsolatedDesktop) {
+        Assert-IsolatedSteamClient
         $testDesktop=[RizControlProbeWindow]::new()
         $child=$testDesktop.StartLocalTest($game,[string[]]$launch)
     } else {
@@ -485,6 +494,7 @@ try {
         $timing=@()
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
+        if ($ObserverScore) { $timing+=@('--observer-score',$ObserverScore.ToLowerInvariant()) }
         if ($LongChart) { $timing+='--long-chart' }
         if ($DenseTail) { $timing+='--dense-tail' }
         & python -B "$PSScriptRoot/check_local_catalog.py" --events $events --session $session --provider $expectedProvider `

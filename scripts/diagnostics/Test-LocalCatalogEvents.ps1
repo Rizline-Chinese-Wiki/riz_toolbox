@@ -4,6 +4,26 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 
+# A Steam URL handler can still be running after the game has exited. Do
+# not query the developer's real Steam client or start one from this test.
+& {
+    function Get-ItemPropertyValue { param($LiteralPath, $Name, $ErrorAction)
+        if ($Name -cne 'pid' -or $LiteralPath -cne 'HKCU:\Software\Valve\Steam\ActiveProcess') {throw 'Unexpected client query.'}
+        $registered
+    }
+    function Get-Process { param($Name, $ErrorAction)
+        if ($Name -cne 'steam') {throw 'Unexpected process query.'}
+        [pscustomobject]@{Id=104}
+    }
+    foreach ($registered in $null,0,103) {
+        try { Assert-IsolatedSteamClient; throw 'Inactive Steam client accepted.' }
+        catch { if ($_.Exception.Message -notlike 'Start the Steam client*') { throw } }
+    }
+    $registered=104
+    Assert-IsolatedSteamClient
+    'PASS isolated desktop requires a registered running Steam client'
+}
+
 $session='20261218T005004667Z-' + ('a' * 32)
 $tag='b' * 32
 $root=Join-Path ([IO.Path]::GetTempPath()) ("riz-local-events-"+[guid]::NewGuid().ToString('N'))
