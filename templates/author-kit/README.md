@@ -40,7 +40,9 @@ public sealed class Plugin : RizMod
 
 每个回调处理一个不可变快照，返回单行纯文本或 `null`。原版结算区合计容纳 64 个 UTF-16 代码单元，本地弹窗容纳 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
 
-想看 30、60、90 ms 区间，再打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务，将上述两项和模组开关服务写在 `optionalCapabilities`。即使结算扩展不可用，仍然记录有效的逐音符偏差。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+想让玩家回看判定，打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册「上局判定」，点击时才调用 `ctx.UI.ShowChoice`。玩家可以关闭日志或结算行，仍能在设置中查看详情。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+
+每局只保留一份汇总。开局时换新，停用时释放。只接受与会话和局次匹配的回调，最终计数取自关联的原版结算。只读到最后一次判定后的计数时标明「采样」。偏差统计仅接收原方法已返回、有音符身份、类型为 `MeasuredTimeDifference`、单位为 `Seconds` 的有限值。按单精度秒比较绝对值，30、60、90 ms 边界各归入右侧一档。当前 Steam 27110683 的逐音符偏差为 `RawGameUnits`，会显示单位未确认的次数，不能据此计算毫秒。
 
 ### 让玩家控制是否显示统计
 

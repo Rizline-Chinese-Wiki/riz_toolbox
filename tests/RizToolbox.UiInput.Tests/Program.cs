@@ -57,7 +57,7 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     var timing = loaded.Plugins.Single(p => p.Manifest.Id == "sample.timing-report");
     var detailed = loaded.Plugins.Single(p => p.Manifest.Id == "sample.judgement-analysis");
     Check(detailed.Manifest.OptionalCapabilities!.SequenceEqual(
-        timing.Manifest.RequiredCapabilities!.Append(ModManagementCapabilityIds.Installed)));
+        timing.Manifest.RequiredCapabilities!.Append(ModManagementCapabilityIds.Installed).Append(GameCapabilityIds.Scenes)));
     using var data = new OptionTestData();
     using var owner = new Fixture(data.Root);
     owner.Backend.HasPendingInput = false;
@@ -104,8 +104,13 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false) { Timing = new(7, 3) };
     owner.Service.Tick();
     Equal("Fast 7    Late 3", owner.Backend.Label);
-    Check(owner.Host.Disable(mod.Id).Success && events.Active == 0);
-    Console.WriteLine("PASS Creator results: 20 stock-area cycles, configurable Fast/Late, saved off on reload, live on, clean unsubscribe.");
+    owner.Result = null; owner.Service.Tick();
+    var noLog = settings.RequestToggleAsync(after.Single(x => x.Id == "logDistribution"));
+    owner.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
+    owner.Service.Tick(); manager.Pump();
+    Check(noLog.IsCompletedSuccessfully && noLog.Result.Value is { Value:false });
+    VerifyAnalysisPopup(owner, events, mod.Id);
+    Console.WriteLine("PASS Creator results: 20 stock-area cycles, configurable Fast/Late, last-run settings popup, clean retry and disable.");
     return 0;
 }
 
@@ -2012,6 +2017,92 @@ static UiWindowDefinition Window(string id = "panel") => new(id, UiMountIds.Over
 static UiControlDefinition Control(string id = "control") => new(id, "text", new(0, 0, 180, 40));
 static InputActionDefinition Action(string id, string key, InputActionContext context = InputActionContext.Global) => new(id, new(InputDeviceKind.Keyboard, key), context);
 static UiInputFrame Empty() => new(Array.Empty<InputBinding>(), null, false, false, false, InputActionContext.Menu);
+static void VerifyAnalysisPopup(Fixture owner, OptionJudgements events, string id)
+{
+    long sequence = 0;
+    void Note(string run, float delta, GameplayClockUnit unit = GameplayClockUnit.Seconds,
+        JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference, string session = "session")
+        => events.Observe!(new(++sequence, 1, delta, null, "sample", unit, "sample")
+        {
+            OriginalReturned = true, RuntimeNote = new(session, run, sequence), DeltaKind = kind,
+            CountersAfter = new(0, 0, 3, 3, 2, 1, 0)
+        });
+    void Start(string run) => owner.Events.Publish(new RunStarted(run, "song") { SessionId = "session" });
+    void Finish(string run, int fast, bool associated = true)
+    {
+        var result = new RunFinished(run, "song", 980000, .98, 51, 13, 2, 1, false, false)
+            { SessionId = "session", AssociatedWithObservedStart = associated, Timing = new(fast, 5) };
+        owner.Events.Publish(new GameLifecycleChange(GameLifecycleChangeKind.RunEnded, RunLifecyclePhase.Playing,
+            new("session", 10, 3, "Level", run, "song", RunLifecyclePhase.Finished, null, true, true, true,
+                Array.Empty<OperationError>()),
+            new(DateTimeOffset.UtcNow, LifecycleObservationSource.VerifiedCallback, 0, "result"),
+            RunEndReason.Completed, result));
+    }
+    double time = 1;
+    string Read(bool keep = false)
+    {
+        owner.Events.Publish(new FrameUpdate(time++));
+        var tab = owner.Backend.Windows.Single(w => w.Alive).Controls.Single();
+        Check(tab.Definition.UseSettingsTab && !tab.Definition.UseDiscTab && tab.Text == "上局判定");
+        tab.UsesNativeActivation = true;
+        tab.QueueActivations();
+        owner.Service.Tick();
+        var popup = owner.Backend.Choice!;
+        Check(popup.Alive);
+        var prompt = popup.ReadPrompt();
+        Equal("上局判定", prompt.Title);
+        if (!keep)
+        {
+            popup.Submitted = UiChoiceAnswer.Cancel;
+            owner.Service.Tick();
+            Equal(1, popup.Disposals);
+        }
+        return prompt.Message;
+    }
+    Check(Read().Contains("暂无判定记录"));
+    Start("first");
+    Note("first", .12f);
+    Start("retry");
+    Note("retry", 0);
+    Note("retry", -.030f);
+    Note("retry", .060f);
+    Note("retry", -.090f);
+    Note("retry", .004f, GameplayClockUnit.RawGameUnits);
+    Note("retry", float.NaN);
+    Note("retry", 0, kind: JudgementDeltaKind.Sentinel);
+    Note("retry", .22f, session: "wrong");
+    Note("first", .12f);
+    Finish("first", 77);
+    Finish("retry", 11);
+    Note("retry", .22f);
+    Finish("retry", 99);
+    string report = Read();
+    Check(report.Contains("Fast 11    Late 5") && report.Contains("Perfect 51    MaxPerfect 13    Bad 2    Miss 1"));
+    Check(report.Contains("共 4 次") && report.Contains("[0,30)  1") && report.Contains("[30,60)  1") &&
+        report.Contains("[60,90)  1") && report.Contains("90 及以上  1") && report.Contains("1 次偏差单位未确认"));
+    Equal(report, Read());
+    Start("empty");
+    Finish("empty", 31, associated: false);
+    Check(Read().Contains("没有采集到判定数据"));
+    Start("raw");
+    Note("raw", .01f, GameplayClockUnit.RawGameUnits);
+    owner.Backend.SceneIdentity = "4:MainMenu";
+    owner.Events.Publish(new GameSceneChanged("Level", "MainMenu"));
+    string raw = Read();
+    Check(raw.Contains("采样") && raw.Contains("Fast 3    Late 2") && !raw.Contains("[0,30)") &&
+        raw.Contains("暂无可换算为毫秒") && raw.Contains("1 次偏差单位未确认"));
+    Finish("raw", 7);
+    Check(Read(keep: true).Contains("Fast 7    Late 5"));
+    Check(!owner.Log.Messages.Any(m => m.Contains("Judgement analysis ")));
+    var active = owner.Backend.Choice!;
+    Check(owner.Host.Disable(id).Success && events.Active == 0 && events.Observe is null);
+    Equal(1, active.Disposals);
+    Equal(0, owner.Backend.LiveWindows);
+    Check(owner.Host.Enable(id).Success && events.Active == 1 && Read().Contains("暂无判定记录"));
+    Check(owner.Host.Disable(id).Success && events.Active == 0);
+    Equal(0, owner.Backend.LiveWindows);
+}
+
 static void Check(bool value) { if (!value) throw new InvalidOperationException("Check failed."); }
 static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new InvalidOperationException($"Expected {expected}, observed {actual}."); }
 static void Code(ErrorCode code, OperationError? error) => Equal(code, error?.Code);
@@ -2060,13 +2151,15 @@ sealed class OptionTestData : IDisposable
 sealed class OptionJudgements : IGameplayJudgementService, IDisposable
 {
     internal int Active;
+    internal Action<GameplayJudgementObservation>? Observe;
     public Result<JudgementObserverStatus> GetStatus() => throw new NotSupportedException();
     public Result<IDisposable> Subscribe(Action<GameplayJudgementObservation> observer, int priority = 0)
     {
+        Observe = observer;
         Active++;
         return Result<IDisposable>.Ok(this);
     }
-    public void Dispose() => Active--;
+    public void Dispose() { Observe = null; Active--; }
 }
 sealed class ManagerThemes : IPluginDataService
 {

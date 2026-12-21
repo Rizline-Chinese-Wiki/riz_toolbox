@@ -12,6 +12,7 @@
   "optionalCapabilities": [
     "riz.runs",
     "riz.ui.windows",
-    "riz.mods.installed"
+    "riz.mods.installed",
+    "riz.scenes"
   ]
 }
