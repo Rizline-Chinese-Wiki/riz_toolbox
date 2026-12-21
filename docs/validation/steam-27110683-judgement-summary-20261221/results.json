@@ -1,0 +1,196 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "runtimeSource": "f1874871d4f13cc67d22e24f0f51853e67dbea17",
+  "pluginSource": "abee60457f80c2432f4ff938d1b7dafb4d214f805440d37e6682b30a032527f1",
+  "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "creator": "5dc2ec53e222120947e9373f4f246112fc91e0dce999b3c51e08805da8f6e3ac",
+  "player": {
+    "BundleSha256": "494a8a8359294883abe3b1e106865bdcd0e6ab09642fcfcf6cd011cf0e19c601",
+    "ExecutableSha256": "aa34821066bdd752e7e64decfde29b1868ad7250adcfd369586c44b10c88a04c"
+  },
+  "verifiedUpgrade": {
+    "before": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
+    "after": "0efb43ad0e5bea94218d32c7c171be7a36af4d46e1813c1d7592811732893cb0",
+    "files": 226,
+    "repair": 0,
+    "beforeBackup": 239,
+    "keptTrackFiles": 4,
+    "changedOwnedFiles": [
+      "BepInEx/RizToolbox/mods/sample.judgement-analysis/JudgementAnalysis.dll",
+      "BepInEx/RizToolbox/mods/sample.judgement-analysis/plugin.json"
+    ]
+  },
+  "session": "20261221T150826155Z-b2352c296913481baf6b5148b628f06e",
+  "exit": {
+    "processId": 52040,
+    "closed": true,
+    "exitCode": 0
+  },
+  "active": [
+    "basic.theme",
+    "fixture.local-catalog",
+    "riz.background-play",
+    "riz.mod-manager",
+    "riz.practice-tools",
+    "riz.song-scores",
+    "sample.judgement-analysis",
+    "sample.local-library",
+    "sample.play-keys",
+    "tools.local-catalog"
+  ],
+  "stages": [
+    {
+      "stage": "playing-1",
+      "mode": "Standard",
+      "scene": "Level",
+      "generation": 4,
+      "tick": 14871
+    },
+    {
+      "stage": "playing-2",
+      "mode": "Standard",
+      "scene": "Level",
+      "generation": 6,
+      "tick": 16351
+    },
+    {
+      "stage": "returned",
+      "mode": "Standard",
+      "scene": "LevelList",
+      "generation": 7,
+      "tick": 19049
+    }
+  ],
+  "observed": {
+    "localLevelOverClaims": 2,
+    "originalResultCalls": 0,
+    "officialScores": {
+      "count": 471,
+      "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+      "unchanged": true
+    },
+    "runIds": [
+      "154ba8f412a84ff59a2db671d5e0c30d",
+      "d495458139594bcbb36704d0aefd7500"
+    ],
+    "resultAction": "RetryAndReturn",
+    "attempts": [
+      {
+        "result": {
+          "localSessionId": "3e5bd8865de94f12abafc6c13696496d",
+          "Song": {
+            "Namespace": "sample.local-library",
+            "Id": "tide-signal"
+          },
+          "SongRevision": 1,
+          "ChartId": "easy",
+          "RunGeneration": 1,
+          "Score": 0,
+          "RawCompletion": 0,
+          "Perfect": 0,
+          "MaxPerfect": 0,
+          "Bad": 0,
+          "Miss": 1,
+          "Crashed": false,
+          "Skipped": false,
+          "endReason": "Completed"
+        },
+        "windowId": "framework.local-result/local-result-1"
+      },
+      {
+        "result": {
+          "localSessionId": "3e5bd8865de94f12abafc6c13696496d",
+          "Song": {
+            "Namespace": "sample.local-library",
+            "Id": "tide-signal"
+          },
+          "SongRevision": 1,
+          "ChartId": "easy",
+          "RunGeneration": 2,
+          "Score": 0,
+          "RawCompletion": 0,
+          "Perfect": 0,
+          "MaxPerfect": 0,
+          "Bad": 0,
+          "Miss": 1,
+          "Crashed": false,
+          "Skipped": false,
+          "endReason": "Completed"
+        },
+        "windowId": "framework.local-result/local-result-2"
+      }
+    ],
+    "returnedTo": "LevelList",
+    "observedLatencyMs": {
+      "requestToAccepted": 5211.84,
+      "acceptedToWindow": 15495.71,
+      "returnToVerifiedList": 10929.66,
+      "returnToListScene": 3310.4,
+      "retryToRunning": 9874.01
+    },
+    "focusSamples": [
+      {
+        "sequence": 328,
+        "kind": "RunStarted",
+        "runId": "154ba8f412a84ff59a2db671d5e0c30d",
+        "revision": 11,
+        "applicationFocused": true,
+        "uiFocused": true
+      },
+      {
+        "sequence": 336,
+        "kind": "Paused",
+        "runId": "154ba8f412a84ff59a2db671d5e0c30d",
+        "revision": 13,
+        "applicationFocused": true,
+        "uiFocused": true
+      },
+      {
+        "sequence": 339,
+        "kind": "Resumed",
+        "runId": "154ba8f412a84ff59a2db671d5e0c30d",
+        "revision": 14,
+        "applicationFocused": true,
+        "uiFocused": true
+      },
+      {
+        "sequence": 434,
+        "kind": "RunStarted",
+        "runId": "d495458139594bcbb36704d0aefd7500",
+        "revision": 21,
+        "applicationFocused": true,
+        "uiFocused": true
+      },
+      {
+        "sequence": 450,
+        "kind": "Paused",
+        "runId": "d495458139594bcbb36704d0aefd7500",
+        "revision": 23,
+        "applicationFocused": true,
+        "uiFocused": true
+      },
+      {
+        "sequence": 453,
+        "kind": "Resumed",
+        "runId": "d495458139594bcbb36704d0aefd7500",
+        "revision": 24,
+        "applicationFocused": true,
+        "uiFocused": true
+      }
+    ]
+  },
+  "judgementLogs": [
+    "2026-12-21T15:09:07.4637748+00:00 [Info] [sample.judgement-analysis] Judgement analysis 154ba8f412a84ff59a2db671d5e0c30d: 1 associated returns, early 0, late 0, 0 timed, 0 uncalibrated. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0",
+    "2026-12-21T15:09:31.8856436+00:00 [Info] [sample.judgement-analysis] Judgement analysis d495458139594bcbb36704d0aefd7500: 1 associated returns, early 0, late 0, 0 timed, 0 uncalibrated. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0"
+  ],
+  "loadingWarnings": [
+    "2026-12-21T15:08:43.1916759+00:00 [Warning] Stock tab sample.judgement-analysis/analysis unavailable (TargetMissing): The song list is still loading. ",
+    "2026-12-21T15:09:37.3637246+00:00 [Warning] Stock tab sample.judgement-analysis/analysis unavailable (TargetMissing): The song list is still loading. "
+  ],
+  "physicalInputTested": false,
+  "popupInGameTested": false,
+  "activationRestored": true,
+  "packageHashesVerifiedAfterExit": true
+}
