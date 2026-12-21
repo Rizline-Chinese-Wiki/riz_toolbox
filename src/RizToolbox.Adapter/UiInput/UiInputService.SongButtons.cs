@@ -9,6 +9,19 @@ internal sealed partial class UiInputService
 
     internal sealed partial class View
     {
+        public OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
+        {
+            if (Check() is { } error) return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(error);
+            if (includeOtherMods && !_context.GetCapability(DeveloperCapabilityIds.Inspect).Available)
+                return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.CapabilityUnavailable,
+                    "Reading other mods' buttons requires a Developer session.", DeveloperCapabilityIds.Inspect);
+            // Read the existing managed ledger only. The normal window tick retires dead controls.
+            var rows = _owner._songButtons.Values
+                .Where(item => item.Active && (includeOtherMods || item.PluginId == PluginId))
+                .Select(item => item.Snapshot()).ToArray();
+            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Ok(Array.AsReadOnly(rows));
+        }
+
         public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
             => RegisterTab(id, title, clicked, settings: false);
         public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
@@ -65,6 +78,17 @@ internal sealed partial class UiInputService
         private ErrorCode? _reported;
         private double _next;
 
+        internal string PluginId => _view.PluginId;
+        internal bool Active => !_disposed && _view.Active;
+        internal MenuButtonSnapshot Snapshot()
+        {
+            var state = _mount is null ? MenuButtonState.OutsideScene :
+                _window?.HasControl(Button) == true ? MenuButtonState.Attached :
+                double.IsPositiveInfinity(_next) ? MenuButtonState.Unavailable : MenuButtonState.Waiting;
+            return new(PluginId, _id, _title, _settings ? MenuButtonLocation.Settings : MenuButtonLocation.SongSelect,
+                _mount, state, _reported);
+        }
+
         internal SongButton(UiInputService owner, View view, string key, string id, string title, Action clicked, bool settings)
             => (_owner, _view, _key, _id, _title, _clicked, _settings) = (owner, view, key, id, title, clicked, settings);
 
@@ -114,7 +138,10 @@ internal sealed partial class UiInputService
                 if (!control.Success) { Failed(control.Error!); return; }
                 if (_disposed || _mount != mount || !_view.Active) return;
                 _window = window;
+                var previous = _reported;
                 _reported = null;
+                if (previous.HasValue)
+                    _owner.Report(LogLevel.Info, $"Stock tab {_key} attached at {mount} after {previous}.");
             }
             finally { if (!ReferenceEquals(window, _window)) _owner.Cleanup(window); }
         }
@@ -125,7 +152,10 @@ internal sealed partial class UiInputService
                 ErrorCode.OperationUnsupported or ErrorCode.InvalidArgument) _next = double.PositiveInfinity;
             if (_reported == error.Code) return;
             _reported = error.Code;
-            _owner.Report(LogLevel.Warning, $"Stock tab {_key} unavailable ({error.Code}): {error.Message}");
+            if (error.Code is ErrorCode.TargetMissing or ErrorCode.NotReady)
+                _owner.Report(LogLevel.Info, $"Stock tab {_key} waiting ({error.Code}): {error.Message}");
+            else
+                _owner.Report(LogLevel.Warning, $"Stock tab {_key} unavailable ({error.Code}): {error.Message}");
         }
 
         private void ReleaseTab()

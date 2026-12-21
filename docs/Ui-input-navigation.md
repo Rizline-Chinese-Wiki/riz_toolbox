@@ -204,6 +204,19 @@ var current = selection.Service?.ReadCurrent();
 
 按钮读数用于观察 UGUI 状态。它们不证明射线可达、窗口无遮挡、难度解锁或关卡可启动。此接口不选择谱面或触发回调，宿主也不会在每帧扫描选曲页。 [已支持的原版导航命令](#调用游戏原始菜单导航)
 
+## 查看原版菜单按钮状态
+
+在游戏主线程调用 `ctx.Menu.ReadButtons()`。这与 `ctx.UI.ReadMenuButtons()` 使用同一份登记信息，需声明 `riz.ui.windows`。它只列出当前模组通过 `AddSettingsButton` 和 `AddSongSelectButton` 注册的按钮，不扫描其他原版控件。传入 `includeOtherMods: true` 需要开发会话和 `riz.developer.inspect`，否则返回 `CapabilityUnavailable`。
+
+| 状态 | 处理方式 |
+| --- | --- |
+| `OutsideScene` | 当前场景没有目标入口。设置按钮适用于主菜单和选曲页，曲包栏按钮适用于选曲页 |
+| `Waiting` | 还没尝试挂载或正在等待重试。保留注册，等界面加载 |
+| `Attached` | 最近一次更新时已有控件。还要考虑页面可见性、遮挡、焦点和设备输入 |
+| `Unavailable` | 本场景不再重试。检查版本、原版控件和注册参数，下一次切场景会重新判断 |
+
+每行包含模组 ID、按钮 ID、标题、位置、目标挂点和最近失败码。成功或切场景时清除失败码。控件销毁后由原有界面更新负责失效与重建。释放登记或停用模组后，下一次读取不再列出该项。已取得的快照保持原值，不持有 Unity 对象。
+
 ## 按需查看原版界面层级
 
 开发会话中，可使用 `ctx.UI.ReadUiChildren()` 查看已适配的根节点。需要 `riz.ui.windows` 与 `riz.developer.inspect`。在主线程调用，返回值不包含原生指针、控件的文本内容或输入值。开发面板的[层级浏览](../templates/author-kit/README.md#查看原版控件)使用相同的接口。

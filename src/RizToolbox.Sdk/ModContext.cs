@@ -162,6 +162,19 @@ public sealed class ModMenu
     private readonly IPluginContext _context;
     internal ModMenu(IPluginContext context) => _context = context;
 
+    /// <summary>Read the last known state of buttons registered by this mod, including pending mounts.
+    /// Pass includeOtherMods only with riz.developer.inspect in a Developer session.</summary>
+    public OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadButtons(bool includeOtherMods = false)
+    {
+        if (!_context.MainThread.IsMainThread)
+            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.WrongThread, "Read menu buttons on the main thread.");
+        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
+        if (!ui.Available || ui.Service is null)
+            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
+                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
+        return ui.Service.ReadMenuButtons(includeOtherMods);
+    }
+
     /// <summary>Register a button in the song selection disc bar. Requires riz.scenes and
     /// riz.ui.windows. Success means registered. The tab appears when LevelList is ready.</summary>
     public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)

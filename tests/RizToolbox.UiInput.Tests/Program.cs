@@ -755,6 +755,52 @@ var checks = new (string Name, Action Run)[]
         }
         Check(f.Host.Statuses.Single(x=>x.Id=="b").State==PluginState.Enabled);
     }),
+    ("Stock button snapshots respect owners, developer access, phases and detached lifetimes without extra native reads", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
+        var first = new ModContext(f.Contexts["a"]).Menu;
+        var second = new ModContext(f.Contexts["b"]).Menu;
+        var view = f.Ui("b");
+        using var a = first.AddSettingsButton("same", "模组", () => {}).Value!;
+        using var b = second.AddSongSelectButton("same", "查分", () => {}).Value!;
+        Equal(new MenuButtonSnapshot("a", "same", "模组", MenuButtonLocation.Settings, UiMountIds.MainMenu,
+            MenuButtonState.Waiting, null), first.ReadButtons().Value!.Single());
+        Equal(new MenuButtonSnapshot("b", "same", "查分", MenuButtonLocation.SongSelect, null,
+            MenuButtonState.OutsideScene, null), second.ReadButtons().Value!.Single());
+        Code(ErrorCode.CapabilityUnavailable, first.ReadButtons(includeOtherMods: true).Error);
+        Code(ErrorCode.WrongThread, Task.Run(() => first.ReadButtons()).GetAwaiter().GetResult().Error);
+        Code(ErrorCode.WrongThread, Task.Run(() => view.ReadMenuButtons(true)).GetAwaiter().GetResult().Error);
+        f.Registry.Register<object>(DeveloperCapabilityIds.Inspect, new());
+        f.Events.Publish(new FrameUpdate(0));
+        var previous = first.ReadButtons(true).Value!;
+        Equal(2, previous.Count);
+        Check(previous is IList<MenuButtonSnapshot> { IsReadOnly: true });
+        Equal(MenuButtonState.Attached, previous.Single(x => x.PluginId == "a").State);
+        f.Backend.SceneIdentity = "2:LevelList";
+        f.Backend.SongSelectReady = false;
+        f.Events.Publish(new GameSceneChanged("MainMenu", "LevelList"));
+        f.Events.Publish(new FrameUpdate(1));
+        var waiting = second.ReadButtons().Value!.Single();
+        Equal(MenuButtonState.Waiting, waiting.State);
+        Equal(ErrorCode.TargetMissing, waiting.FailureCode);
+        var reads = f.Backend.SceneReads;
+        for (var i = 0; i < 30; i++) Equal(2, first.ReadButtons(true).Value!.Count);
+        Equal(reads, f.Backend.SceneReads);
+        Equal(0, f.Backend.TreeReads);
+        f.Backend.SongSelectReady = true;
+        f.Events.Publish(new FrameUpdate(1.6));
+        f.Events.Publish(new FrameUpdate(2.5));
+        Check(first.ReadButtons(true).Value!.All(row => row.State == MenuButtonState.Attached &&
+            row.MountId == UiMountIds.SongSelect && row.FailureCode is null));
+        Equal(1, f.Log.Messages.Count(x => x.Contains("Stock tab b/same attached") && x.Contains("TargetMissing")));
+        Equal(MenuButtonState.OutsideScene, previous.Single(x => x.PluginId == "b").State);
+        Equal(MenuButtonState.Waiting, waiting.State);
+        Check(f.Host.Disable("b").Success);
+        Code(ErrorCode.ScopeExpired, view.ReadMenuButtons().Error);
+        Equal("a", first.ReadButtons(true).Value!.Single().PluginId);
+        a.Dispose();
+        Equal(0, first.ReadButtons(true).Value!.Count);
+    }),
     ("Missing main settings never fall back to an overlay and retries stop for unsupported selectors", () => {
         using var f = new Fixture();
         f.Registry.Register<object>(GameCapabilityIds.Scenes, new());
@@ -767,16 +813,21 @@ var checks = new (string Name, Action Run)[]
         f.Backend.MainSettingsSupported = false;
         for (int i=1; i<=20; i++) f.Events.Publish(new FrameUpdate(i));
         Equal(1, f.Backend.MainSettingsRequests);
+        var unsupported = menu.ReadButtons().Value!.Single();
+        Equal(MenuButtonState.Unavailable, unsupported.State);
+        Check(unsupported.FailureCode is not null);
         Equal(0, f.Backend.Created);
         f.Backend.MainSettingsSupported = true;
         f.Backend.SceneIdentity = "2:Level";
         f.Events.Publish(new GameSceneChanged("MainMenu","Level"));
         f.Events.Publish(new FrameUpdate(21));
         Equal(0, f.Backend.Created);
+        Check(menu.ReadButtons().Value!.Single() is { State:MenuButtonState.OutsideScene, FailureCode:null });
         f.Backend.SceneIdentity = "3:MainMenu";
         f.Events.Publish(new GameSceneChanged("Level","MainMenu"));
         f.Events.Publish(new FrameUpdate(22));
         Equal(1, f.Backend.Created);
+        Check(menu.ReadButtons().Value!.Single() is { State:MenuButtonState.Attached, FailureCode:null });
         using var window = f.Ui("b").CreateWindow(Window("separate") with { MountId = UiMountIds.MainMenu }).Value!;
         var forged = window.AddButton(new UiControlDefinition("stale","模组",new(0,0,1,1)){UseSettingsTab=true}, () => {});
         Equal(ErrorCode.InvalidArgument, forged.Error!.Code);

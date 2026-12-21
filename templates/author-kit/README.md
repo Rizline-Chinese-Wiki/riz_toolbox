@@ -203,7 +203,7 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 会话 | 最近一次宿主采集的场景、局次、谱面、暂停状态和原版对象观测 |
 | 模组 | 每页一个模组，显示状态、作用域、资源、服务、异常和重启提示。在主菜单或选曲页可申请启停和重载 |
 | 能力、适配 | 「能力」页点「详情」，逐项查看 SDK 入口、场景、成绩影响、恢复方法和当前可用状态。点「列表」返回。「适配」页显示验证状态与探测次数 |
-| 界面 | 当前挂点、快捷键、焦点和已登记的语义对象。点「层级」逐层查看原版控件 |
+| 界面 | 原版菜单按钮的状态和归属、当前挂点、快捷键、焦点和已登记的语义对象。点「层级」逐层查看原版控件 |
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
 | 依赖 | 从「模组」页选中一项后查看它的[依赖、冲突及停用影响](#查看模组依赖与冲突) |
@@ -240,6 +240,21 @@ if (view is { Available: true, Descriptor.ProviderId: "riz.developer-panel", Ser
 4. 点「刷新」重新查询，或点「回到模组」返回刚才选中的条目。检查依赖不会启停模组，也不会读取模组文件。
 
 自制诊断工具可以在主线程调用 `ctx.Developer.ReadRelations(modId)`。`Rules` 中的 `OwnerId` 是声明方，版本条件约束 `TargetId`。没有安装目标时 `TargetVersion` 为空。`MatchesVersion` 为空表示目标缺失或仅有加载顺序。`ActiveDependents` 按宿主的停用顺序排列，只列出通过必需依赖关联的运行中模组。这里显示的是一次查询的结果，实际启停仍由宿主核对当前实例。
+
+### 为什么注册成功却看不到按钮
+
+打开 **F10 → 界面**，找到按钮标题和对应的模组 ID。「不在目标场景」表示要先进入相应页面。「等待加载」时框架会自动重试。「当前场景不可用」时请核对错误码和游戏构建。「已挂载」表示控件已接入，还需打开对应页面才能看到它。
+
+普通模组在主线程调用 `ctx.Menu.ReadButtons()` 即可查看自己的注册情况。需要声明 `riz.ui.windows`。每行的 `Id` 是注册时使用的局部标识，配合 `PluginId` 确定归属。
+
+```csharp
+var status = ctx.Menu.ReadButtons();
+if (status.Success && status.Value is { } buttons)
+    foreach (var button in buttons)
+        ctx.Log.Log(LogLevel.Info, $"{button.Title}  {button.State}  {button.FailureCode}");
+```
+
+返回的是最近一次界面更新的快照，不会额外遍历 Unity 控件。按钮重新挂载或模组停用后，请重新读取。开发面板声明 `riz.developer.inspect` 后使用 `includeOtherMods: true` 查看全部模组。
 
 ### 查看原版控件
 

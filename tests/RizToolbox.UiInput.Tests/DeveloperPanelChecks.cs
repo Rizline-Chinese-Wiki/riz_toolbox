@@ -215,6 +215,7 @@ internal static class DeveloperPanelChecks
         Require(Contains("ui.input"), "modules");
         Click("page4");
         Require(Contains("挂点"), "UI");
+        Require(Contains("已挂载") && Contains("riz.developer-panel / developer"), "settings button ownership");
         Require(f.Backend.TreeReads == 0 && Find("refresh").Text == "层级", "no automatic hierarchy scans");
         Click("refresh");
         Require(Contains("Canvas") && Find("activation").Text == "概览", "original roots");

@@ -33,6 +33,18 @@ public sealed record UiControlDefinition(string Id, string Text, UiRect Rect)
 }
 public sealed record UiMountInfo(string Id, bool Available, string? Scene, string? Reason,
     long Generation, string Ownership, ErrorCode? FailureCode = null);
+
+public enum MenuButtonLocation { Settings, SongSelect }
+
+/// <summary>Waiting retries in this scene. Unavailable waits for a new scene.
+/// Attached means the host has a registered stock control, not that a page is visible or focused.</summary>
+public enum MenuButtonState { OutsideScene, Waiting, Attached, Unavailable }
+
+/// <summary>Detached status at the last UI update. Id is local to PluginId.
+/// FailureCode describes the last unsuccessful attempt in this scene and clears on attachment.</summary>
+public sealed record MenuButtonSnapshot(string PluginId, string Id, string Title, MenuButtonLocation Location,
+    string? MountId, MenuButtonState State, ErrorCode? FailureCode);
+
 /// <summary>Screen coordinates are physical pixels with a lower-left origin. DPI is reported only, never assumed.</summary>
 public sealed record UiViewport(float ScreenWidth, float ScreenHeight, float? Dpi,
     float PixelX, float PixelY, float PixelWidth, float PixelHeight,
@@ -108,6 +120,11 @@ public interface IUiChoiceHandle : IDisposable
 
 public interface IOwnedUiService
 {
+    /// <summary>Read this mod's stock menu registrations without querying Unity.
+    /// Including other mods requires the Developer inspection capability.</summary>
+    OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
+        => OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Menu diagnostics unavailable.");
+
     /// <summary>Developer only. Read at most eight children of an original UI object on demand.
     /// Start with null to list known roots. Pass an unmodified node returned by this view
     /// for the next level or page. Switching scenes or replacing a parent invalidates it.</summary>
