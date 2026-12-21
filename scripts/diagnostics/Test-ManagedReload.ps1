@@ -2,20 +2,25 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
-      [switch]$TestSettingRestore, [switch]$WithBackgroundPlay)
+      [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
+. (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
 $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
 }
 if ($TestSettingRestore) { $OpenSettings=$true }
+if ($ShowLocalChart) {
+    if (!$UseCreator -or $OpenSettings) { throw 'Use -ShowLocalChart with -UseCreator and a closed settings page.' }
+    $AtLevelList=$true
+}
 if ($OpenSettings) { $AtLevelList=$true }
-if ($AtLevelList) {
-    $WithSettings=$true
+if ($AtLevelList) { $WithSettings=$true }
+if ($AtLevelList -or $UseCreator) {
     if ((Get-FileHash -LiteralPath "$game/GameAssembly.dll").Hash -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
-        throw 'The stock level-list check requires Steam 27110683.'
+        throw 'The stock settings and Creator checks require Steam 27110683.'
     }
 }
 $data=Join-Path $game 'BepInEx/RizToolbox'
@@ -23,6 +28,11 @@ $activation=Join-Path $data 'activation.json'
 $kit=(Resolve-Path -LiteralPath $KitDirectory).Path
 $make=Join-Path $kit 'New-RizMod.ps1'
 $sender=Join-Path $kit 'Send-HostCommand.ps1'
+$cli=Join-Path $kit 'tools/creator/riz.dll'
+if ($UseCreator) {
+    Assert-IsolatedSteamClient
+    if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw 'Use a complete extracted Creator package.' }
+}
 $id='fixture.live-reload'
 $target=Join-Path $data "mods/$id"
 if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $Out)) { throw 'Use a fresh output and an unoccupied test ID.' }
@@ -44,6 +54,22 @@ $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
 if ($settings.schemaVersion -ne 1 -or $settings.data.id -contains $id) {throw 'Unexpected activation history for this test ID.'}
 foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
 $settings.data=@($settings.data)+@([ordered]@{id=$id;desiredEnabled=$true;explicitlyDisabled=$false})
+$browser='tools.local-catalog'
+if ($ShowLocalChart) {
+    $provider='sample.local-library'
+    $folder="$data/plugin-storage/storage/plugin-$provider/data/Charts/tide-signal"
+    foreach ($file in 'song.json','chart.json','cover.png','song.wav') {
+        if ((Get-FileHash -LiteralPath "$folder/$file").Hash -cne
+            (Get-FileHash -LiteralPath "$kit/samples/LocalLibrary/Charts/tide-signal/$file").Hash) {
+            throw "Use the installed Creator test song before opening the chart. Mismatched $file."
+        }
+    }
+    foreach ($plugin in $provider,$browser) {
+        if ((Read-Status "$data/mods/$plugin/plugin.json").id -cne $plugin) { throw "Missing Player mod $plugin." }
+        $settings.data=@($settings.data | Where-Object id -cne $plugin)+@(
+            [ordered]@{id=$plugin;desiredEnabled=$true;explicitlyDisabled=$false})
+    }
+}
 $restoreId='fixture.settings-restore'
 $restoreTarget=Join-Path $data "mods/$restoreId"
 $restoreDeployed=$false
@@ -61,8 +87,18 @@ if ($TestSettingRestore) {
     $settings.data+=@([ordered]@{id=$restoreId;desiredEnabled=$false;explicitlyDisabled=$true})
 }
 $child=$null
+$testDesktop=$null
 $deployed=$false
 $tag=[guid]::NewGuid().ToString('N')
+function Invoke-CreatorProbe([string]$Label, [string[]]$Arguments) {
+    & dotnet $cli @Arguments *> "$Out/creator-$Label.log"
+    if ($LASTEXITCODE) { throw "Creator $Label failed. See $Out/creator-$Label.log" }
+}
+function Read-ReloadMessages([string]$HostSession, [string]$PluginId, [string]$Marker) {
+    Read-LocalSessionLog $data $HostSession $Marker | Where-Object {
+        $_.Owner -ceq $PluginId -and $_.Message.Contains($Marker)
+    } | ForEach-Object Line
+}
 function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$PluginId=$id) {
     # Status is replaced atomically. Retry only a missing read, never a command.
     $snapshot=$null
@@ -75,7 +111,7 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$Plug
         $snapshot.diagnostics.SessionId -cne $session) {
         throw "Session changed before $Action. Expected $($child.Id) / $session, observed $($snapshot.processResources.processId) / $($snapshot.diagnostics.SessionId). Exited $($child.HasExited)."
     }
-    $r=& $sender -GameDirectory $game -Action $Action -PluginId $PluginId -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
+    $r=& $sender -GameDirectory $game -Action $Action -PluginId $PluginId -ExpectedSessionId $session -WaitSeconds 20 -AwaitActivation:($Action -eq 'enable')
     $r.Receipt | ConvertTo-Json -Compress | Add-Content -LiteralPath "$Out/commands.ndjson"
     if ($r.Outcome -cne $Outcome -or $r.Receipt.sessionId -cne $session) { throw "Unexpected $Action outcome $($r.Outcome) $($r.Message)" }
 }
@@ -87,8 +123,21 @@ function Wait-SettingsWithdrawal([string]$phase) {
             @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 5 }).Count -eq 1
     } "$phase settings provider withdrawal"
 }
+function Disable-StockBrowser {
+    Send-Checked disable -PluginId $browser
+    Wait-Observation 20 {
+        $status=Read-Status "$data/status.json"
+        $scope=@($status.pluginResources | Where-Object PluginId -ceq $browser)
+        $entry=@($status.plugins | Where-Object Id -ceq $browser)
+        $status -and !$status.stopped -and $status.processResources.processId -eq $child.Id -and
+            $status.diagnostics.SessionId -ceq $session -and $entry.Count -eq 1 -and $entry[0].State -eq 0 -and
+            !$entry[0].LastError -and $scope.Count -eq 1 -and !$scope[0].Scopes -and
+            !$scope[0].RetainedOwnedResources -and !$scope[0].CachedServiceViews
+    } 'release of the LOCAL list and browser scope'
+}
 try {
-    $null=& $make -Project $project -Id $id
+    if ($UseCreator) { Invoke-CreatorProbe 'new' @('new',$project,'--template','mod','--id',$id) }
+    else { $null=& $make -Project $project -Id $id }
     $marker='current scene'
     $source=Get-Content -LiteralPath "$project/Plugin.cs" -Raw
     if ($WithSettings) {
@@ -96,22 +145,35 @@ try {
         if ($manifest.id -cne $id -or $manifest.entryType -cne 'ReloadCheck.Plugin') { throw 'Unknown template.' }
         $manifest.requiredCapabilities=@('riz.settings.changes')
         if ($AtLevelList) { $manifest.requiredCapabilities+=@('riz.lifecycle.observe','riz.navigation.menu') }
+        if ($ShowLocalChart) { $manifest.requiredCapabilities+=@('riz.content.local.catalog','riz.services') }
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
         $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
         if ($AtLevelList) {
             $source="#define AT_LEVEL_LIST" + [char]10 + $source.Replace('__TEST_SESSION__',$tag)
         }
+        if ($ShowLocalChart) { $source="#define SHOW_LOCAL_CHART" + [char]10 + $source }
         $marker='__ACTIVATION__'
     }
     if (!$source.Contains($marker)) {throw 'Unknown template.'}
     $firstSource=if ($OpenSettings) { "#define OPEN_SETTINGS" + [char]10 + $source } else { $source }
     $firstSource.Replace($marker,"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
-    $installed=& $make -Project $project -GameDirectory $game
-    $deployed=$true
-    if ($installed.PluginId -cne $id) { throw 'Unexpected deployment path.' }
+    if ($UseCreator) {
+        Invoke-CreatorProbe 'install' @('install',$project,'--game',$game)
+        $deployed=$true
+        if ((Read-Status "$target/plugin.json").id -cne $id) { throw 'Unexpected Creator installation.' }
+    } else {
+        $installed=& $make -Project $project -GameDirectory $game
+        $deployed=$true
+        if ($installed.PluginId -cne $id) { throw 'Unexpected deployment path.' }
+    }
     $source.Replace($marker,"$tag second") | Set-Content -LiteralPath "$project/Plugin.cs"
-    $replacement=& $make -Project $project
-    [IO.Compression.ZipFile]::ExtractToDirectory($replacement.Archive,"$Out/replacement")
+    if ($UseCreator) {
+        Invoke-CreatorProbe 'pack' @('pack',$project,'--output',"$Out/expected")
+        $archives=@(Get-ChildItem -LiteralPath "$Out/expected" -File -Filter "$id-*.zip")
+        if ($archives.Count -ne 1) { throw 'Expected exactly one Creator archive.' }
+        $archive=$archives[0].FullName
+    } else { $archive=(& $make -Project $project).Archive }
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive,"$Out/replacement")
     $next="$Out/replacement/$id"
     $before=(Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash
     $after=(Get-FileHash -LiteralPath "$next/ReloadCheck.dll").Hash
@@ -139,10 +201,17 @@ try {
     $env:SteamGameId='2272590'
     $launch=@('-logFile',('"' + "$Out/player.log" + '"'))
     if ($AtLevelList) { $launch+="--riztoolbox-settings-fixture=$tag" }
-    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
+    if ($UseCreator) {
+        Assert-IsolatedSteamClient
+        $testDesktop=[RizControlProbeWindow]::new()
+        $child=$testDesktop.StartReloadTest($game,"$Out/player.log",$tag,[bool]$AtLevelList)
+    } else {
+        $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
+    }
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
+    $observed=@{}
     Wait-Observation 120 {
-        $s=Read-Status "$data/status.json"
+        $observed.first=$s=Read-Status "$data/status.json"
         if ($s -and !$s.stopped -and $s.processResources.processId -eq $child.Id) {
             $fixture=$s.plugins | Where-Object Id -ceq $id
             # Waiting (5) includes a reason while on-demand modules start.
@@ -153,32 +222,54 @@ try {
         }
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             $fixture.State -eq 2 -and !$fixture.LastError -and
-            (Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag first" -Quiet)
+            (Read-ReloadMessages $s.diagnostics.SessionId $id "$tag first")
     } 'first code revision'
-    $s=Read-Status "$data/status.json"
+    $s=$observed.first
     $session=$s.diagnostics.SessionId
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($TestSettingRestore) {
-        if ($s.scene -cne 'LevelList' -or !(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag first opened-once LevelList generation=$($s.sceneGeneration) writable=4 " -Quiet)) {
+        if ($s.scene -cne 'LevelList' -or !(Read-ReloadMessages $session $id "$tag first opened-once LevelList generation=$($s.sceneGeneration) writable=4 ")) {
             throw 'The real settings page must be ready before the override probe.'
         }
         Send-Checked enable -PluginId $restoreId
         $restoreMarker="restored-$tag generation=$($s.sceneGeneration) checked=4 writes=2 holders=0"
-        Wait-Observation 10 {Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $restoreMarker -Quiet} 'four-setting readback'
+        Wait-Observation 10 {Read-ReloadMessages $session $restoreId $restoreMarker} 'four-setting readback'
         Send-Checked disable -PluginId $restoreId
-        $restoreLogs=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch $restoreMarker)
+        $restoreLogs=@(Read-ReloadMessages $session $restoreId $restoreMarker)
         if ($restoreLogs.Count -ne 1) { throw 'Expected a single restore observation.' }
-        $restoreLogs[0].Line | Set-Content -LiteralPath "$Out/restoration.log"
+        $restoreLogs[0] | Set-Content -LiteralPath "$Out/restoration.log"
     }
     Send-Checked reload rejected
-    Send-Checked disable
-    if ($WithSettings) { Wait-SettingsWithdrawal 'first' }
+    if ($ShowLocalChart) {
+        Disable-StockBrowser
+        Send-Checked enable -PluginId $browser
+    }
     if ((Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -ne $before) {throw 'Unexpected file change.'}
-    [IO.File]::Replace("$next/ReloadCheck.dll","$target/ReloadCheck.dll","$Out/first.dll")
-    Send-Checked reload
-    Send-Checked enable
-    Wait-Observation 20 { Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "$tag second" -Quiet } 'new code without restarting'
+    if ($UseCreator) {
+        # Let the shipped command perform the entire live change. Independently
+        # compare the deployed bytes with the author's distributable ZIP.
+        Invoke-CreatorProbe 'reload' @('dev',$project,'--once','--game',$game)
+        if ((Get-FileHash -LiteralPath "$data/creator-backups/$id/$before.dll").Hash -cne $before -or
+            (Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -cne $after -or
+            (Get-FileHash -LiteralPath "$target/plugin.json").Hash -cne (Get-FileHash -LiteralPath "$next/plugin.json").Hash) {
+            throw 'Unexpected Creator backup, DLL or manifest after live reload.'
+        }
+    } else {
+        Send-Checked disable
+        if ($WithSettings) { Wait-SettingsWithdrawal 'first' }
+        [IO.File]::Replace("$next/ReloadCheck.dll","$target/ReloadCheck.dll","$Out/first.dll")
+        Send-Checked reload
+        Send-Checked enable
+    }
+    Wait-Observation 20 { Read-ReloadMessages $session $id "$tag second" } 'new code without restarting'
+    if ($UseCreator) {
+        Invoke-CreatorProbe 'unchanged' @('dev',$project,'--once','--game',$game)
+        if (!(Select-String -LiteralPath "$Out/creator-unchanged.log" -SimpleMatch 'No DLL change.' -Quiet)) {
+            throw 'Unchanged code was not skipped.'
+        }
+    }
     Send-Checked disable
+    if ($ShowLocalChart) { Disable-StockBrowser }
     if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
     if ($WithBackgroundPlay) {
         # Renew the exclusive window owner after it has been withdrawn.
@@ -204,10 +295,28 @@ try {
             }
         }
     }
-    $lines=@(Select-String -LiteralPath "$data/toolbox.log" -SimpleMatch "[fixture.live-reload] $tag " | ForEach-Object Line)
+    $lines=@(Read-ReloadMessages $session $id "$tag ")
     $lines|Set-Content -LiteralPath "$Out/observations.log"
     if ($lines.Count -ne 2 -or !$lines[0].Contains("$tag first") -or !$lines[1].Contains("$tag second")) { throw 'Duplicate or missing activation message.' }
     $result=[ordered]@{session=$session;pid=$child.Id;before=$before;after=$after;activations=$lines.Count}
+    if ($UseCreator) {
+        if (!$testDesktop.HasPlayer($child.Id)) {throw 'Lost the isolated Unity player.'}
+        $result.creator=[ordered]@{backupVerified=$true; matchesArchive=$true; unchangedSkipped=$true}
+    }
+    if ($ShowLocalChart) {
+        $events=@(Read-LocalSessionLog $data $session 'LocalCatalogProbe' | Where-Object Owner -ceq $browser)
+        $events | ForEach-Object Line | Set-Content -LiteralPath "$Out/browser.log"
+        $pages=@($events | Where-Object Message -clike '*LocalCatalogProbe PAGE OPENED *')
+        if ($pages.Count -ne 2 -or @($lines | Where-Object { !$_.Contains(' tide-signal/easy LevelList ') }).Count -or
+            @($events | Where-Object Message -cmatch '(REFUSED|FAILED)').Count) {
+            throw 'The real LOCAL chart could not be opened twice without a failed request.'
+        }
+        foreach ($page in $pages) {
+            $details=$page.Message.Substring($page.Message.IndexOf('{')) | ConvertFrom-Json
+            if ($details.count -lt 1 -or $details.favoriteTab -ne $true) {throw 'Missing stock rows or favorite tab.'}
+        }
+        $result.localChart=[ordered]@{pageOpens=$pages.Count; staleRefusals=2; browserWithdrawals=2}
+    }
     if ($WithSettings) {
         $providers=@(foreach ($line in $lines) {
             if ($line -cnotmatch ' settings=4 provider=([a-f0-9]{32}) revision=[1-9][0-9]*\s*$') {
@@ -230,9 +339,10 @@ try {
             $result.overrideRestored=[bool]$TestSettingRestore
         }
     }
-    $result | ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/reload.json"
 } finally {
-    if ($child) { Close-IsolatedGame $child $game $Out }
+    try {
+        if ($child) { Close-IsolatedGame $child $game $Out -ExitWaitSeconds 120 -TestDesktop $testDesktop }
+    } finally { if ($testDesktop) { $testDesktop.Dispose() } }
     if (!$child -or $child.HasExited) {
         if ($backgroundDeployed) {
             $actual=Get-Item -LiteralPath $backgroundTarget
@@ -252,7 +362,7 @@ try {
                 ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected fixture path.'}
             [IO.Directory]::Move($actual.FullName,"$Out/installed")
         }
-        if ($child -or !(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
+        if (!(Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
             [IO.File]::WriteAllBytes($activation,$original)
             if ((Get-FileHash $activation).Hash -ne (Get-FileHash "$Out/activation.before.json").Hash) {
                 throw 'Failed to restore activation settings.'
@@ -260,3 +370,8 @@ try {
         }
     }
 }
+if (!$child.HasExited -or $child.ExitCode -ne 0 -or (Test-Path -LiteralPath $target) -or
+    (Get-FileHash -LiteralPath $activation).Hash -cne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash) {
+    throw 'A clean exit and complete fixture restoration are required.'
+}
+$result | ConvertTo-Json -Depth 6 -Compress | Tee-Object -FilePath "$Out/reload.json"

@@ -7,7 +7,7 @@ using System.Text;
 
 // Command-line tests only. Windows can report a hidden Unity player as
 // unfocused, and posting WM_ACTIVATE can take focus from the user's apps.
-// Run the opted-in LOCAL fixture on its own unshown desktop. No input,
+// Run opted-in gameplay and reload fixtures on their own unshown desktop. No input,
 // activation, desktop switching or gameplay changes are required.
 public sealed class RizControlProbeWindow : IDisposable
 {
@@ -16,13 +16,29 @@ public sealed class RizControlProbeWindow : IDisposable
 
     public Process StartLocalTest(string game, string[] arguments)
     {
+        if (!Array.Exists(arguments, a => a.StartsWith("--riztoolbox-local-fixture=", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Use a LOCAL test fixture in an isolated game copy.");
+        return Start(game, arguments, "LOCAL");
+    }
+
+    public Process StartReloadTest(string game, string logPath, string tag, bool settings)
+    {
+        if (!Guid.TryParseExact(tag, "N", out var id) || id == Guid.Empty ||
+            !Path.IsPathFullyQualified(logPath) || logPath.Contains('"') ||
+            Path.GetFileName(logPath) != "player.log")
+            throw new InvalidOperationException("Expected an isolated reload log and fixture ID.");
+        var fixture = settings ? "--riztoolbox-settings-fixture=" : "--riztoolbox-reload-fixture=";
+        return Start(game, new[] { "-logFile", "\"" + logPath + "\"", fixture + id.ToString("N") }, "reload");
+    }
+
+    private Process Start(string game, string[] arguments, string kind)
+    {
         if (_desktop != IntPtr.Zero || _pid != 0)
             throw new InvalidOperationException("A test desktop belongs to just one player.");
         game = Path.GetFullPath(game);
         var exe = Path.Combine(game, "Rizline.exe");
-        if (!File.Exists(exe) || exe.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase)
-            || !Array.Exists(arguments, a => a.StartsWith("--riztoolbox-local-fixture=", StringComparison.Ordinal)))
-            throw new InvalidOperationException("Use a LOCAL test fixture in an isolated game copy.");
+        if (!File.Exists(exe) || exe.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Use a {kind} test fixture in an isolated game copy.");
 
         var name = "RizToolbox-LocalTest-" + Guid.NewGuid().ToString("N");
         // READOBJECTS | CREATEWINDOW | ENUMERATE. No SWITCHDESKTOP.
