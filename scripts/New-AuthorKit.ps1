@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$DistributionDirectory,
       [Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-. (Join-Path $PSScriptRoot 'PackageDistribution.Common.ps1')
+. (Join-Path $PSScriptRoot 'PlayerCreator.Common.ps1')
 $repo=Split-Path -Parent $PSScriptRoot
 $root=(Resolve-Path -LiteralPath $DistributionDirectory).Path
 $manifest=Get-Content -LiteralPath "$root/package-manifest.json" -Raw | ConvertFrom-Json -AsHashtable
@@ -86,6 +86,12 @@ if ($sdk.sdkContractVersion -cne '1.8.0' -or (Get-DistributionHash "$kit/sdk/$($
 & dotnet publish "$repo/tools/RizToolbox.Creator/RizToolbox.Creator.csproj" -c Release --no-self-contained -o "$kit/tools/creator" --nologo | Out-Host
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$kit/tools/creator/riz.dll")) {throw 'Creator CLI build failed.'}
 Copy-Item -LiteralPath "$repo/templates/author-kit/riz.cmd","$repo/templates/author-kit/Reload-RizMod.ps1" -Destination $kit
+$build = Get-PlayerCreatorBuild $kit $manifest
+# The ref-only NuGet assembly is a different PE from the implementation used by the host.
+if ($build.referenceSha256 -cne (Get-DistributionHash "$repo/src/RizToolbox.Sdk/obj/Release/net6.0/ref/RizToolbox.Sdk.dll")) {
+    throw 'The Creator SDK package contains a different compiler reference. Rebuild the Author distribution.'
+}
+$build | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$kit/sdk/player-build.json" -Encoding utf8
 $zip=Join-Path $dest 'RizToolbox-Creator-1.8.0-Steam27110683.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($kit, $zip)
 [pscustomobject]@{ArchivePath=$zip; SHA256=Get-DistributionHash $zip; Kit=$kit}

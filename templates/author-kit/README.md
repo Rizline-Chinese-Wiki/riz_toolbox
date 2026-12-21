@@ -2,6 +2,12 @@
 
 Creator 为 Steam 27110683 的 Player 0.4.0 提供 SDK、模板、源码和开发命令。作者需要 [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0) 和 PowerShell 7.2 或更高版本。玩家只安装 Player。
 
+### 核对已安装的 Player
+
+在 Creator 目录运行 `.\riz.cmd doctor --game "D:\SteamLibrary\steamapps\common\Rizline"`，路径换成自己的游戏目录。命令只读取安装记录和文件，显示 Player 类型、清单指纹和 be.789 观察插件的安装状态。它不会启动游戏、修复文件或改写插件收据。
+
+普通 Player 会与 `sdk/player-build.json` 中的运行时逐项比对。LOCAL 版使用单独验证的引擎，按自己的安装记录检查文件，并与 Creator 比对 SDK 和游戏配置。文件缺失或被修改时先用原版型安装器修复。遇到构建不一致时，请下载同一批次的 Player 和 Creator。已安装的观察插件仍需在游戏中确认回调。
+
 ---
 
 ## 第一个模组 · 在原版结算页显示 Fast / Late

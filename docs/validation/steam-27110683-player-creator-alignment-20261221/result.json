@@ -1,0 +1,303 @@
+{
+  "steamBuildId": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "creator": {
+    "zipSha256": "ee74f39543044fdf35846bf5bb31cae08d31426f8811572245710a708b658aab",
+    "kitStampSha256": "b4d74a58b14ae630e8e7ece7fa6471757a41ce162d894ef3763f26a3afa6efc5",
+    "sdkPackageSha256": "36ac4222ea1ebd9993982b46473686c3b4cbaef2a594596d174b9806f97618c5",
+    "sdkReferenceSha256": "7463c05dd88a88b861ec924b6ffbdad6a51daa6aeae422b8ad83773350194b31",
+    "sdkImplementationSha256": "9c97761c6e02359b4da75441fe47de06bcdeb3123b250f4203a4115f5273ff9d",
+    "sharedRuntimeFiles": 15,
+    "toolFiles": 7,
+    "sampleFiles": 57,
+    "independentZips": 13
+  },
+  "players": [
+    {
+      "variant": "Runtime",
+      "exeSha256": "93b564e7073d7a66347b649cf39b6036eb2a63e29e4f935e2093ef6cae03176d",
+      "zipSha256": "a2fbce676f87e0019584b239eae168cccacd5f46b7f7b073b168809afc3cd15e",
+      "fingerprint": "9969af9d1bb2171e2d29bc96bd9e838986f711d3842e67f4337162344920b5c0",
+      "files": 224,
+      "mods": 9,
+      "installerLayouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ],
+      "preview": "sample.timing-report"
+    },
+    {
+      "variant": "LOCAL",
+      "exeSha256": "4d59e7ceedcc5c9774977eb2c5ba46b4550c7ede6b512ea134bd3f2158369696",
+      "zipSha256": "95af6d17ce4ad2edd59b8e2091de66353db54672f44020d9b62e156ee882acd9",
+      "fingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+      "files": 226,
+      "mods": 9,
+      "installerLayouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ],
+      "preview": "sample.timing-report"
+    }
+  ],
+  "localEngine": {
+    "sourceHashesUnchanged": true,
+    "managedSourceFiles": 1548,
+    "managedAssemblies": 6,
+    "candidateSha256": "dbe64f40ca7acf03185b91b1fb46c8ae1c087c99d22c840ecf28ccf09d081e2a"
+  },
+  "upgrade": {
+    "previousFingerprint": "f504890e87c0c3c6eccec2cfb1709efdc4ae91205d16c15c820df91e10a84f5a",
+    "previousLoaderOnReceipt": "92259e1c76fe0a5d4f86d9ff0d16d8e62f885a9206a0ef48f0094b8f39c304f8",
+    "previousLoaderOnDiskAndInBackup": "2b047a55a75fc418b53e5acf3f54b81ac02a54f2d3dd3c6226657cb76c8d3afb",
+    "doctorBefore": "riz: Player 运行时文件已变更或缺失，请修复 BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
+    "installedLoaderSha256": "5bd966a56696181d7fcd285c4f2c77dc18eda678dd2f4763d739989c4c19b4dc",
+    "installedFingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+    "observerReceiptSha256": "d62371856c7852d96e2142c23fb37df4a095db4763134cfb982f435f16f9d55e",
+    "runtimeFiles": 206,
+    "observersInstalled": true
+  },
+  "tests": {
+    "pair": [
+      "PASS rejected mismatched RizToolbox.Loader.dll",
+      "PASS rejected mismatched profiles/steam-27110683.json",
+      "PASS rejected mismatched RizToolbox.Sdk.dll",
+      "PASS rejected mismatched RizToolbox.Examples.dll",
+      "PASS rejected mismatched Plugin.cs",
+      "PASS rejected mismatched referenceSha256",
+      "PASS rejected mismatched sample.play-keys-98cfabac0e.zip",
+      "PASS package verification runs before creating Player output"
+    ],
+    "installation": [
+      "82 installation checks passed.",
+      "90 installation checks passed.",
+      "22 be.789 installer and host checks passed. source=player-zip",
+      "25 be.789 installer and host checks passed. source=player-zip"
+    ],
+    "offline": "PASS Creator be.789 (77 checks), real loader, C++ x64, 3 bundled observers + 1 authored observer + SDK companion, 2 synthetic runs",
+    "regressions": [
+      "Engine managed checks: 28/28 passed.",
+      "Engine managed checks: 10/10 passed.",
+      "Engine transport publication checks: 8/8 passed.",
+      "1145/1145 audio/content checks passed."
+    ],
+    "python": [
+      "Ran 89 tests in 34.324s",
+      "",
+      "OK"
+    ]
+  },
+  "importedSong": {
+    "id": "tide-signal",
+    "zipSha256": "24d34c0387e2381c0dd954c12600c9e52d850a3bb2eb7a5fa97cfd2391f6b35a",
+    "verifiedFiles": [
+      "song.json",
+      "chart.json",
+      "cover.png",
+      "song.wav"
+    ]
+  },
+  "sessions": [
+    {
+      "evidence": "sdk-fixture.json",
+      "session": "20261221T060733060Z-7384900bb80d417a996e83f285eb5d60",
+      "closure": {
+        "processId": 28332,
+        "closed": true,
+        "exitCode": 0
+      },
+      "playerOptIn": {
+        "pid": 28332,
+        "fingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+        "localPlaySha256": "144f212ea8934c117b5672683e425d2eb730115a85ae7e4ca53b2705ff574403",
+        "playArgument": false
+      },
+      "eventLogSha256": "af5d9e7deb9648797704755aa5f6e1c265ea718081421a864645f9aad047e5a7",
+      "activationRestoredSha256": "4c4d22645ee9b318f15454c46571d3a9ab0812184e155cd4f000efa22271b295",
+      "scoreSummary": {
+        "count": 471,
+        "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+        "unchanged": true
+      },
+      "originalResultCalls": 0,
+      "be789": {
+        "plugins": 3,
+        "scenes": 6,
+        "runs": 2,
+        "scoreMode": "hidden"
+      },
+      "callbacks": [
+        {
+          "sequence": 21,
+          "event": "Settings loaded, ShowScore=False."
+        },
+        {
+          "sequence": 22,
+          "event": "Settings, Sessions and Summary loaded under the existing host."
+        },
+        {
+          "sequence": 59,
+          "event": "Scene 2 MainMenu"
+        },
+        {
+          "sequence": 65,
+          "event": "Scene 3 LevelList"
+        },
+        {
+          "sequence": 93,
+          "event": "Scene 4 Level"
+        },
+        {
+          "sequence": 99,
+          "event": "Started e4fe194856b04d7ba26a750b0480cb06"
+        },
+        {
+          "sequence": 117,
+          "event": "Finished e4fe194856b04d7ba26a750b0480cb06"
+        },
+        {
+          "sequence": 124,
+          "event": "Scene 5 RizToolbox.LocalRetry"
+        },
+        {
+          "sequence": 147,
+          "event": "Scene 6 Level"
+        },
+        {
+          "sequence": 153,
+          "event": "Started 9b555f3f39b744a584084ac6e6759d68"
+        },
+        {
+          "sequence": 170,
+          "event": "Finished 9b555f3f39b744a584084ac6e6759d68"
+        },
+        {
+          "sequence": 177,
+          "event": "Scene 7 LevelList"
+        }
+      ],
+      "warnings": {
+        "resourceAlreadyReleased": 167,
+        "multipleEventSystems": 1
+      }
+    },
+    {
+      "evidence": "imported-song.json",
+      "session": "20261221T061830049Z-9836a09df5b24f1e91f5545f9134ed1c",
+      "closure": {
+        "processId": 17008,
+        "closed": true,
+        "exitCode": 0
+      },
+      "playerOptIn": {
+        "pid": 17008,
+        "fingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+        "localPlaySha256": "144f212ea8934c117b5672683e425d2eb730115a85ae7e4ca53b2705ff574403",
+        "playArgument": false
+      },
+      "eventLogSha256": "114a31cdd6fefe0e7620a6529fc242c9f21e79016c0f0244c98cd98ea1703310",
+      "activationRestoredSha256": "4c4d22645ee9b318f15454c46571d3a9ab0812184e155cd4f000efa22271b295",
+      "scoreSummary": {
+        "count": 471,
+        "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+        "unchanged": true
+      },
+      "originalResultCalls": 0,
+      "be789": {
+        "plugins": 3,
+        "scenes": 8,
+        "runs": 2,
+        "scoreMode": "hidden",
+        "interruptedRun": "41445aa676b14fd7a4d0591de0bde63e"
+      },
+      "callbacks": [
+        {
+          "sequence": 21,
+          "event": "Settings loaded, ShowScore=False."
+        },
+        {
+          "sequence": 22,
+          "event": "Settings, Sessions and Summary loaded under the existing host."
+        },
+        {
+          "sequence": 57,
+          "event": "Scene 2 MainMenu"
+        },
+        {
+          "sequence": 63,
+          "event": "Scene 3 LevelList"
+        },
+        {
+          "sequence": 100,
+          "event": "Scene 4 Level"
+        },
+        {
+          "sequence": 106,
+          "event": "Started 6a829f14eb9b4db9b9b08a986bc08d20"
+        },
+        {
+          "sequence": 127,
+          "event": "Finished 6a829f14eb9b4db9b9b08a986bc08d20"
+        },
+        {
+          "sequence": 132,
+          "event": "Scene 5 RizToolbox.LocalRetry"
+        },
+        {
+          "sequence": 154,
+          "event": "Scene 6 Level"
+        },
+        {
+          "sequence": 160,
+          "event": "Started 41445aa676b14fd7a4d0591de0bde63e"
+        },
+        {
+          "sequence": 183,
+          "event": "Scene 7 RizToolbox.LocalRetry"
+        },
+        {
+          "sequence": 205,
+          "event": "Scene 8 Level"
+        },
+        {
+          "sequence": 212,
+          "event": "Started 0ecb960987574a65b0c37ad5bb8031e1"
+        },
+        {
+          "sequence": 229,
+          "event": "Finished 0ecb960987574a65b0c37ad5bb8031e1"
+        },
+        {
+          "sequence": 237,
+          "event": "Scene 9 LevelList"
+        }
+      ],
+      "warnings": {
+        "resourceAlreadyReleased": 167,
+        "multipleEventSystems": 1
+      }
+    }
+  ]
+}

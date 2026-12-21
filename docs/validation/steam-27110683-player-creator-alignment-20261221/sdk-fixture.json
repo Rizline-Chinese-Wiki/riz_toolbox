@@ -1,0 +1,399 @@
+{
+  "launched": true,
+  "result": {
+    "localSessionId": "ca73e6436d7a4d39994e49b4ad69df66",
+    "Song": {
+      "Namespace": "fixture.local-catalog",
+      "Id": "tide-signal"
+    },
+    "SongRevision": 1,
+    "ChartId": "easy",
+    "RunGeneration": 2,
+    "Score": 0,
+    "RawCompletion": 0,
+    "Perfect": 0,
+    "MaxPerfect": 0,
+    "Bad": 0,
+    "Miss": 1,
+    "Crashed": false,
+    "Skipped": false,
+    "endReason": "Completed"
+  },
+  "windowId": "framework.local-result/local-result-2",
+  "protection": true,
+  "localLevelOverClaims": 2,
+  "originalResultCalls": 0,
+  "officialScores": {
+    "count": 471,
+    "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+    "unchanged": true
+  },
+  "runIds": [
+    "e4fe194856b04d7ba26a750b0480cb06",
+    "9b555f3f39b744a584084ac6e6759d68"
+  ],
+  "resultAction": "RetryAndReturn",
+  "attempts": [
+    {
+      "result": {
+        "localSessionId": "ca73e6436d7a4d39994e49b4ad69df66",
+        "Song": {
+          "Namespace": "fixture.local-catalog",
+          "Id": "tide-signal"
+        },
+        "SongRevision": 1,
+        "ChartId": "easy",
+        "RunGeneration": 1,
+        "Score": 0,
+        "RawCompletion": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "Crashed": false,
+        "Skipped": false,
+        "endReason": "Completed"
+      },
+      "windowId": "framework.local-result/local-result-1"
+    },
+    {
+      "result": {
+        "localSessionId": "ca73e6436d7a4d39994e49b4ad69df66",
+        "Song": {
+          "Namespace": "fixture.local-catalog",
+          "Id": "tide-signal"
+        },
+        "SongRevision": 1,
+        "ChartId": "easy",
+        "RunGeneration": 2,
+        "Score": 0,
+        "RawCompletion": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "Crashed": false,
+        "Skipped": false,
+        "endReason": "Completed"
+      },
+      "windowId": "framework.local-result/local-result-2"
+    }
+  ],
+  "returnedTo": "LevelList",
+  "retired": true,
+  "retryLevelGeneration": 6,
+  "transitionStages": {
+    "requestToAccepted": [
+      {
+        "sequence": 73,
+        "stage": "initial-bridges",
+        "elapsedMs": 1256.03,
+        "allocatedBytes": 4690800,
+        "fullImageAudits": 72
+      },
+      {
+        "sequence": 74,
+        "stage": "bundle",
+        "elapsedMs": 74.8,
+        "allocatedBytes": 858688,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 75,
+        "stage": "reserve",
+        "elapsedMs": 36.89,
+        "allocatedBytes": 109880,
+        "fullImageAudits": 80
+      },
+      {
+        "sequence": 76,
+        "stage": "inactive-controller",
+        "elapsedMs": 21.87,
+        "allocatedBytes": 74472,
+        "fullImageAudits": 12
+      },
+      {
+        "sequence": 77,
+        "stage": "parameters",
+        "elapsedMs": 21.36,
+        "allocatedBytes": 150552,
+        "fullImageAudits": 8
+      },
+      {
+        "sequence": 78,
+        "stage": "terminal-coroutines",
+        "elapsedMs": 65.46,
+        "allocatedBytes": 4556232,
+        "fullImageAudits": 115
+      },
+      {
+        "sequence": 79,
+        "stage": "cutout-events",
+        "elapsedMs": 16.9,
+        "allocatedBytes": 140784,
+        "fullImageAudits": 3
+      },
+      {
+        "sequence": 80,
+        "stage": "cutout-coroutines",
+        "elapsedMs": 35.17,
+        "allocatedBytes": 1841176,
+        "fullImageAudits": 46
+      },
+      {
+        "sequence": 81,
+        "stage": "unity-events",
+        "elapsedMs": 376.88,
+        "allocatedBytes": 3787384,
+        "fullImageAudits": 23
+      },
+      {
+        "sequence": 82,
+        "stage": "tween",
+        "elapsedMs": 1724.78,
+        "allocatedBytes": 9087464,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 83,
+        "stage": "destruction",
+        "elapsedMs": 12.07,
+        "allocatedBytes": 160488,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 84,
+        "stage": "initial-coroutines",
+        "elapsedMs": 24.62,
+        "allocatedBytes": 928424,
+        "fullImageAudits": 23
+      },
+      {
+        "sequence": 85,
+        "stage": "cancel-observers",
+        "elapsedMs": 102.36,
+        "allocatedBytes": 278888,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 86,
+        "stage": "engine-coordinator",
+        "elapsedMs": 416.7,
+        "allocatedBytes": 4560952,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 87,
+        "stage": "menu",
+        "elapsedMs": 18.09,
+        "allocatedBytes": 244104,
+        "fullImageAudits": 12
+      },
+      {
+        "sequence": 88,
+        "stage": "activation",
+        "elapsedMs": 126.34,
+        "allocatedBytes": 3514328,
+        "fullImageAudits": 48
+      }
+    ],
+    "retryToRunning": [
+      {
+        "sequence": 128,
+        "stage": "retire-graph",
+        "elapsedMs": 60.27,
+        "allocatedBytes": 3715464,
+        "fullImageAudits": 24
+      },
+      {
+        "sequence": 129,
+        "stage": "retire-factory",
+        "elapsedMs": 62.33,
+        "allocatedBytes": 3085376,
+        "fullImageAudits": 8
+      },
+      {
+        "sequence": 130,
+        "stage": "retire-observers",
+        "elapsedMs": 805.85,
+        "allocatedBytes": 46623840,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 131,
+        "stage": "retire-return",
+        "elapsedMs": 13.83,
+        "allocatedBytes": 648024,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 132,
+        "stage": "validate-observers",
+        "elapsedMs": 18.29,
+        "allocatedBytes": 975344,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 133,
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 536.95,
+        "allocatedBytes": 29641808,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 134,
+        "stage": "retire-prefab",
+        "elapsedMs": 10.89,
+        "allocatedBytes": 486392,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 135,
+        "stage": "validate-retired",
+        "elapsedMs": 27.74,
+        "allocatedBytes": 979144,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 137,
+        "stage": "bundle",
+        "elapsedMs": 19.24,
+        "allocatedBytes": 481016,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 138,
+        "stage": "reserve",
+        "elapsedMs": 29.37,
+        "allocatedBytes": 103624,
+        "fullImageAudits": 80
+      },
+      {
+        "sequence": 139,
+        "stage": "inactive-controller",
+        "elapsedMs": 13.27,
+        "allocatedBytes": 204112,
+        "fullImageAudits": 12
+      },
+      {
+        "sequence": 140,
+        "stage": "unity-events",
+        "elapsedMs": 237.53,
+        "allocatedBytes": 2686048,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 141,
+        "stage": "tween",
+        "elapsedMs": 1161.9,
+        "allocatedBytes": 8312232,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 142,
+        "stage": "cancel-observers",
+        "elapsedMs": 90.24,
+        "allocatedBytes": 239600,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 143,
+        "stage": "engine-coordinator",
+        "elapsedMs": 379.34,
+        "allocatedBytes": 4548232,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 144,
+        "stage": "activation",
+        "elapsedMs": 33.85,
+        "allocatedBytes": 3373576,
+        "fullImageAudits": 48
+      }
+    ],
+    "returnToVerifiedList": [
+      {
+        "sequence": 179,
+        "stage": "retire-graph",
+        "elapsedMs": 58.34,
+        "allocatedBytes": 3675336,
+        "fullImageAudits": 24
+      },
+      {
+        "sequence": 180,
+        "stage": "retire-factory",
+        "elapsedMs": 55.78,
+        "allocatedBytes": 3082984,
+        "fullImageAudits": 8
+      },
+      {
+        "sequence": 181,
+        "stage": "retire-observers",
+        "elapsedMs": 780.08,
+        "allocatedBytes": 46621312,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 182,
+        "stage": "retire-return",
+        "elapsedMs": 11.11,
+        "allocatedBytes": 647608,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 184,
+        "stage": "validate-observers",
+        "elapsedMs": 17.21,
+        "allocatedBytes": 975344,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 185,
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 498.48,
+        "allocatedBytes": 29641048,
+        "fullImageAudits": 0
+      },
+      {
+        "sequence": 186,
+        "stage": "validate-retired",
+        "elapsedMs": 16.48,
+        "allocatedBytes": 977568,
+        "fullImageAudits": 0
+      }
+    ]
+  },
+  "observedLatencyMs": {
+    "requestToAccepted": 5316.02,
+    "acceptedToWindow": 12034.32,
+    "returnToVerifiedList": 10756.08,
+    "returnToListScene": 3300.12,
+    "retryToRunning": 9154.5
+  },
+  "focusSamples": [
+    {
+      "sequence": 98,
+      "kind": "RunStarted",
+      "runId": "e4fe194856b04d7ba26a750b0480cb06",
+      "revision": 11,
+      "applicationFocused": true,
+      "uiFocused": true
+    },
+    {
+      "sequence": 152,
+      "kind": "RunStarted",
+      "runId": "9b555f3f39b744a584084ac6e6759d68",
+      "revision": 19,
+      "applicationFocused": true,
+      "uiFocused": true
+    }
+  ],
+  "session": "20261221T060733060Z-7384900bb80d417a996e83f285eb5d60",
+  "pid": 28332,
+  "be789": {
+    "plugins": 3,
+    "scenes": 6,
+    "runs": 2,
+    "scoreMode": "hidden"
+  }
+}

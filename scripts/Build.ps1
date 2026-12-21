@@ -1,5 +1,5 @@
 #requires -Version 7.2
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding=$false)]
 param([switch]$SkipTests, [string]$NativeOutputDirectory, [string]$ValidationGameAssemblyPath,
     [ValidateNotNullOrEmpty()][ValidateSet('Runtime','Basic','Author','Validation')][string[]]$PackageKind = @('Runtime'),
     [string]$DistributionOutputDirectory,

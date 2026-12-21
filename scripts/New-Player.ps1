@@ -10,7 +10,7 @@ param(
     [switch]$BundleOnly
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'PackageDistribution.Common.ps1')
+. (Join-Path $PSScriptRoot 'PlayerCreator.Common.ps1')
 $repo = Split-Path -Parent $PSScriptRoot
 $src = (Resolve-Path -LiteralPath $DistributionDirectory).Path
 $kit = (Resolve-Path -LiteralPath $CreatorDirectory).Path
@@ -25,8 +25,7 @@ if ($identity.version -cne '0.4.0' -or $identity.targetSteamBuildId -ne 27110683
     'basic.theme' -cnotin $identity.basicPlugins) { throw 'Expected the 27110683 Basic distribution.' }
 $runtime = 'BepInEx/plugins/RizToolbox'
 $profile = Get-Content "$package/$runtime/profiles/steam-27110683.json" -Raw | ConvertFrom-Json
-if ((Get-DistributionHash "$kit/tools/creator/RizToolbox.Sdk.dll") -cne
-    (Get-DistributionHash "$package/$runtime/RizToolbox.Sdk.dll")) { throw 'Creator and Player must use the same SDK.' }
+Assert-PlayerCreatorBuild $kit $identity $samples
 $loader = Join-Path $repo '.tools/bepinex-789.zip'
 $lock = Get-Content "$repo/dependencies.lock.json" -Raw | ConvertFrom-Json
 if ((Get-DistributionHash $loader) -cne $lock.bepinex.sha256) { throw 'BepInEx source archive mismatch.' }

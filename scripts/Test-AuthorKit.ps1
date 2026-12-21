@@ -3,6 +3,7 @@
 param([Parameter(Mandatory)][string]$ArchivePath, [Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'PlayerCreator.Common.ps1')
 $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath $out) { throw 'Select a fresh kit test directory.' }
 $kit=Join-Path $out 'isolated kit'
@@ -43,6 +44,9 @@ function Check-Archive($Mod, [string]$Name) {
     Write-Output "PASS $($Mod.PluginId) independent SDK archive"
 }
 $make=Join-Path $kit 'New-RizMod.ps1'
+# Only the bundled, trusted samples share the test's private restore directory.
+# Every project still restores its own dependencies and verifies the SDK archive.
+$sampleRestore=Join-Path $out 'sample-restore'
 $reader=Join-Path $kit 'Get-RizCapabilities.ps1'
 $guide=& $reader -SdkDirectory "$kit/sdk"
 $examples=@($guide.capabilities | Where-Object state -ceq 'Declared')
@@ -103,7 +107,7 @@ foreach ($name in $names) {
         @($view.required | Where-Object state -cne 'Missing').Count) {throw "Incorrect offline capability report for $name."}
     if ($name -ceq 'JudgementAnalysis' -and (($offline.optional.id -join ',') -cne 'riz.runs,riz.ui.windows,riz.mods.installed' -or
         @($offline.optional | Where-Object state -cne 'Declared').Count)) { throw 'Missing optional result requirements.' }
-    $plugin=& $make -Project "$kit/samples/$name"
+    $plugin=& $make -Project "$kit/samples/$name" -RestoreDirectory $sampleRestore
     if ($name -ceq 'ModManager') {
         [IO.Compression.ZipFile]::ExtractToDirectory($plugin.Archive,(Join-Path $out 'manager-package'))
     }
@@ -167,3 +171,9 @@ if (@(Get-ChildItem -LiteralPath $sampleOut -File -Filter '*.zip').Count -ne $na
 if (@(Get-ChildItem -LiteralPath (Join-Path $out 'creator-samples') -Directory).Count -ne $names.Count) {
     throw 'Missing Creator sample directories.'
 }
+if (@(Get-ChildItem -LiteralPath $sampleRestore -Directory -Filter 'riz-feed-*').Count -ne 1 -or
+    @(Get-ChildItem "$kit/samples/*/obj/riz-feed-*" -Directory).Count) {
+    throw 'The bundled examples must share one isolated SDK restore.'
+}
+Get-CreatorSamplesBuild $kit $sampleOut | ConvertTo-Json -Depth 4 -Compress |
+    Set-Content -LiteralPath "$sampleOut/player-samples.json" -Encoding utf8

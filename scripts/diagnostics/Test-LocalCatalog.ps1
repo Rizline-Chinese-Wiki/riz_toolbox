@@ -3,11 +3,12 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
+      [switch]$UsePlayerLocalOptIn,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
-if ($ObserverScore -and (!$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn' -or $TestPauseRetry)) {
-    throw 'Check be.789 observers on an isolated desktop with Return or RetryAndReturn and no interrupted run.'
+if ($ObserverScore -and (!$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
+    throw 'Check be.789 observers on an isolated desktop with Return or RetryAndReturn.'
 }
 if ($ResultAction -cne 'Observe' -and !$RunSong) { throw 'Result actions require -RunSong.' }
 if ($UseInstalledFolderDemo -and !$RunSong) { throw 'The folder consumer requires -RunSong.' }
@@ -46,6 +47,15 @@ $make=Join-Path $kit 'New-RizMod.ps1'
 $sender=Join-Path $kit 'Send-HostCommand.ps1'
 $id='fixture.local-catalog'
 $target=Join-Path $data "mods/$id"
+if ($UsePlayerLocalOptIn) {
+    if (!$IsolatedDesktop -or !$RunSong) { throw 'Use a packaged LOCAL Player on an isolated desktop with -RunSong.' }
+    $owner=Read-Status "$data/installation.json"
+    $request=@($owner.files | Where-Object path -CEQ 'BepInEx/RizToolbox/local-play.json')
+    if ($owner.variant -cne 'LOCAL' -or $request.Count -ne 1 -or
+        (Get-FileHash -LiteralPath "$data/local-play.json").Hash -ine $request[0].sha256) {
+        throw 'The installed LOCAL Player must own the unchanged LOCAL opt-in.'
+    }
+}
 if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $Out)) { throw 'Use a fresh output and an unoccupied test ID.' }
 $config=Get-Content -LiteralPath "$data/runtime.json" -Raw | ConvertFrom-Json
 if ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Use Developer mode without proof plugins.'}
@@ -274,7 +284,7 @@ try {
     $env:SteamAppId='2272590'
     $env:SteamGameId='2272590'
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
-    if ($ProbeProtection) { $launch += '--riztoolbox-local-play' }
+    if ($ProbeProtection -and !$UsePlayerLocalOptIn) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
     if ($LongChart -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
@@ -287,6 +297,11 @@ try {
         $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $launch
     }
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
+    if ($UsePlayerLocalOptIn) {
+        [ordered]@{ pid=$child.Id; fingerprint=$owner.fingerprint; localPlaySha256=$request[0].sha256
+            playArgument=('--riztoolbox-local-play' -cin $launch) } |
+            ConvertTo-Json | Set-Content -LiteralPath "$Out/player-opt-in.json" -Encoding utf8
+    }
     # Keep the snapshot that passed each wait. A second open can observe a
     # transient sharing violation while the host replaces status.json.
     $observed=@{}

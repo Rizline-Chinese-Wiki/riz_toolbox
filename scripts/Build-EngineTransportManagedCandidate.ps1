@@ -36,6 +36,7 @@ try{
     $observerRefs=@{
         'BepInEx.Core.dll'='26d79570fc2a491ed18f9d4557ae6caa34882591219d55e3d236a5f04e7107f2'
         'BepInEx.Unity.IL2CPP.dll'='82b34446c073b50f0c7ae9a3007fe61daf1114c12daa94084764a4b10ee16ae7'
+        'Mono.Cecil.dll'='769a59793d4b8885bbbfbc5aee8f57a0d4e34d275c56c60c03994309b87f67e9'
     }
     $refPaths=@($observerRefs.Keys|ForEach-Object{Join-Path $bepCore $_})
     $paths=@($refPaths+@($sourceSnapshot.snapshotFiles|ForEach-Object{$_.path})+@($native.files|ForEach-Object{$_.path})+@($nativeManifestPath,$snapshotManifestPath,$profilePath,$PSCommandPath)|Sort-Object -Unique)
