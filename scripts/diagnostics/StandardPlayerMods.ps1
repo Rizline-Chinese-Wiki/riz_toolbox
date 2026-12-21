@@ -43,3 +43,26 @@ function Save-PlayerModObservation($Player,$Snapshot,[string]$Session,[int]$Proc
         mode=$Snapshot.runtime.Mode; active=@($Snapshot.plugins.Id | Sort-Object)
     } | ConvertTo-Json -Depth 4 -Compress | Add-Content -LiteralPath "$OutputRoot/player-mods.ndjson"
 }
+
+function Confirm-PlayerReports($Events,[string[]]$RunIds) {
+    if ($RunIds.Count -ne 2 -or $RunIds[0] -ceq $RunIds[1] -or
+        @($RunIds | Where-Object { $_ -cnotmatch '^[0-9a-f]{32}$' }).Count) {
+        throw 'Expected two distinct LOCAL runs.'
+    }
+    $armed=@($Events | Where-Object { $_.Owner -ceq 'riz.background-play' -and
+        $_.Message.StartsWith('[riz.background-play] Background play armed ', [StringComparison]::Ordinal) })
+    $prefix='[sample.judgement-analysis] Judgement analysis '
+    $reports=@($Events | Where-Object { $_.Owner -ceq 'sample.judgement-analysis' -and
+        $_.Message.StartsWith($prefix, [StringComparison]::Ordinal) })
+    if ($armed.Count -ne 1 -or $reports.Count -ne $RunIds.Count) {
+        throw 'Expected one background-play activation and one judgement report per run. Check the distribution log setting.'
+    }
+    for ($i=0; $i -lt $RunIds.Count; $i++) {
+        if (!$reports[$i].Message.StartsWith("$prefix$($RunIds[$i]): ", [StringComparison]::Ordinal) -or
+            $reports[$i].Sequence -le $armed[0].Sequence) {
+            throw 'Judgement report came from a different run or preceded background-play activation.'
+        }
+    }
+    # Preserve unknown timing as logged. A missed note has no measured offset.
+    @($armed[0].Line) + @($reports.Line)
+}

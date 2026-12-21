@@ -326,7 +326,7 @@ try {
             $observed.before=$current=Read-Status "$data/status.json"
             $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
                 $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
-                (Read-LocalFixtureEvents $data $current.diagnostics.SessionId $tag | Where-Object Kind -ceq 'waiting')
+                (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $current.diagnostics.SessionId $tag) waiting)
         } 'the empty folder catalog on the original song list'
         $before=$observed.before
         $batchSession=$before.diagnostics.SessionId
@@ -351,7 +351,7 @@ try {
         $observed.selected=$s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
-            (Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag | Where-Object Kind -ceq 'selected')
+            (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag) selected)
     } 'registered and selected LOCAL fixture'
     $s=$observed.selected
     $session=$s.diagnostics.SessionId
@@ -548,7 +548,11 @@ try {
             if ($child.ExitCode -ne 0 -or $player.runtime -cne (Get-FileHash "$data/runtime.json").Hash) {
                 throw 'Player configuration changed or the isolated game did not exit cleanly.'
             }
-            Write-Output 'PASS Standard Player mod coexistence during play, result retry and return.'
+            $catalog=Get-Content -LiteralPath "$Out/catalog.json" -Raw | ConvertFrom-Json
+            $messages=@(Read-LocalSessionLog $data $session @('Judgement analysis ','Background play armed '))
+            Confirm-PlayerReports $messages $catalog.runIds |
+                Set-Content -LiteralPath "$Out/player-reports.log" -Encoding utf8
+            Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports on retry.'
         }
     }
 }

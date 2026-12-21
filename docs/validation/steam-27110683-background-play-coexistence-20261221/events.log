@@ -1,10 +1,12 @@
-2026-12-21T12:13:43.309254+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 running ebe90239ce2e402298f2e4bd68137383
-2026-12-21T12:13:48.5392682+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 resume requested ebe90239ce2e402298f2e4bd68137383 1
-2026-12-21T12:13:55.9400179+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 captured {"localSessionId":"2e2b0beebcd542579d5bd4f084b47f95","Song":{"Namespace":"sample.local-library","Id":"tide-signal"},"SongRevision":1,"ChartId":"easy","RunGeneration":1,"Score":0,"RawCompletion":0,"Perfect":0,"MaxPerfect":0,"Bad":0,"Miss":1,"Crashed":false,"Skipped":false,"endReason":"Completed"}
-2026-12-21T12:13:58.1663181+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 retry 2e2b0beebcd542579d5bd4f084b47f95/1
-2026-12-21T12:14:07.3820104+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 running 8ade767ffb064daa85f4678d7bf7fb66
-2026-12-21T12:14:12.636492+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 resume requested 8ade767ffb064daa85f4678d7bf7fb66 1
-2026-12-21T12:14:20.060737+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 captured {"localSessionId":"2e2b0beebcd542579d5bd4f084b47f95","Song":{"Namespace":"sample.local-library","Id":"tide-signal"},"SongRevision":1,"ChartId":"easy","RunGeneration":2,"Score":0,"RawCompletion":0,"Perfect":0,"MaxPerfect":0,"Bad":0,"Miss":1,"Crashed":false,"Skipped":false,"endReason":"Completed"}
-2026-12-21T12:14:22.3814766+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 return 2e2b0beebcd542579d5bd4f084b47f95/2
-2026-12-21T12:14:33.0339635+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 returned LevelList 7
-2026-12-21T12:14:33.0342252+00:00 [Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 finished matched after=471/3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE
+2026-12-21T14:25:01.1524745+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f selected
+2026-12-21T14:25:04.127513+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f dispatch before=471/3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE
+2026-12-21T14:25:12.1395893+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f running c37bcf2815b948cb8b255e5d9f7523e1
+2026-12-21T14:25:17.4663499+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f resume requested c37bcf2815b948cb8b255e5d9f7523e1 1
+2026-12-21T14:25:24.865871+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f captured {"localSessionId":"d485cda3b2ca405d89ae1314ecef52a9","Song":{"Namespace":"sample.local-library","Id":"tide-signal"},"SongRevision":1,"ChartId":"easy","RunGeneration":1,"Score":0,"RawCompletion":0,"Perfect":0,"MaxPerfect":0,"Bad":0,"Miss":1,"Crashed":false,"Skipped":false,"endReason":"Completed"}
+2026-12-21T14:25:27.1813989+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f retry d485cda3b2ca405d89ae1314ecef52a9/1
+2026-12-21T14:25:36.549586+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f running 1558c62738c84d50879179332a10e124
+2026-12-21T14:25:41.8343431+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f resume requested 1558c62738c84d50879179332a10e124 1
+2026-12-21T14:25:49.2469896+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f captured {"localSessionId":"d485cda3b2ca405d89ae1314ecef52a9","Song":{"Namespace":"sample.local-library","Id":"tide-signal"},"SongRevision":1,"ChartId":"easy","RunGeneration":2,"Score":0,"RawCompletion":0,"Perfect":0,"MaxPerfect":0,"Bad":0,"Miss":1,"Crashed":false,"Skipped":false,"endReason":"Completed"}
+2026-12-21T14:25:51.4439635+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f return d485cda3b2ca405d89ae1314ecef52a9/2
+2026-12-21T14:26:02.1906314+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f returned LevelList 7
+2026-12-21T14:26:02.1908361+00:00 [Info] [fixture.local-catalog] 709f0e251a5c4c8db4786adce23d7d0f finished matched after=471/3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE

@@ -1,12 +1,12 @@
 [
   {
     "stage": "playing-1",
-    "session": "20261221T121314189Z-adc2c0e94bc44420a43323a91800959c",
-    "processId": 31304,
-    "fingerprint": "eafdbf0d58bb6031444f3a71d64a95bf7a84dab11555f9e547fd8d866b3be69d",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
     "scene": "Level",
     "generation": 4,
-    "tick": 15748,
+    "tick": 15106,
     "mode": "Standard",
     "active": [
       "basic.theme",
@@ -23,12 +23,12 @@
   },
   {
     "stage": "playing-2",
-    "session": "20261221T121314189Z-adc2c0e94bc44420a43323a91800959c",
-    "processId": 31304,
-    "fingerprint": "eafdbf0d58bb6031444f3a71d64a95bf7a84dab11555f9e547fd8d866b3be69d",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
     "scene": "Level",
     "generation": 6,
-    "tick": 17153,
+    "tick": 16483,
     "mode": "Standard",
     "active": [
       "basic.theme",
@@ -45,12 +45,12 @@
   },
   {
     "stage": "returned",
-    "session": "20261221T121314189Z-adc2c0e94bc44420a43323a91800959c",
-    "processId": 31304,
-    "fingerprint": "eafdbf0d58bb6031444f3a71d64a95bf7a84dab11555f9e547fd8d866b3be69d",
+    "session": "20261221T142441614Z-8229a71ca6c043e386edc7f550ec1496",
+    "processId": 19700,
+    "fingerprint": "827dd25c3eb1b7c2a813937d5da873f059a08d7a7814a5cdbd77c5e0f71d14ba",
     "scene": "LevelList",
     "generation": 7,
-    "tick": 19362,
+    "tick": 18648,
     "mode": "Standard",
     "active": [
       "basic.theme",

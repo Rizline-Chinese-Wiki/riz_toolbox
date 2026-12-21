@@ -1,0 +1,3 @@
+2026-12-21T14:24:51.4295595+00:00 [Info] [riz.background-play] Background play armed for the next focus loss during a chart.
+2026-12-21T14:25:24.8624481+00:00 [Info] [sample.judgement-analysis] Judgement analysis c37bcf2815b948cb8b255e5d9f7523e1: 1 associated returns, early 0, late 0, 0 timed, 0 uncalibrated. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0
+2026-12-21T14:25:49.246506+00:00 [Info] [sample.judgement-analysis] Judgement analysis 1558c62738c84d50879179332a10e124: 1 associated returns, early 0, late 0, 0 timed, 0 uncalibrated. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0

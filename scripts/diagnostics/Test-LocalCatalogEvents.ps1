@@ -2,7 +2,33 @@
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
+. (Join-Path $PSScriptRoot 'StandardPlayerMods.ps1')
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
+
+& {
+    $runs=@(('1'*32),('2'*32))
+    $armed=[pscustomobject]@{Owner='riz.background-play';Sequence=1;Line='armed'
+        Message='[riz.background-play] Background play armed for the next focus loss during a chart.'}
+    $reports=@(foreach ($i in 0,1) {
+        [pscustomobject]@{Owner='sample.judgement-analysis';Sequence=2+$i;Line=$runs[$i]
+            Message="[sample.judgement-analysis] Judgement analysis $($runs[$i]): 1 associated returns, 0 timed"}
+    })
+    $foreign=$reports[1].PSObject.Copy()
+    $foreign.Owner='unrelated'
+    $rows=@($armed,$reports[0],$foreign,$reports[1])
+    if (((Confirm-PlayerReports $rows $runs) -join ',') -cne "armed,$($runs -join ',')") {
+        throw 'Player report attribution failed.'
+    }
+    foreach ($invalid in @(@(0,1,2),@(0,1,1),@(0,3,1),@(0,0,1,3),@(0,1,3,3),@(1,3))) {
+        try {
+            $null=Confirm-PlayerReports $rows[$invalid] $runs
+            throw 'Incorrect Player reports accepted.'
+        } catch {
+            if ($_.Exception.Message -cnotmatch '^(Expected one background-play|Judgement report came)') { throw }
+        }
+    }
+    'PASS Player report attribution, missing, duplicate, foreign and reordered runs'
+}
 
 # A Steam URL handler can still be running after the game has exited. Do
 # not query the developer's real Steam client or start one from this test.
@@ -80,6 +106,18 @@ try {
     } finally { $desktop.Dispose() }
     if ($desktop.HasPlayer($PID)) { throw 'Disposed test desktop still matched a window.' }
     'PASS isolated LOCAL player ownership and missing executable refusal'
+    New-FixtureEvent 1 'finished background unavailable: another owner' | Set-Content -LiteralPath $one
+    $early=@(Read-LocalFixtureEvents $root $session $tag)
+    foreach ($target in 'waiting','selected') {
+        if (Test-LocalFixtureProgress @() $target) { throw 'Empty log marked ready.' }
+        try {
+            $null=Test-LocalFixtureProgress $early $target
+            throw 'Early finish ignored.'
+        } catch {
+            if ($_.Exception.Message -cne "LOCAL fixture ended before $target. $($early[0].Line)") { throw }
+        }
+    }
+    'PASS early LOCAL refusal retains the first error before folder import or selection'
     @(
         New-FixtureEvent 1 'waiting for folder import'
         New-FixtureEvent 2 'selected'
@@ -93,6 +131,7 @@ try {
         '{"message":"[fixture.local-catalog] '+$tag+' finished mat'
     ) | Set-Content -LiteralPath $two -Encoding utf8
     $events=@(Read-LocalFixtureEvents $root $session $tag)
+    if (Test-LocalFixtureProgress @($events[0]) selected) { throw 'Folder wait marked selected.' }
     if (($events.Sequence -join ',') -cne '1,2,3,4,7' -or ($events.Kind -join ',') -cne 'waiting,selected,running,resume,resume' -or
         @($events | Where-Object Kind -cin 'running','resume').Count -ne 3) { throw 'Incorrect marker history across files.' }
     if ($events[0].Line -cne "2026-12-18T00:50:45.5378773+00:00 [Info] [fixture.local-catalog] $tag waiting for folder import") {
@@ -104,6 +143,7 @@ try {
     ) | Set-Content -LiteralPath $two -Encoding utf8
     $events=@(Read-LocalFixtureEvents $root $session $tag)
     if ($events.Count -ne 6 -or $events[-1].Kind -cne 'finished') { throw 'Completed record not observed.' }
+    if (!(Test-LocalFixtureProgress $events selected)) { throw 'Completed selection was missed.' }
     $entry = [ordered]@{sequence=9; sessionId=$session; timestamp='2026-12-18T00:50:46.1234567+00:00'
         level='Info'; eventCode='log'; message='LOCAL transition stage=menu elapsedMs=20.13 allocated=128 images=1'}
     $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath $two

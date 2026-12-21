@@ -36,6 +36,18 @@ function Read-LocalSessionLog([string]$DataRoot, [string]$SessionId, [string[]]$
     }
 }
 
+function Test-LocalFixtureProgress([object[]]$Events, [ValidateSet('waiting','selected')][string]$Target) {
+    # A single poll can span both selection and a short completed run.
+    # Only fail here if the run ended before the requested milestone.
+    foreach ($eventRow in $Events) {
+        if ($eventRow.Kind -ceq $Target) { return $true }
+        if ($eventRow.Kind -ceq 'finished') {
+            throw "LOCAL fixture ended before $Target. $($eventRow.Line)"
+        }
+    }
+    return $false
+}
+
 function Read-LocalFixtureEvents([string]$DataRoot, [string]$SessionId, [string]$Tag) {
     if ($Tag -cnotmatch '^[0-9a-f]{32}$') { throw 'Unexpected LOCAL probe tag.' }
     $prefix = "[fixture.local-catalog] $Tag "
