@@ -42,7 +42,7 @@ internal sealed class MainWindow : Form
         Text = $"RizToolbox Player   ·   {info.Version} 预览版   ·   {edition}";
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Design.Paper;
-        _banner = new($"预览版 {info.Version}    /    Steam {info.TargetSteamBuildId}    /    Windows x64    /    {edition}");
+        _banner = new(edition, $"预览版 {info.Version}   ·   Steam {info.TargetSteamBuildId}   ·   Windows x64");
         _target.ForeColor = Design.Muted;
         _target.TextAlign = _count.TextAlign = ContentAlignment.MiddleRight;
         _count.ForeColor = Design.Blue;
@@ -51,7 +51,7 @@ internal sealed class MainWindow : Form
         _result.ForeColor = Design.Muted;
         _result.AutoEllipsis = true;
         _result.UseMnemonic = false;
-        _tips.SetToolTip(_scan,"重新检测当前目录和游戏状态，重置未保存的选择。");
+        _tips.SetToolTip(_scan,"重新检查游戏版本、运行文件和随包模组，重置未保存的选择。");
         _tips.SetToolTip(_review,"查看 BepInEx 旧插件的版本、依赖与冲突。不会加载插件。");
         _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
         _tips.SetToolTip(_requests,"核对游戏中申请的 ZIP、更新和卸载。逐项确认后才执行。");
@@ -175,8 +175,9 @@ internal sealed class MainWindow : Form
             foreach (var (id, row) in _rows) row.Checked=state.Choices[id];
         }
         var match = state?.Fingerprint==_bundle.Fingerprint;
-        bool ready = state is { Supported:true, NeedsRecovery:false, Running:false, ActivationError:null } &&
+        bool ready = state is { Supported:true, NeedsRecovery:false, Running:false, ActivationError:null, MaintenanceBlock:null } &&
             (!state.HasBepInEx || state.CanMigrate);
+        bool needsRepair = state is { RepairFiles.Count: > 0 };
         _target.Text=state switch
         {
             null => "选择包含 Rizline.exe 的游戏目录",
@@ -184,22 +185,27 @@ internal sealed class MainWindow : Form
             { Running:true } => "游戏正在运行，请退出后重新检测",
             { Supported:false } => "游戏文件不匹配，已停用安装",
             { ActivationError:not null } => "无法读取模组配置",
+            { MaintenanceBlock:not null } => "当前无法更新或修复",
+            { RepairFiles.Count: > 0 } => $"发现 {state.RepairFiles.Count} 个文件需要修复",
             { HasBepInEx:true, CanMigrate:false } => "此 BepInEx 环境不支持迁移",
             { HasBepInEx:true } => "发现 BepInEx be.789，可备份后迁移",
             { Installed:true } => match ? "已安装   ·   当前版本" : "已安装   ·   有可用更新",
             _ => "游戏版本匹配   ·   可以安装"
         };
-        _target.ForeColor=ready ? Color.FromArgb(0,116,103) : Design.Muted;
+        _target.ForeColor=needsRepair || state?.MaintenanceBlock != null ? Color.FromArgb(164,56,30) :
+            ready ? Color.FromArgb(0,116,103) : Design.Muted;
         _choose.Enabled=_scan.Enabled=!_busy;
         _repair.Enabled=!_busy && ready && state!.Installed;
         _remove.Enabled=!_busy && state is { Running:false, Installed:true, NeedsRecovery:false };
-        _requests.Enabled=_import.Enabled=!_busy && ready && state!.Installed && match;
+        _requests.Enabled=_import.Enabled=!_busy && ready && !needsRepair && state!.Installed && match;
         _review.Visible=state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
         _review.Enabled=!_busy && state is { NeedsRecovery:false } && (state.HasBepInEx || state.PreservedBepInEx);
-        _install.Enabled=!_busy && (ready || state is { NeedsRecovery:true, Running:false });
+        _install.Enabled=!_busy && ((ready && !needsRepair) || state is { NeedsRecovery:true, Running:false });
         _install.Text=state switch
         {
             { NeedsRecovery:true } => "恢复上次安装",
+            { MaintenanceBlock:not null } => "暂不可用",
+            { RepairFiles.Count: > 0 } => "请先修复",
             { CanMigrate:true } => "备份并迁移",
             { Installed:true } => match ? "保存模组选择" : "更新并保存",
             _ => "安装 RizToolbox"
@@ -232,11 +238,18 @@ internal sealed class MainWindow : Form
                 return "未在 Steam 游戏库中找到律动轨迹，请手动选择目录。";
             }
             _path.Text=game;
-            var status = await Task.Run(()=>_installer.Inspect(game));
+            var status = await Task.Run(()=>_installer.InspectForMaintenance(game));
             SetStatus(status);
             if (status.NeedsRecovery) return "恢复会回滚中断的操作，并核对变更前的文件。";
+            if (status.Running) return "请先退出律动轨迹，再点「重新检测」检查安装文件。";
             if (!status.Supported) return "仅支持 Steam 27110683。游戏更新后，请先获取适配的 Player。";
             if (status.ActivationError != null) return status.ActivationError;
+            if (status.MaintenanceBlock != null) return status.MaintenanceBlock;
+            if (status.RepairFiles.Count > 0)
+            {
+                var missing = status.RepairFiles.Count(f => f.Missing);
+                return $"缺少 {missing} 个文件，{status.RepairFiles.Count - missing} 个已改动。点「修复」核对文件并确认。";
+            }
             if (status.Installed && !status.Running && status.Fingerprint==_bundle.Fingerprint)
             {
                 try
@@ -266,7 +279,7 @@ internal sealed class MainWindow : Form
         catch (Exception error)
         {
             if (resetOnFailure) SetStatus(null);
-            else { var game=_path.Text; try { SetStatus(await Task.Run(()=>_installer.Inspect(game))); } catch { SetStatus(null); } }
+            else { var game=_path.Text; try { SetStatus(await Task.Run(()=>_installer.InspectForMaintenance(game))); } catch { SetStatus(null); } }
             Notice(error.Message,true);
             MessageBox.Show(this,error.Message,"操作未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
@@ -307,7 +320,7 @@ internal sealed class MainWindow : Form
             return;
         }
         if (status.CanMigrate && !await ReviewPlugins(true)) return;
-        if (repair && !Confirm("修复安装","将备份有改动的运行文件，并按当前模组选择修复。继续吗？")) return;
+        if (repair && !Confirm("修复安装", RepairNotice(status))) return;
         var choices = _rows.ToDictionary(x=>x.Key,x=>x.Value.Checked,StringComparer.Ordinal);
         await Change("正在验证安装文件并应用选择…",()=>
         {
@@ -315,6 +328,16 @@ internal sealed class MainWindow : Form
             return report.BackupPath!=null ? "已完成。原文件备份在 " + report.BackupPath :
                 $"已保存，更新了 {report.Updated} 个文件。请从 Steam 启动游戏。";
         });
+    }
+
+    private string RepairNotice(InstallStatus status)
+    {
+        var files = status.RepairFiles;
+        var lines = files.Take(8).Select(f => (f.Missing ? "缺少    " : "改动    ") + f.Path);
+        var details = files.Count == 0 ? "" : string.Join("\n", lines) +
+            (files.Count > 8 ? $"\n另有 {files.Count - 8} 个文件" : "") + "\n\n";
+        var update = status.Fingerprint == _bundle.Fingerprint ? "" : "同时会更新至此安装器附带的版本。";
+        return details + "将补回缺少的文件，备份并还原改动过的随包文件，保存当前模组选择。" + update + "继续吗？";
     }
 
     private async Task RemovePlayer()
@@ -334,7 +357,7 @@ internal sealed class MainWindow : Form
         await RunBusy(message,async ()=>
         {
             var result=await Task.Run(action);
-            SetStatus(await Task.Run(()=>_installer.Inspect(game)));
+            SetStatus(await Task.Run(()=>_installer.InspectForMaintenance(game)));
             return result;
         });
     }
@@ -390,7 +413,7 @@ internal sealed class MainWindow : Form
             _busyBar.Visible = true;
             var applied = await Task.Run(() => packages.ApplyConfirmed(state.Directory, review));
             theme = archive?.IsTheme == true;
-            SetStatus(await Task.Run(() => _installer.Inspect(state.Directory)));
+            SetStatus(await Task.Run(() => _installer.InspectForMaintenance(state.Directory)));
             return "已" + PackageWindow.Verb(selected) + " " +
                 (theme ? archive!.Title : Path.GetFileName(applied)) + "，下次启动游戏时生效。";
         },keepSelection:true);
@@ -445,6 +468,8 @@ internal sealed class MainWindow : Form
             DrawToBitmap(image, ClientRectangle);
             if (image.GetPixel(D(6),D(6)).ToArgb()!=Design.Ink.ToArgb())
                 throw new InvalidOperationException("The Player banner was not rendered.");
+            if (!_banner.DetailsFit)
+                throw new InvalidOperationException("Player edition or build information was clipped.");
             image.Save(Path.Combine(output,$"player-{w}.png"),System.Drawing.Imaging.ImageFormat.Png);
             sizes.Add(new { Width=ClientSize.Width,Height=ClientSize.Height,Mods=_rows.Count,Scroll=_list.VerticalScroll.Visible });
         }
@@ -459,6 +484,15 @@ internal sealed class MainWindow : Form
         SetStatus(installed);
         if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_requests.Enabled || !_repair.Enabled)
             throw new InvalidOperationException("Maintenance controls unavailable.");
+        var damaged = installed with { RepairFiles = [new("missing.dll", true), new("edited.dll", false)] };
+        SetStatus(damaged);
+        if (_install.Enabled || !_remove.Enabled || _import.Enabled || _requests.Enabled || !_repair.Enabled ||
+            !_target.Text.Contains("2 个文件") || !RepairNotice(damaged).Contains("missing.dll") ||
+            !RepairNotice(damaged).Contains("edited.dll"))
+            throw new InvalidOperationException("Damaged installations must offer repair before updates and imports.");
+        SetStatus(installed with { MaintenanceBlock="本地游玩版" });
+        if (_install.Enabled || !_remove.Enabled || _repair.Enabled || _import.Enabled || _requests.Enabled || _list.Enabled)
+            throw new InvalidOperationException("The wrong Player edition must still allow safe removal.");
         SetStatus(installed with { Running=true });
         if (_install.Enabled || _remove.Enabled || _import.Enabled || _requests.Enabled || _repair.Enabled)
             throw new InvalidOperationException("Changes are available during gameplay.");

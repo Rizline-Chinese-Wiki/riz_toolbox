@@ -7,7 +7,12 @@ namespace RizToolbox.Installation;
 
 public sealed record InstallStatus(string Directory, bool Supported, bool Installed, bool NeedsRecovery,
     bool HasBepInEx, bool CanMigrate, bool Running, string? Fingerprint, IReadOnlyDictionary<string, bool> Choices,
-    string? ActivationError = null, bool PreservedBepInEx = false);
+    string? ActivationError = null, bool PreservedBepInEx = false)
+{
+    public string? MaintenanceBlock { get; init; }
+    public IReadOnlyList<RepairFile> RepairFiles { get; init; } = Array.Empty<RepairFile>();
+}
+public sealed record RepairFile(string Path, bool Missing);
 public sealed record InstallReport(int Updated, int Removed, IReadOnlyList<string> Preserved, string? BackupPath);
 internal sealed record Ownership(string Owner, string GameRoot, DateTime InstalledAt, PackageItem[] Files,
     object[] Pending, string? Fingerprint = null, string? Variant = null, bool RestorePrevious = false);
@@ -39,10 +44,17 @@ public sealed partial class PlayerInstaller
         return false;
     }
 
-    public InstallStatus Inspect(string game)
+    public InstallStatus Inspect(string game) => Inspect(game, verifyFiles: false);
+
+    /// <summary>Read-only preflight for the installer. Do not run a full file scan for each status query.</summary>
+    public InstallStatus InspectForMaintenance(string game) => Inspect(game, verifyFiles: true);
+
+    private InstallStatus Inspect(string game, bool verifyFiles)
     {
         string root = Root(game);
         bool pending = File.Exists(Under(root, Transaction.Journal));
+        var receipt = Under(root, Owner);
+        var before = verifyFiles && !pending ? Hash(receipt) : null;
         var ownership = pending ? null : ReadOwnership(root);
         var installed = ownership != null;
         var previous = !installed && File.Exists(Under(root, Chain));
@@ -61,8 +73,13 @@ public sealed partial class PlayerInstaller
             if (!load.Success) activationError = "模组开关配置损坏，已保留 activation.json。请先修复或移走该文件。";
             else foreach (var item in load.Value!) choices[item.Id] = item.DesiredEnabled;
         }
-        return new(root, compatible, installed, pending, previous, previous && SupportsBackup(root),
+        var status = new InstallStatus(root, compatible, installed, pending, previous, previous && SupportsBackup(root),
             GameRunning(root), ownership?.Fingerprint, choices, activationError, ownership?.RestorePrevious == true);
+        if (!verifyFiles || ownership == null || pending || status.Running || !compatible) return status;
+        var reviewed = ReviewInstallation(status, ownership);
+        Require(!File.Exists(Under(root, Transaction.Journal)) && before == Hash(receipt),
+            "检查期间安装发生变化，请重新检测。");
+        return reviewed;
     }
 
     private bool SupportsBackup(string root)
@@ -174,18 +191,7 @@ public sealed partial class PlayerInstaller
         foreach (var file in new[] { "MelonLoader", "version.dll", "dinput8.dll", "doorstop_libs",
                      "RizToolbox.EngineBootstrap.dll", "RizToolbox.EngineNodeKernel.dll" })
             Require(owned.ContainsKey(file) || !Path.Exists(Under(root,file)), "检测到其他加载器 " + file);
-        if (Manifest.Variant == "LOCAL")
-        {
-            // The verified loader resolves the kernel at the root. An old or
-            // unowned second copy cannot be silently kept by the upgrade loop.
-            const string oldKernel = "BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll";
-            var oldPath = Under(root, oldKernel);
-            Require(!Path.Exists(oldPath) || (owned.TryGetValue(oldKernel, out var expected) &&
-                Hash(oldPath) == expected), "旧版启动组件被修改或来源未知，请用原安装器修复后再升级。");
-        }
-        if (current != null && Manifest.Variant != "LOCAL")
-            Require(!owned.ContainsKey("RizToolbox.EngineBootstrap.dll") && current.Variant != "LOCAL",
-                "已安装 LOCAL 启动组件，请使用同类型的 Player，防止降级。");
+        if (UpgradeBlock(root, current, owned) is { } block) throw new InvalidDataException(block);
 
         using var tx = new Transaction(root, afterWrite);
         // Embedded observer identities are scoped to the exact loader build.

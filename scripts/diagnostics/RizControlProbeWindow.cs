@@ -7,7 +7,7 @@ using System.Text;
 
 // Command-line tests only. Windows can report a hidden Unity player as
 // unfocused, and posting WM_ACTIVATE can take focus from the user's apps.
-// Run opted-in gameplay and reload fixtures on their own unshown desktop. No input,
+// Run opted-in gameplay, reload and Player checks on their own unshown desktop. No input,
 // activation, desktop switching or gameplay changes are required.
 public sealed class RizControlProbeWindow : IDisposable
 {
@@ -29,6 +29,14 @@ public sealed class RizControlProbeWindow : IDisposable
             throw new InvalidOperationException("Expected an isolated reload log and fixture ID.");
         var fixture = settings ? "--riztoolbox-settings-fixture=" : "--riztoolbox-reload-fixture=";
         return Start(game, new[] { "-logFile", "\"" + logPath + "\"", fixture + id.ToString("N") }, "reload");
+    }
+
+    public Process StartPlayerTest(string game, string logPath)
+    {
+        if (!Path.IsPathFullyQualified(logPath) || logPath.Contains('"') ||
+            Path.GetFileName(logPath) != "player.log" || File.Exists(logPath))
+            throw new InvalidOperationException("Expected a new isolated Player log.");
+        return Start(game, new[] { "-logFile", "\"" + logPath + "\"" }, "Player");
     }
 
     private Process Start(string game, string[] arguments, string kind)

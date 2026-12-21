@@ -23,12 +23,16 @@ internal static class Design
 
 internal sealed class Banner : Control
 {
+    private readonly string _edition;
     private readonly string _version;
-    internal Banner(string version)
+    internal bool DetailsFit { get; private set; }
+
+    internal Banner(string edition, string version)
     {
+        _edition = edition;
         _version = version;
         BackColor = Design.Ink;
-        AccessibleName = "RizToolbox Player " + version;
+        AccessibleName = $"RizToolbox Player {edition} {version}";
         DoubleBuffered = ResizeRedraw = true;
         TabStop = false;
     }
@@ -47,10 +51,23 @@ internal sealed class Banner : Control
         g.FillEllipse(Brushes.White, D(44), h - D(4), D(8), D(8));
         using var title = new Font("Segoe UI", 19, FontStyle.Bold);
         using var label = new Font("Segoe UI", 10, FontStyle.Bold);
+        using var edition = Design.Type(11, bold: true);
         using var version = Design.Type(9);
         Design.TextLine(g, "RizToolbox", title, Color.White, new(D(82),0,D(163),Height));
         Design.TextLine(g, "PLAYER", label, Design.Mint, new(D(235),D(3),D(83),Height));
-        Design.TextLine(g, _version, version, Design.Sky, new(D(326),0,Width-D(355),Height), right: true);
+        // Keep the play/browse distinction visible even at the minimum window width.
+        var width = Math.Max(0, Width - D(340));
+        var top = new Rectangle(D(312), h - D(24), width, D(24));
+        var bottom = new Rectangle(D(312), h, width, D(22));
+        bool Fits(string text, Font font, Rectangle area)
+        {
+            var size = TextRenderer.MeasureText(g, text, font, Size.Empty,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            return size.Width <= area.Width && size.Height <= area.Height;
+        }
+        DetailsFit = Fits(_edition, edition, top) && Fits(_version, version, bottom);
+        Design.TextLine(g, _edition, edition, Design.Mint, top, right: true);
+        Design.TextLine(g, _version, version, Design.Sky, bottom, right: true);
     }
 }
 
