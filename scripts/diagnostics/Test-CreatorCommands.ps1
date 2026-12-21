@@ -38,23 +38,6 @@ try {
     if (Test-Path "$clock/bin/packages") {throw 'build must not pack.'}
     Invoke-Creator @('pack',$clock,'--output',"$out/packs")
     $file=Get-ChildItem -LiteralPath "$out/packs" -Filter 'studio.timing-*.zip'
-    $reportText=@(& dotnet $cli doctor --package $file.FullName --json 2>&1) -join "`n"
-    if ($LASTEXITCODE -or !$reportText) { throw "Package doctor failed. $reportText" }
-    $report=$reportText|ConvertFrom-Json
-    if ($report.schemaVersion -ne 1 -or $report.kind -ne 'riz-plugin-package' -or
-        $report.status -ne 'compatible' -or $report.sourceKind -ne 'zip' -or
-        $report.id -ne 'studio.timing' -or $report.targetSteamBuildId -ne 27110683 -or
-        $report.files.Count -ne 2) { throw "Invalid package doctor report. $reportText" }
-    Invoke-Creator @('doctor','--package',$file.FullName)
-    $badRoot=Join-Path $out 'incompatible-package'
-    [IO.Compression.ZipFile]::ExtractToDirectory($file.FullName,$badRoot)
-    $badManifest=Join-Path $badRoot 'studio.timing/plugin.json'
-    $badText=(Get-Content $badManifest -Raw).Replace('1.8.0','9.0.0').Replace('2.0.0','10.0.0')
-    $badText | Set-Content $badManifest -Encoding utf8
-    $badArchive=Join-Path $out 'incompatible-package.zip'
-    Compress-Archive -Path (Join-Path $badRoot 'studio.timing') -DestinationPath $badArchive
-    $badDoctor=@(& dotnet $cli doctor --package $badArchive --json 2>&1) -join "`n"
-    if ($LASTEXITCODE -eq 0 -or !$badDoctor.Contains('does not support SDK')) { throw "Incompatible package was accepted. $badDoctor" }
     $zip=[IO.Compression.ZipFile]::OpenRead($file.FullName)
     try {
         if (Compare-Object @($zip.Entries.FullName.Replace('\','/')) @('studio.timing/TimingDemo.dll','studio.timing/plugin.json') -CaseSensitive) { throw 'Unexpected mod payload.' }
@@ -149,5 +132,9 @@ try {
     [IO.File]::WriteAllText("$theme/extra.dll","inert")
     Invoke-Creator @('check',$theme) -Reject
     Write-Output 'PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code'
+    Invoke-Creator @('doctor','--json') -Reject
+    Invoke-Creator @('doctor','--package',$file.FullName,'--game',$out) -Reject
+    Invoke-Creator @('doctor','--package',$file.FullName)
+    & "$PSScriptRoot/Test-CreatorPackage.ps1" -Cli $cli -ModZip $file.FullName -OutputDirectory $out
     Write-Output 'PASS Creator SDK and no-code projects, single manifest, validation and version guards'
 } finally { $env:RIZ_GAME=$prior }

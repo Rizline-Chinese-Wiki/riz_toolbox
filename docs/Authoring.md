@@ -10,7 +10,7 @@
 
 第一次开发建议先完成[原版 Fast/Late 结算教程](../templates/author-kit/README.md)，使用 `riz new`、`riz check` 和 `riz pack`。成品 ZIP 可通过 [Player](Player.md) 导入。下方保留底层脚本用法，适合已有工程。
 
-收到其他作者的模组 ZIP 时，可先运行 `./riz.cmd doctor --package ./WikiHello-1.0.0.zip --json`。该检查复用运行时包发现器，只读取清单和程序集元数据，验证路径、入口 DLL、SDK 范围、依赖、能力和文件指纹，不执行模组代码。报告的 `status` 为 `compatible` 后再交给 Player 安装。
+用 [`riz doctor --package`](../templates/author-kit/README.md#交付前检查包) 可离线检查模组、单曲和主题 ZIP。加 `--json` 可获取包类型、ID、SHA-256 和拒绝原因。命令不执行模组代码，已安装的依赖与冲突由 Player 在导入时核对。
 
 解压 `RizToolbox-Creator-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。
 
@@ -31,7 +31,7 @@ $r.capabilities | Where-Object area -eq '游玩' | Format-List id, example, limi
 
 `Declared` 只说明 SDK 声明了服务。预留 ID 标为 `Reserved`，未知 ID 标为 `Missing`。进入目标场景后再用 `-GameDirectory` 或 `-StatusPath` 查看提供者及操作状态。
 
-九个独立示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
+13 个独立示例位于 `samples`。例如 `./New-RizMod.ps1 -Project ./samples/LiveInfo` 可以编译局内信息面板。使用 `-Template riz-song` 新建本地曲包时，普通预览包只支持登记、浏览和选谱。能力查询和热重载步骤见[作者包说明](../templates/author-kit/README.md)。
 
 ## 从源码仓库构建
 

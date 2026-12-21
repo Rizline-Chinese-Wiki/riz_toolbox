@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using System.IO.Compression;
 using System.Text.Json;
 using RizToolbox.Hosting;
 using RizToolbox.Core;
@@ -38,7 +37,6 @@ var checks = new (string Name, Action Test)[]
     ("same-named entry and private libraries coexist in independent contexts with shared SDK", Isolation),
     ("directory order is deterministic and entry constructors run once", Determinism),
     ("metadata discovery runs no plugin code and deferred load consumes the same candidates once", MetadataDiscovery),
-    ("ZIP package inspection reuses discovery without executing plugin code", ArchiveInspection),
     ("deferred load rejects changed metadata, assemblies and inventory before running constructors", DiscoverySnapshotIntegrity),
     ("discovery diagnostics survive deferred load without being logged twice", DiscoveryDiagnostics),
     ("host selection can refuse all or selected constructors while retaining discovery diagnostics", DiscoverySelection),
@@ -163,32 +161,6 @@ static void MetadataDiscovery()
         Check(Proof(result.Plugins[0]) == "private-v1", "Deferred load lost the inspected private dependency identity.");
     }
     finally { Environment.SetEnvironmentVariable("RIZ_HOSTING_CONSTRUCTOR_PROBE", previous); }
-}
-
-static void ArchiveInspection()
-{
-    using var root = new TempRoot();
-    var folder = root.Package("archive", 1, entryType: "IsolationFixture.DiscoveryConstructorPlugin", id: "archive.plugin");
-    var archive = Path.Combine(root.Path, "archive.zip");
-    ZipFile.CreateFromDirectory(folder, archive, CompressionLevel.NoCompression, includeBaseDirectory: false);
-    var before = Directory.GetDirectories(Path.GetTempPath(), "riz-package-*", SearchOption.TopDirectoryOnly)
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-    var report = PluginPackageLoader.InspectArchive(archive);
-    Check(report.Metadata.Manifest.Id == "archive.plugin" && report.Metadata.EntryAssembly == "IsolationPlugin.dll",
-        "Archive inspection lost package metadata.");
-    Check(report.Fingerprints.Keys.OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "IsolationPlugin.dll", "IsolationPrivate.dll", "plugin.json" }),
-        "Archive inspection did not retain the complete file snapshot.");
-    var after = Directory.GetDirectories(Path.GetTempPath(), "riz-package-*", SearchOption.TopDirectoryOnly)
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-    Check(before.SetEquals(after), "Archive inspection leaked its staging directory.");
-
-    var unsafeArchive = Path.Combine(root.Path, "unsafe.zip");
-    using (var stream = File.Create(unsafeArchive))
-    using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-    using (var entry = zip.CreateEntry("../outside.txt").Open())
-        entry.WriteByte(1);
-    try { PluginPackageLoader.InspectArchive(unsafeArchive); throw new InvalidOperationException("Unsafe archive was accepted."); }
-    catch (Exception error) when (error.Message.Contains("unsafe path", StringComparison.OrdinalIgnoreCase)) { }
 }
 
 static void DiscoverySnapshotIntegrity()

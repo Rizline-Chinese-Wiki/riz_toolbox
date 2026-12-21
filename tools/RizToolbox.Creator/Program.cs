@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,7 +25,7 @@ internal static partial class Program
         riz dev --panel on|off --game <Rizline>    (close the game first)
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
-        riz doctor --package <folder|zip> [--json]   (read-only package compatibility report)
+        riz doctor --package <mod-folder|zip> [--json]   (offline Player package checks)
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz check|build|pack <be789-project> --from <BepInEx>
         riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
@@ -128,12 +127,11 @@ internal static partial class Program
                 return 0;
             }
 
-            if (cmd == "doctor" && options.TryGetValue("--package", out var package))
+            if (cmd == "doctor" && (options.ContainsKey("--package") || options.ContainsKey("--json")))
             {
-                Require(options.Keys.All(k => k is "--package" or "--json"),
-                    "Use riz doctor --package <folder|zip> [--json].");
-                DoctorPackage(package, options.ContainsKey("--json"));
-                return 0;
+                Require(options.ContainsKey("--package") && options.Keys.All(k => k is "--package" or "--json"),
+                    "Use riz doctor --package <mod-folder|zip> [--json].");
+                return DoctorPackage(options["--package"], options.ContainsKey("--json"));
             }
 
             // An advanced project cannot fall through to ordinary SDK install or hot reload.
