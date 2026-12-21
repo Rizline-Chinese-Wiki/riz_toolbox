@@ -6,6 +6,20 @@
 
 ## SDK 1.8.0
 
+### 在游戏运行时更新模组
+
+在解压后的 Creator 目录打开终端。首次部署前关闭游戏，运行下面三条命令。把 `$game` 换成自己的游戏目录，或先将它设为该目录的路径。
+
+```powershell
+.\riz.cmd dev --panel on --game $game
+.\riz.cmd new SceneDemo --template mod --id demo.scene
+.\riz.cmd install SceneDemo --game $game
+```
+
+从 Steam 启动游戏，确认开发面板中已启用 `demo.scene`，停在主菜单或选曲页。编辑 `SceneDemo/Plugin.cs` 中的日志文字并保存，然后执行 `.\riz.cmd dev SceneDemo --game $game --once`。Creator 会备份旧 DLL，停用模组，替换代码并恢复之前的启用状态。再次执行时，如果 DLL 一致，会输出 `No DLL change.`。去掉 `--once` 可以持续监听修改。
+
+热重载适用于已声明 `reloadable` 的单 DLL 模组。更新清单、增加依赖或修改入口时需要重新安装并重启游戏。通过安装器导入的 ZIP 由 Player 管理，请用独立的开发 ID 调试。详见[选曲页热重载记录](validation/steam-27110683-creator-reload-20261221/)。
+
 [请求一次原版操作](../templates/author-kit/README.md#排队调用原版暂停)可用 `ctx.Gameplay.Request`。暂停、继续、重试、跳过和返回共享宿主的控制权。`command.Completion` 给出派发终态，后续场景与新局通过游戏事件确认。需要连续持有控制权时使用 `Acquire` 并显式释放。
 
 SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集和[能力目录](../src/RizToolbox.Sdk/CapabilityGuide.json)生成。Player 和 Creator 使用同一份目录。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。

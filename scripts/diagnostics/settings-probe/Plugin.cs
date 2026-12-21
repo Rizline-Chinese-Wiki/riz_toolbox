@@ -3,7 +3,8 @@ using RizToolbox.Sdk;
 namespace ReloadCheck;
 
 // Built inside an extracted author kit by Test-ManagedReload -WithSettings.
-// Only a read-only subscription is requested. Never log the user's values.
+// Only read the settings. Never log the user's values. The optional chart
+// check uses the same public service as the mod manager, without requesting play.
 public sealed class Plugin : IRizPlugin
 {
     public PluginManifest Manifest => new("fixture.live-reload", new(0, 1, 0), new(1, 8, 0),
@@ -12,6 +13,9 @@ public sealed class Plugin : IRizPlugin
             GameSettingsCapabilityIds.Changes,
 #if AT_LEVEL_LIST
             GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation,
+#if SHOW_LOCAL_CHART
+            AudioContentCapabilityIds.LocalCatalog, InterPluginCapabilityIds.Services,
+#endif
 #endif
         });
 
@@ -40,6 +44,10 @@ public sealed class Plugin : IRizPlugin
 #if AT_LEVEL_LIST
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-settings-fixture=__TEST_SESSION__"))
             throw new InvalidOperationException("Requires the matching isolated session.");
+#if SHOW_LOCAL_CHART
+        var catalog = context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service!;
+        var peers = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
+#endif
         var lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         var navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
         bool continued = false, opened = false;
@@ -85,6 +93,23 @@ public sealed class Plugin : IRizPlugin
                 throw new InvalidOperationException("Notification and current settings disagree.");
 #if AT_LEVEL_LIST
             int writable = current.Values.Count(x => x.Descriptor.OverrideAvailable);
+#if SHOW_LOCAL_CHART
+            var song = catalog.Read().Value?.Songs.SingleOrDefault(s =>
+                s.Song.Namespace == "sample.local-library" && s.Song.Id == "tide-signal");
+            var view = peers.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query);
+            if (song is null || view is not { Available: true, Descriptor.ProviderId: LocalSongBrowser.Provider, Service: { } browser })
+            {
+                if (frame.ElapsedSeconds - ready < 15) return;
+                throw new InvalidOperationException("No installed song or published song browser.");
+            }
+            var stale = browser.ShowChart(song.Song, song.Revision + 1, "easy");
+            if (stale.Error?.KnownCode == ErrorCode.NotReady && frame.ElapsedSeconds - ready < 15) return;
+            if (stale.Error?.KnownCode != ErrorCode.TargetExpired)
+                throw new InvalidOperationException("Expected stale chart refusal. " + stale.Error?.Message);
+            var show = browser.ShowChart(song.Song, song.Revision, "easy");
+            if (!show.Success) throw new InvalidOperationException("Stock chart view failed. " + show.Error?.Message);
+            location = " tide-signal/easy";
+#endif
 #if OPEN_SETTINGS
             if (requestedAt is null)
             {

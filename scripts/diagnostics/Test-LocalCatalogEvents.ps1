@@ -49,6 +49,22 @@ try {
         } catch {
             if ($_.Exception.GetBaseException().Message -notlike 'Use a LOCAL test fixture*') {throw}
         }
+        foreach ($settings in $false,$true) {
+            try {
+                $null=$desktop.StartReloadTest($directory,"$directory/player.log",$tag,$settings)
+                throw 'Missing reload player accepted.'
+            } catch {
+                if ($_.Exception.GetBaseException().Message -notlike 'Use a reload test fixture*') {throw}
+            }
+        }
+        foreach ($badTag in '',('0' * 32),'--logFile') {
+            try {
+                $null=$desktop.StartReloadTest($directory,"$directory/player.log",$badTag,$true)
+                throw 'Invalid reload fixture accepted.'
+            } catch {
+                if ($_.Exception.GetBaseException().Message -notlike 'Expected an isolated reload log*') {throw}
+            }
+        }
     } finally { $desktop.Dispose() }
     if ($desktop.HasPlayer($PID)) { throw 'Disposed test desktop still matched a window.' }
     'PASS isolated LOCAL player ownership and missing executable refusal'

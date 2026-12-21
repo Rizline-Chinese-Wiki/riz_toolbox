@@ -1,0 +1,237 @@
+{
+  "framework": "0.4.0",
+  "steamBuild": 27110683,
+  "sdk": "1.8.0",
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "creatorSha256": "ee74f39543044fdf35846bf5bb31cae08d31426f8811572245710a708b658aab",
+  "localPlayerFingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+  "sessions": [
+    {
+      "reload": {
+        "session": "20261221T065857808Z-e1eead5dcd1c445fbd65667b9bd24953",
+        "pid": 24056,
+        "before": "C95395B0F262028E52301BB0E923619A4C545C43DF33A7673F4BFAB8769758C7",
+        "after": "3DD0D71CC336DFC1A7D8719B1136894235137AE703BDB33182CAFFDE88C9AB6B",
+        "activations": 2,
+        "creator": {
+          "backupVerified": true,
+          "matchesArchive": true,
+          "unchangedSkipped": true
+        },
+        "providers": [
+          "bab8dbb3d76d4b6b86d07fb35a562f9d",
+          "d8c1ede4fe52492f966b2b4bb85569fd"
+        ],
+        "levelList": [
+          {
+            "generation": 3,
+            "writable": 4
+          },
+          {
+            "generation": 3,
+            "writable": 4
+          }
+        ],
+        "openedOnce": true,
+        "overrideRestored": false
+      },
+      "closure": {
+        "processId": 24056,
+        "closed": true,
+        "exitCode": 0
+      },
+      "archiveSha256": "20fb5a4e006a584e343ce6b4c0fdf46eba593bca71580a0470cc7ccbbdb20678",
+      "restoredActivationSha256": "4c4d22645ee9b318f15454c46571d3a9ab0812184e155cd4f000efa22271b295",
+      "commandChecks": [
+        {
+          "action": "reload",
+          "pluginId": "fixture.live-reload",
+          "outcome": "rejected",
+          "errorCode": "Conflict"
+        },
+        {
+          "action": "disable",
+          "pluginId": "fixture.live-reload",
+          "outcome": "succeeded",
+          "errorCode": null
+        }
+      ],
+      "observedEvents": [
+        {
+          "Sequence": 21,
+          "Message": "[be.789] Settings loaded, ShowScore=False."
+        },
+        {
+          "Sequence": 22,
+          "Message": "[be.789] Settings, Sessions and Summary loaded under the existing host."
+        },
+        {
+          "Sequence": 45,
+          "Message": "[fixture.live-reload] b936c3e0d9494305a6dda15628eb8123 first opened-once LevelList generation=3 writable=4 settings=4 provider=bab8dbb3d76d4b6b86d07fb35a562f9d revision=2"
+        },
+        {
+          "Sequence": 46,
+          "Message": "Lifecycle command disable fixture.live-reload: True "
+        },
+        {
+          "Sequence": 47,
+          "Message": "Reloaded 'fixture.live-reload' in a new managed context. The plugin remains disabled."
+        },
+        {
+          "Sequence": 48,
+          "Message": "Lifecycle command enable fixture.live-reload: waiting for capability activation. fixture.live-reload: plugin 'fixture.live-reload' requires unavailable capability 'riz.settings.changes': Module 'rizline.settings.read' is dormant until a consumer requests a capability."
+        },
+        {
+          "Sequence": 52,
+          "Message": "[fixture.live-reload] b936c3e0d9494305a6dda15628eb8123 second LevelList generation=3 writable=4 settings=4 provider=d8c1ede4fe52492f966b2b4bb85569fd revision=1"
+        },
+        {
+          "Sequence": 53,
+          "Message": "Lifecycle command disable fixture.live-reload: True "
+        }
+      ],
+      "unityAlreadyReleasedWarnings": 168
+    },
+    {
+      "reload": {
+        "session": "20261221T070904759Z-727443cb0547488c8feb25296321c6d1",
+        "pid": 35176,
+        "before": "3F6F0AD44DF86DD29C7A8D1CB055BC20EFD105019BECEF488175B5EABC36E8A3",
+        "after": "A379D138A6100A94E91F5EA1F0268244A6B5EBC408E66C18D2E03ECA1952A1C8",
+        "activations": 2,
+        "creator": {
+          "backupVerified": true,
+          "matchesArchive": true,
+          "unchangedSkipped": true
+        },
+        "localChart": {
+          "pageOpens": 2,
+          "staleRefusals": 2,
+          "browserWithdrawals": 2
+        },
+        "providers": [
+          "1c02c3e413a140a7961657d81296f311",
+          "8cea70df0e074aaf9a94b5109659ae14"
+        ],
+        "levelList": [
+          {
+            "generation": 3,
+            "writable": 0
+          },
+          {
+            "generation": 3,
+            "writable": 0
+          }
+        ],
+        "openedOnce": false,
+        "overrideRestored": false
+      },
+      "closure": {
+        "processId": 35176,
+        "closed": true,
+        "exitCode": 0
+      },
+      "archiveSha256": "83af7f14ad6cc291e8fa04a3556dbd5459548b43988211752d4bf6f0122a856c",
+      "restoredActivationSha256": "4c4d22645ee9b318f15454c46571d3a9ab0812184e155cd4f000efa22271b295",
+      "commandChecks": [
+        {
+          "action": "reload",
+          "pluginId": "fixture.live-reload",
+          "outcome": "rejected",
+          "errorCode": "Conflict"
+        },
+        {
+          "action": "disable",
+          "pluginId": "tools.local-catalog",
+          "outcome": "succeeded",
+          "errorCode": null
+        },
+        {
+          "action": "enable",
+          "pluginId": "tools.local-catalog",
+          "outcome": "waiting",
+          "errorCode": "CapabilityUnavailable"
+        },
+        {
+          "action": "disable",
+          "pluginId": "fixture.live-reload",
+          "outcome": "succeeded",
+          "errorCode": null
+        },
+        {
+          "action": "disable",
+          "pluginId": "tools.local-catalog",
+          "outcome": "succeeded",
+          "errorCode": null
+        }
+      ],
+      "observedEvents": [
+        {
+          "Sequence": 21,
+          "Message": "[be.789] Settings loaded, ShowScore=False."
+        },
+        {
+          "Sequence": 22,
+          "Message": "[be.789] Settings, Sessions and Summary loaded under the existing host."
+        },
+        {
+          "Sequence": 57,
+          "Message": "[tools.local-catalog] LocalCatalogProbe WINDOW CREATED {\"_sceneGeneration\":3,\"scene\":\"LevelList\",\"mount\":\"game.level-list.canvas\",\"surface\":\"entry\",\"Generation\":1}"
+        },
+        {
+          "Sequence": 59,
+          "Message": "[tools.local-catalog] LocalCatalogProbe SELECTED {\"Song\":{\"Namespace\":\"sample.local-library\",\"Id\":\"tide-signal\"},\"Revision\":1,\"chart\":\"easy\",\"Generation\":1,\"IsCurrent\":true}"
+        },
+        {
+          "Sequence": 61,
+          "Message": "[tools.local-catalog] LocalCatalogProbe PAGE OPENED {\"_sceneGeneration\":3,\"count\":1,\"favoriteTab\":true}"
+        },
+        {
+          "Sequence": 62,
+          "Message": "[fixture.live-reload] 56180652d56344ada5863c451b4f59f4 first tide-signal/easy LevelList generation=3 writable=0 settings=4 provider=1c02c3e413a140a7961657d81296f311 revision=1"
+        },
+        {
+          "Sequence": 63,
+          "Message": "[tools.local-catalog] LocalCatalogProbe SELECTION RELEASED {\"reason\":\"scope-ended\",\"generation\":1}"
+        },
+        {
+          "Sequence": 70,
+          "Message": "[tools.local-catalog] LocalCatalogProbe WINDOW CREATED {\"_sceneGeneration\":0,\"scene\":\"LevelList\",\"mount\":\"game.level-list.canvas\",\"surface\":\"entry\",\"Generation\":1}"
+        },
+        {
+          "Sequence": 73,
+          "Message": "Lifecycle command disable fixture.live-reload: True "
+        },
+        {
+          "Sequence": 74,
+          "Message": "Reloaded 'fixture.live-reload' in a new managed context. The plugin remains disabled."
+        },
+        {
+          "Sequence": 75,
+          "Message": "Lifecycle command enable fixture.live-reload: waiting for capability activation. fixture.live-reload: plugin 'fixture.live-reload' requires unavailable capability 'riz.settings.changes': Module 'rizline.settings.read' is dormant until a consumer requests a capability."
+        },
+        {
+          "Sequence": 77,
+          "Message": "[tools.local-catalog] LocalCatalogProbe SELECTED {\"Song\":{\"Namespace\":\"sample.local-library\",\"Id\":\"tide-signal\"},\"Revision\":1,\"chart\":\"easy\",\"Generation\":1,\"IsCurrent\":true}"
+        },
+        {
+          "Sequence": 79,
+          "Message": "[tools.local-catalog] LocalCatalogProbe PAGE OPENED {\"_sceneGeneration\":0,\"count\":1,\"favoriteTab\":true}"
+        },
+        {
+          "Sequence": 80,
+          "Message": "[fixture.live-reload] 56180652d56344ada5863c451b4f59f4 second tide-signal/easy LevelList generation=3 writable=0 settings=4 provider=8cea70df0e074aaf9a94b5109659ae14 revision=1"
+        },
+        {
+          "Sequence": 81,
+          "Message": "Lifecycle command disable fixture.live-reload: True "
+        },
+        {
+          "Sequence": 82,
+          "Message": "[tools.local-catalog] LocalCatalogProbe SELECTION RELEASED {\"reason\":\"scope-ended\",\"generation\":1}"
+        }
+      ],
+      "unityAlreadyReleasedWarnings": 167
+    }
+  ]
+}

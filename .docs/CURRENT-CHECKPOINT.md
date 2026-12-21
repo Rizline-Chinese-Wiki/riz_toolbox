@@ -1,6 +1,6 @@
 # 当前续接点（2026-12-21，优先读本页）
 
-当前进度只维护在 [0.4 开发清单](../docs/ROADMAP-0.4.md#平台重构)。最新一轮通过了 [Player 与 Creator 打包、安装器修复和 LOCAL 同局观察](../docs/validation/steam-27110683-player-creator-alignment-20261221/)。两次完整流程均使用已安装的本地游玩声明。下文早期的替换 DLL 试验仅用于定位插件扫描问题。
+当前进度只维护在 [0.4 开发清单](../docs/ROADMAP-0.4.md#平台重构)。[Creator 实机重载](../docs/validation/steam-27110683-creator-reload-20261221/)和[同批 Player 安装及 LOCAL 同局观察](../docs/validation/steam-27110683-player-creator-alignment-20261221/)已在隔离副本通过。下文早期的替换 DLL 试验仅用于定位插件扫描问题。
 
 ## 12 月 21 日，be.789 观察插件已在当前源码隔离实测闭合
 
