@@ -376,6 +376,22 @@ $r.plugin.required | Format-Table id,state,verification,reason
 
 旧插件检查使用本机 BepInEx 6.0.0-be.789 的已核对组件，只识别直接继承 IL2CPP `BasePlugin` 的顶层入口。`GameReferences` 按程序集列出 Unity、Il2Cpp 和 Assembly-CSharp 引用。未识别的 DLL 可能是辅助库。检查不加载插件，不验证实际运行兼容性。
 
+### 交付前检查包
+
+用刚才打出的 ZIP 试一下。换成其他作者的模组、单曲或主题 ZIP 也可以。命令复用 Player 导入前的离线检查，忽略 `RIZ_GAME`，无需启动游戏。
+
+```powershell
+$zip = Get-ChildItem .\packages\wiki.timing-*.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+.\riz.cmd doctor --package $zip.FullName
+.\riz.cmd doctor --package $zip.FullName --json > package-report.json
+```
+
+每份 ZIP 报告都包含类型、ID 和 SHA-256。模组还会列出入口声明、SDK 范围、能力提示、依赖声明和包内文件指纹。也可传入解压后的模组子目录，例如 `--package .\unpacked\wiki.timing`。目录名称必须与 `plugin.json` 的 ID 相同。
+
+退出码 0 和 `status=checked` 表示通过离线检查。退出码 1 和 `status=rejected` 表示包被拒绝，原因见 `error`。命令不执行模组代码，无法证明代码安全或运行正常。Player 导入时还会按实际安装情况检查依赖和冲突。
+
+### 部署到游戏
+
 关闭游戏后安装到已部署同一版本 Player 的目录。首次安装不会覆盖已经存在的模组。玩家收到 ZIP 后无需安装 Creator。
 
 ```powershell

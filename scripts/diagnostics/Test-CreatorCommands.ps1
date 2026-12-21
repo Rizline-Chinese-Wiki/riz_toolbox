@@ -132,5 +132,9 @@ try {
     [IO.File]::WriteAllText("$theme/extra.dll","inert")
     Invoke-Creator @('check',$theme) -Reject
     Write-Output 'PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code'
+    Invoke-Creator @('doctor','--json') -Reject
+    Invoke-Creator @('doctor','--package',$file.FullName,'--game',$out) -Reject
+    Invoke-Creator @('doctor','--package',$file.FullName)
+    & "$PSScriptRoot/Test-CreatorPackage.ps1" -Cli $cli -ModZip $file.FullName -OutputDirectory $out
     Write-Output 'PASS Creator SDK and no-code projects, single manifest, validation and version guards'
 } finally { $env:RIZ_GAME=$prior }

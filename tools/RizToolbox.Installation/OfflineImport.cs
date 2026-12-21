@@ -16,6 +16,10 @@ public sealed record OfflineItem(string Archive, string Sha256, string Id, strin
     public string[] CapabilityNotes { get; init; } = [];
 }
 
+/// <summary>Read-only package data that survives removal of the temporary ZIP staging directory.</summary>
+public sealed record ModInspection(PluginPackageMetadata Metadata,
+    IReadOnlyDictionary<string, string> Fingerprints, string[] CapabilityNotes);
+
 public sealed partial class PlayerInstaller
 {
     private const string Mods = Data + "mods/";
@@ -24,13 +28,31 @@ public sealed partial class PlayerInstaller
     // The UI displays this exact archive hash before allowing executable content to be imported.
     public static OfflineItem InspectArchive(string archive) => InspectArchive(archive, null, false);
 
+    public static OfflineItem InspectArchive(string archive, out ModInspection? mod)
+        => InspectArchive(archive, null, false, out mod);
+
+    public static ModInspection InspectModDirectory(string folder) => InspectModDirectory(folder, null);
+
+    private static ModInspection InspectModDirectory(string folder, string? root)
+    {
+        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var package = PluginPackageLoader.InspectDirectory(folder);
+        var manifest = package.Metadata.Manifest;
+        Require(manifest.Id == Path.GetFileName(folder), "模组目录名必须与 plugin.json 的 ID 一致。");
+        return new(package.Metadata, package.Fingerprints, CheckModCapabilities(manifest, root));
+    }
+
     /// <summary>Preflight in the selected installation, without loading any mod code.
     /// Import rechecks the package and its requirements under the installer lock.</summary>
     public static OfflineItem PreviewImport(string game, string archive)
         => InspectArchive(archive, Root(game), false);
 
     private static OfflineItem InspectArchive(string archive, string? root, bool update)
+        => InspectArchive(archive, root, update, out _);
+
+    private static OfflineItem InspectArchive(string archive, string? root, bool update, out ModInspection? mod)
     {
+        mod = null;
         archive = Path.GetFullPath(archive);
         using var input = OpenArchive(archive);
         var hash = Hash(input);
@@ -50,14 +72,13 @@ public sealed partial class PlayerInstaller
         try
         {
             var folder = UnpackMod(zip, Root(temp.FullName));
-            var m = PluginPackageLoader.InspectDirectory(folder).Metadata.Manifest;
-            Require(m.Id == Path.GetFileName(folder), "模组目录名必须与 plugin.json 的 ID 一致。");
-            var notes = CheckModCapabilities(m, root);
+            mod = InspectModDirectory(folder, root);
+            var m = mod.Metadata.Manifest;
             if (root != null)
                 ModInstallPolicy.Check(m, Under(root, Mods.TrimEnd('/')),
                     path => Under(root, Path.GetRelativePath(root, path)), allowUpdate:update);
             return new(archive, hash, m.Id, $"{m.Id}   v{m.Version}", true,
-                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray()) { ModVersion = m.Version, CapabilityNotes = notes };
+                m.Dependencies!.Select(x => $"{x.Id} ≥ {x.MinVersion}").ToArray()) { ModVersion = m.Version, CapabilityNotes = mod.CapabilityNotes };
         }
         finally
         {
@@ -166,10 +187,9 @@ public sealed partial class PlayerInstaller
         using var tx = new Transaction(root, afterWrite);
         var staging = Path.GetDirectoryName(tx.Stage(Mods + "incoming"))!;
         var path = UnpackMod(zip, staging);
-        var mod = PluginPackageLoader.InspectDirectory(path);
+        var mod = InspectModDirectory(path, root);
         var m = mod.Metadata.Manifest;
-        Require(m.Id == Path.GetFileName(path) && m.Id == item.Id, "模组标识不匹配。");
-        CheckModCapabilities(m, root);
+        Require(m.Id == item.Id, "模组标识不匹配。");
         var target = Under(root, Mods + m.Id);
         var update = request?.Change == PackageChange.Update;
         var previous = update ? CheckManaged(root, request!.Target!, m.Version) : null;
