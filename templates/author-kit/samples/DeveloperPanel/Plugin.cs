@@ -46,6 +46,7 @@ public sealed partial class Plugin : RizMod
         ctx.Events.Subscribe<RunStarted>(x => Append($"开局  {x.RunId}  {x.ChartId}"));
         ctx.Events.Subscribe<RunFinished>(x => Append($"结算  {x.RunId}  {x.EndReason}  {x.Score}"));
         ctx.Events.Subscribe<FrameUpdate>(Frame);
+        PublishNavigation(ctx);
     }
 
     private void Toggle()
@@ -83,6 +84,7 @@ public sealed partial class Plugin : RizMod
 
     private void ReleasePage()
     {
+        _presentedTab = -1;
         _window = null;
         _primary = _secondary = _previous = _next = null;
         ClearTree();
@@ -159,6 +161,7 @@ public sealed partial class Plugin : RizMod
         var result = _developer.Read();
         if (!result.Success)
         {
+            _presentedTab = -1;
             ClearRelations();
             _modificationLines = null;
             _summary!.SetText("宿主状态暂不可用");
@@ -213,6 +216,7 @@ public sealed partial class Plugin : RizMod
             return;
         }
         _last = next;
+        _presentedTab = _tab;
     }
 
     // Native labels can parse rich text. Keep external names to one plain line.

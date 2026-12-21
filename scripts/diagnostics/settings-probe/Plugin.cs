@@ -15,6 +15,8 @@ public sealed class Plugin : IRizPlugin
             GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation,
 #if SHOW_LOCAL_CHART
             AudioContentCapabilityIds.LocalCatalog, InterPluginCapabilityIds.Services,
+#elif DEVELOPER_PAGES
+            UiInputCapabilityIds.Actions, InterPluginCapabilityIds.Services,
 #endif
 #endif
         });
@@ -47,6 +49,8 @@ public sealed class Plugin : IRizPlugin
 #if SHOW_LOCAL_CHART
         var catalog = context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service!;
         var peers = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
+#elif DEVELOPER_PAGES
+        var panel = new PanelProbe(context);
 #endif
         var lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         var navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
@@ -93,6 +97,10 @@ public sealed class Plugin : IRizPlugin
                 throw new InvalidOperationException("Notification and current settings disagree.");
 #if AT_LEVEL_LIST
             int writable = current.Values.Count(x => x.Descriptor.OverrideAvailable);
+#if DEVELOPER_PAGES
+            if (!panel.Advance(frame.ElapsedSeconds)) return;
+            location = $" panel={panel.Generation} pages=9 f10=1";
+#endif
 #if SHOW_LOCAL_CHART
             var song = catalog.Read().Value?.Songs.SingleOrDefault(s =>
                 s.Song.Namespace == "sample.local-library" && s.Song.Id == "tide-signal");
