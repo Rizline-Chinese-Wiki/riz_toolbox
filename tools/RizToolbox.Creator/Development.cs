@@ -136,10 +136,35 @@ internal static partial class Program
         long sourceRevision = 0;
         void CheckManifest() => Require(Hash(Ordinary(Path.Combine(project, "plugin.json"))) == manifest,
             "Manifest changed. Restart the watcher. Reinstall and restart the game for live development.");
-        string SourceStamp() => string.Join("\n", Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories)
-            .Where(Relevant)
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .Select(path => Path.GetRelativePath(project, path).Replace('\\', '/') + ":" + Hash(path)));
+        static bool Ignored(string part) => part.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals("bin", StringComparison.OrdinalIgnoreCase) || part.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            part.Equals(".vs", StringComparison.OrdinalIgnoreCase);
+        static bool SourceFile(string path) =>
+            Path.GetExtension(path).ToLowerInvariant() is ".cs" or ".csproj" or ".props" or ".targets" ||
+            Path.GetFileName(path).Equals("plugin.json", StringComparison.OrdinalIgnoreCase);
+        string SourceStamp()
+        {
+            // Skip the restored NuGet feed and build output before descending.
+            // A directory junction must never turn this into a scan outside the project.
+            var pending = new Stack<DirectoryInfo>();
+            var files = new List<string>();
+            pending.Push(new DirectoryInfo(project));
+            while (pending.TryPop(out var folder))
+            {
+                foreach (var item in folder.EnumerateFileSystemInfos())
+                {
+                    if (Ignored(item.Name)) continue;
+                    if (item is DirectoryInfo child)
+                    {
+                        if ((child.Attributes & FileAttributes.ReparsePoint) == 0) pending.Push(child);
+                    }
+                    else if (SourceFile(item.Name))
+                        files.Add(Path.GetRelativePath(project, item.FullName) + ":" + Hash(Ordinary(item.FullName)));
+                }
+            }
+            files.Sort(StringComparer.Ordinal);
+            return string.Join("\n", files);
+        }
         bool Compile()
         {
             var revision = Interlocked.Read(ref sourceRevision);
@@ -161,10 +186,8 @@ internal static partial class Program
             {
                 var hash = Hash(next);
                 CheckManifest();
-                // Keep the pending signal for the next debounced build. An editor
-                // save must not trigger a redundant disable/replace/reload cycle.
-                // FileSystemWatcher delivery is asynchronous. The input stamp is
-                // authoritative when an editor save races the build callback.
+                // Notifications can arrive late. Also compare the inputs before
+                // handing a build to the irreversible part of the reload.
                 if (revision != Interlocked.Read(ref sourceRevision) || stamp != SourceStamp())
                 {
                     Console.WriteLine("Source changed during compilation. Skipped outdated DLL.");
@@ -184,7 +207,9 @@ internal static partial class Program
         }
         if (once)
         {
-            while (Compile()) { }
+            // A build target may itself keep editing the source on every build.
+            if (Compile() && Compile())
+                throw new IOException("Source keeps changing. Save the project and run the command again.");
             return;
         }
 
@@ -194,16 +219,12 @@ internal static partial class Program
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
         };
-        static bool Ignored(string part) => part.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals("bin", StringComparison.OrdinalIgnoreCase) || part.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
-            part.Equals(".vs", StringComparison.OrdinalIgnoreCase);
         bool Relevant(string path)
         {
             var parts = Path.GetRelativePath(project, path).Split(Path.DirectorySeparatorChar);
             if (parts.Any(Ignored)) return false;
             // Moving a directory can add or remove an entire source tree with just one event.
-            return Path.GetExtension(path).ToLowerInvariant() is "" or ".cs" or ".csproj" or ".props" or ".targets" ||
-                   parts[^1].Equals("plugin.json", StringComparison.OrdinalIgnoreCase);
+            return SourceFile(path) || !Path.HasExtension(path) || Directory.Exists(path);
         }
         bool stopped = false;
         void Signal()
@@ -226,9 +247,13 @@ internal static partial class Program
         {
             while (true)
             {
-                if (Compile()) continue;
-                Console.WriteLine("Watching source changes. Ctrl+C stops this session.");
-                requests.WaitOne();
+                if (!Compile())
+                {
+                    Console.WriteLine("Watching source changes. Ctrl+C stops this session.");
+                    requests.WaitOne();
+                }
+                // On a superseded build, consume the save that already triggered
+                // the retry. A changed stamp alone must wake us up as well.
                 while (requests.WaitOne(350)) { }
             }
         }

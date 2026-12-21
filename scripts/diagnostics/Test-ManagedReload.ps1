@@ -2,11 +2,16 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
-      [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart)
+      [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart,
+      [switch]$ContinuousSaves)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 . (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
+if ($ContinuousSaves) {
+    if (!$UseCreator) { throw 'Use -ContinuousSaves with -UseCreator.' }
+    . (Join-Path $PSScriptRoot 'CreatorWatch.Common.ps1')
+}
 $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
@@ -99,6 +104,69 @@ function Read-ReloadMessages([string]$HostSession, [string]$PluginId, [string]$M
         $_.Owner -ceq $PluginId -and $_.Message.Contains($Marker)
     } | ForEach-Object Line
 }
+function Invoke-LiveSaves {
+    $entry=Join-Path $project 'Plugin.cs'
+    $contractPath=Join-Path $project 'plugin.json'
+    $contract=[IO.File]::ReadAllText($contractPath)
+    $final=[IO.File]::ReadAllText($entry)
+    $draft=$final.Replace("$tag second","$tag draft")
+    if ($draft -ceq $final) { throw 'Missing activation marker in the draft.' }
+    $log=Join-Path $Out 'creator-watch.log'
+    function Read-LiveCycle {
+        $cycle=Read-CreatorCycle $watcher
+        Add-Content -LiteralPath $log -Value $cycle
+        return $cycle
+    }
+    $watcher=$null
+    try {
+        [IO.File]::WriteAllText($entry,$installedSource)
+        $watcher=Start-CreatorWatch $cli $project @('--game',$game)
+        $errors=$watcher.StandardError.ReadToEndAsync()
+        $initial=Read-LiveCycle
+        if (!$initial.Contains('No DLL change.') -or $initial.Contains('Reloaded ')) { throw 'Unexpected first reload.' }
+        [IO.File]::WriteAllText($entry,'#error WatchRecovery')
+        $bad=Read-LiveCycle
+        if (!$bad.Contains('WatchRecovery') -or $bad.Contains('Reloaded ') -or
+            (Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -cne $before) {
+            throw 'A compiler error must preserve the installed DLL.'
+        }
+        Wait-Observation 10 {
+            $live=Read-Status "$data/status.json"
+            $live -and !$live.stopped -and $live.processResources.processId -eq $child.Id -and
+                $live.diagnostics.SessionId -ceq $session -and
+                @($live.plugins | Where-Object { $_.Id -ceq $id -and $_.State -eq 2 -and !$_.LastError }).Count -eq 1 -and
+                @(Read-ReloadMessages $session $id "$tag first").Count -eq 1
+        } 'the original mod after a compiler error'
+        Write-OverlappingEdits $project $draft $final
+        $saved=Read-LiveCycle
+        if ([regex]::Matches($saved,'Skipped outdated DLL\.').Count -ne 1 -or
+            [regex]::Matches($saved,'Reloaded ').Count -ne 1 -or
+            $saved.IndexOf("Reloaded $id.") -lt $saved.IndexOf('Skipped outdated DLL.')) {
+            throw 'Expected one live reload after discarding the superseded build.'
+        }
+        Wait-Observation 20 { Read-ReloadMessages $session $id "$tag second" } 'last saved code'
+        [IO.File]::WriteAllText($entry,$final)
+        $same=Read-LiveCycle
+        if (!$same.Contains('No DLL change.') -or $same.Contains('Reloaded ')) { throw 'Unchanged save triggered a reload.' }
+        [IO.File]::WriteAllText($contractPath,$contract + ' ')
+        if (!$watcher.WaitForExit(45000) -or $watcher.ExitCode -ne 1 -or
+            !$errors.Result.Contains('Build failed. No DLL was deployed.') -or
+            !$errors.Result.Contains('Manifest changed. Restart the watcher.')) {
+            throw 'The watcher missed a compiler error or failed to stop on a contract change.'
+        }
+    } finally {
+        if ($watcher) {
+            if (!$watcher.HasExited) {
+                [IO.File]::WriteAllText($contractPath,$contract + ' ')
+                if (!$watcher.WaitForExit(30000)) { $watcher.Kill($true); $watcher.WaitForExit() }
+            }
+            $errors.Result | Set-Content -LiteralPath "$Out/creator-watch.stderr.log"
+            $watcher.Dispose()
+        }
+        [IO.File]::WriteAllText($entry,$final)
+        [IO.File]::WriteAllText($contractPath,$contract)
+    }
+}
 function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$PluginId=$id) {
     # Status is replaced atomically. Retry only a missing read, never a command.
     $snapshot=$null
@@ -138,6 +206,7 @@ function Disable-StockBrowser {
 try {
     if ($UseCreator) { Invoke-CreatorProbe 'new' @('new',$project,'--template','mod','--id',$id) }
     else { $null=& $make -Project $project -Id $id }
+    if ($ContinuousSaves) { Initialize-EditorSaveFixture $project }
     $marker='current scene'
     $source=Get-Content -LiteralPath "$project/Plugin.cs" -Raw
     if ($WithSettings) {
@@ -157,6 +226,7 @@ try {
     if (!$source.Contains($marker)) {throw 'Unknown template.'}
     $firstSource=if ($OpenSettings) { "#define OPEN_SETTINGS" + [char]10 + $source } else { $source }
     $firstSource.Replace($marker,"$tag first") | Set-Content -LiteralPath "$project/Plugin.cs"
+    if ($ContinuousSaves) { $installedSource=[IO.File]::ReadAllText("$project/Plugin.cs") }
     if ($UseCreator) {
         Invoke-CreatorProbe 'install' @('install',$project,'--game',$game)
         $deployed=$true
@@ -248,7 +318,8 @@ try {
     if ($UseCreator) {
         # Let the shipped command perform the entire live change. Independently
         # compare the deployed bytes with the author's distributable ZIP.
-        Invoke-CreatorProbe 'reload' @('dev',$project,'--once','--game',$game)
+        if ($ContinuousSaves) { Invoke-LiveSaves }
+        else { Invoke-CreatorProbe 'reload' @('dev',$project,'--once','--game',$game) }
         if ((Get-FileHash -LiteralPath "$data/creator-backups/$id/$before.dll").Hash -cne $before -or
             (Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash -cne $after -or
             (Get-FileHash -LiteralPath "$target/plugin.json").Hash -cne (Get-FileHash -LiteralPath "$next/plugin.json").Hash) {
@@ -262,7 +333,7 @@ try {
         Send-Checked enable
     }
     Wait-Observation 20 { Read-ReloadMessages $session $id "$tag second" } 'new code without restarting'
-    if ($UseCreator) {
+    if ($UseCreator -and !$ContinuousSaves) {
         Invoke-CreatorProbe 'unchanged' @('dev',$project,'--once','--game',$game)
         if (!(Select-String -LiteralPath "$Out/creator-unchanged.log" -SimpleMatch 'No DLL change.' -Quiet)) {
             throw 'Unchanged code was not skipped.'
@@ -302,6 +373,9 @@ try {
     if ($UseCreator) {
         if (!$testDesktop.HasPlayer($child.Id)) {throw 'Lost the isolated Unity player.'}
         $result.creator=[ordered]@{backupVerified=$true; matchesArchive=$true; unchangedSkipped=$true}
+        if ($ContinuousSaves) {
+            $result.creator.watch=[ordered]@{compilerErrorPreservedActive=$true; discardedDrafts=1; reloads=1; stoppedOnManifestChange=$true}
+        }
     }
     if ($ShowLocalChart) {
         $events=@(Read-LocalSessionLog $data $session 'LocalCatalogProbe' | Where-Object Owner -ceq $browser)

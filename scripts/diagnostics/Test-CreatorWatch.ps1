@@ -21,12 +21,13 @@ $options = @('--offline')
 if ($Preview) { $options += '--preview' }
 $watcher = Start-CreatorWatch $Cli $Project $options $sentinel
 $errors = $watcher.StandardError.ReadToEndAsync()
-function Read-CompiledHash([string] $word) {
-    $cycle = Read-CreatorCycle $watcher
-    if ($cycle -notmatch 'Compiled studio\.timing \| SHA-256 ([a-f0-9]{64})') {
-        throw "Expected a checked DLL from the Creator watch. $cycle"
+function Read-CompiledHash([string] $word,[string] $cycle) {
+    if (!$cycle) { $cycle = Read-CreatorCycle $watcher }
+    $published = [regex]::Matches($cycle,'Compiled studio\.timing \| SHA-256 ([a-f0-9]{64})')
+    if ($published.Count -ne 1) {
+        throw "Expected one checked DLL from the Creator watch. $cycle"
     }
-    $hash = $Matches[1]
+    $hash = $published[0].Groups[1].Value
     if ($Preview) {
         foreach ($line in @('Loaded SDK mod: studio.timing', "[offline-1] result: $word 3    Late 1",
                 "[offline-1] LOCAL: $word 3    Late 1", '[offline-2] result: 本局未采集到判定数据',
@@ -67,16 +68,14 @@ try {
     Write-OverlappingEdits $Project ($original.Replace('Fast {t.Fast}', 'Draft {t.Fast}')) ($original.Replace('Fast {t.Fast}', 'Latest {t.Fast}'))
     $superseded = Read-CreatorCycle $watcher
     if (!$superseded.Contains('Skipped outdated DLL.') -or $superseded.Contains('Draft 3') -or
-        $superseded.Contains('Loaded SDK mod:') -and $superseded.Contains('Draft')) { throw "Outdated build was accepted. $superseded" }
-    if ($superseded -match 'Compiled studio\.timing \| SHA-256 ([a-f0-9]{64})') {
-        if ($Preview -and !$superseded.Contains('Latest 3    Late 1')) {
-            throw "The immediate rebuild did not use the latest save. $superseded"
-        }
-        $latest = $Matches[1]
-    } else {
-        $latest = Read-CompiledHash 'Latest'
+        $superseded.IndexOf('Compiled studio.timing') -lt $superseded.IndexOf('Skipped outdated DLL.')) {
+        throw "Outdated build was accepted. $superseded"
     }
+    $latest = Read-CompiledHash 'Latest' $superseded
     if ($latest -eq $first -or $latest -eq $next) { throw 'The last save was lost.' }
+    # The event which caused the retry must not leave a phantom third build.
+    [IO.File]::WriteAllText($entry,$original)
+    if ((Read-CompiledHash 'Fast') -ne $first) { throw 'Save after the overlap did not restore the first build.' }
     Write-Output 'PASS overlapping editor saves discard the intermediate build and publish the latest source'
     [IO.File]::WriteAllText($manifest,$contract + ' ')
     if (!$watcher.WaitForExit(45000) -or $watcher.ExitCode -ne 1 -or
