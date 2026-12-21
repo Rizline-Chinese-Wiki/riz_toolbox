@@ -73,7 +73,9 @@ public sealed class Plugin : RizMod
             if (!request.IsCompleted) return;
             _request = null;
             var response = request.GetAwaiter().GetResult();
-            if (!response.Success) Error(response.Error!);
+            if (response.Error?.Code == ErrorCode.Conflict)
+                Info("获取模组", "申请未完成。请检查待办是否重复或已满，或等当前操作结束后重试。", OpenPackages);
+            else if (!response.Success) Error(response.Error!);
             else Info("获取模组", _withdrawing ? "已撤销待办，原文件保留。" :
                 "已加入待办。退出游戏后打开 RizToolbox.exe，点「待办」核对并确认。当前模组没有变动。", Home);
             return;
@@ -178,8 +180,12 @@ public sealed class Plugin : RizMod
         void Archives(int page, ManagedModPackage? target)
         {
             if (data.Archives.Count == 0) { Help(); return; }
-            Page("收件箱", data.Archives, page, x => x.Name, p => Archives(p, target), item =>
-                ConfirmRequest(target == null ? PackageChange.Import : PackageChange.Update, item, target));
+            PackageRequest? Queued(PackageArchive file) => data.Pending.FirstOrDefault(p => p.Archive?.Name == file.Name);
+            Page("收件箱", data.Archives, page, x => Label(Queued(x), x.Name), p => Archives(p, target), item =>
+            {
+                if (Queued(item) is { } queued) Review(queued);
+                else ConfirmRequest(target == null ? PackageChange.Import : PackageChange.Update, item, target);
+            });
         }
         void Managed(int page)
         {
@@ -188,27 +194,34 @@ public sealed class Plugin : RizMod
                 Info("更新或卸载", "没有可管理的外部模组。这里只列出安装器已记录归属的导入包。\n随包功能可在「已安装」启停。", Home);
                 return;
             }
-            Page("更新或卸载", data.ManagedMods, page, x => $"{x.Id}   v{x.Version}", Managed, item =>
+            PackageRequest? Queued(ManagedModPackage mod) => data.Pending.FirstOrDefault(p => p.Target?.Id == mod.Id);
+            Page("更新或卸载", data.ManagedMods, page, x => Label(Queued(x), $"{x.Id}   v{x.Version}"), Managed, item =>
+            {
+                if (Queued(item) is { } queued) { Review(queued); return; }
                 Menu(Short(item.Id, 38), new[] { "从收件箱更新", "卸载并保留配置" }, answer =>
                 {
                     if (answer == 0) Archives(0, item);
                     else if (answer == 1) ConfirmRequest(PackageChange.Remove, null, item);
                     else Managed(page);
-                }));
+                });
+            });
         }
+        static string Label(PackageRequest? request, string name) =>
+            request == null ? name : "待" + ChangeName(request.Change) + "  " + name;
         void Pending(int page)
         {
             if (data.Pending.Count == 0) { Info("待办", "没有待确认的更改。", Home); return; }
             Page("待办", data.Pending, page, x => ChangeName(x.Change) + "  " + (x.Target?.Id ?? x.Archive?.Name),
-                Pending, item =>
-                {
-                    if (item.RequestedBy != _context.Id)
-                    {
-                        Info("待办", "此请求来自 " + Short(item.RequestedBy, 46) + "。请在安装器中确认或撤销。", Home);
-                        return;
-                    }
-                    ConfirmRequest(item.Change, item.Archive, item.Target, item);
-                });
+                Pending, Review);
+        }
+        void Review(PackageRequest item)
+        {
+            if (item.RequestedBy != _context.Id)
+            {
+                Info("待办", "此请求来自 " + Short(item.RequestedBy, 46) + "。请在安装器中确认或撤销。", OpenPackages);
+                return;
+            }
+            ConfirmRequest(item.Change, item.Archive, item.Target, item);
         }
     }
 
@@ -224,7 +237,7 @@ public sealed class Plugin : RizMod
         string title = withdraw != null ? "撤销待办" : "申请" + ChangeName(change);
         string message = (target == null ? "" : Short(target.Id, 52) + "  v" + target.Version + "\n") +
             (file == null ? "" : Short(file.Name, 70) + "\n") +
-            (withdraw != null ? "从待办中移除此项？" : "加入待办？退出游戏后仍需在安装器确认。");
+            (withdraw != null ? "撤销这条" + ChangeName(change) + "申请？原文件将保留。" : "加入待办？退出游戏后仍需在安装器确认。");
         Schedule(() =>
         {
             var popup = _context.UI.ShowChoice(new("request", title, message), answer =>
