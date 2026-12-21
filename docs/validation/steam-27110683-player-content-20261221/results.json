@@ -1,0 +1,143 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "creator": "87449fb49fd88ec71e4d46ef9f2aeffe2cd5437481ec012888551a82114516fa",
+  "examples": 13,
+  "packages": [
+    {
+      "variant": "Runtime",
+      "files": 224,
+      "mods": 9,
+      "bundleSha256": "e7dd9a583cc2d9a9dcc4896d3d0487d7ac06994d7efba199f8ac93df62769f72",
+      "executableSha256": "13e5790ae4ed7069d1c1c75e09b3096c485deb727841c12fe91afa6b014cab9d",
+      "installation": "87 installation checks passed.",
+      "portableChecks": "69 installation checks passed."
+    },
+    {
+      "variant": "LOCAL",
+      "files": 226,
+      "mods": 9,
+      "bundleSha256": "e38c48ce0aeaa4924964654d9952e34b33c388a92fa9417a4eea5d5ad27308d5",
+      "executableSha256": "3095682b2256ae2e668ba09eebd293296db160704013e5726eb3c3679a6df702",
+      "installation": "96 installation checks passed.",
+      "portableChecks": "71 installation checks passed."
+    }
+  ],
+  "upgrade": {
+    "previous": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+    "fingerprint": "10aabf0c17b500e65b6b28833387da55565247588e9e43e5ce961348e486e907",
+    "updated": 1,
+    "removed": 0,
+    "repaired": 0,
+    "managerSha256": "F197A3D7C96F8AE538660DAFD613EF16A7EEADA6BEB3748DCD994D76D8CFBDDA",
+    "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba"
+  },
+  "mode": "Standard",
+  "proofPlugins": false,
+  "menuRegression": [
+    "PASS stock package menu: lazy inbox, pending file and mod rows, cancel, import, update, removal, 3 withdrawals, other owner and unload.",
+    "PASS Creator ModManager + LOCAL browser: difficulty, history, focus, locate, both main menus, reload, removal.",
+    "PASS Creator ModManager, MainMenu settings, 4 pages, saved switches, list selection, theme select and reload, 20 confirmed toggles with read-back, cancel, unload. PluginResourceCounts { PluginId = riz.mod-manager, Scopes = 1, RetainedOwnedResources = 6, CachedServiceViews = 4 }"
+  ],
+  "developerRegression": [
+    "PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, PluginResourceCounts { PluginId = riz.developer-panel, Scopes = 1, RetainedOwnedResources = 13, CachedServiceViews = 8 }."
+  ],
+  "fixtures": {
+    "tag": "5be7f90b032647cf9c3392f659ee4306",
+    "archives": [
+      {
+        "name": "flow",
+        "sha256": "227FDB483FAC50420D22B3CF744361F4BDC95CA48D7D0F69C807D8629290CC94"
+      },
+      {
+        "name": "first",
+        "sha256": "F2BEE0756DAFC08C523E3C522AAB878D9CF2A271164A28B7C010059AA9659819"
+      },
+      {
+        "name": "second",
+        "sha256": "213B3341C5DA651BA3F3BE9A0ABFB5C667253540E863BAD58C11872284163FFA"
+      },
+      {
+        "name": "cyan",
+        "sha256": "5C67268DCA6597E9550BADDA39F2FCD0F88ED56D2A541C307541F34C1C0694AF"
+      },
+      {
+        "name": "pink",
+        "sha256": "9F2196A6F02FBABD4E6CFCD8051EA31045E4EBDC61189386DC3366CD0884193D"
+      }
+    ],
+    "sourceSha256": "2D25DDCF7E104A0D1B6F1F6B035925472E0995C956E3C1878D8CC96458E18A85"
+  },
+  "themeDisable": {
+    "sessionId": "20261221T113522733Z-510441e4ded34f43b1e724b8fca5aac1",
+    "commandId": "5b1b95b1982a480fbdf511ed0eb3d3d3",
+    "action": "disable",
+    "pluginId": "basic.theme",
+    "outcome": "succeeded",
+    "pluginState": "Disabled"
+  },
+  "activationRestored": true,
+  "rounds": [
+    {
+      "session": "20261221T113522733Z-510441e4ded34f43b1e724b8fca5aac1",
+      "action": "Import",
+      "exitCode": 0,
+      "prior": "",
+      "next": "0.1.0",
+      "request": "5700dc76-3d71-4e27-8017-0247c144241f",
+      "local": {
+        "card": {
+          "Song": {
+            "Namespace": "sample.local-library",
+            "Id": "tide-signal"
+          },
+          "Revision": 1,
+          "chart": "easy",
+          "Generation": 1,
+          "IsCurrent": true
+        },
+        "page": {
+          "_sceneGeneration": 3,
+          "count": 1,
+          "favoriteTab": true
+        },
+        "selectedTheme": "flow-cyan"
+      },
+      "observations": [
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 pending Import 5700dc763d714e2780170247c144241f",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 theme pink game.menu/button/0/color",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 theme cyan game.menu/button/0/color",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 theme restored game.menu/button/0/color",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 chart tide-signal easy",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 complete Import"
+      ]
+    },
+    {
+      "session": "20261221T113623138Z-d3aaffdd5c6d44aa8e603d1e2867b714",
+      "action": "Update",
+      "exitCode": 0,
+      "prior": "0.1.0",
+      "next": "0.2.0",
+      "request": "0c10fc96-3182-445c-8dac-6aee76f42b2e",
+      "local": null,
+      "observations": [
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 pending Update 0c10fc963182445c8dac6aee76f42b2e",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 complete Update"
+      ]
+    },
+    {
+      "session": "20261221T113707714Z-0a1a7180107245a19265bfe01f9649de",
+      "action": "Remove",
+      "exitCode": 0,
+      "prior": "0.2.0",
+      "next": "",
+      "request": "56c4772f-e8ac-4579-8177-546f5b035ee5",
+      "local": null,
+      "observations": [
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 pending Remove 56c4772fe8ac45798177546f5b035ee5",
+        "[fixture.player-flow] 5be7f90b032647cf9c3392f659ee4306 complete Remove"
+      ]
+    }
+  ]
+}

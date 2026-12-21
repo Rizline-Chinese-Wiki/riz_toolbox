@@ -72,6 +72,23 @@ internal static class ManagerInboxChecks
                     (change==PackageChange.Import || request.Target?.Id=="glass"),"wrong request identity");
                 Answer("获取模组");
                 Answer("模组",2);
+                foreach (var route in change == PackageChange.Import ? new[]{0} :
+                    change == PackageChange.Remove ? new[]{1} : new[]{0,1})
+                {
+                    Answer("获取模组", route);
+                    var title=route == 0 ? "收件箱" : "更新或卸载";
+                    var action=change switch { PackageChange.Import=>"导入", PackageChange.Update=>"更新", _=>"卸载" };
+                    Wait(title);
+                    Require(f.Backend.LastMenu!.Items.Single().StartsWith("待"+action, StringComparison.Ordinal),
+                        "missing pending action in " + title);
+                    Answer(title,0);
+                    var details=Wait("撤销待办").ReadPrompt().Message;
+                    Require(details.Contains(action+"申请") && (request.Archive==null || details.Contains(request.Archive.Name)) &&
+                        (request.Target==null || details.Contains(request.Target.Id)), "wrong pending details");
+                    Answer("撤销待办",cancel:true);
+                    Require(Requests().Single().EndsWith(request.Id.ToString("N")+".json"),"cancel replaced the proposal");
+                    Answer("模组",2);
+                }
                 Answer("获取模组",2);
                 Answer("待办",0);
                 Answer("撤销待办");
@@ -101,11 +118,22 @@ internal static class ManagerInboxChecks
             Answer("glass",1);
             Answer("申请卸载");
             CheckPending(PackageChange.Remove);
+            // A proposal from a different SDK mod is visible, never withdrawn on its behalf.
+            var peer = inbox.ForPlugin(f.Contexts["a"]);
+            var row = peer.QueryAsync().GetAwaiter().GetResult().Value!.Archives.Single();
+            var other = peer.RequestAsync(PackageChange.Import, row).GetAwaiter().GetResult().Value!;
+            Answer("获取模组",cancel:true);
+            Answer("模组",2);
+            Answer("获取模组",0);
+            Answer("收件箱",0);
+            Require(Wait("待办").ReadPrompt().Message.Contains("来自 a") &&
+                Requests().Single().EndsWith(other.Id.ToString("N")+".json"),"other mod's pending request");
+            Answer("待办");
             Answer("获取模组",3);
             Require(Wait("导入本地 ZIP").ReadPrompt().Message.Contains("RizToolbox/Inbox"),"missing local folder");
             Require(f.Host.Disable(plugin.Manifest.Id).Success && f.Backend.LiveWindows==0 && File.Exists(zip) &&
                 File.Exists(receipt),"disable releases UI, keeps inputs");
-            Console.WriteLine("PASS stock package menu: lazy inbox, cancel, import, update, removal, 3 withdrawals and unload.");
+            Console.WriteLine("PASS stock package menu: lazy inbox, pending file and mod rows, cancel, import, update, removal, 3 withdrawals, other owner and unload.");
         }
         finally
         {
