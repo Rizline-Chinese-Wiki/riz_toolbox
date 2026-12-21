@@ -691,7 +691,9 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 .\riz.cmd dev TimingDemo
 ```
 
-命令会先构建一次，然后监听源码变化。使用 `--once` 只处理当前版本，Ctrl+C 结束监听。编译失败时旧版继续运行。DLL 改变后，工具备份旧文件，只在原先已启用时执行停用和重新启用。宿主明确拒绝替换时恢复旧 DLL。若没收到可靠回执，检查 `BepInEx/RizToolbox/command-result.json` 和 `creator-backups`，确认会话状态后再操作。首次安装、变更清单和非托管扩展需要重启。
+命令会先构建一次，然后监听源码变化。使用 `--once` 只处理当前版本，Ctrl+C 结束监听。编译失败时旧版继续运行。监听期间，如果编译时检测到再次保存，工具会显示 `Skipped outdated DLL.`，跳过中间版本，等保存结束后重新编译。重复保存同一份代码时，`No DLL change.` 表示当前模组继续运行。
+
+DLL 改变后，工具备份旧文件，只在原先已启用时执行停用和重新启用。已交给宿主的重载会等待本次回执。宿主明确拒绝替换时恢复旧 DLL。若没收到可靠回执，检查 `BepInEx/RizToolbox/command-result.json` 和 `creator-backups`，确认会话状态后再操作。首次安装、变更清单和非托管扩展需要重启。
 
 ### 手动控制重载
 

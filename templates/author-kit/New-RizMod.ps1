@@ -87,7 +87,9 @@ if ((Get-FileHash -LiteralPath $restored).Hash -ine $sdk.sha256) {throw 'Restore
 $stage=Join-Path $projectDir "obj/riz-stage/$([guid]::NewGuid().ToString('N'))"
 $payload=Join-Path $stage $Id
 try {
-    Invoke-DotNetTool build $projectFile --no-restore -c Release --nologo '-v:q' '-m:1' -o $payload '-p:DebugType=None' '-p:DebugSymbols=false'
+    # Editor replacements can preserve timestamps older than the last obj DLL.
+    # Always compile the actual sources for a new deployable payload.
+    Invoke-DotNetTool build $projectFile --no-restore --no-incremental -c Release --nologo '-v:q' '-m:1' -o $payload '-p:DebugType=None' '-p:DebugSymbols=false'
 } catch {
     # The compiler may create both stage directories before reporting a syntax error.
     # Only remove empty directories for this invocation. Preserve any partial output.

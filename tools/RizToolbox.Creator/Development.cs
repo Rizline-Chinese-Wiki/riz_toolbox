@@ -133,17 +133,24 @@ internal static partial class Program
     {
         var entry = initial.EntryAssembly;
         var id = initial.Manifest.Id;
+        long sourceRevision = 0;
         void CheckManifest() => Require(Hash(Ordinary(Path.Combine(project, "plugin.json"))) == manifest,
             "Manifest changed. Restart the watcher. Reinstall and restart the game for live development.");
-        void Compile()
+        string SourceStamp() => string.Join("\n", Directory.EnumerateFiles(project, "*", SearchOption.AllDirectories)
+            .Where(Relevant)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(path => Path.GetRelativePath(project, path).Replace('\\', '/') + ":" + Hash(path)));
+        bool Compile()
         {
+            var revision = Interlocked.Read(ref sourceRevision);
+            var stamp = SourceStamp();
             CheckManifest();
             string payload;
             try { payload = Build(project, true, null).Payload; }
             catch (Exception ex) when (!once)
             {
                 Console.Error.WriteLine("Build failed. No DLL was deployed. " + ex.Message);
-                return;
+                return false;
             }
             var built = PluginPackageLoader.InspectDirectory(payload);
             Require(built.Metadata.Reloadable && built.Metadata.Manifest.Id == id && built.Fingerprints.Count == 2 &&
@@ -152,8 +159,18 @@ internal static partial class Program
             var next = Path.Combine(payload, entry);
             try
             {
+                var hash = Hash(next);
                 CheckManifest();
-                accept(next, Hash(next));
+                // Keep the pending signal for the next debounced build. An editor
+                // save must not trigger a redundant disable/replace/reload cycle.
+                // FileSystemWatcher delivery is asynchronous. The input stamp is
+                // authoritative when an editor save races the build callback.
+                if (revision != Interlocked.Read(ref sourceRevision) || stamp != SourceStamp())
+                {
+                    Console.WriteLine("Source changed during compilation. Skipped outdated DLL.");
+                    return true;
+                }
+                accept(next, hash);
             }
             finally
             {
@@ -163,8 +180,13 @@ internal static partial class Program
                 Directory.Delete(payload);
                 Directory.Delete(Path.GetDirectoryName(payload)!);
             }
+            return false;
         }
-        if (once) { Compile(); return; }
+        if (once)
+        {
+            while (Compile()) { }
+            return;
+        }
 
         using var requests = new AutoResetEvent(false);
         using var changes = new FileSystemWatcher(project)
@@ -186,7 +208,12 @@ internal static partial class Program
         bool stopped = false;
         void Signal()
         {
-            lock (requests) { if (!stopped) requests.Set(); }
+            lock (requests)
+            {
+                if (stopped) return;
+                Interlocked.Increment(ref sourceRevision);
+                requests.Set();
+            }
         }
         void Change(object sender, FileSystemEventArgs args) { if (Relevant(args.FullPath)) Signal(); }
         changes.Created += Change;
@@ -199,7 +226,7 @@ internal static partial class Program
         {
             while (true)
             {
-                Compile();
+                if (Compile()) continue;
                 Console.WriteLine("Watching source changes. Ctrl+C stops this session.");
                 requests.WaitOne();
                 while (requests.WaitOne(350)) { }
