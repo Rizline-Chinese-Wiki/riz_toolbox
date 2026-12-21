@@ -85,12 +85,18 @@ static PlayerBundle Fixture(string revision, bool altered = false, string varian
 
 try
 {
-    if (args is ["--be789", var player, var vendor, var panel, var independent])
+    if (args is ["--be789", var player, var vendor, var panel, var independent, ..] && args.Length is 5 or 6)
     {
         var fast = Directory.Exists(player);
         using var package = fast ? Fixture("1") : new PlayerBundle(File.OpenRead(player));
         var folder = directory.CreateSubdirectory("observer game").FullName;
         var installer = new PlayerInstaller(package);
+        if (args.Length == 6)
+        {
+            Require(!fast, "An upgrade requires two packaged Players.");
+            using var previous = new PlayerBundle(File.OpenRead(args[5]));
+            ObserverChecks.Upgrade(folder, new PlayerInstaller(previous), installer, vendor, panel, Assert);
+        }
         installer.ApplyFiles(folder, null, false, false);
         if (fast)
         {
@@ -145,6 +151,15 @@ try
     var before = Hash(Under(root, Owner));
     Assert(one.Inspect(root).Choices[mod] && Get(root,code)=="demo 1", "fresh default and owned files");
     Put(root,Data+"runtime.json","settings by user");
+    var inspected = PlayerInstaller.InspectBuild(root);
+    Assert(inspected.Variant=="Runtime" && inspected.Fingerprint==first.Fingerprint && !inspected.ObserversInstalled &&
+        inspected.Runtime[PlayerBundle.Loader]==Digest("loader 1") && !inspected.Runtime.ContainsKey(code) &&
+        Get(root,Data+"runtime.json")=="settings by user" && Hash(Under(root,Owner))==before,
+        "read-only build check preserves configuration and separates mods");
+    Put(root,Transaction.Journal,"pending");
+    Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) && Get(root,Transaction.Journal)=="pending",
+        "build check cannot recover a pending transaction");
+    File.Delete(Under(root,Transaction.Journal));
     Assert(Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "demo.mod")) &&
         Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "riz.developer-panel")) &&
         !Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "author.external")),
@@ -160,6 +175,8 @@ try
     Assert(!info.Choices[mod] && info.Choices["third.party"] && Get(root,code)=="demo 2" && Get(root,"dotnet/old.dll")==null,
         "upgrade keeps activation and removes obsolete owned files");
     File.Delete(Under(root,PlayerBundle.Sdk));
+    Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) && !File.Exists(Under(root,PlayerBundle.Sdk)),
+        "build check reports a missing SDK without repairing it");
     Put(root,code,"edited");
     Assert(Reject(()=>two.ApplyFiles(root,null,false,false)) && Get(root,code)=="edited","no silent replacement");
     var repaired = two.ApplyFiles(root,null,false,true);
@@ -511,6 +528,9 @@ try
                 var observerReceipt=Under(target, RizToolbox.Loader.Be789Files.Receipt);
                 Assert(RunCreator("dev","--game",target,"--bepinex","on","--from",Path.Combine(args[4],"BepInEx"))==0 &&
                     File.Exists(observerReceipt), "Creator CLI installs only the verified be.789 observers");
+                var marked = Hash(observerReceipt);
+                Assert(RunCreator("doctor","--game",target)==0 && marked==Hash(observerReceipt),
+                    "Creator doctor verifies the installed Player and observer receipt without changing it");
                 Assert(RunCreator("dev","--game",target,"--panel","off","--bepinex","off")!=0 &&
                     File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)), "Creator rejects combined switches");
                 Assert(RunCreator("dev","--game",target,"--bepinex","off")==0 &&

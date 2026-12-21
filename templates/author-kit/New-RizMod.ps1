@@ -6,6 +6,7 @@ param(
     [ValidateSet('riz-plugin','riz-song')][string]$Template='riz-plugin',
     [string]$GameDirectory,
     [string]$OutputDirectory,
+    [string]$RestoreDirectory,
     [switch]$CreateOnly,
     [switch]$BuildOnly,
     [string]$Receipt
@@ -75,7 +76,11 @@ if ($manifest.id -cnotmatch '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' -or ($Id -an
 $Id=$manifest.id
 if ($CreateOnly) {return}
 # Separate caches for different preview builds sharing the same SDK version.
-$packages=Join-Path $projectDir "obj/riz-feed-$($sdk.sha256.Substring(0,12))"
+$restoreRoot=if ($RestoreDirectory) {
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RestoreDirectory)
+} else { Join-Path $projectDir 'obj' }
+$packages=Join-Path $restoreRoot "riz-feed-$($sdk.sha256.Substring(0,12))"
+Assert-OrdinaryPath $packages
 Invoke-DotNetTool restore $projectFile --configfile $config --packages $packages '-p:NuGetAudit=false' --nologo
 $restored=Join-Path $packages "riztoolbox.sdk/$($sdk.sdkContractVersion)/$($sdk.package.ToLowerInvariant())"
 if ((Get-FileHash -LiteralPath $restored).Hash -ine $sdk.sha256) {throw 'Restore selected another SDK.'}

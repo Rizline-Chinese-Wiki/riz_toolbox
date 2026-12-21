@@ -93,6 +93,26 @@ class ObserverEvidence(unittest.TestCase):
             with self.assertRaises(MissingEvidence):
                 check_observers(rows, report, "hidden" if shown else "shown")
 
+    def test_pause_retry_has_a_start_but_no_result(self):
+        for shown, mode in ((True, "shown"), (False, "hidden")):
+            rows, report = self.sample(shown)
+            report["pauseRetry"] = dict(run="interrupted")
+            start = [dict(rows[4], context={"runId": "interrupted"}),
+                     dict(rows[5], message="[be.789] Started interrupted")]
+            finish = [dict(rows[6], context={"runId": "interrupted"}),
+                      dict(rows[7], message=rows[7]["message"].replace("first", "interrupted"))]
+            events = rows[:8] + start + rows[8:]
+            summary = check_observers(events, report, mode)
+            self.assertEqual((summary["runs"], summary["interruptedRun"]), (2, "interrupted"))
+            for extra in ([], start[:1], start[1:], start + start, start + finish, start + finish[1:]):
+                with self.subTest(mode=mode, extra=extra), self.assertRaises(MissingEvidence):
+                    check_observers(rows[:8] + extra + rows[8:], report, mode)
+            for run in (None, "", "first", "second", "other"):
+                with self.subTest(run=run), self.assertRaises(MissingEvidence):
+                    check_observers(events, dict(report, pauseRetry=dict(run=run)), mode)
+            with self.assertRaises(MissingEvidence):
+                check_observers(start + rows, report, mode)
+
     def test_reject_unrelated_missing_duplicate_or_failed_callbacks(self):
         rows, report = self.sample(True)
         for i in range(len(rows)):

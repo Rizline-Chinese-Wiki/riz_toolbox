@@ -104,9 +104,21 @@ $game = 'D:\SteamLibrary\steamapps\common\Rizline'
 
 仅供维护者。玩家请使用 [Player](Player.md)。不要向其他人分发游戏目录、引擎验证所用的原版文件或本地验证记录。
 
-1. 在同一份源码上完成 `scripts/Build.ps1 -Steam27110683Profile`、`scripts/New-AuthorKit.ps1` 和 `scripts/Test-AuthorKit.ps1`，保留 Basic 目录、Creator 的 kit 目录和独立示例的 sample-packages 目录。
-2. 用 `scripts/Build-SteamLocalPreview.ps1` 生成同版本的 candidate 目录。私有证据必须同时通过原生传输、托管程序集、引擎、操作入口及成绩隔离所需的现有检查。仅有普通构建无法生成 LOCAL 版。
-3. 从仓库根目录运行下列命令。`$offline` 为供校验的游戏副本，`$candidate` 为上一步生成的 candidate 目录。两个输出目录都要使用新路径。
+在仓库根目录打开 PowerShell 7，直接执行以下脚本。跨进程使用 `pwsh -File` 传递多个包名会丢失数组边界。构建脚本会拒绝多出的位置参数。
+
+```powershell
+$out = Join-Path $env:TEMP ("riz-pair-" + [guid]::NewGuid().ToString('N'))
+./scripts/Build.ps1 -SkipTests -Steam27110683Profile -PackageKind Basic,Author -DistributionOutputDirectory "$out/dist"
+$creator = ./scripts/New-AuthorKit.ps1 -DistributionDirectory "$out/dist/author" -OutputDirectory "$out/creator"
+./scripts/Test-AuthorKit.ps1 -ArchivePath $creator.ArchivePath -OutputDirectory "$out/external"
+$basic = "$out/dist/basic"
+$kit = $creator.Kit
+$samples = "$out/external/sample-packages"
+```
+
+Creator 在 `sdk/player-build.json` 记录普通运行时、SDK 引用、作者工具和示例源码的 SHA-256。外部示例编译完后，`sample-packages/player-samples.json` 关联这份记录与生成的模组 ZIP。保留整个目录。打包器会在写入前检查两份记录。文件不匹配时应重新构建相应输出。这里只检查批次和文件一致性，完整回归由 Actions 和发布验收另行执行。
+
+用 `scripts/Build-SteamLocalPreview.ps1` 生成同版本的 candidate 目录。私有证据必须同时通过原生传输、托管程序集、引擎、操作入口及成绩隔离所需的现有检查。仅有普通构建无法生成 LOCAL 版。下面的 `$offline` 为供校验的游戏副本，`$candidate` 为通过验证的 candidate 目录。
 
 ```powershell
 $common = @{
@@ -114,8 +126,9 @@ $common = @{
     CreatorDirectory = $kit
     SampleDirectory = $samples
 }
-$regular = ./scripts/New-Player.ps1 @common -OutputDirectory $regularOut -BundleOnly
-$local = ./scripts/New-Player.ps1 @common -OutputDirectory $localOut `
+./scripts/diagnostics/Test-PlayerCreatorBuild.ps1 @common -OutputDirectory "$out/pair-checks"
+$regular = ./scripts/New-Player.ps1 @common -OutputDirectory "$out/regular" -BundleOnly
+$local = ./scripts/New-Player.ps1 @common -OutputDirectory "$out/local" `
     -LocalCandidateDirectory $candidate -OfflineGameDirectory $offline
 if ($local.Variant -cne 'LOCAL') { throw 'Expected a LOCAL Player' }
 & $local.Executable --verify
@@ -125,3 +138,5 @@ if ($LASTEXITCODE) { throw 'Player self-check failed' }
 该流程复核同版 GameAssembly、UnityPlayer 和游戏主程序，并校验构建快照、公开 SDK 与候选包中的每一项。LOCAL 启动组件原样装入 Player。安装器读取现有的启动声明，运行时仍按版本、启动许可和实际模块需求判断是否唤醒成绩保护。任一条件缺失都不能由清单或模组单独授予游玩权限。常规构建不包含该声明。
 
 `tests/RizToolbox.Installation.Tests` 可将 `$regular.BundlePath` 作为第七个参数，前六项依次为 LOCAL 的 player.zip、同版离线 GameAssembly.dll 的路径、独立测试模组 ZIP、单曲 ZIP、be.789 目录及 Creator 的 riz.dll。此模式只在测试目录复制文件并核对安装事务，不会启动游戏。
+
+在独立游戏副本中验证本地游玩时，使用 `Test-LocalCatalog.ps1 -RunSong -IsolatedDesktop -UsePlayerLocalOptIn`。此选项要求安装记录持有对应的 `local-play.json`，并省略 `--riztoolbox-local-play`。诊断程序仍会传入测试局次和日志参数。Creator 的 `riz doctor --game` 可在启动前只读检查当前安装与观察插件的归属。

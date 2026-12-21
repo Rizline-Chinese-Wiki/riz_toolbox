@@ -10,6 +10,41 @@ using Layout = RizToolbox.Loader.Be789Files;
 
 internal static class ObserverChecks
 {
+    internal static void Upgrade(string root, PlayerInstaller previous, PlayerInstaller current, string vendor,
+        string panel, Action<bool,string> check)
+    {
+        string At(string name) => Under(root, name);
+        previous.ApplyFiles(root, null, false, false);
+        PlayerInstaller.SetDeveloperPanel(root, panel);
+        PlayerInstaller.SetBe789Observers(root, true, vendor);
+        var saved = PlayerInstaller.InspectBuild(root);
+        var original = Hash(At(Layout.Receipt));
+        var config = At(Layout.DirectoryName + "config/retained.cfg");
+        Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+        File.WriteAllText(config, "original settings");
+        bool interrupted = false;
+        try
+        {
+            current.ApplyFiles(root, null, false, false, n =>
+            {
+                if (n == 2) throw new IOException("interrupt observer upgrade");
+            });
+        }
+        catch (IOException ex) when (ex.Message == "interrupt observer upgrade") { interrupted = true; }
+        check(interrupted && Hash(At(Layout.Receipt)) == original && PlayerInstaller.InspectBuild(root).ObserversInstalled,
+            "interrupted upgrade restores the previous Loader and its observers");
+        current.ApplyFiles(root, null, false, false);
+        var installed = PlayerInstaller.InspectBuild(root);
+        check(saved.Runtime[PlayerBundle.Loader] != installed.Runtime[PlayerBundle.Loader] &&
+            !installed.ObserversInstalled && Layout.Paths.All(path => !File.Exists(At(path))) &&
+            File.Exists(At(DeveloperReceipt)) && File.ReadAllText(config) == "original settings",
+            "changed Loader retires only the old observers and keeps the Developer panel and config");
+        PlayerInstaller.SetBe789Observers(root, true, vendor);
+        check(original != Hash(At(Layout.Receipt)) && PlayerInstaller.InspectBuild(root).ObserversInstalled,
+            "fresh observer receipt matches the upgraded Loader without manual edits");
+        PlayerInstaller.SetDeveloperPanel(root, null);
+    }
+
     internal static void Run(string root, PlayerInstaller installer, string source, string panel, string sdk,
         Action<bool,string> check)
     {
@@ -89,6 +124,9 @@ internal static class ObserverChecks
         File.WriteAllBytes(core,saved);
         File.WriteAllBytes(marker,original);
         Save(marker,changed with { Runtime=Guid.NewGuid(), Files=Read<Layout.Marker>(marker).Files });
+        var stale = Hash(marker);
+        check(Blocked(() => PlayerInstaller.InspectBuild(root)) && stale == Hash(marker),
+            "read-only build check reports the wrong Loader without rewriting its receipt");
         Child("different-runtime");
         File.WriteAllBytes(marker,original);
         Child("default");

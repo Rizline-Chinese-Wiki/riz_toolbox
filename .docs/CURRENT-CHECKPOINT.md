@@ -1,5 +1,7 @@
 # 当前续接点（2026-12-21，优先读本页）
 
+当前进度只维护在 [0.4 开发清单](../docs/ROADMAP-0.4.md#平台重构)。最新一轮通过了 [Player 与 Creator 打包、安装器修复和 LOCAL 同局观察](../docs/validation/steam-27110683-player-creator-alignment-20261221/)。两次完整流程均使用已安装的本地游玩声明。下文早期的替换 DLL 试验仅用于定位插件扫描问题。
+
 ## 12 月 21 日，be.789 观察插件已在当前源码隔离实测闭合
 
 本轮修复了 BepInEx 元数据扫描缺少游戏随附 CoreCLR 引用目录的问题。观察插件启动前，当前 Loader 只对已批准的 be.789 扫描把隔离游戏的 `dotnet` 目录加入 Mono.Cecil resolver，并把 BepInEx 启动错误接入宿主诊断。观察收据仍校验当前 Player MVID、固定 vendor 哈希和每个插件文件，旧 Player 收据会被拒绝，不能混用。

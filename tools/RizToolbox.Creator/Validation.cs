@@ -72,6 +72,32 @@ internal static partial class Program
     private static void Doctor(string game)
     {
         Console.WriteLine($"Player | Steam 27110683 | {game}");
+        var installed = Installation.PlayerInstaller.InspectBuild(game);
+        var build = Document(Tool("sdk/player-build.json"));
+        Require(build.GetProperty("schemaVersion").GetInt32() == 1 &&
+            build.GetProperty("targetSteamBuildId").GetInt32() == 27110683 &&
+            build.GetProperty("sdkVersion").GetString() == SdkInfo.Version.ToString() &&
+            build.GetProperty("packageSha256").GetString() == Document(Tool("sdk/sdk-manifest.json")).GetProperty("sha256").GetString(),
+            "Creator 构建记录与 SDK 不一致，请重新解压完整的 Creator。");
+        Console.WriteLine($"{installed.Variant} | player.json SHA-256 {installed.Fingerprint}");
+        const string host = "BepInEx/plugins/RizToolbox/";
+        var hashes = build.GetProperty("runtime");
+        var local = installed.Variant == "LOCAL";
+        // LOCAL has a separately verified engine and Loader. Only the SDK and
+        // the game profile are required to be byte-identical to ordinary Player.
+        string[] common = { host + "RizToolbox.Sdk.dll", host + "profiles/steam-27110683.json" };
+        var names = local ? common : hashes.EnumerateObject().Select(item => item.Name).ToArray();
+        Require(common.All(names.Contains) && (local || names.Contains(host + "RizToolbox.Loader.dll")),
+            "Creator 的 Player 构建记录不完整。");
+        foreach (var name in names)
+        {
+            Require(installed.Runtime.TryGetValue(name, out var actual) &&
+                hashes.TryGetProperty(name, out var expected) && expected.GetString() == actual,
+                $"Player 和 Creator 来自不同构建，请使用同批次的下载。差异文件 {name}");
+        }
+        Console.WriteLine(local ? "LOCAL 安装记录、SDK 和游戏配置已核对。独立引擎使用 LOCAL 的构建指纹。" :
+            "Player 运行时与 Creator 构建记录一致。");
+        Console.WriteLine(installed.ObserversInstalled ? "be.789 观察插件已安装，归属与当前 Loader 一致。" : "be.789 观察插件未安装。");
         var env = Data(game, "status.json");
         if (File.Exists(env)) Script("Get-RizCapabilities", "-GameDirectory", game, "-Overview");
         else Console.WriteLine("No host snapshot yet. Start Rizline from Steam to collect one.");

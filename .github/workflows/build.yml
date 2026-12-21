@@ -360,6 +360,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $samples = "$env:RUNNER_TEMP/external-sample-builds"
           $folder = "$env:RUNNER_TEMP/player"
+          ./scripts/diagnostics/Test-PlayerCreatorBuild.ps1 -DistributionDirectory artifacts/basic -CreatorDirectory "$env:RUNNER_TEMP/unpacked-author-kit" -SampleDirectory "$samples/sample-packages" -OutputDirectory "$env:RUNNER_TEMP/verify-player-creator"
           $player = ./scripts/New-Player.ps1 -DistributionDirectory artifacts/basic -CreatorDirectory "$env:RUNNER_TEMP/unpacked-author-kit" -SampleDirectory "$samples/sample-packages" -OutputDirectory $folder
           $mod = (Get-ChildItem "$samples/sample-packages" -Filter 'sample.timing-report-*.zip').FullName
           dotnet run --project tests/RizToolbox.Installation.Tests -c Release -- $player.BundlePath - $mod "$samples/creator projects/packs/my-song.zip" .tools/bepinex-789
