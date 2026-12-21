@@ -435,9 +435,13 @@ sealed class ProbeRoots
 sealed class TestLogger : ILogger { public void Log(LogLevel level, string message, Exception? exception = null) { } }
 sealed class Probe : IRizPlugin
 {
-    public PluginManifest Manifest { get; } private readonly Action<IPluginContext> _enable;
-    public Probe(string id, Action<IPluginContext> enable) => (Manifest, _enable) = (new(id, new(1, 0, 0), new(1, 0, 0)), enable);
-    public void Enable(IPluginContext context) => _enable(context); public void Disable() { }
+    public PluginManifest Manifest { get; }
+    private readonly Action<IPluginContext> _enable;
+    private readonly Action? _disable;
+    public Probe(string id, Action<IPluginContext> enable, Action? disable = null)
+        => (Manifest, _enable, _disable) = (new(id, new(1, 0, 0), new(1, 0, 0)), enable, disable);
+    public void Enable(IPluginContext context) => _enable(context);
+    public void Disable() => _disable?.Invoke();
 }
 sealed class Fixture : IDisposable
 {

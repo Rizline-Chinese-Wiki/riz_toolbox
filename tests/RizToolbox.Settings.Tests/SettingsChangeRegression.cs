@@ -81,9 +81,12 @@ internal static class SettingsChangeRegression
             read.Register(new(registry, read.Manifest));
             var events = new EventHub(log);
             using var host = new PluginHost(registry, main, events, log);
-            var plugin = new ReloadCheck.Plugin();
-            var id = plugin.Manifest.Id;
-            Check(host.Register(plugin).Success && host.Enable(id).Success, "The actual SDK probe did not activate.");
+            // This test links the probe source directly. The Creator reload test
+            // exercises package discovery and binds the real plugin.json.
+            const string id = "fixture.live-reload";
+            IRizPlugin plugin = new ReloadCheck.Plugin();
+            var registration = new Probe(id, plugin.Enable, plugin.Disable);
+            Check(host.Register(registration).Success && host.Enable(id).Success, "The actual SDK probe did not activate.");
             events.Publish(new FrameUpdate(0));
             Check(log.Reports.Count == 0, "The initial snapshot counted as a new tick.");
             native.UiActive = true;

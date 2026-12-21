@@ -13,7 +13,13 @@
     "creatorSha256": "a3785eac22afadc5d35be75a6b67e4b3927171af3d391e870aca64d8e67f3f07",
     "creatorSampleCount": 13,
     "rejectedMismatches": 7,
-    "solutionWarnings": 87,
+    "initialSolutionWarnings": 87,
+    "afterProbeMigration": {
+      "firstCiBuild": "CS1061 in SettingsChangeRegression.LiveProbe",
+      "fix": "Use the settings test host for source-linked plugin lifecycle callbacks",
+      "incrementalReleaseErrors": 0,
+      "settings": 66
+    },
     "solutionErrors": 0,
     "engineChecks": [
       28,
