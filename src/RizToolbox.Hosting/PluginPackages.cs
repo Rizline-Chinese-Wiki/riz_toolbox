@@ -10,6 +10,14 @@ public sealed record PluginPackageMetadata(PluginManifest Manifest, string Entry
 {
     public bool Reloadable { get; init; }
 }
+public sealed class PluginPackageInspection
+{
+    public PluginPackageMetadata Metadata { get; }
+    public IReadOnlyDictionary<string, string> Fingerprints { get; }
+
+    internal PluginPackageInspection(PluginPackageMetadata metadata, IReadOnlyDictionary<string, string> fingerprints)
+        => (Metadata, Fingerprints) = (metadata, fingerprints);
+}
 public sealed record PluginPackageDiagnostic(string PackagePath, string Code, string Message);
 public sealed record PluginPackageUpdateStatus(bool RestartRequired, IReadOnlyList<string> ChangedFiles, string Message);
 

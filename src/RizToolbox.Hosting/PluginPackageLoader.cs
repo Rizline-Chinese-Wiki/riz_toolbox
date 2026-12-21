@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.IO.Compression;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Hosting;
@@ -15,6 +16,32 @@ public static class PluginPackageLoader
         var package = InspectPackage(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         if (package.Metadata.Reloadable) _ = ReadManagedImage(package);
         return new(package);
+    }
+
+    /// <summary>Checks a ZIP package without loading or executing plugin code. The archive is staged temporarily and removed before returning.</summary>
+    public static PluginPackageInspection InspectArchive(string archivePath)
+    {
+        var input = Path.GetFullPath(archivePath);
+        if (!File.Exists(input)) throw new FileNotFoundException("Package archive was not found.", input);
+        if (!Path.GetExtension(input).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            throw new PackageException("archive-invalid", "Package archive must use the .zip extension.");
+        var root = Path.Combine(Path.GetTempPath(), "riz-package-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            ExtractArchive(input, root);
+            var manifests = Directory.EnumerateFiles(root, "plugin.json", SearchOption.AllDirectories).ToArray();
+            if (manifests.Length != 1)
+                throw new PackageException("manifest-invalid", "A package archive must contain exactly one plugin.json.");
+            var package = InspectPackage(Path.GetDirectoryName(manifests[0])!);
+            return new PluginPackageInspection(package.Metadata, package.Fingerprints);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     public static PluginLoadResult LoadDirectory(string modsRoot, ILogger log)
@@ -252,5 +279,42 @@ public static class PluginPackageLoader
                 report(candidate.DirectoryPath, new PackageException("plugin-dependency", $"DependencyUnsatisfied: {candidate.Metadata.Manifest.Id} -> {dependency.Id}: required plugin is missing or outside the declared version range. The valid package remains registered and waits in PluginHost."));
                 break;
             }
+    }
+
+    private static void ExtractArchive(string archivePath, string root)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        if (archive.Entries.Count > 256)
+            throw new PackageException("archive-invalid", "Package archive contains too many entries.");
+        long total = 0;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in archive.Entries)
+        {
+            var name = entry.FullName.Replace('\\', '/');
+            var segments = name.Split('/');
+            var directoryEntry = name.EndsWith('/');
+            var pathSegments = directoryEntry ? segments[..^1] : segments;
+            if (name.Length == 0 || name.StartsWith('/') || Path.IsPathRooted(name) || pathSegments.Length == 0 ||
+                pathSegments.Any(x => x is "" or "." or ".." || x.Contains(':')))
+                throw new PackageException("path-invalid", "Package archive contains an unsafe path.");
+            var destination = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)));
+            var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+            if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new PackageException("path-invalid", "Package archive contains a path outside its staging directory.");
+            if (!seen.Add(destination))
+                throw new PackageException("path-invalid", "Package archive contains duplicate paths.");
+            if (directoryEntry)
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+            total += entry.Length;
+            if (total > 256L * 1024 * 1024)
+                throw new PackageException("archive-invalid", "Package archive is too large to inspect safely.");
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            using var source = entry.Open();
+            using var target = File.Create(destination);
+            source.CopyTo(target);
+        }
     }
 }

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.IO.Compression;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 
@@ -82,125 +81,69 @@ internal static partial class Program
     {
         var source = Ordinary(input);
         var packagePath = source;
-        string? temporary = null;
-        try
+        var folder = source;
+        string kind;
+        PluginPackageMetadata metadata;
+        IReadOnlyDictionary<string, string> fingerprints;
+        if (File.Exists(source))
         {
-            var folder = source;
-            string kind;
-            if (File.Exists(source))
-            {
-                Require(Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase),
-                    "Package input must be an extracted package folder or a .zip archive.");
-                temporary = ExtractPackageArchive(source);
-                folder = FindPackageFolder(temporary);
-                kind = "zip";
-            }
-            else
-            {
-                Require(Directory.Exists(source), "Package folder or .zip archive was not found.");
-                kind = "folder";
-            }
-
+            Require(Path.GetExtension(source).Equals(".zip", StringComparison.OrdinalIgnoreCase),
+                "Package input must be an extracted package folder or a .zip archive.");
+            var archive = PluginPackageLoader.InspectArchive(source);
+            metadata = archive.Metadata;
+            fingerprints = archive.Fingerprints;
+            kind = "zip";
+        }
+        else
+        {
+            Require(Directory.Exists(source), "Package folder or .zip archive was not found.");
             var package = PluginPackageLoader.InspectDirectory(folder);
-            var manifest = package.Metadata.Manifest;
-            var sdkCompatible = manifest.MinSdk <= SdkInfo.Version &&
-                (manifest.MaxSdkExclusive is null || SdkInfo.Version < manifest.MaxSdkExclusive);
-            var report = new
-            {
-                schemaVersion = 1,
-                kind = "riz-plugin-package",
-                status = sdkCompatible ? "compatible" : "incompatible-sdk",
-                sourceKind = kind,
-                packagePath,
-                targetSteamBuildId = 27110683,
-                sdkVersion = SdkInfo.Version.ToString(),
-                id = manifest.Id,
-                version = manifest.Version.ToString(),
-                minSdk = manifest.MinSdk.ToString(),
-                maxSdkExclusive = manifest.MaxSdkExclusive?.ToString(),
-                entryAssembly = package.Metadata.EntryAssembly,
-                entryType = package.Metadata.EntryType,
-                reloadable = package.Metadata.Reloadable,
-                requiredCapabilities = manifest.RequiredCapabilities ?? Array.Empty<string>(),
-                optionalCapabilities = manifest.OptionalCapabilities ?? Array.Empty<string>(),
-                dependencies = manifest.Dependencies ?? Array.Empty<PluginDependency>(),
-                optionalDependencies = manifest.OptionalDependencies ?? Array.Empty<PluginDependency>(),
-                conflicts = manifest.Conflicts ?? Array.Empty<PluginConflict>(),
-                loadAfter = manifest.LoadAfter ?? Array.Empty<string>(),
-                files = package.Fingerprints.OrderBy(x => x.Key, StringComparer.Ordinal)
-                    .Select(x => new { path = x.Key, sha256 = x.Value }).ToArray()
-            };
-            if (json)
-            {
-                Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
-            }
-            else
-            {
-                Console.WriteLine($"Package {manifest.Id} {manifest.Version}");
-                Console.WriteLine($"SDK {SdkInfo.Version}  target Steam 27110683  status {report.status}");
-                Console.WriteLine($"Entry {package.Metadata.EntryType}  {package.Metadata.EntryAssembly}");
-                Console.WriteLine($"Required capabilities {manifest.RequiredCapabilities?.Count ?? 0}  optional {manifest.OptionalCapabilities?.Count ?? 0}");
-                Console.WriteLine($"Dependencies {manifest.Dependencies?.Count ?? 0}  files {package.Fingerprints.Count}  reloadable {package.Metadata.Reloadable}");
-                Console.WriteLine("No plugin code was loaded or executed.");
-            }
-            Require(sdkCompatible,
-                $"Package requires SDK {manifest.MinSdk}{(manifest.MaxSdkExclusive is null ? " or newer" : $" and before {manifest.MaxSdkExclusive}")}; Creator provides {SdkInfo.Version}.");
+            metadata = package.Metadata;
+            fingerprints = package.Fingerprints;
+            kind = "folder";
         }
-        finally
+        var manifest = metadata.Manifest;
+        var sdkCompatible = manifest.MinSdk <= SdkInfo.Version &&
+            (manifest.MaxSdkExclusive is null || SdkInfo.Version < manifest.MaxSdkExclusive);
+        var report = new
         {
-            if (temporary is not null && Directory.Exists(temporary))
-                Directory.Delete(temporary, recursive: true);
-        }
-    }
-
-    private static string FindPackageFolder(string root)
-    {
-        var manifests = Directory.EnumerateFiles(root, "plugin.json", SearchOption.AllDirectories).ToArray();
-        Require(manifests.Length == 1, "A package archive must contain exactly one plugin.json.");
-        return Path.GetDirectoryName(manifests[0])!;
-    }
-
-    private static string ExtractPackageArchive(string archivePath)
-    {
-        var root = Directory.CreateTempSubdirectory("riz-package-").FullName;
-        try
+            schemaVersion = 1,
+            kind = "riz-plugin-package",
+            status = sdkCompatible ? "compatible" : "incompatible-sdk",
+            sourceKind = kind,
+            packagePath,
+            targetSteamBuildId = 27110683,
+            sdkVersion = SdkInfo.Version.ToString(),
+            id = manifest.Id,
+            version = manifest.Version.ToString(),
+            minSdk = manifest.MinSdk.ToString(),
+            maxSdkExclusive = manifest.MaxSdkExclusive?.ToString(),
+            entryAssembly = metadata.EntryAssembly,
+            entryType = metadata.EntryType,
+            reloadable = metadata.Reloadable,
+            requiredCapabilities = manifest.RequiredCapabilities ?? Array.Empty<string>(),
+            optionalCapabilities = manifest.OptionalCapabilities ?? Array.Empty<string>(),
+            dependencies = manifest.Dependencies ?? Array.Empty<PluginDependency>(),
+            optionalDependencies = manifest.OptionalDependencies ?? Array.Empty<PluginDependency>(),
+            conflicts = manifest.Conflicts ?? Array.Empty<PluginConflict>(),
+            loadAfter = manifest.LoadAfter ?? Array.Empty<string>(),
+            files = fingerprints.OrderBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => new { path = x.Key, sha256 = x.Value }).ToArray()
+        };
+        if (json)
         {
-            using var archive = ZipFile.OpenRead(archivePath);
-            Require(archive.Entries.Count <= 256, "Package archive contains too many entries.");
-            long total = 0;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in archive.Entries)
-            {
-                var name = entry.FullName.Replace('\\', '/');
-                var segments = name.Split('/');
-                var directoryEntry = name.EndsWith('/');
-                var pathSegments = directoryEntry ? segments[..^1] : segments;
-                Require(name.Length != 0 && !name.StartsWith('/') && !Path.IsPathRooted(name) &&
-                    pathSegments.Length != 0 && pathSegments.All(x => x is not "" and not "." and not ".." && !x.Contains(':')),
-                    "Package archive contains an unsafe path.");
-                var destination = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)));
-                var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
-                Require(destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase),
-                    "Package archive contains a path outside its staging directory.");
-                Require(seen.Add(destination), "Package archive contains duplicate paths.");
-                if (directoryEntry)
-                {
-                    Directory.CreateDirectory(destination);
-                    continue;
-                }
-                total += entry.Length;
-                Require(total <= 256L * 1024 * 1024, "Package archive is too large to inspect safely.");
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                using var input = entry.Open();
-                using var output = File.Create(destination);
-                input.CopyTo(output);
-            }
-            return root;
+            Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
         }
-        catch
+        else
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
-            throw;
+            Console.WriteLine($"Package {manifest.Id} {manifest.Version}");
+            Console.WriteLine($"SDK {SdkInfo.Version}  target Steam 27110683  status {report.status}");
+            Console.WriteLine($"Entry {metadata.EntryType}  {metadata.EntryAssembly}");
+            Console.WriteLine($"Required capabilities {manifest.RequiredCapabilities?.Count ?? 0}  optional {manifest.OptionalCapabilities?.Count ?? 0}");
+            Console.WriteLine($"Dependencies {manifest.Dependencies?.Count ?? 0}  files {fingerprints.Count}  reloadable {metadata.Reloadable}");
+            Console.WriteLine("No plugin code was loaded or executed.");
         }
+        Require(sdkCompatible,
+            $"Package requires SDK {manifest.MinSdk}{(manifest.MaxSdkExclusive is null ? " or newer" : $" and before {manifest.MaxSdkExclusive}")}; Creator provides {SdkInfo.Version}.");
     }
 }
