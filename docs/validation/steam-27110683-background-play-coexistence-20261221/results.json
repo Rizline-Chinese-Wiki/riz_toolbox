@@ -1,0 +1,72 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "loaderSha256": "7d2bb63ccd0678223f69d162acd50fae98492b3c8822d389ffd25b8285cb86d3",
+  "checks": "9/9 background play window checks",
+  "solution": "0 errors, 0 warnings",
+  "playerFingerprint": "eafdbf0d58bb6031444f3a71d64a95bf7a84dab11555f9e547fd8d866b3be69d",
+  "runtimeMode": "Standard",
+  "proofPlugins": false,
+  "activeModCount": 9,
+  "activeMods": [
+    "basic.theme",
+    "riz.background-play",
+    "riz.mod-manager",
+    "riz.practice-tools",
+    "riz.song-scores",
+    "sample.judgement-analysis",
+    "sample.local-library",
+    "sample.play-keys",
+    "tools.local-catalog"
+  ],
+  "playStages": [
+    {
+      "stage": "playing-1",
+      "scene": "Level",
+      "generation": 4,
+      "tick": 15748
+    },
+    {
+      "stage": "playing-2",
+      "scene": "Level",
+      "generation": 6,
+      "tick": 17153
+    },
+    {
+      "stage": "returned",
+      "scene": "LevelList",
+      "generation": 7,
+      "tick": 19362
+    }
+  ],
+  "catalog": {
+    "runCount": 2,
+    "resultAction": "RetryAndReturn",
+    "returnedTo": "LevelList",
+    "retired": true,
+    "officialScoresUnchanged": true,
+    "officialScoreCount": 471,
+    "officialScoresSha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+    "retryLevelGeneration": 6,
+    "localSong": "sample.local-library:tide-signal",
+    "chart": "easy",
+    "runIds": [
+      "ebe90239ce2e402298f2e4bd68137383",
+      "8ade767ffb064daa85f4678d7bf7fb66"
+    ]
+  },
+  "events": [
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 running ebe90239ce2e402298f2e4bd68137383",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 resume requested ebe90239ce2e402298f2e4bd68137383 1",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 captured {\"localSessionId\":\"2e2b0beebcd542579d5bd4f084b47f95\",\"Song\":{\"Namespace\":\"sample.local-library\",\"Id\":\"tide-signal\"},\"SongRevision\":1,\"ChartId\":\"easy\",\"RunGeneration\":1,\"Score\":0,\"RawCompletion\":0,\"Perfect\":0,\"MaxPerfect\":0,\"Bad\":0,\"Miss\":1,\"Crashed\":false,\"Skipped\":false,\"endReason\":\"Completed\"}",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 retry 2e2b0beebcd542579d5bd4f084b47f95/1",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 running 8ade767ffb064daa85f4678d7bf7fb66",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 resume requested 8ade767ffb064daa85f4678d7bf7fb66 1",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 captured {\"localSessionId\":\"2e2b0beebcd542579d5bd4f084b47f95\",\"Song\":{\"Namespace\":\"sample.local-library\",\"Id\":\"tide-signal\"},\"SongRevision\":1,\"ChartId\":\"easy\",\"RunGeneration\":2,\"Score\":0,\"RawCompletion\":0,\"Perfect\":0,\"MaxPerfect\":0,\"Bad\":0,\"Miss\":1,\"Crashed\":false,\"Skipped\":false,\"endReason\":\"Completed\"}",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 return 2e2b0beebcd542579d5bd4f084b47f95/2",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 returned LevelList 7",
+    "[Info] [fixture.local-catalog] 9f557fe21f344d5cac48378f66ddd1d4 finished matched after=471/3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE"
+  ],
+  "testPlugin": "fixture.local-catalog"
+}

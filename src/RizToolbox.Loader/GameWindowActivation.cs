@@ -56,6 +56,8 @@ internal sealed class GameWindowActivation : IDisposable
         return owner;
     }
 
+    internal bool Attached => !_removed;
+
     internal void SetScene(string? scene)
     {
         // Both chart scenes poll focus in Update. Staying armed across a manual

@@ -97,7 +97,7 @@ internal sealed partial class ToolboxHost
         DeclareHostCapability(PerformanceCapabilityIds.Read, "snapshot", "Bounded host-thread callback windows, inclusive duration and thread allocations; no unmeasured frame or GPU guarantee.");
         if (configuration.AllowOptionalWrites && OperatingSystem.IsWindows())
         {
-            var backgroundPlay = new BackgroundPlayService();
+            var backgroundPlay = new BackgroundPlayService(_events);
             _capabilities.RegisterScoped<IBackgroundPlayService>(BackgroundPlayCapability.Id, backgroundPlay.ForPlugin);
             _capabilities.DeclareMetadata(BackgroundPlayCapability.Id, new Version(1, 0), CapabilityStability.Experimental,
                 new[] { new CapabilityOperationInfo("enable-for-scope", OperationThread.MainThread, ObservationMode.NotApplicable,

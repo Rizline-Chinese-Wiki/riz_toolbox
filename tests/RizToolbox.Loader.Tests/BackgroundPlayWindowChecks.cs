@@ -18,7 +18,8 @@ internal static class BackgroundPlayWindowChecks
         ("Level and Challenge remain armed through manual pause and immediate resume", SceneLifecycle),
         ("keyboard focus transitions and key releases reach the original window procedure", FocusAndKeyUp),
         ("real activation discards stale deferred loss without replaying it later", Reactivation),
-        ("plugin scope retirement releases the request subscription and retained window callback", ScopeCleanup),
+        ("background requests share one window and release on last disable in either order", SharedRequests),
+        ("a destroyed Unity window can be reacquired without a second lifecycle listener", RecreatedWindow),
         ("native window destruction removes and unroots the actual callback", DestroyCleanup),
         ("window attachment rejects an absent window, another class and another thread", AttachGuards)
     };
@@ -48,8 +49,6 @@ internal static class BackgroundPlayWindowChecks
     private static void Scene(object owner, string? scene) => Invoke(owner, Activation, "SetScene", new[] { typeof(string) }, scene);
     private static T Field<T>(object owner, string name) => (T)(owner.GetType().GetField(name, Private)?.GetValue(owner)
         ?? throw new MissingFieldException(owner.GetType().FullName, name));
-    private static void SetField(object owner, string name, object? value) => (owner.GetType().GetField(name, Private)
-        ?? throw new MissingFieldException(owner.GetType().FullName, name)).SetValue(owner, value);
     private static void Released(object owner) => Check(Field<bool>(owner, "_removed") && !Field<GCHandle>(owner, "_root").IsAllocated,
         "The actual native subclass and its managed root were not retired.");
     private static void Reject(Action action)
@@ -138,46 +137,89 @@ internal static class BackgroundPlayWindowChecks
         Released(owner);
     }
 
-    private static void ScopeCleanup()
+    private static void SharedRequests() => WithPlugins((window, handle, plugins, service, events, lifecycle, first, second) =>
     {
-        using var window = new HiddenWindow();
-        var activation = Attach(window.Handle);
-        Scene(activation, "Level");
-        var inactive = new Message(ActivateApp, UIntPtr.Zero, new IntPtr(0x7777)); window.Send(inactive);
-        var serviceType = Activation.Assembly.GetType("RizToolbox.Loader.BackgroundPlayService", true)!;
-        var service = Activator.CreateInstance(serviceType, true)!;
-        var subscription = new Subscription();
-        var logger = new Logger();
-        using var main = new MainThreadDispatcher();
-        var capabilities = new CapabilityRegistry(new("offline", "offline", "win-x64", new string('0', 64), false), logger);
-        var events = new EventHub(logger);
-        IScopedPluginContext? captured = null;
-        // Inject only an already Attach-verified invisible HWND into the real
-        // request, avoiding discovery of a real main game window. Cleanup and
-        // PluginScope/FactoryOwner paths are the production implementations.
-        capabilities.RegisterScoped<IBackgroundPlayService>(BackgroundPlayCapability.Id, context =>
+        var loss = new Message(ActivateApp, UIntPtr.Zero, new IntPtr(0x7777));
+        for (int cycle = 0; cycle < 20; cycle++)
         {
-            captured = (IScopedPluginContext)context;
-            var request = Invoke(service, serviceType, "ForPlugin", new[] { typeof(IPluginContext) }, context)!;
-            SetField(request, "_window", activation); SetField(request, "_subscription", subscription); SetField(service, "_active", request);
-            context.Own((IDisposable)request);
-            return (IBackgroundPlayService)request;
-        });
-        using var plugins = new PluginHost(capabilities, main, events, logger, dataRoot: Path.Combine(AppContext.BaseDirectory, "background-review-data"));
-        var plugin = new ProbePlugin();
+            Check(plugins.Enable(first.Manifest.Id).Success, "First background scope did not enable.");
+            var owner = Field<object>(service, "_window");
+            var listener = Field<object>(service, "_subscription");
+            Check(plugins.Enable(second.Manifest.Id).Success, "Second background scope did not enable.");
+            Check(ReferenceEquals(owner, Field<object>(service, "_window")) &&
+                ReferenceEquals(listener, Field<object>(service, "_subscription")), "Duplicate window or lifecycle callback.");
+            var (leaving, staying) = cycle % 2 == 0 ? (first, second) : (second, first);
+            window.Messages.Clear();
+            SendMessageW(handle, loss.Id, loss.W, loss.L);
+            Check(plugins.Disable(leaving.Manifest.Id).Success && leaving.Scope!.Lifetime.IsCancellationRequested,
+                "Leaving scope did not retire.");
+            lifecycle.Emit(events, "MainMenu", foreign: true);
+            lifecycle.Emit(events, "MainMenu", stale: true);
+            Check(!Field<bool>(owner, "_removed") && window.Messages.Count == 0, "An unrelated change released the remaining scope.");
+            lifecycle.Emit(events, "LevelList");
+            Check(window.Messages.SequenceEqual(new[] { loss }), "Surviving scope did not observe the next scene.");
+            lifecycle.Emit(events, "Level");
+            window.Messages.Clear();
+            SendMessageW(handle, loss.Id, loss.W, loss.L);
+            Check(window.Messages.Count == 0, "Returning to a chart did not re-arm the window.");
+            Check(plugins.Disable(staying.Manifest.Id).Success && staying.Scope!.Lifetime.IsCancellationRequested,
+                "Final scope did not retire.");
+            Released(owner);
+            Check(window.Messages.SequenceEqual(new[] { loss }), "Last release did not replay the native tuple exactly once.");
+            Check(service.GetType().GetField("_subscription", Private)!.GetValue(service) is null &&
+                service.GetType().GetField("_window", Private)!.GetValue(service) is null, "Service retained the window or subscription.");
+            window.Messages.Clear();
+            SendMessageW(handle, loss.Id, loss.W, loss.L);
+            Check(window.Messages.SequenceEqual(new[] { loss }), "A retired callback still intercepted the window.");
+        }
+    });
+
+    private static void RecreatedWindow() => WithPlugins((window, handle, plugins, service, _, _, first, second) =>
+    {
+        Check(plugins.Enable(first.Manifest.Id).Success, "First scope could not attach.");
+        var owner = Field<object>(service, "_window");
+        var listener = Field<object>(service, "_subscription");
+        Check(DestroyWindow(handle), "Unable to destroy the old Unity window.");
+        Released(owner);
+        Check(!first.Background!.EnableForScope().Success, "A removed callback was reported as active.");
+        var replacement = window.TopLevel();
         try
         {
-            Check(plugins.Register(plugin).Success && plugins.Enable(plugin.Manifest.Id).Success, "The offline plugin scope did not enable.");
-            Check(plugins.Disable(plugin.Manifest.Id).Success && captured?.Lifetime.IsCancellationRequested == true,
-                "Plugin disable did not expire its actual scope.");
-            Check(subscription.Disposals == 1 && serviceType.GetField("_active", Private)!.GetValue(service) is null,
-                "Scope cleanup retained the lifecycle subscription or exclusive background-play owner.");
-            Released(activation);
-            Check(window.Messages.SequenceEqual(new[] { inactive }), "Scope cleanup did not release the deferred native loss tuple.");
-            window.Messages.Clear(); window.Send(inactive);
-            Check(window.Messages.SequenceEqual(new[] { inactive }), "A retired callback still intercepted the window.");
+            Check(first.Background.EnableForScope().Success && plugins.Enable(second.Manifest.Id).Success,
+                "Unable to join the replacement window.");
+            var fresh = Field<object>(service, "_window");
+            Check(Field<IntPtr>(fresh, "_window") == replacement &&
+                ReferenceEquals(listener, Field<object>(service, "_subscription")), "Wrong replacement window or duplicate listener.");
+            Check(plugins.Disable(second.Manifest.Id).Success && !Field<bool>(fresh, "_removed"), "Failed reacquisition lost the first owner.");
+            Check(plugins.Disable(first.Manifest.Id).Success, "First scope could not retire.");
+            Released(fresh);
         }
-        finally { ((IDisposable)activation).Dispose(); }
+        finally { DestroyWindow(replacement); }
+    });
+
+    private static void WithPlugins(Action<HiddenWindow, IntPtr, PluginHost, object, EventHub, Lifecycle, ProbePlugin, ProbePlugin> test)
+    {
+        using var window = new HiddenWindow();
+        var handle = window.TopLevel();
+        try
+        {
+            var logger = new Logger();
+            using var main = new MainThreadDispatcher();
+            var capabilities = new CapabilityRegistry(new("offline", "offline", "win-x64", new string('0', 64), false), logger);
+            var events = new EventHub(logger);
+            var lifecycle = new Lifecycle();
+            var serviceType = Activation.Assembly.GetType("RizToolbox.Loader.BackgroundPlayService", true)!;
+            var service = Activator.CreateInstance(serviceType, Private, null, new object[] { events }, null)!;
+            capabilities.Register<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle, lifecycle);
+            capabilities.RegisterScoped<IBackgroundPlayService>(BackgroundPlayCapability.Id, context =>
+                (IBackgroundPlayService)Invoke(service, serviceType, "ForPlugin", new[] { typeof(IPluginContext) }, context)!);
+            using var plugins = new PluginHost(capabilities, main, events, logger, dataRoot: Path.Combine(AppContext.BaseDirectory, "background-review-data"));
+            var first = new ProbePlugin("offline.first");
+            var second = new ProbePlugin("offline.second");
+            Check(plugins.Register(first).Success && plugins.Register(second).Success, "Could not register independent scopes.");
+            test(window, handle, plugins, service, events, lifecycle, first, second);
+        }
+        finally { DestroyWindow(handle); }
     }
 
     private static void DestroyCleanup()
@@ -234,17 +276,38 @@ internal static class BackgroundPlayWindowChecks
 
     private sealed class ProbePlugin : IRizPlugin
     {
-        public PluginManifest Manifest { get; } = new("offline.background-review", new(1, 0), SdkInfo.Version);
-        public void Enable(IPluginContext context) => Check(context.GetService<IBackgroundPlayService>(BackgroundPlayCapability.Id).Service is not null,
-            "The scoped background-play view was unavailable.");
+        internal ProbePlugin(string id) => Manifest = new(id, new(1, 0), SdkInfo.Version);
+        public PluginManifest Manifest { get; }
+        internal IScopedPluginContext? Scope { get; private set; }
+        internal IBackgroundPlayService? Background { get; private set; }
+        public void Enable(IPluginContext context)
+        {
+            Scope = (IScopedPluginContext)context;
+            Background = context.GetService<IBackgroundPlayService>(BackgroundPlayCapability.Id).Service!;
+            var result = Background.EnableForScope();
+            Check(result.Success, "Enable failed: " + result.Error?.Message);
+            Check(Background.EnableForScope().Success, "Repeated requests should be idempotent.");
+        }
         public void Disable() { }
     }
-    private sealed class Logger : ILogger { public void Log(LogLevel level, string message, Exception? exception = null) { } }
-    private sealed class Subscription : IGameLifecycleSubscription
+    private sealed class Logger : ILogger { public void Log(LogLevel level, string message, Exception? exception = null)
+        { if (exception is not null) Console.Error.WriteLine(exception); } }
+
+    private sealed class Lifecycle : IGameLifecycleService
     {
-        public int Disposals;
-        public GameLifecycleSnapshot InitialSnapshot => throw new InvalidOperationException("This cleanup-only fixture never samples a game.");
-        public void Dispose() => ++Disposals;
+        private GameLifecycleSnapshot _current = new("test", 1, 1, "Level", null, null, RunLifecyclePhase.Playing,
+            false, true, true, true, Array.Empty<OperationError>());
+        public Result<GameLifecycleSnapshot> GetSnapshot() => Result<GameLifecycleSnapshot>.Ok(_current);
+        public Result<IGameLifecycleSubscription> Subscribe(Action<GameLifecycleChange> handler) =>
+            throw new InvalidOperationException("The listener must not be tied to a single plugin.");
+        internal void Emit(EventHub events, string scene, bool foreign = false, bool stale = false)
+        {
+            var snapshot = _current with { Scene = scene, SessionId = foreign ? "other" : _current.SessionId,
+                Revision = _current.Revision + (stale ? 0 : 1) };
+            if (!stale && !foreign) _current = snapshot;
+            events.Publish(new GameLifecycleChange(GameLifecycleChangeKind.SceneChanged, _current.Phase, snapshot,
+                new(DateTimeOffset.UtcNow, LifecycleObservationSource.SampledGameState, 250, "hidden window")));
+        }
     }
 
     private readonly record struct Message(uint Id, UIntPtr W, IntPtr L);

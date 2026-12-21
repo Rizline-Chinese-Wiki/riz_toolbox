@@ -201,7 +201,7 @@ $report.transitionStages.retryToRunning | Sort-Object elapsedMs -Descending |
 2026-12-16，Steam 27110683 隔离副本。Basic 的 Loader、Adapter、Core 的 SHA-256 前 12 位分别为 `7edbf862ab4c`、`ee814bd95282`、`7ef196106d94`。Runtime 15 项、Basic 21 项逐文件核对。解压同批作者包，独立编译两种模板和七个示例。后台播放只随示例提供，普通玩家包默认保持原版行为。
 
 - `./scripts/diagnostics/Test-ManagedReload.ps1 -IsolatedGameDirectory $game -KitDirectory $kit -Out $freshDirectory -TestSettingRestore -WithBackgroundPlay` 在同一选曲场景打开一次设置，设置模组重载后仍有四个可覆盖项。临时调整两次后四项恢复，持有者为零。验证插件在运行中重载被拒绝，停用后可以替换。
-- 后台播放只在启用时查找宿主线程自己的唯一 Unity 顶层窗口。原先隐藏启动会使主窗口句柄为空。修复后，同一进程两次启用均观察到 1 个作用域、6 项持有资源、2 个服务视图，两次停用后三者均为零。退出码 0，启用记录原样恢复。窗口测试 8 项、命令发送测试 38 项通过。这次未在打歌中切换前台。
+- 后台播放只在启用时查找宿主线程自己的唯一 Unity 顶层窗口。现在同一进程的多个模组共享一个窗口监听，最后一个作用域释放后才还原失焦通知。窗口销毁后会重新绑定。离线窗口检查 9/9 通过，并在隔离本地游玩包中与九个随包模组共存，覆盖两次局次、重试、暂停、继续和返回选曲页。
 - 运行作者包中的 `./Get-RizRunReport.ps1 -GameDirectory $game` 核对同一局开局、结束、成绩与判定报告。需在游玩前启用 LiveInfo、HookMonitor 和 JudgementAnalysis。加 `-RequireClear` 只接受有实打偏差的通关。旧版真实失败日志按完整文件和四段轮转文件分别解析，均保留 100 Miss、100 对回调和零条有效偏差。仅验证解析器，不计作本批通关。详见[示例说明](../templates/author-kit/README.md)。
 
 ### 开发预览的换曲稳定性
