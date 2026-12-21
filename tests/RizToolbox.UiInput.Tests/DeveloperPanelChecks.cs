@@ -6,6 +6,36 @@ using RizToolbox.Sdk;
 
 internal static class DeveloperPanelChecks
 {
+    private sealed class Modifications : IRunModificationService
+    {
+        public int Reads;
+        public bool Full, Busy;
+        public Result<RunModificationJournalSnapshot> Read(RunModificationQuery? query = null)
+        {
+            ++Reads;
+            if (query?.MaximumEntries != 32) throw new InvalidOperationException("Unbounded modification read");
+            if (Busy) return Result<RunModificationJournalSnapshot>.Fail(
+                new(ErrorCode.Conflict, "Audit <busy>\nretry", RunModificationCapabilityIds.Read));
+            var lifecycle = new GameLifecycleSnapshot("test", 77, 2, "InLevel", "run-42", "song-Easy",
+                RunLifecyclePhase.Playing, false, true, true, true, Array.Empty<OperationError>());
+            var record = new RunModificationRecord(1, "test", "run-42", 4, 2, "test.mod", "fixture",
+                "override", "speed", RunModificationCategory.GameplayControl, RunModificationOutcome.Applied,
+                RunModificationAssociation.CurrentObservedRun, "verified", 0.0);
+            var effect = new RunModificationActiveEffect("effect-1", "test.mod", "fixture", "override", "speed",
+                RunModificationCategory.GameplayControl, "verified", 4, false, false);
+            var counters = new RunModificationCounters(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (Full)
+                return Result<RunModificationJournalSnapshot>.Ok(new(5,
+                    lifecycle with { Phase = RunLifecyclePhase.ObservationLost, Paused = null, PauseAvailable = false },
+                    Enumerable.Range(1, 32).Select(i => record with { Sequence = i, RunId = i == 1 ? null : record.RunId }).ToArray(),
+                    Array.Empty<RunModificationRunInfo>(),
+                    Enumerable.Range(1, 5).Select(i => effect with { EffectId = $"effect-{i}", TargetId = $"target-{i}" }).ToArray(),
+                    new(36, 1, 1, 2, 3, 4, 5, 6, 0, 0, 0), true));
+            return Result<RunModificationJournalSnapshot>.Ok(new(4, lifecycle,
+                new[] { record }, Array.Empty<RunModificationRunInfo>(), new[] { effect }, counters, false));
+        }
+    }
+
     private sealed class Diagnostics : IDeveloperDiagnosticsService
     {
         public bool Ready;
@@ -61,6 +91,8 @@ internal static class DeveloperPanelChecks
         f.Registry.Register<IPerformanceService>(PerformanceCapabilityIds.Read, new CallbackPerformanceMonitor());
         var diagnostics = new Diagnostics();
         f.Registry.Register<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect, diagnostics);
+        var modifications = new Modifications();
+        f.Registry.RegisterScoped<IRunModificationService>(RunModificationCapabilityIds.Read, _ => modifications);
         using var hooks = new HookDispatcher(f.Main, f.Log);
         void Declare<T>(HookPoint<T> point)
             => Require(hooks.Declare(point, "test", "test", "test").Success, point.Id);
@@ -215,8 +247,33 @@ internal static class DeveloperPanelChecks
         Require(Contains("Pause  #5") && !Contains("Pause  #4"), "oldest event expired");
         Click("page6");
         Require(Contains("P95") && Subscribers()==0, "performance and release");
+        Require(modifications.Reads == 0, "no audit polling on other pages");
+        modifications.Full = true;
+        Click("page8");
+        Require(Contains("丢弃 15") && Contains("拒绝 6") && Contains("暂停状态未知") && !Contains("进行中") &&
+            Contains("target-5") && Contains("最近 32 条"), "all effects, drop counters and unknown pause");
+        Tick(1);
+        Click("next");
+        Require(Contains("#32 ") && modifications.Reads == 1, "newest record first, no read on redraw or paging");
+        Click("prev"); Click("prev");
+        Require(Contains("#1 ") && Contains("局次 未关联") && modifications.Reads == 1, "oldest retained record");
+        modifications.Busy = true;
+        Click("refresh");
+        Require(modifications.Reads == 2 && Contains("Audit") && !Contains("<busy>") && !Contains("#1 "),
+            "refresh drops stale audit and sanitizes read error");
+        modifications.Full = modifications.Busy = false;
+        Tick(1);
+        Require(modifications.Reads == 3 && Contains("未暂停") && !Contains("Audit"), "transient failure recovers");
+        f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
+        Tick();
+        Require(modifications.Reads == 4 && Contains("当前局 run-42"), "scene change invalidates audit");
         Click("close");
         Require(Panels()==0, "close button");
+        f.Press("F10");
+        Tick();
+        Require(modifications.Reads == 5 && Contains("当前局 run-42"), "reopening invalidates audit");
+        Click("page6");
+        Click("close");
         PluginResourceCounts? stable = null;
         for (int i=0; i<20; ++i)
         {
@@ -228,6 +285,10 @@ internal static class DeveloperPanelChecks
             Require(Panels()==1, "keyboard open");
             Click("page1"); Click("next"); Click("page7");
             Require(Contains("对方声明冲突") && !Contains("已撤回"), "reopen dependencies");
+            Click("page8");
+            Require(modifications.Reads == 6 + i && Contains("记录 1") && Contains("当前局 run-42") &&
+                Contains("test.mod") && Contains("生效修改 1"),
+                "reopen modification audit");
             Click("page4"); Click("refresh"); Click("refresh");
             Require(Contains("Node1100") && f.Backend.TreeItems == f.Backend.TreeReleases, "release hierarchy roots");
             f.Events.Publish(new GameSceneChanged("LevelList","InLevel"));
@@ -250,6 +311,6 @@ internal static class DeveloperPanelChecks
         Tick();
         Require(Subscribers()==12 && f.Host.Disable(id).Success && Panels()==0 && Subscribers()==0, "disable open");
         Require(!f.Input("a").GetBindings().Any(x=>x.PluginId==id), "release hotkey");
-        Console.WriteLine($"PASS Creator developer panel: eight pages, mod dependencies, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }
