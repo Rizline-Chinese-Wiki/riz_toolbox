@@ -8,7 +8,7 @@ internal sealed class PanelProbe
 {
     private static readonly string[] Pages =
         { "session", "mods", "capabilities", "modules", "ui", "events", "performance", "dependencies", "modifications" };
-    private readonly IPluginContext _context;
+    private readonly ModContext _context;
     private readonly IPluginServices _peers;
     private readonly IInputActionService _input;
     private readonly ServiceQuery _query = new("riz.developer-panel.navigation", new(1, 0), new(2, 0));
@@ -17,11 +17,11 @@ internal sealed class PanelProbe
     private double? _started;
     internal long Generation { get; private set; }
 
-    internal PanelProbe(IPluginContext context)
+    internal PanelProbe(ModContext context)
     {
         _context = context;
-        _peers = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
-        _input = context.GetService<IInputActionService>(UiInputCapabilityIds.Actions).Service!;
+        _peers = context.Mods;
+        _input = context.Input;
     }
 
     internal bool Advance(double now)
@@ -57,6 +57,17 @@ internal sealed class PanelProbe
             if (status.Fields?["page"] != Pages[_next]) throw new InvalidOperationException("Unexpected panel page.");
             if (status.Value == "pending") return false;
             if (status.Value != "ready") throw new InvalidOperationException("Panel closed before draw.");
+            if (Pages[_next] == "ui")
+            {
+                var read = _context.Menu.ReadButtons(includeOtherMods: true);
+                if (!read.Success) throw new InvalidOperationException($"Reading menu buttons failed: {read.Error?.Code}");
+                var tab = read.Value!.SingleOrDefault(x => x.PluginId == "riz.developer-panel" && x.Id == "developer");
+                if (tab is { State: MenuButtonState.Waiting }) return false;
+                if (tab is not { Location: MenuButtonLocation.Settings, MountId: UiMountIds.SongSelect,
+                    State: MenuButtonState.Attached, FailureCode: null })
+                    throw new InvalidOperationException($"Expected the panel's attached LevelList settings button, got {tab}.");
+                _context.Log.Log(LogLevel.Info, $"PanelProbe settings {Generation} {tab.PluginId}/{tab.Id} {tab.State}");
+            }
             _context.Log.Log(LogLevel.Info, $"PanelProbe ready {Generation} {Pages[_next]}");
             if (++_next == Pages.Length)
             {

@@ -1,0 +1,261 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "build": {
+    "sourceArchiveSha256": "8f4c2851a61d239529f65adb894d7bde037f675087a2dd758811057feac9aeaa",
+    "sourceFiles": 1511,
+    "candidateManifestSha256": "3509cbaa7ab284679f2446745b0aada509d70705dcc710d4abeacef5abb16a68",
+    "sdkAssemblySha256": "cff97afce4739aac705efff63f8cb6e6a0b5707457ae264fd42daa4db3a04938",
+    "sdkReferenceSha256": "4eb34cabe4c737cda24b1ad2c6fc0eea7df153502be8fa4654d2aaaf4728f738",
+    "sdkPackageSha256": "747e2e0a4d2b0f72f45baab672d994b3019e1df84b44638f2048665206343103",
+    "creatorSha256": "a3785eac22afadc5d35be75a6b67e4b3927171af3d391e870aca64d8e67f3f07",
+    "creatorSampleCount": 13,
+    "rejectedMismatches": 7,
+    "initialSolutionWarnings": 87,
+    "afterProbeMigration": {
+      "firstCiBuild": "CS1061 in SettingsChangeRegression.LiveProbe",
+      "fix": "Use the settings test host for source-linked plugin lifecycle callbacks",
+      "incrementalReleaseErrors": 0,
+      "settings": 66
+    },
+    "solutionErrors": 0,
+    "engineChecks": [
+      28,
+      10,
+      8
+    ],
+    "audioContent": 1145,
+    "uiInput": 169,
+    "basic": 21
+  },
+  "packages": {
+    "Runtime": {
+      "fingerprint": "9c2ee333900b1369a25266d12d1d646c759df6d7cdb784a219c3a2598a45105b",
+      "bundleSha256": "35e848b9eb42c28a513b0c7ca965eeb087e13bac74185c18494bb43dbdc9ba5f",
+      "executableSha256": "978bedab55371d7362c1ef2a0df7beec1bbb9e65f5ba4e942b0d7204de76374b",
+      "files": 224,
+      "mods": 9,
+      "installation": 87,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    },
+    "LOCAL": {
+      "fingerprint": "26e9e12f523f839be6093cad6753bc7c2879eeca18483409287430772eb388e4",
+      "bundleSha256": "f19109c48f23d4cc98ad90433005ddd9c65f8a32a84c055a7e61754c83b60c41",
+      "executableSha256": "57a1726ea6d946873327de1952389f23f443675e32a32f878221d79d18d2cf0b",
+      "files": 226,
+      "mods": 9,
+      "installation": 96,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    }
+  },
+  "upgrade": {
+    "before": "0efb43ad0e5bea94218d32c7c171be7a36af4d46e1813c1d7592811732893cb0",
+    "after": "26e9e12f523f839be6093cad6753bc7c2879eeca18483409287430772eb388e4",
+    "files": 226,
+    "repair": 0,
+    "beforeBackup": 242,
+    "keptTrackFiles": 4,
+    "changedOwnedFiles": [
+      "BepInEx/plugins/RizToolbox/RizToolbox.Adapter.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Core.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Hosting.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Runtime.dll",
+      "BepInEx/plugins/RizToolbox/RizToolbox.Sdk.dll",
+      "BepInEx/RizToolbox/mods/basic.theme/RizToolbox.BasicPlugins.dll",
+      "BepInEx/RizToolbox/mods/tools.local-catalog/RizToolbox.Examples.dll"
+    ],
+    "preservedChoices": 9
+  },
+  "standard": {
+    "session": "20261221T155325949Z-c04da63969a14dd1be92f0da268d0f65",
+    "exitCode": 0,
+    "activeMods": [
+      {
+        "stage": "playing-1",
+        "count": 10,
+        "generation": 4
+      },
+      {
+        "stage": "playing-2",
+        "count": 10,
+        "generation": 6
+      },
+      {
+        "stage": "returned",
+        "count": 10,
+        "generation": 7
+      }
+    ],
+    "events": [
+      "RunStarted",
+      "Paused",
+      "Resumed",
+      "RunStarted",
+      "Paused",
+      "Resumed"
+    ],
+    "misses": [
+      1,
+      1
+    ],
+    "originalResultCalls": 0,
+    "officialScores": {
+      "count": 471,
+      "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+      "unchanged": true
+    },
+    "action": "RetryAndReturn",
+    "returnedTo": "LevelList",
+    "observedLatencyMs": {
+      "requestToAccepted": 4586.17,
+      "acceptedToWindow": 15176.52,
+      "returnToVerifiedList": 10679.51,
+      "returnToListScene": 3111.42,
+      "retryToRunning": 8312.1
+    },
+    "tabRecovery": [
+      {
+        "button": "riz.mod-manager/manager",
+        "scene": "first",
+        "waiting": 88,
+        "attached": 93,
+        "elapsedMs": 502.77
+      },
+      {
+        "button": "riz.mod-manager/manager",
+        "scene": "return",
+        "waiting": 524,
+        "attached": 528,
+        "elapsedMs": 497.47
+      },
+      {
+        "button": "riz.song-scores/scores",
+        "scene": "first",
+        "waiting": 89,
+        "attached": 94,
+        "elapsedMs": 505.18
+      },
+      {
+        "button": "riz.song-scores/scores",
+        "scene": "return",
+        "waiting": 525,
+        "attached": 529,
+        "elapsedMs": 498.4
+      },
+      {
+        "button": "sample.judgement-analysis/analysis",
+        "scene": "first",
+        "waiting": 91,
+        "attached": 95,
+        "elapsedMs": 506.5
+      },
+      {
+        "button": "sample.judgement-analysis/analysis",
+        "scene": "return",
+        "waiting": 527,
+        "attached": 530,
+        "elapsedMs": 499.74
+      }
+    ],
+    "warnings": {
+      "inactiveCutOut": 4,
+      "eventSystem": 1,
+      "alreadyReleased": 167
+    }
+  },
+  "developer": {
+    "session": "20261221T155957970Z-e4e41b23c7124a8e875bc54091c075fd",
+    "exitCode": 0,
+    "activations": 2,
+    "levelList": [
+      {
+        "generation": 3,
+        "writable": 0
+      },
+      {
+        "generation": 3,
+        "writable": 0
+      }
+    ],
+    "checks": {
+      "backupVerified": true,
+      "matchesArchive": true,
+      "unchangedSkipped": true
+    },
+    "navigation": {
+      "pages": [
+        "session",
+        "mods",
+        "capabilities",
+        "modules",
+        "ui",
+        "events",
+        "performance",
+        "dependencies",
+        "modifications"
+      ],
+      "generations": [
+        "1",
+        "2"
+      ],
+      "readyCount": 18,
+      "attachedButtons": 2,
+      "f10BindingsPerInstance": 1,
+      "releases": 2
+    },
+    "probeReadback": [
+      "[fixture.live-reload] PanelProbe settings 1 riz.developer-panel/developer Attached",
+      "[fixture.live-reload] PanelProbe settings 2 riz.developer-panel/developer Attached"
+    ],
+    "earlierProbeRejected": "manifest-mismatch",
+    "otherProbeBuilds": [
+      "settings",
+      "list",
+      "open",
+      "song"
+    ]
+  },
+  "restored": {
+    "mode": "Standard",
+    "files": 226,
+    "activationCount": 9,
+    "activationValues": true,
+    "activationBytes": true,
+    "runtimeBytes": true,
+    "keptSong": 4,
+    "panelRemoved": true,
+    "fixturesRemoved": true
+  },
+  "physicalInputTested": false,
+  "inGamePopupClicked": false,
+  "timedHitTested": false
+}

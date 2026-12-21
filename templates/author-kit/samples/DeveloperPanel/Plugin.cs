@@ -271,6 +271,24 @@ public sealed partial class Plugin : RizMod
                 }
                 break;
             case 4:
+                var tabs = _ctx.Menu.ReadButtons(includeOtherMods: true);
+                if (tabs.Success && tabs.Value is { } buttons)
+                {
+                    foreach (var button in buttons)
+                    {
+                        var location = button.Location == MenuButtonLocation.Settings ? "设置" : "曲包栏";
+                        var state = button.State switch
+                        {
+                            MenuButtonState.Attached => "已挂载",
+                            MenuButtonState.OutsideScene => "不在目标场景",
+                            MenuButtonState.Waiting => "等待加载",
+                            _ => "当前场景不可用"
+                        };
+                        var failure = button.FailureCode is { } code ? $"  {code}" : "";
+                        yield return $"{location}   {button.Title}   {state}{failure}   {button.PluginId} / {button.Id}";
+                    }
+                }
+                else yield return $"按钮状态不可用   {tabs.Error?.Code}";
                 foreach (var mount in _ctx.UI.GetMounts())
                     yield return $"挂点   {mount.Id}    {(mount.Available ? "可用" : mount.Reason)}";
                 foreach (var key in _input.GetBindings())

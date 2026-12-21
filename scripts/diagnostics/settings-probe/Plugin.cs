@@ -5,26 +5,13 @@ namespace ReloadCheck;
 // Built inside an extracted author kit by Test-ManagedReload -WithSettings.
 // Only read the settings. Never log the user's values. The optional chart
 // check uses the same public service as the mod manager, without requesting play.
-public sealed class Plugin : IRizPlugin
+public sealed class Plugin : RizMod
 {
-    public PluginManifest Manifest => new("fixture.live-reload", new(0, 1, 0), new(1, 8, 0),
-        MaxSdkExclusive: new(2, 0, 0), RequiredCapabilities: new[]
-        {
-            GameSettingsCapabilityIds.Changes,
-#if AT_LEVEL_LIST
-            GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation,
-#if SHOW_LOCAL_CHART
-            AudioContentCapabilityIds.LocalCatalog, InterPluginCapabilityIds.Services,
-#elif DEVELOPER_PAGES
-            UiInputCapabilityIds.Actions, InterPluginCapabilityIds.Services,
-#endif
-#endif
-        });
-
-    public void Enable(IPluginContext context)
+    // Test-ManagedReload writes plugin.json for the chosen probe. Use the same
+    // single declaration as an author project, including on hot reload.
+    public override void OnEnable(ModContext context)
     {
-        var settings = context.GetService<IGameSettingsChangeService>(GameSettingsCapabilityIds.Changes).Service
-            ?? throw new InvalidOperationException("Settings changes unavailable.");
+        var settings = context.Settings.Changes;
         var initial = settings.GetSnapshot().Value ?? throw new InvalidOperationException("No initial settings.");
         Check(initial);
         var revision = initial.Revision;
@@ -47,13 +34,13 @@ public sealed class Plugin : IRizPlugin
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-settings-fixture=__TEST_SESSION__"))
             throw new InvalidOperationException("Requires the matching isolated session.");
 #if SHOW_LOCAL_CHART
-        var catalog = context.GetService<ILocalCatalogProviderService>(AudioContentCapabilityIds.LocalCatalog).Service!;
-        var peers = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
+        var catalog = context.LocalCatalog;
+        var peers = context.Mods;
 #elif DEVELOPER_PAGES
         var panel = new PanelProbe(context);
 #endif
-        var lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
-        var navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
+        var lifecycle = context.Lifecycle;
+        var navigation = context.Navigation;
         bool continued = false, opened = false;
         long? observedScene = null;
         double ready = 0;
@@ -152,6 +139,4 @@ public sealed class Plugin : IRizPlugin
                 || row.ObservedAtUtc != snapshot.ObservedAtUtc))
             throw new InvalidOperationException("The live settings snapshot is incomplete.");
     }
-
-    public void Disable() { }
 }

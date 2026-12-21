@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
       [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart,
-      [switch]$ContinuousSaves, [switch]$DeveloperPages)
+      [switch]$ContinuousSaves, [switch]$DeveloperPages, [string]$BuildRoot)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
@@ -56,7 +56,11 @@ foreach ($p in @("$game/Rizline.exe",$activation,"$data/mods")) {
 $Out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if ([IO.Path]::GetPathRoot($Out) -ine [IO.Path]::GetPathRoot($game)) {throw 'Keep results on the same drive as the isolated game.'}
 $null=New-Item -ItemType Directory -Path $Out
-$project=Join-Path $Out 'ReloadCheck'
+# Keep fixture retirement on the game's volume. The Creator project and
+# restored .NET reference packs can live on a separate build drive.
+if (!$BuildRoot) { $BuildRoot=$Out }
+$project=Join-Path ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildRoot)) 'ReloadCheck'
+if (Test-Path -LiteralPath $project) { throw 'Use a fresh build directory for the reload project.' }
 $original=[IO.File]::ReadAllBytes($activation)
 [IO.File]::WriteAllBytes("$Out/activation.before.json",$original)
 $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
@@ -225,7 +229,7 @@ try {
         $manifest.requiredCapabilities=@('riz.settings.changes')
         if ($AtLevelList) { $manifest.requiredCapabilities+=@('riz.lifecycle.observe','riz.navigation.menu') }
         if ($ShowLocalChart) { $manifest.requiredCapabilities+=@('riz.content.local.catalog','riz.services') }
-        if ($DeveloperPages) { $manifest.requiredCapabilities+=@('riz.input.actions','riz.services') }
+        if ($DeveloperPages) { $manifest.requiredCapabilities+=@('riz.input.actions','riz.services','riz.ui.windows','riz.developer.inspect') }
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
         $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
         if ($AtLevelList) {
@@ -421,8 +425,12 @@ try {
         $actual=@(Read-LocalSessionLog $data $session 'PanelProbe ready' | Where-Object Owner -ceq $id | ForEach-Object Message)
         $expected=@(foreach ($gen in $generations) { foreach ($page in $pages) { "[$id] PanelProbe ready $gen $page" } })
         if (($actual -join '|') -cne ($expected -join '|')) { throw 'Duplicate, missing or out-of-order panel readback.' }
+        $tabs=@(Read-LocalSessionLog $data $session 'PanelProbe settings' | Where-Object Owner -ceq $id | ForEach-Object Message)
+        $expectedTabs=@(foreach ($gen in $generations) { "[$id] PanelProbe settings $gen riz.developer-panel/developer Attached" })
+        if (($tabs -join '|') -cne ($expectedTabs -join '|')) { throw 'Missing or stale panel settings attachment.' }
+        $tabs | Set-Content -LiteralPath "$Out/panel-buttons.log"
         $actual | Set-Content -LiteralPath "$Out/panel.log"
-        $result.panel=[ordered]@{pages=$pages;generations=$generations;readyCount=$actual.Count;f10BindingsPerInstance=1;releases=2}
+        $result.panel=[ordered]@{pages=$pages;generations=$generations;readyCount=$actual.Count;attachedButtons=$tabs.Count;f10BindingsPerInstance=1;releases=2}
     }
     if ($WithSettings) {
         $providers=@(foreach ($line in $lines) {
