@@ -87,6 +87,7 @@ public sealed partial class Plugin : RizMod
         _primary = _secondary = _previous = _next = null;
         ClearTree();
         ClearRelations();
+        _modificationLines = null;
         _selected = null;
         _canReload = false;
         _summary = _body = _footer = null;
@@ -159,6 +160,7 @@ public sealed partial class Plugin : RizMod
         if (!result.Success)
         {
             ClearRelations();
+            _modificationLines = null;
             _summary!.SetText("宿主状态暂不可用");
             _body!.SetText(Plain(result.Error!.Message));
             _footer!.SetText("等待下一次采集");

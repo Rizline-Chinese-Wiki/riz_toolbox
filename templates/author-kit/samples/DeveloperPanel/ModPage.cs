@@ -19,6 +19,7 @@ public sealed partial class Plugin
         if (_tab == 5 && tab != 5) StopWatching();
         var mod = _modId;
         ClearRelations();
+        _modificationLines = null;
         if ((tab == RelationsTab && _tab == 1) || (_tab == RelationsTab && tab == 1))
             _modId = mod;
         ClearTree();
