@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory,
       [Parameter(Mandatory)][string]$Out,
       [ValidateRange(0,100)][int]$Cycles=20,
       [ValidateRange(10,600)][int]$SteadySeconds=30,
-      [ValidateSet('Title','LevelList','Gameplay','SceneCycles')][string]$Scenario='Title',
+      [ValidateSet('Title','LevelList','Gameplay','SceneCycles','Player')][string]$Scenario='Title',
       [ValidatePattern('^chart\.[a-zA-Z0-9_.-]+\.EZ$')][string]$Chart='chart.PastelLines.RekuMochizuki.0.EZ',
       [ValidatePattern('^chart\.[a-zA-Z0-9_.-]+\.EZ$')][string]$OtherChart='chart.Gleam.Uske.0.EZ')
 
@@ -24,15 +24,34 @@ foreach ($p in @("$game/Rizline.exe",$activation)) {
     }
 }
 $config=Get-Content -LiteralPath "$data/runtime.json" -Raw | ConvertFrom-Json
-if ($config.mode -ine 'Developer' -or $config.enableProofPlugins) {throw 'Expected a Developer host without proof plugins.'}
+$playerMode=$Scenario -eq 'Player'
+$mode=if ($playerMode) { 'Standard' } else { 'Developer' }
+if ($config.mode -ine $mode -or $config.enableProofPlugins) {throw "Expected a $mode host without proof plugins."}
 $basic=@('basic.quick-panel','basic.song-scores','basic.theme')
 $original=[IO.File]::ReadAllBytes($activation)
 $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
 $ids=@($settings.data.id | Sort-Object -Unique)
-if ($settings.schemaVersion -ne 1 -or $ids.Count -ne $settings.data.Count -or
-    @($basic | Where-Object {$_ -cnotin $ids}).Count) { throw 'Run the installed Basic host once to initialize activation.json.' }
+if ($settings.schemaVersion -ne 1 -or $ids.Count -ne $settings.data.Count) {throw 'Invalid activation history.'}
+if ($playerMode) {
+    Assert-IsolatedSteamClient
+    $defaults=@('riz.mod-manager','sample.local-library','tools.local-catalog','sample.play-keys','riz.song-scores')
+    $optional=@('riz.background-play','sample.judgement-analysis','riz.practice-tools','basic.theme')
+    $allMods=$defaults+$optional
+    $receipt=Read-Status "$data/installation.json"
+    $dirs=@(Get-ChildItem -LiteralPath "$data/mods" -Directory -Force | ForEach-Object Name)
+    if ($receipt.owner -cne 'riz_toolbox' -or $receipt.gameRoot -ine $game -or $receipt.variant -cnotin 'Runtime','LOCAL' -or
+        $receipt.fingerprint -cnotmatch '^[0-9a-f]{64}$' -or $config.fullAuditEachTick -or
+        (Test-Path -LiteralPath "$game/.riz-toolbox/pending.json") -or (Test-Path -LiteralPath "$game/.riz-toolbox/developer.json") -or
+        (Compare-Object $allMods $ids -CaseSensitive) -or (Compare-Object $allMods $dirs -CaseSensitive) -or
+        @($settings.data | Where-Object { $_.desiredEnabled -ne ($_.id -cin $defaults) }).Count) {
+        throw 'Use a clean Player installation with its default activation choices and no extra mods.'
+    }
+    if ((Get-FileHash -LiteralPath "$game/GameAssembly.dll").Hash -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {
+        throw 'Expected Steam 27110683.'
+    }
+} elseif (@($basic | Where-Object {$_ -cnotin $ids}).Count) {throw 'Run the installed Basic host once to initialize activation.json.'}
 $probes=@('probe.r14.official-control','probe.stock-official-play')
-if ($Scenario -ne 'Title') {
+if ($Scenario -notin 'Title','Player') {
     foreach ($id in $probes) {
         if ($id -cnotin $ids -or !(Test-Path -LiteralPath "$data/mods/$id/plugin.json")) {
             throw "Install and discover $id first."
@@ -44,10 +63,13 @@ $Out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ou
 if (Test-Path -LiteralPath $Out) { throw 'Expected a new output directory.' }
 $null=New-Item -ItemType Directory -Path $Out
 [IO.File]::WriteAllBytes("$Out/activation.before.json",$original)
-foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
+if (!$playerMode) {
+    foreach ($row in $settings.data) { $row.desiredEnabled=$false; $row.explicitlyDisabled=$true }
+}
 $command=Join-Path $PSScriptRoot '../Send-HostCommand.ps1'
 $failures=[Collections.Generic.List[string]]::new()
 $child=$null
+$testDesktop=$null
 function Read-Current {
     $s=Read-Status "$data/status.json"
     for ($attempt=0; !$s -and $attempt -lt 12; $attempt++) {
@@ -64,6 +86,11 @@ function Find-Series($Snapshot) {
     $rows[0]
 }
 function Check-State($Snapshot, [string[]]$Expected) {
+    if ($playerMode -and ($Snapshot.runtime.Mode -cne 'Standard' -or !$Snapshot.runtime.IsValid -or
+        $Snapshot.runtime.EnableProofPlugins -or $Snapshot.runtime.FullAuditEachTick -or $Snapshot.developer -or
+        $Snapshot.plugins.Count -ne $allMods.Count -or (Compare-Object $allMods @($Snapshot.plugins.Id) -CaseSensitive))) {
+        throw 'Standard Player mode or installed plugin inventory changed.'
+    }
     $enabled=@($Snapshot.plugins | Where-Object State -eq 2 | ForEach-Object Id)
     $bad=@($Snapshot.plugins | Where-Object { $_.State -notin 0,2 -or $_.DesiredEnabled -ne ($_.State -eq 2) -or $_.LastError })
     if (!$Snapshot -or $bad.Count -or $enabled.Count -ne $Expected.Count -or @($enabled | Where-Object {$_ -cnotin $Expected}).Count) {
@@ -290,7 +317,7 @@ function Test-SceneCycles {
 
 $previousId=(Read-Status "$data/status.json").diagnostics.SessionId
 try {
-    $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $activation -Encoding utf8
+    if (!$playerMode) { $settings | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $activation -Encoding utf8 }
     $env:SteamAppId='2272590'
     $env:SteamGameId='2272590'
     $arguments=@('-logFile',('"' + "$Out/player.log" + '"'))
@@ -298,7 +325,12 @@ try {
         $arguments+="--riztoolbox-pause-first-ready=$Chart"
         $arguments+='--riztoolbox-probe-continuous-clock'
     }
-    $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $arguments
+    if ($playerMode) {
+        $testDesktop=[RizControlProbeWindow]::new()
+        $child=$testDesktop.StartPlayerTest($game,"$Out/player.log")
+    } else {
+        $child=Start-Process -FilePath "$game/Rizline.exe" -WorkingDirectory $game -WindowStyle Hidden -PassThru -ArgumentList $arguments
+    }
     $child.Id | Set-Content -LiteralPath "$Out/pid.txt"
     Wait-Observation 110 {
         $s=Read-Status "$data/status.json"
@@ -308,7 +340,25 @@ try {
     $session=(Read-Status "$data/status.json").diagnostics.SessionId
     $s=Read-Current
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
-    if ($Scenario -eq 'LevelList') {
+    if ($playerMode) {
+        # Measure what the installer actually enabled before sending any commands.
+        Measure-Phase PlayerDefault $defaults
+        Set-Group $defaults $false @() 0
+        Measure-Phase Empty @()
+        Set-Group $allMods $true $allMods 0
+        Measure-Phase PlayerAll $allMods
+        for ($i=1; $i -le $Cycles; $i++) {
+            foreach ($id in $allMods) {
+                $others=@($allMods | Where-Object { $_ -cne $id })
+                Set-Group @($id) $false $others $i
+                Set-Group @($id) $true $allMods $i
+            }
+            Write-Output "Player individual mod cycles: $i of $Cycles"
+        }
+        Set-Group $optional $false $defaults ($Cycles+1)
+        if ($failures.Count) {throw "Steady-state threshold exceeded: $failures"}
+        return
+    } elseif ($Scenario -eq 'LevelList') {
         Set-Group $probes $true $probes 0
         $started=Start-ObservedChart $Chart 1
         $menu=Return-ToLevelList $started (Read-Current) 1
@@ -394,7 +444,10 @@ try {
 } finally {
     if ($child) {
         Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/last.json" -ErrorAction SilentlyContinue
-        Close-IsolatedGame $child $game $Out
+        try { Close-IsolatedGame $child $game $Out -TestDesktop $testDesktop }
+        finally { if ($testDesktop) { $testDesktop.Dispose() } }
+    } elseif ($testDesktop) {
+        $testDesktop.Dispose()
     }
     if (!$child -or $child.HasExited) {
         [IO.File]::WriteAllBytes($activation,$original)
@@ -402,4 +455,5 @@ try {
             throw 'Failed to restore activation settings.'
         }
     }
+    if ($playerMode -and $child -and $child.HasExited -and $child.ExitCode -ne 0) { throw "Player exited with $($child.ExitCode)." }
 }

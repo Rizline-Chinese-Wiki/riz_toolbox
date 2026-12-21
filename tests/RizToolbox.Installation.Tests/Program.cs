@@ -149,6 +149,10 @@ try
         !File.Exists(Under(root,Transaction.Journal)), "clean install rollback");
     one.ApplyFiles(root,null,false,false);
     var before = Hash(Under(root, Owner));
+    // The portable fixture has no game binaries. Exercise the same receipt review
+    // here and run the public maintenance entry point with real host files below.
+    InstallStatus Review(PlayerInstaller player) =>
+        player.ReviewInstallation(player.Inspect(root), Read<Ownership>(Under(root, Owner)));
     Assert(one.Inspect(root).Choices[mod] && Get(root,code)=="demo 1", "fresh default and owned files");
     Put(root,Data+"runtime.json","settings by user");
     var inspected = PlayerInstaller.InspectBuild(root);
@@ -157,7 +161,9 @@ try
         Get(root,Data+"runtime.json")=="settings by user" && Hash(Under(root,Owner))==before,
         "read-only build check preserves configuration and separates mods");
     Put(root,Transaction.Journal,"pending");
-    Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) && Get(root,Transaction.Journal)=="pending",
+    Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) &&
+        one.InspectForMaintenance(root) is { NeedsRecovery:true, RepairFiles.Count:0 } &&
+        Get(root,Transaction.Journal)=="pending",
         "build check cannot recover a pending transaction");
     File.Delete(Under(root,Transaction.Journal));
     Assert(Reject(() => PlayerInstaller.EnsureDeveloperTarget(root, "demo.mod")) &&
@@ -166,6 +172,13 @@ try
         "Creator updates only unowned external packages");
     Put(root,Data+"mods/third.party/extra.bin","do not touch");
     Put(root,Data+"plugin-storage/tracks/hi/song.json","my song");
+    Assert(Review(one) is { MaintenanceBlock:null, RepairFiles.Count:0 } &&
+        Review(two) is { MaintenanceBlock:null, RepairFiles.Count:0 } &&
+        Hash(Under(root,Owner))==before && Get(root,Data+"runtime.json")=="settings by user",
+        "upgrade preview accepts older DLLs and leaves user configuration and content alone");
+    var blocked = one.ReviewInstallation(one.Inspect(root),Read<Ownership>(Under(root,Owner)) with { Variant="LOCAL" });
+    Assert(blocked.MaintenanceBlock?.Contains("本地游玩版")==true && blocked.RepairFiles.Count==0,
+        "a browse-only installer identifies LOCAL before offering an update");
     var store = new PluginActivationStore(Under(root,Activation));
     Require(store.Save([new(mod,false,true),new("third.party",true)]).Success,"fixture state");
     Assert(Reject(()=>two.ApplyFiles(root,null,false,false,n=>{if(n==2)throw new IOException("fault");})) &&
@@ -178,10 +191,17 @@ try
     Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) && !File.Exists(Under(root,PlayerBundle.Sdk)),
         "build check reports a missing SDK without repairing it");
     Put(root,code,"edited");
+    var repairPreview = Review(two);
+    Assert(repairPreview is { MaintenanceBlock:null, RepairFiles.Count:2 } &&
+        repairPreview.RepairFiles.Contains(new RepairFile(PlayerBundle.Sdk,true)) &&
+        repairPreview.RepairFiles.Contains(new RepairFile(code,false)) &&
+        Get(root,code)=="edited" && Get(root,PlayerBundle.Sdk)==null && !File.Exists(Under(root,Transaction.Journal)),
+        "maintenance distinguishes a missing runtime from an edited bundled mod without writing either");
     Assert(Reject(()=>two.ApplyFiles(root,null,false,false)) && Get(root,code)=="edited","no silent replacement");
     var repaired = two.ApplyFiles(root,null,false,true);
     Assert(Get(root,PlayerBundle.Sdk)=="sdk" && Get(root,code)=="demo 2" &&
-        Get(repaired.BackupPath!,code)=="edited","repair keeps changed files and restores missing content");
+        Get(repaired.BackupPath!,code)=="edited" && Review(two) is { MaintenanceBlock:null, RepairFiles.Count:0 },
+        "repair keeps changed files and clears the maintenance warning");
     two.Uninstall(root);
     Assert(Get(root,Owner)==null && Get(root,"winhttp.dll")==null && Get(root,Data+"runtime.json")=="settings by user" &&
         Get(root,Data+"mods/third.party/extra.bin")=="do not touch" && Get(root,Data+"plugin-storage/tracks/hi/song.json")=="my song",
@@ -355,10 +375,13 @@ try
                     basicInstaller.Apply(target);
                     var previous = File.ReadAllBytes(Under(target,oldKernel));
                     Put(target,oldKernel,"foreign");
-                    Assert(Reject(()=>installer.Apply(target)) && Get(target,oldKernel)=="foreign" &&
+                    Assert(installer.InspectForMaintenance(target).MaintenanceBlock != null &&
+                        Reject(()=>installer.Apply(target)) && Get(target,oldKernel)=="foreign" &&
                         !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
                         "LOCAL upgrade rejects modified kernel and leaves both roots alone");
                     File.WriteAllBytes(Under(target,oldKernel),previous);
+                    Assert(installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 },
+                        "intact Runtime to LOCAL upgrade is not flagged as file damage");
                     var beforeUpgrade = Get(target,Activation);
                     Assert(Reject(()=>installer.ApplyFiles(target,null,false,false,n=>
                     {
@@ -374,6 +397,29 @@ try
         }
         else installer.ApplyFiles(target,null,false,false);
         Assert(real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),"installed Player matches every packaged byte");
+        if (args.Length >= 2 && args[1] != "-")
+        {
+            // Use the actual Player payload, but only damage the disposable installation.
+            var bundled = real.Manifest.Files.First(f => f.Path.StartsWith(Data + "mods/", StringComparison.Ordinal)
+                && f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Path;
+            var activationBefore = Get(target, Activation);
+            var receiptBefore = Hash(Under(target, Owner));
+            File.Delete(Under(target, PlayerBundle.Sdk));
+            Put(target, bundled, "locally edited copy");
+            var maintenance = installer.InspectForMaintenance(target);
+            Assert(maintenance is { Installed:true, Supported:true, MaintenanceBlock:null, RepairFiles.Count:2 } &&
+                maintenance.RepairFiles.Contains(new RepairFile(PlayerBundle.Sdk, true)) &&
+                maintenance.RepairFiles.Contains(new RepairFile(bundled, false)) &&
+                Reject(() => installer.Apply(target)) && Hash(Under(target, Owner)) == receiptBefore &&
+                !File.Exists(Under(target, PlayerBundle.Sdk)) && Get(target, bundled) == "locally edited copy",
+                "public maintenance preview and ordinary update leave the damaged installation unchanged");
+            var fixedPlayer = installer.Apply(target, repair:true);
+            Assert(fixedPlayer.Updated == 2 && Get(fixedPlayer.BackupPath!, bundled) == "locally edited copy" &&
+                Get(target, Activation) == activationBefore &&
+                installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 } &&
+                real.Manifest.Files.All(f => Hash(Under(target, f.Path)) == f.Sha256),
+                "public repair backs up the replaced mod, restores the SDK and keeps all Player selections");
+        }
         if (real.Manifest.Variant=="LOCAL")
         {
             Assert(RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,true) &&
@@ -385,7 +431,9 @@ try
             if (args.Length >= 7)
             {
                 using var regular = new PlayerBundle(File.OpenRead(args[6]));
-                Assert(regular.Manifest.Variant=="Runtime" && Reject(() => new PlayerInstaller(regular).Apply(target)) &&
+                var ordinary = new PlayerInstaller(regular);
+                Assert(regular.Manifest.Variant=="Runtime" && ordinary.InspectForMaintenance(target).MaintenanceBlock != null &&
+                    Reject(() => ordinary.Apply(target)) &&
                     real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),
                     "ordinary repair cannot silently downgrade a LOCAL Player");
             }

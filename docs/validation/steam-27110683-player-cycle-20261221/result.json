@@ -1,0 +1,795 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "base": "eb44d84335763dadab336a47b1a31d44fd18e836",
+  "creatorZipSha256": "472f606f1de41fa998a16d32b1ce8e9874ce11a0e74d9e9a1983e639514bed71",
+  "installationDllSha256": "885c12ac488154f4e877ad38ed0d449615cc37f35a8ac8c47d717daf526b7da9",
+  "firstLaunch": {
+    "hostTicksObserved": false,
+    "exitCode": 0
+  },
+  "originalInstall": {
+    "Updated": 224,
+    "Removed": 0,
+    "Preserved": [],
+    "BackupPath": null
+  },
+  "upgrade": {
+    "path": "Runtime → LOCAL",
+    "before": "9969af9d1bb2171e2d29bc96bd9e838986f711d3842e67f4337162344920b5c0",
+    "after": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+    "upgraded": true,
+    "updated": 12,
+    "removed": 1,
+    "preserved": [],
+    "settingsUnchanged": true,
+    "activationUnchanged": true,
+    "originalSongFiles": 4,
+    "changedSongFiles": 0,
+    "intact": true,
+    "downgradeBlocked": true,
+    "verifiedRuntime": 206,
+    "oldKernelRemoved": true
+  },
+  "uninstall": {
+    "removed": 226,
+    "preserved": [],
+    "noInstalledReceipt": true,
+    "remainingPayload": [],
+    "verifiedGameFiles": 1076,
+    "changedGameFiles": 0,
+    "changedSongFiles": 0,
+    "activationRetained": true
+  },
+  "reinstall": {
+    "Updated": 226,
+    "Removed": 0,
+    "Preserved": [],
+    "BackupPath": null
+  },
+  "editions": [
+    {
+      "edition": "Runtime",
+      "executableSha256": "3914c4dace2dd85ba2fb7800021a18c574ee63635f6585154d366a95c155ecdc",
+      "playerZipSha256": "a2fbce676f87e0019584b239eae168cccacd5f46b7f7b073b168809afc3cd15e",
+      "manifestFingerprint": "9969af9d1bb2171e2d29bc96bd9e838986f711d3842e67f4337162344920b5c0",
+      "files": 224,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ],
+      "checks": 87,
+      "standardPlayer": {
+        "mode": "Standard",
+        "scene": "GameStart",
+        "proofPlugins": false,
+        "developerPanel": false,
+        "exitCode": 0,
+        "hostSession": "20261221T092657065Z-92359a0291984002b4dbaafed00828ec",
+        "game": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+        "startRevision": 27,
+        "endRevision": 438,
+        "cycles": 20,
+        "independentPairs": 180,
+        "disabledWithRetainedResources": 0,
+        "enabledAtEnd": [
+          "riz.mod-manager",
+          "riz.song-scores",
+          "sample.local-library",
+          "sample.play-keys",
+          "tools.local-catalog"
+        ],
+        "mods": [
+          {
+            "id": "basic.theme",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.background-play",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.mod-manager",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 5,
+                "views": 1,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.practice-tools",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 7,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.song-scores",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 5,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.judgement-analysis",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 8,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.local-library",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.play-keys",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "tools.local-catalog",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 8,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          }
+        ],
+        "metrics": [
+          {
+            "phase": "PlayerDefault",
+            "scene": "GameStart",
+            "seconds": 30.0022735,
+            "session": "8abae19206ef4f5a8d1f9883255eb7a9",
+            "windows": 15,
+            "samples": 70011,
+            "worstWindowP95": 0.0804,
+            "worstWindowP99": 0.129,
+            "worstWindowPeak": 0.8123,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 6531.51,
+            "adapter-tickBytesPerCall": 6305.32,
+            "frame-eventsBytesPerCall": 122.93
+          },
+          {
+            "phase": "Empty",
+            "scene": "GameStart",
+            "seconds": 30.0012891,
+            "session": "8abae19206ef4f5a8d1f9883255eb7a9",
+            "windows": 15,
+            "samples": 93415,
+            "worstWindowP95": 0.0669,
+            "worstWindowP99": 0.1225,
+            "worstWindowPeak": 0.8566,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 975.25,
+            "adapter-tickBytesPerCall": 874.13,
+            "frame-eventsBytesPerCall": 24.0
+          },
+          {
+            "phase": "PlayerAll",
+            "scene": "GameStart",
+            "seconds": 30.0027939,
+            "session": "8abae19206ef4f5a8d1f9883255eb7a9",
+            "windows": 15,
+            "samples": 65340,
+            "worstWindowP95": 0.1038,
+            "worstWindowP99": 0.1656,
+            "worstWindowPeak": 5.6049,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 9147.06,
+            "adapter-tickBytesPerCall": 8901.1,
+            "frame-eventsBytesPerCall": 126.6
+          }
+        ],
+        "processAfterEachCycle": [
+          {
+            "cycle": 1,
+            "managedBytes": 24173936,
+            "workingSetBytes": 527388672,
+            "privateBytes": 1716920320,
+            "handles": 2129,
+            "gen2Collections": 10
+          },
+          {
+            "cycle": 2,
+            "managedBytes": 17969952,
+            "workingSetBytes": 527405056,
+            "privateBytes": 1716903936,
+            "handles": 2126,
+            "gen2Collections": 12
+          },
+          {
+            "cycle": 3,
+            "managedBytes": 22250808,
+            "workingSetBytes": 527859712,
+            "privateBytes": 1717403648,
+            "handles": 2129,
+            "gen2Collections": 14
+          },
+          {
+            "cycle": 4,
+            "managedBytes": 15593024,
+            "workingSetBytes": 534908928,
+            "privateBytes": 1712971776,
+            "handles": 2129,
+            "gen2Collections": 16
+          },
+          {
+            "cycle": 5,
+            "managedBytes": 27120360,
+            "workingSetBytes": 534523904,
+            "privateBytes": 1712586752,
+            "handles": 2129,
+            "gen2Collections": 18
+          },
+          {
+            "cycle": 6,
+            "managedBytes": 22843280,
+            "workingSetBytes": 534507520,
+            "privateBytes": 1712537600,
+            "handles": 2124,
+            "gen2Collections": 20
+          },
+          {
+            "cycle": 7,
+            "managedBytes": 14799024,
+            "workingSetBytes": 534683648,
+            "privateBytes": 1712742400,
+            "handles": 2129,
+            "gen2Collections": 22
+          },
+          {
+            "cycle": 8,
+            "managedBytes": 18676576,
+            "workingSetBytes": 535437312,
+            "privateBytes": 1713463296,
+            "handles": 2124,
+            "gen2Collections": 23
+          },
+          {
+            "cycle": 9,
+            "managedBytes": 18512504,
+            "workingSetBytes": 534982656,
+            "privateBytes": 1713078272,
+            "handles": 2124,
+            "gen2Collections": 25
+          },
+          {
+            "cycle": 10,
+            "managedBytes": 23947672,
+            "workingSetBytes": 534929408,
+            "privateBytes": 1712988160,
+            "handles": 2123,
+            "gen2Collections": 27
+          },
+          {
+            "cycle": 11,
+            "managedBytes": 17442760,
+            "workingSetBytes": 535478272,
+            "privateBytes": 1713287168,
+            "handles": 2127,
+            "gen2Collections": 29
+          },
+          {
+            "cycle": 12,
+            "managedBytes": 16840440,
+            "workingSetBytes": 535408640,
+            "privateBytes": 1713152000,
+            "handles": 2122,
+            "gen2Collections": 31
+          },
+          {
+            "cycle": 13,
+            "managedBytes": 31205288,
+            "workingSetBytes": 535076864,
+            "privateBytes": 1712861184,
+            "handles": 2129,
+            "gen2Collections": 32
+          },
+          {
+            "cycle": 14,
+            "managedBytes": 16339152,
+            "workingSetBytes": 535498752,
+            "privateBytes": 1713303552,
+            "handles": 2126,
+            "gen2Collections": 34
+          },
+          {
+            "cycle": 15,
+            "managedBytes": 17604864,
+            "workingSetBytes": 535511040,
+            "privateBytes": 1713315840,
+            "handles": 2126,
+            "gen2Collections": 36
+          },
+          {
+            "cycle": 16,
+            "managedBytes": 14891968,
+            "workingSetBytes": 535650304,
+            "privateBytes": 1713446912,
+            "handles": 2127,
+            "gen2Collections": 38
+          },
+          {
+            "cycle": 17,
+            "managedBytes": 22716456,
+            "workingSetBytes": 534953984,
+            "privateBytes": 1712640000,
+            "handles": 2119,
+            "gen2Collections": 39
+          },
+          {
+            "cycle": 18,
+            "managedBytes": 18074296,
+            "workingSetBytes": 532770816,
+            "privateBytes": 1710419968,
+            "handles": 2125,
+            "gen2Collections": 41
+          },
+          {
+            "cycle": 19,
+            "managedBytes": 23217208,
+            "workingSetBytes": 533377024,
+            "privateBytes": 1710989312,
+            "handles": 2117,
+            "gen2Collections": 43
+          },
+          {
+            "cycle": 20,
+            "managedBytes": 30771472,
+            "workingSetBytes": 535678976,
+            "privateBytes": 1713319936,
+            "handles": 2116,
+            "gen2Collections": 44
+          }
+        ]
+      }
+    },
+    {
+      "edition": "LOCAL",
+      "executableSha256": "9bd0edcf06a5987377a9ea34bc04fa4e2acdbb8af8831f2bda0c10c232a6f9a4",
+      "playerZipSha256": "95af6d17ce4ad2edd59b8e2091de66353db54672f44020d9b62e156ee882acd9",
+      "manifestFingerprint": "9e1ca3ba1eb2c6dd597df9632e06c8835999f3703a3bd29cb7893d6629686fbc",
+      "files": 226,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ],
+      "checks": 96,
+      "standardPlayer": {
+        "mode": "Standard",
+        "scene": "GameStart",
+        "proofPlugins": false,
+        "developerPanel": false,
+        "exitCode": 0,
+        "hostSession": "20261221T093459880Z-9ac7fd7901224b2dab50b91f838ecc33",
+        "game": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+        "startRevision": 27,
+        "endRevision": 438,
+        "cycles": 20,
+        "independentPairs": 180,
+        "disabledWithRetainedResources": 0,
+        "enabledAtEnd": [
+          "riz.mod-manager",
+          "riz.song-scores",
+          "sample.local-library",
+          "sample.play-keys",
+          "tools.local-catalog"
+        ],
+        "mods": [
+          {
+            "id": "basic.theme",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.background-play",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.mod-manager",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 5,
+                "views": 1,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.practice-tools",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 7,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "riz.song-scores",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 5,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.judgement-analysis",
+            "autoStart": false,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 8,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.local-library",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "sample.play-keys",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 6,
+                "views": 2,
+                "frequency": 20
+              }
+            ]
+          },
+          {
+            "id": "tools.local-catalog",
+            "autoStart": true,
+            "pairs": 20,
+            "onResourceCounts": [
+              {
+                "scopes": 1,
+                "retained": 8,
+                "views": 3,
+                "frequency": 20
+              }
+            ]
+          }
+        ],
+        "metrics": [
+          {
+            "phase": "PlayerDefault",
+            "scene": "GameStart",
+            "seconds": 30.0031994,
+            "session": "071436aec28649b2ad1d15c047f45408",
+            "windows": 15,
+            "samples": 64851,
+            "worstWindowP95": 0.099,
+            "worstWindowP99": 0.1407,
+            "worstWindowPeak": 1.0054,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 9231.5,
+            "adapter-tickBytesPerCall": 8996.64,
+            "frame-eventsBytesPerCall": 123.17
+          },
+          {
+            "phase": "Empty",
+            "scene": "GameStart",
+            "seconds": 30.0032016,
+            "session": "071436aec28649b2ad1d15c047f45408",
+            "windows": 15,
+            "samples": 91637,
+            "worstWindowP95": 0.0668,
+            "worstWindowP99": 0.0982,
+            "worstWindowPeak": 0.98,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 976.96,
+            "adapter-tickBytesPerCall": 874.17,
+            "frame-eventsBytesPerCall": 24.0
+          },
+          {
+            "phase": "PlayerAll",
+            "scene": "GameStart",
+            "seconds": 30.0033998,
+            "session": "071436aec28649b2ad1d15c047f45408",
+            "windows": 15,
+            "samples": 64841,
+            "worstWindowP95": 0.1027,
+            "worstWindowP99": 0.1923,
+            "worstWindowPeak": 4.024,
+            "intervalAtLeast50ms": 0,
+            "managed-updateBytesPerCall": 11144.17,
+            "adapter-tickBytesPerCall": 10897.1,
+            "frame-eventsBytesPerCall": 126.65
+          }
+        ],
+        "processAfterEachCycle": [
+          {
+            "cycle": 1,
+            "managedBytes": 13131872,
+            "workingSetBytes": 527921152,
+            "privateBytes": 1715060736,
+            "handles": 2138,
+            "gen2Collections": 10
+          },
+          {
+            "cycle": 2,
+            "managedBytes": 22398296,
+            "workingSetBytes": 527855616,
+            "privateBytes": 1715232768,
+            "handles": 2133,
+            "gen2Collections": 12
+          },
+          {
+            "cycle": 3,
+            "managedBytes": 22845112,
+            "workingSetBytes": 528445440,
+            "privateBytes": 1715585024,
+            "handles": 2138,
+            "gen2Collections": 14
+          },
+          {
+            "cycle": 4,
+            "managedBytes": 25590152,
+            "workingSetBytes": 528429056,
+            "privateBytes": 1715855360,
+            "handles": 2133,
+            "gen2Collections": 15
+          },
+          {
+            "cycle": 5,
+            "managedBytes": 17352088,
+            "workingSetBytes": 528912384,
+            "privateBytes": 1716097024,
+            "handles": 2138,
+            "gen2Collections": 17
+          },
+          {
+            "cycle": 6,
+            "managedBytes": 23949288,
+            "workingSetBytes": 528924672,
+            "privateBytes": 1716097024,
+            "handles": 2138,
+            "gen2Collections": 19
+          },
+          {
+            "cycle": 7,
+            "managedBytes": 13257784,
+            "workingSetBytes": 528793600,
+            "privateBytes": 1715847168,
+            "handles": 2133,
+            "gen2Collections": 21
+          },
+          {
+            "cycle": 8,
+            "managedBytes": 15040488,
+            "workingSetBytes": 528642048,
+            "privateBytes": 1715687424,
+            "handles": 2135,
+            "gen2Collections": 23
+          },
+          {
+            "cycle": 9,
+            "managedBytes": 24804184,
+            "workingSetBytes": 528990208,
+            "privateBytes": 1715994624,
+            "handles": 2129,
+            "gen2Collections": 25
+          },
+          {
+            "cycle": 10,
+            "managedBytes": 23294544,
+            "workingSetBytes": 528670720,
+            "privateBytes": 1716056064,
+            "handles": 2134,
+            "gen2Collections": 27
+          },
+          {
+            "cycle": 11,
+            "managedBytes": 12416880,
+            "workingSetBytes": 529149952,
+            "privateBytes": 1716260864,
+            "handles": 2141,
+            "gen2Collections": 29
+          },
+          {
+            "cycle": 12,
+            "managedBytes": 20272920,
+            "workingSetBytes": 529113088,
+            "privateBytes": 1716158464,
+            "handles": 2126,
+            "gen2Collections": 30
+          },
+          {
+            "cycle": 13,
+            "managedBytes": 23240200,
+            "workingSetBytes": 529199104,
+            "privateBytes": 1716264960,
+            "handles": 2131,
+            "gen2Collections": 32
+          },
+          {
+            "cycle": 14,
+            "managedBytes": 26004080,
+            "workingSetBytes": 529448960,
+            "privateBytes": 1716588544,
+            "handles": 2131,
+            "gen2Collections": 34
+          },
+          {
+            "cycle": 15,
+            "managedBytes": 16537344,
+            "workingSetBytes": 529674240,
+            "privateBytes": 1716727808,
+            "handles": 2133,
+            "gen2Collections": 36
+          },
+          {
+            "cycle": 16,
+            "managedBytes": 24758056,
+            "workingSetBytes": 529567744,
+            "privateBytes": 1716346880,
+            "handles": 2133,
+            "gen2Collections": 38
+          },
+          {
+            "cycle": 17,
+            "managedBytes": 27325152,
+            "workingSetBytes": 529244160,
+            "privateBytes": 1716187136,
+            "handles": 2121,
+            "gen2Collections": 39
+          },
+          {
+            "cycle": 18,
+            "managedBytes": 23038208,
+            "workingSetBytes": 529145856,
+            "privateBytes": 1715924992,
+            "handles": 2134,
+            "gen2Collections": 41
+          },
+          {
+            "cycle": 19,
+            "managedBytes": 24648224,
+            "workingSetBytes": 529195008,
+            "privateBytes": 1715912704,
+            "handles": 2132,
+            "gen2Collections": 43
+          },
+          {
+            "cycle": 20,
+            "managedBytes": 24391328,
+            "workingSetBytes": 529448960,
+            "privateBytes": 1716506624,
+            "handles": 2132,
+            "gen2Collections": 45
+          }
+        ]
+      }
+    }
+  ]
+}

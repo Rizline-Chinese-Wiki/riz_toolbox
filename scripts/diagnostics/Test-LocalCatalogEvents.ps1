@@ -49,6 +49,18 @@ try {
         } catch {
             if ($_.Exception.GetBaseException().Message -notlike 'Use a LOCAL test fixture*') {throw}
         }
+        try {
+            $null=$desktop.StartPlayerTest($directory,"$directory/player.log")
+            throw 'Missing standard player accepted.'
+        } catch {
+            if ($_.Exception.GetBaseException().Message -notlike 'Use a Player test fixture*') {throw}
+        }
+        try {
+            $null=$desktop.StartPlayerTest($directory,'player.log')
+            throw 'Relative Player log accepted.'
+        } catch {
+            if ($_.Exception.GetBaseException().Message -notlike 'Expected a new isolated Player log*') {throw}
+        }
         foreach ($settings in $false,$true) {
             try {
                 $null=$desktop.StartReloadTest($directory,"$directory/player.log",$tag,$settings)
