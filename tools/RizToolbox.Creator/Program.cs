@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -25,6 +26,7 @@ internal static partial class Program
         riz dev --panel on|off --game <Rizline>    (close the game first)
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
+        riz doctor --package <folder|zip> [--json]   (read-only package compatibility report)
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz check|build|pack <be789-project> --from <BepInEx>
         riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
@@ -79,7 +81,7 @@ internal static partial class Program
             {
                 "new" => new[] { "--template", "--id", "--charts", "--audio" },
                 "check" => ["--from", "--game", "--audio", "--mono"],
-                "doctor" => ["--game", "--bepinex", "--capability"],
+                "doctor" => ["--game", "--bepinex", "--capability", "--package", "--json"],
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
@@ -93,7 +95,7 @@ internal static partial class Program
                 var arg = args[i];
                 if (!arg.StartsWith('-') && folder == null && cmd != "doctor") { folder = Ordinary(arg); continue; }
                 Require(allowed.Contains(arg) && !options.ContainsKey(arg), $"Unexpected or duplicate argument {arg}.");
-                if (arg is "--offline" or "--preview" or "--allow-native" or "--keep-both" or "--once" or "--stage" or "--mono") { options.Add(arg, "true"); continue; }
+                if (arg is "--offline" or "--preview" or "--allow-native" or "--keep-both" or "--once" or "--stage" or "--mono" or "--json") { options.Add(arg, "true"); continue; }
                 Require(++i < args.Length && !args[i].StartsWith('-') && !string.IsNullOrWhiteSpace(args[i]), $"Missing value for {arg}.");
                 options.Add(arg, args[i]);
             }
@@ -123,6 +125,14 @@ internal static partial class Program
                 // Do not implicitly select or change an environment via RIZ_GAME.
                 var report = CommunityCatalog.Inspect(legacy);
                 Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+                return 0;
+            }
+
+            if (cmd == "doctor" && options.TryGetValue("--package", out var package))
+            {
+                Require(options.Keys.All(k => k is "--package" or "--json"),
+                    "Use riz doctor --package <folder|zip> [--json].");
+                DoctorPackage(package, options.ContainsKey("--json"));
                 return 0;
             }
 

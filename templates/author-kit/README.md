@@ -374,6 +374,15 @@ $r.plugin.required | Format-Table id,state,verification,reason
 - `doctor` 检查开发环境，指定游戏目录后核对游戏指纹、SDK 和最近一份宿主快照。
 - `.\riz.cmd doctor --bepinex "D:\SteamLibrary\steamapps\common\Rizline\BepInEx"` 可在安装 Player 之前单独执行。它忽略 `RIZ_GAME`，向标准输出写入与安装器相同的 JSON 插件报告。可重定向到文件。命令成功表示检查已完成，具体问题见 `Items[].Issues`。
 
+拿到作者或其他人发来的模组 ZIP 后，可以先做安装前检查，不会加载或执行模组代码。
+
+```powershell
+.\riz.cmd doctor --package .\studio.timing-1.0.0.zip
+.\riz.cmd doctor --package .\studio.timing-1.0.0.zip --json > package-report.json
+```
+
+`doctor --package` 复用 Player 的包检查器，检查 `plugin.json`、入口 DLL、私有程序集引用、路径、文件指纹、SDK 范围、依赖和能力声明。报告中的 `status` 为 `compatible` 才能交给当前 SDK。ZIP 只读解压到临时目录，命令结束后自动清理。
+
 旧插件检查使用本机 BepInEx 6.0.0-be.789 的已核对组件，只识别直接继承 IL2CPP `BasePlugin` 的顶层入口。`GameReferences` 按程序集列出 Unity、Il2Cpp 和 Assembly-CSharp 引用。未识别的 DLL 可能是辅助库。检查不加载插件，不验证实际运行兼容性。
 
 关闭游戏后安装到已部署同一版本 Player 的目录。首次安装不会覆盖已经存在的模组。玩家收到 ZIP 后无需安装 Creator。
