@@ -59,9 +59,14 @@ try {
         if (!$shared.Contains($row)) { throw "Missing shared HUD status $row. $shared" }
     }
     [IO.File]::WriteAllText("$Project/Plugin.cs",$source.Replace($anchor,$anchor+[char]10+$invalidLine))
-    $invalid=(& dotnet $Cli dev $Project --offline --preview --once 2>&1) -join [char]10
-    if ($LASTEXITCODE -eq 0 -or !$invalid.Contains('PauseMenu/invalid FormatFailed 0/0 InvalidArgument') -or
-        !$invalid.Contains('PauseMenu/summary Attached 3/3')) { throw "Invalid text did not isolate its failure. $invalid" }
+    & {
+        # CI treats a nonzero native exit as a terminating error. This invocation
+        # must return one, so check both the exit code and the surviving section.
+        $PSNativeCommandUseErrorActionPreference=$false
+        $invalid=(& dotnet $Cli dev $Project --offline --preview --once 2>&1) -join [char]10
+        if ($LASTEXITCODE -eq 0 -or !$invalid.Contains('PauseMenu/invalid FormatFailed 0/0 InvalidArgument') -or
+            !$invalid.Contains('PauseMenu/summary Attached 3/3')) { throw "Invalid text did not isolate its failure. $invalid" }
+    }
     Write-Output 'PASS Creator HUD template, two runs, shared line limits, hidden and rejected text.'
 } finally {
     if ($null -ne $source -and (Test-Path -LiteralPath "$Project/Plugin.cs")) {
