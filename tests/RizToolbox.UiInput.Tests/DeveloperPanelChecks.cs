@@ -213,9 +213,14 @@ internal static class DeveloperPanelChecks
         Require(Contains("not yet"), "next wraps");
         Click("page3");
         Require(Contains("ui.input"), "modules");
+        var section = f.Ui("a").AddPauseSection("practice", _ => "PRIVATE");
+        Require(section.Success, "pause registration");
         Click("page4");
         Require(Contains("挂点"), "UI");
         Require(Contains("已挂载") && Contains("riz.developer-panel / developer"), "settings button ownership");
+        Require(Contains("暂停菜单") && Contains("等待显示") && Contains("a / practice") &&
+            !Contains("PRIVATE") && f.SampleCount == 0, "section identity without formatting or sampling");
+        section.Value!.Dispose();
         Require(f.Backend.TreeReads == 0 && Find("refresh").Text == "层级", "no automatic hierarchy scans");
         Click("refresh");
         Require(Contains("Canvas") && Find("activation").Text == "概览", "original roots");

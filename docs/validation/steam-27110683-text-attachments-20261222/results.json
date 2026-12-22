@@ -1,0 +1,472 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "build": {
+    "sourceArchiveSha256": "5d065e07a5a7f8bda683c6257f2181e03c346bd00e568ec74a77f4dc318ea553",
+    "sourceFiles": 1513,
+    "candidateManifestSha256": "587a6dc10350e14e94dd384393bb763db24c07498fa8cc7c365abb028514bb40",
+    "sdkAssemblySha256": "c7cdd2b187439c29aa0bf15c9c3cc7096142f5ed1ebac93c3a083abc37fe0637",
+    "sdkReferenceSha256": "92720f1473cdd2947501810e2a2c7cfbbdebf13b33f6e292f38ee7456fc73428",
+    "sdkPackageSha256": "40f29f88afc38bb10dd26d5bb50c25696d78f044df589010768652a30bc92f75",
+    "creatorSha256": "3897c958db77bd93a390f8aa415102ee5c96da98122ae114bdcb965fff49da6d",
+    "creatorSampleCount": 13,
+    "rejectedMismatches": 7,
+    "solutionWarnings": 87,
+    "solutionErrors": 0,
+    "engineChecks": [
+      28,
+      10,
+      8
+    ],
+    "audioContent": 1148,
+    "gameplay": 309,
+    "uiInput": 173,
+    "catalogTests": 44,
+    "controlled": {
+      "practiceRestarts": 20,
+      "practicePauses": 46,
+      "playKeysRestarts": 20,
+      "playKeysDispatches": 80,
+      "liveInfoCycles": 20
+    }
+  },
+  "packages": {
+    "Runtime": {
+      "fingerprint": "fb0f7973fd6b18a838f92d7471c96e20c1388da9ca6609e88e74044e68bbd6a6",
+      "bundleSha256": "1df7ebe557dada47447a3d952570366922e9bfcdca30e045f2c5ed5f8fd80477",
+      "executableSha256": "ab24470f5e3a4f2efaffe633a750415cd6c8bcf8ba0c32b64fe65105cc40ebf8",
+      "files": 224,
+      "mods": 9,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    },
+    "LOCAL": {
+      "fingerprint": "d66d6973147f406e481c840a0bff86d8a13f06f1d5bf1f6cdc912d734763473a",
+      "bundleSha256": "26a047418c7517b42a25212a9d8a8f671be9dca7b76ae9942d51aa1de42a61f5",
+      "executableSha256": "e8f4ac46860bde3f9be7fa109fbe6c3f16d10068dbb0e68bbe4cf18c52a91fde",
+      "files": 226,
+      "mods": 9,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    }
+  },
+  "upgrades": [
+    {
+      "before": "862c44f9c2683dd8269dce2e8ac42ed7e63fd68d48a64d319f9515638e3cbfb6",
+      "after": "d66d6973147f406e481c840a0bff86d8a13f06f1d5bf1f6cdc912d734763473a",
+      "files": 226,
+      "repair": 0,
+      "beforeBackup": 273,
+      "keptTrackFiles": 4,
+      "changedOwnedFiles": [
+        "BepInEx/plugins/RizToolbox/RizToolbox.Adapter.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Core.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Hosting.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Runtime.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Sdk.dll",
+        "BepInEx/RizToolbox/mods/basic.theme/RizToolbox.BasicPlugins.dll",
+        "BepInEx/RizToolbox/mods/tools.local-catalog/RizToolbox.Examples.dll"
+      ],
+      "preservedChoices": 9
+    }
+  ],
+  "standard": {
+    "session": "20261222T063306421Z-1116b4ea0a6944ffb45edf4aca7624ee",
+    "exitCode": 0,
+    "activeMods": [
+      "basic.theme",
+      "fixture.local-catalog",
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys",
+      "tools.local-catalog"
+    ],
+    "observedAt": [
+      "playing-1",
+      "playing-2",
+      "returned"
+    ],
+    "attempts": [
+      {
+        "runId": "bbaaa5bb510046c697b369d7233cd2d2",
+        "generation": 1,
+        "windowId": "framework.local-result/local-result-1",
+        "song": "tide-signal",
+        "chart": "easy",
+        "score": 0,
+        "miss": 1,
+        "bad": 0,
+        "endReason": "Completed",
+        "timed": 0,
+        "lifecycle": [
+          {
+            "sequence": 325,
+            "kind": "RunStarted",
+            "revision": 11,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 337,
+            "kind": "Paused",
+            "revision": 13,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 345,
+            "kind": "Resumed",
+            "revision": 14,
+            "applicationFocused": true,
+            "uiFocused": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 329,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample playing"
+          },
+          {
+            "sequence": 335,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause confirmed Miss 1"
+          },
+          {
+            "sequence": 338,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample paused"
+          },
+          {
+            "sequence": 339,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause text 13"
+          },
+          {
+            "sequence": 341,
+            "owner": "fixture.local-catalog",
+            "message": "practice owner 13"
+          },
+          {
+            "sequence": 343,
+            "owner": "fixture.local-catalog",
+            "message": "resume requested 1"
+          },
+          {
+            "sequence": 346,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample resumed"
+          }
+        ]
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "generation": 2,
+        "windowId": "framework.local-result/local-result-2",
+        "song": "tide-signal",
+        "chart": "easy",
+        "score": 0,
+        "miss": 1,
+        "bad": 0,
+        "endReason": "Completed",
+        "timed": 0,
+        "lifecycle": [
+          {
+            "sequence": 444,
+            "kind": "RunStarted",
+            "revision": 21,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 462,
+            "kind": "Paused",
+            "revision": 23,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 471,
+            "kind": "Resumed",
+            "revision": 24,
+            "applicationFocused": true,
+            "uiFocused": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 448,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample playing"
+          },
+          {
+            "sequence": 463,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample paused"
+          },
+          {
+            "sequence": 464,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause confirmed Miss 1"
+          },
+          {
+            "sequence": 465,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause text 23"
+          },
+          {
+            "sequence": 467,
+            "owner": "fixture.local-catalog",
+            "message": "practice owner 23"
+          },
+          {
+            "sequence": 469,
+            "owner": "fixture.local-catalog",
+            "message": "resume requested 1"
+          },
+          {
+            "sequence": 472,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample resumed"
+          }
+        ]
+      }
+    ],
+    "pauseOwner": "riz.practice-tools",
+    "protection": true,
+    "originalResultCalls": 0,
+    "localLevelOverClaims": 2,
+    "officialScores": {
+      "count": 471,
+      "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+      "unchanged": true
+    },
+    "action": "RetryAndReturn",
+    "returnedTo": "LevelList",
+    "retired": true,
+    "observedLatencyMs": {
+      "requestToAccepted": 5694.5,
+      "acceptedToWindow": 16704.62,
+      "returnToVerifiedList": 10896.23,
+      "returnToListScene": 3240.57,
+      "retryToRunning": 9845.12
+    },
+    "textSections": [
+      {
+        "runId": "bbaaa5bb510046c697b369d7233cd2d2",
+        "sequence": 330,
+        "phase": "playing",
+        "location": "GameplayHud"
+      },
+      {
+        "runId": "bbaaa5bb510046c697b369d7233cd2d2",
+        "sequence": 340,
+        "phase": "paused",
+        "location": "PauseMenu"
+      },
+      {
+        "runId": "bbaaa5bb510046c697b369d7233cd2d2",
+        "sequence": 347,
+        "phase": "resumed",
+        "location": "GameplayHud"
+      },
+      {
+        "runId": "bbaaa5bb510046c697b369d7233cd2d2",
+        "sequence": 367,
+        "phase": "popup",
+        "location": "LocalResult"
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "sequence": 449,
+        "phase": "playing",
+        "location": "GameplayHud"
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "sequence": 466,
+        "phase": "paused",
+        "location": "PauseMenu"
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "sequence": 473,
+        "phase": "resumed",
+        "location": "GameplayHud"
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "sequence": 489,
+        "phase": "popup",
+        "location": "LocalResult"
+      },
+      {
+        "runId": "789c490526e045c3b23716080e4d6aa2",
+        "sequence": 570,
+        "phase": "list",
+        "location": null
+      }
+    ],
+    "practiceEvidence": 14,
+    "stockHudPresenceOnly": true,
+    "playerReports": 3,
+    "stockHudFailureCount": 0,
+    "transitionStepsOver100ms": [
+      {
+        "stage": "initial-bridges",
+        "elapsedMs": 1335.73,
+        "allocatedBytes": 4655112,
+        "images": 72
+      },
+      {
+        "stage": "unity-events",
+        "elapsedMs": 403.83,
+        "allocatedBytes": 3737576,
+        "images": 23
+      },
+      {
+        "stage": "tween",
+        "elapsedMs": 1828.21,
+        "allocatedBytes": 9071376,
+        "images": 0
+      },
+      {
+        "stage": "cancel-observers",
+        "elapsedMs": 110.86,
+        "allocatedBytes": 259544,
+        "images": 0
+      },
+      {
+        "stage": "engine-coordinator",
+        "elapsedMs": 454.02,
+        "allocatedBytes": 4558944,
+        "images": 0
+      },
+      {
+        "stage": "activation",
+        "elapsedMs": 147.96,
+        "allocatedBytes": 3485992,
+        "images": 48
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 158.47,
+        "allocatedBytes": 7005736,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 866.61,
+        "allocatedBytes": 44440992,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 569.63,
+        "allocatedBytes": 28219120,
+        "images": 0
+      },
+      {
+        "stage": "unity-events",
+        "elapsedMs": 250.05,
+        "allocatedBytes": 2686152,
+        "images": 0
+      },
+      {
+        "stage": "tween",
+        "elapsedMs": 1283.93,
+        "allocatedBytes": 8286928,
+        "images": 0
+      },
+      {
+        "stage": "engine-coordinator",
+        "elapsedMs": 395.17,
+        "allocatedBytes": 4548288,
+        "images": 0
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 129.12,
+        "allocatedBytes": 6997600,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 907.62,
+        "allocatedBytes": 44415360,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 561.22,
+        "allocatedBytes": 28218312,
+        "images": 0
+      }
+    ],
+    "maintenanceWarnings": [
+      {
+        "sequence": 332,
+        "tick": 14686,
+        "elapsedMs": 100.5,
+        "allocatedBytes": 12046976
+      },
+      {
+        "sequence": 359,
+        "tick": 16042,
+        "elapsedMs": 178.1,
+        "allocatedBytes": 7419000
+      },
+      {
+        "sequence": 480,
+        "tick": 17681,
+        "elapsedMs": 141.3,
+        "allocatedBytes": 7408016
+      }
+    ]
+  },
+  "restored": {
+    "mode": "Standard",
+    "files": 226,
+    "activationCount": 9,
+    "activationValues": true,
+    "activationBytes": true,
+    "runtimeBytes": true,
+    "keptSong": 4,
+    "fixturesRemoved": true
+  },
+  "physicalInputTested": false,
+  "visualLayoutChecked": false,
+  "badInGame": false,
+  "officialResultScreenTested": false
+}

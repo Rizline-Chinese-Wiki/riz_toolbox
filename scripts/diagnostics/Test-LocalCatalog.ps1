@@ -546,6 +546,7 @@ try {
         $timing=@()
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
+        if ($TestPracticePause) { $timing+='--check-text-sections' }
         if ($ObserverScore) { $timing+=@('--observer-score',$ObserverScore.ToLowerInvariant()) }
         if ($LongChart) { $timing+='--long-chart' }
         if ($DenseTail) { $timing+='--dense-tail' }
@@ -565,7 +566,7 @@ try {
                     'practice sample ','Original gameplay HUD unavailable','Original gameplay HUD cleanup failed','HUD section '))
                 Confirm-PracticeReports $practice $catalog.runIds $tag $catalog.focusSamples |
                     Set-Content -LiteralPath "$Out/practice.log" -Encoding utf8
-                Write-Output 'PASS Practice owns both pauses. A second SDK display shares the menu and resumes its HUD on both runs.'
+                Write-Output 'PASS Practice owns both pauses. The SDK confirmed both HUDs, pause menus and LOCAL result labels, then cleared them on return.'
             }
             Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports on retry.'
         }

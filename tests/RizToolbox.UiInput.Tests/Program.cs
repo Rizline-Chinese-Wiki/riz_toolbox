@@ -1038,6 +1038,126 @@ var checks = new (string Name, Action Run)[]
         Code(ErrorCode.TargetExpired, view.ReadUiChildren(child).Error);
         Equal(f.Backend.TreeItems, f.Backend.TreeReleases); Equal(0, f.Backend.Created);
     }),
+    ("Text status is scoped and detached, without formatting again or reading the scene", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        var a = f.Ui("a"); var b = f.Ui("b");
+        int callbacks = 0;
+        ErrorCode? reentrant = null;
+        Check(a.AddHudSection("live", _ => {
+            ++callbacks; reentrant = a.ReadTextSections().Error?.Code;
+            return "top\nmiddle\nbottom";
+        }).Success);
+        Check(a.AddPauseSection("live", _ => "pause").Success);
+        Check(b.AddHudSection("live", _ => "one\ntwo").Success);
+        Check(a.ReadTextSections().Value!.All(x => x.PluginId == "a" && x.State == UiTextState.Waiting));
+        Equal(1, b.ReadTextSections().Value!.Count);
+        Code(ErrorCode.CapabilityUnavailable, a.ReadTextSections(true).Error);
+        Code(ErrorCode.WrongThread, Task.Run(() => a.ReadTextSections()).GetAwaiter().GetResult().Error);
+        f.Registry.Register<object>(DeveloperCapabilityIds.Inspect, new());
+        f.BeginHudRun(); f.Service.TickHud(0);
+        Equal(ErrorCode.NotReady, reentrant);
+        var snapshot = a.ReadTextSections(true).Value!;
+        Equal(3, snapshot.Count);
+        Check(snapshot is IList<UiTextSectionSnapshot> { IsReadOnly: true });
+        Equal(new UiTextSectionSnapshot("b", "live", UiTextLocation.GameplayHud,
+            UiTextState.Attached, 2, 1, null), snapshot.Single(x => x.PluginId == "b"));
+        Equal(3, snapshot.Single(x => x.PluginId == "a" && x.Location == UiTextLocation.GameplayHud).AttachedLines);
+        int sceneReads = f.Backend.SceneReads;
+        for (var i = 0; i < 30; i++) Equal(3, a.ReadTextSections(true).Value!.Count);
+        Equal(sceneReads, f.Backend.SceneReads); Equal(1, f.SampleCount); Equal(1, callbacks);
+        Equal(1, f.Backend.Attempts); Equal(0, f.Backend.TreeReads);
+        f.Playing = f.Playing!.Value with { Paused = true };
+        f.Counters = f.Counters! with { Paused = true, IsPlaying = false };
+        f.Service.TickHud(.01);
+        Equal(UiTextLocation.PauseMenu, a.ReadTextSections(true).Value!.Single(x => x.State == UiTextState.Attached).Location);
+        Equal(UiTextState.Waiting, b.ReadTextSections().Value!.Single().State);
+        f.Host.Disable("b");
+        Code(ErrorCode.ScopeExpired, b.ReadTextSections().Error);
+        Equal(2, a.ReadTextSections(true).Value!.Count);
+        Equal(UiTextState.Attached, snapshot.Single(x => x.PluginId == "b").State);
+        f.Playing = null; f.Service.TickHud(.02);
+        Check(a.ReadTextSections().Value!.All(x => x.State == UiTextState.Waiting && x.AttachedLines == 0));
+    }),
+    ("Text status separates formatter and layout failures and clears them on recovery", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        var ui = f.Ui("a");
+        string? value = " ";
+        Check(ui.AddHudSection("one", _ => value).Success);
+        Check(ui.AddHudSection("broken", _ => throw new InvalidOperationException("private")).Success);
+        Check(ui.AddHudSection("invalid", _ => "<b>x</b>").Success);
+        UiTextSectionSnapshot Read(string id) => ui.ReadTextSections().Value!.Single(x => x.Id == id);
+        f.BeginHudRun(); f.Service.TickHud(0);
+        Equal(UiTextState.Hidden, Read("one").State);
+        Equal(UiTextState.FormatFailed, Read("broken").State);
+        Equal(ErrorCode.InternalError, Read("broken").FailureCode);
+        Equal(ErrorCode.InvalidArgument, Read("invalid").FailureCode);
+        value = "ok"; f.Backend.FailHudMount = true;
+        f.Service.TickHud(.25);
+        Equal(new UiTextSectionSnapshot("a", "one", UiTextLocation.GameplayHud,
+            UiTextState.Unavailable, 1, 0, ErrorCode.InternalError), Read("one"));
+        Equal(UiTextState.FormatFailed, Read("broken").State);
+        f.Backend.FailHudMount = false; f.Service.TickHud(2);
+        Equal(UiTextState.Unavailable, Read("one").State); Equal(1, f.Backend.Attempts);
+        f.Service.TickHud(2.25);
+        Equal(UiTextState.Attached, Read("one").State); Equal(null, Read("one").FailureCode);
+        f.Counters = null; f.Service.TickHud(2.5);
+        Equal(UiTextState.Waiting, Read("one").State);
+    }),
+    ("Stock result text status records fit and respects exact LOCAL popup lifetimes", () => {
+        using var f = new Fixture();
+        var ui = f.Service.ForPlugin(f.Contexts["a"]);
+        var result = new RunFinished(null, "test", 800, .9, 8, 1, 0, 1, false, false);
+        int calls = 0;
+        var first = ui.AddResultSection("first", _ => { ++calls; return new string('x', 30); }).Value!;
+        Check(ui.AddResultSection("second", _ => "too long for the remaining popup space").Success);
+        Check(ui.AddResultSection("hidden", _ => null).Success);
+        Check(ui.AddResultSection("error", _ => "bad\ntext").Success);
+        UiTextSectionSnapshot Read(string id) => ui.ReadTextSections().Value!.Single(x => x.Id == id);
+        f.Result = result; f.Service.Tick();
+        Equal(UiTextState.Attached, Read("first").State);
+        Equal(UiTextState.OutOfSpace, Read("second").State);
+        Equal(UiTextState.Hidden, Read("hidden").State);
+        Equal(ErrorCode.InvalidArgument, Read("error").FailureCode);
+        f.Result = null; f.Service.Tick();
+        Equal(UiTextState.Waiting, Read("first").State);
+        Equal(new string('x', 30), ui.PrepareLocalSummary(result, out var popup));
+        Equal(UiTextState.Waiting, Read("first").State);
+        popup!.Publish(local: true, ErrorCode.ObservationUnavailable);
+        Equal(new UiTextSectionSnapshot("a", "first", UiTextLocation.LocalResult,
+            UiTextState.Unavailable, 1, 0, ErrorCode.ObservationUnavailable), Read("first"));
+        ui.PrepareLocalSummary(result, out var replacement);
+        replacement!.Publish(local: true, null); popup.Dispose();
+        Equal(UiTextState.Attached, Read("first").State);
+        Equal(UiTextLocation.LocalResult, Read("first").Location);
+        Equal(1, calls);
+        first.Dispose();
+        Check(ui.AddResultSection("first", _ => "new registration").Success);
+        Equal(UiTextState.Waiting, Read("first").State);
+        Equal(UiTextState.OutOfSpace, Read("second").State);
+        replacement.Dispose();
+        Equal(UiTextLocation.Result, Read("first").Location);
+        Check(ui.ReadTextSections().Value!.All(x => x.State == UiTextState.Waiting));
+    }),
+    ("Result readback failure is unavailable until a new original result attaches", () => {
+        using var f = new Fixture();
+        var ui = f.Ui("a");
+        Check(ui.AddResultSection("timing", _ => "Slow 1").Success);
+        f.Backend.FailResultMount = true;
+        f.Result = new(null, "one", 800, .9, 8, 1, 0, 1, false, false);
+        f.Service.Tick();
+        var unavailable = ui.ReadTextSections().Value!.Single();
+        Equal(UiTextState.Unavailable, unavailable.State);
+        Equal(ErrorCode.InternalError, unavailable.FailureCode);
+        Equal(0, unavailable.AttachedLines); Equal(0, f.Backend.ResultMounts);
+        f.Backend.FailResultMount = false;
+        f.Result = new(null, "two", 900, 1, 9, 1, 0, 0, false, false);
+        f.Service.Tick();
+        Equal(new UiTextSectionSnapshot("a", "timing", UiTextLocation.Result,
+            UiTextState.Attached, 1, 1, null), ui.ReadTextSections().Value!.Single());
+        Equal(1, f.Backend.ResultMounts); Equal(0, f.Backend.Created);
+    }),
     ("Gameplay HUD uses the original side margin only", () => {
         Equal((40f, 40f, 480f, 120f), NativeUiInputBackend.HudBounds(1920, 1080, 607.5f, 30, 40));
         Equal(245f, NativeUiInputBackend.HudBounds(1250, 960, 600, 30, 40).Width);
@@ -1201,7 +1321,10 @@ var checks = new (string Name, Action Run)[]
         Equal("ok", f.Backend.Label); Equal(0, f.Backend.Created);
         Equal(1, f.Log.Messages.Count(m => m.Contains("broken")));
         var view = f.Service.ForPlugin(f.Contexts["b"]);
-        Equal("ok", view.LocalSummary(f.Result));
+        Equal("ok", view.PrepareLocalSummary(f.Result, out var pending));
+        pending!.Dispose();
+        Equal(UiTextLocation.Result, view.ReadTextSections().Value!.Single().Location);
+        Equal(UiTextState.Attached, view.ReadTextSections().Value!.Single().State);
         f.Service.Dispose(); Equal(null, f.Backend.Label);
     }),
     ("An idle UI without windows skips scene probes and opens its first window in the current scene", () => {
@@ -2294,8 +2417,10 @@ sealed partial class Backend : IUiInputBackend, IStockResultBackend
     public bool SupportsResultSections { get; set; } = true;
     public string? Label;
     public int ResultMounts, ResultReleases;
+    public bool FailResultMount;
     public IDisposable MountResultText(string text)
     {
+        if (FailResultMount) throw new InvalidOperationException("Result control is unavailable.");
         if (Label is not null) throw new Exception("Result label was not released.");
         Label = text; ++ResultMounts;
         return new LabelOwner(this);
