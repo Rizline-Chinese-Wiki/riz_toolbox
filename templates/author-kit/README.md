@@ -120,6 +120,17 @@ private void Pause(ModContext ctx)
 
 ## 在游玩和暂停时显示连击
 
+在解压后的 Creator 根目录运行以下两条命令，创建一个可直接修改的 [LiveInfo](samples/LiveInfo/Plugin.cs) 项目并预览。预览会执行模组代码，请只运行可信项目。
+
+```powershell
+.\riz.cmd new HudDemo --template hud --id studio.live
+.\riz.cmd dev HudDemo --offline --preview --once
+```
+
+每局依次打印游玩、暂停和继续后的文字。第一局的连击从 6 变为 9，暂停期间保持 6。第二局进入 Challenge，右侧计分栏留空。模板没有注册结算文字，因此两处结算均显示 `(empty)`。去掉 `--once` 即可边改边看。
+
+每段文字后会列出位置、注册 ID、状态和「显示行数 / 请求行数」。例如 `GameplayHud/live Attached 2/3` 表示模组提交三行，当前能显示两行。返回 `null` 会标为 `Hidden`，格式无效会标为 `FormatFailed` 并给出错误码。预览复用 Player 的排版规则，实际位置和遮挡仍需进游戏查看。
+
 在 `plugin.json` 中声明 `riz.ui.windows` 和 `riz.runs.read`。在 `OnEnable` 里注册一次。框架会在游玩时更新左侧文字，暂停时切换到曲师下方，继续或重试时撤掉旧文字。
 
 ```csharp
@@ -133,7 +144,7 @@ if (!pause.Success) ctx.Log.Log(LogLevel.Warning, pause.Error!.Message);
 
 每处最多四行，所有模组共享。单次可返回一至三行纯文本，每行最多 44 个 UTF-16 代码单元。第一行放最重要的信息。回调共享本局快照，常规刷新间隔 250 毫秒。用 `null` 隐藏本次内容，停用时框架自动撤下文字。无法核对原版控件时查看日志。
 
-[LiveInfo](samples/LiveInfo/Plugin.cs) 还会读取左右计分栏和同一局的时钟，额外声明了 `riz.gameplay.clock`。只有确认单位为秒才显示 `s`，否则保留谱面时间的原始值并标注 `Chart`。
+LiveInfo 还会读取左右计分栏。时钟能力 `riz.gameplay.clock` 是可选项。仅在时钟对应本局且单位确认为秒时显示 `s`。暂停、离线预览或时钟不可用时，显示标记为 `Chart` 的谱面原始时间。
 
 ### 检查文字有没有显示
 
@@ -328,7 +339,7 @@ $bep = 'D:\Tools\be.789\BepInEx'
 .\riz.cmd pack .\Signal --from $bep --output .\out
 ```
 
-`--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目加上 `--preview` 就可以[单独预览结算](#预览两次结算)，无需 BepInEx。
+`--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目加上 `--preview` 即可预览[游玩和暂停文字](#在游玩和暂停时显示连击)及[结算文字](#预览两次结算)，无需 BepInEx。
 
 `*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看[只读示例](#bepinex-只读示例)。
 
@@ -717,7 +728,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 .\riz.cmd dev TimingDemo --offline --preview --once
 ```
 
-终端会分别打印普通结算和本地弹窗能容纳的文字。第一局提供模拟的 Fast/Late，第二局故意省略这项统计。模板会输出以下内容。
+终端会分别打印普通结算和本地弹窗能容纳的文字，并列出各段的状态和行数。第一局提供模拟的 Fast/Late，第二局省略这项统计。以下只摘录文字。
 
 ```text
 [offline-1] result: Fast 3    Late 1
@@ -728,7 +739,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 去掉 `--once` 后试着把 `Fast` 改成 `Early` 并保存。每次生成不同的 DLL 都会启动新进程再跑两局。编译或回调报错后可以继续修改。重复保存相同代码不会重复执行。`--once` 遇到错误会返回非零退出码。
 
-`(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地弹窗。预览支持场景和局次快照、开局与结束事件，以及 `ctx.Results.AddSection` 文字。它复用游戏适配层的排版限制，不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
+`(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地弹窗。可根据各段的 `Hidden`、`FormatFailed` 或 `OutOfSpace` 排查原因。预览支持场景和局次快照、开局与结束事件、[游玩和暂停文字](#在游玩和暂停时显示连击)及 `ctx.Results.AddSection`。不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
 
 ## 保存代码时自动编译
 

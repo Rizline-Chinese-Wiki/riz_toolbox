@@ -87,7 +87,11 @@ try {
         $lines=(& dotnet $cli dev $clock --offline --preview --once 2>&1) -join "`n"
         if ($LASTEXITCODE -or !$lines.Contains('[offline-1] result: '+('x'*37)) -or
             !$lines.Contains('[offline-1] LOCAL: (empty)') -or
+            !$lines.Contains('[offline-1] Result/timing Attached 1/1') -or
+            !$lines.Contains('[offline-1] LocalResult/timing OutOfSpace 0/1') -or
             !$lines.Contains('[offline-2] LOCAL: 本局未采集到判定数据') -or
+            !$lines.Contains('[offline-2] LocalResult/timing Attached 1/1') -or
+            $lines.Contains('] HUD:') -or
             !$lines.Contains('Completed 2 synthetic runs.')) {throw "Invalid preview. $lines"}
         [IO.File]::WriteAllText("$clock/Plugin.cs", $src.Replace('$"Fast {t.Fast}    Late {t.Late}"',
             'throw new System.Exception("one-shot formatter")'))
@@ -97,6 +101,7 @@ try {
         $env:RIZ_GAME=$null
     }
     Write-Output 'PASS Creator result preview, failed callback, text limits and staging fingerprints'
+    & "$PSScriptRoot/Test-CreatorHud.ps1" -Cli $cli -Project "$out/HudDemo"
     & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchDemo"
     & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchPreview" -Preview
     if (Test-Path "$out/missing") {throw 'Unsupported game directory was changed.'}

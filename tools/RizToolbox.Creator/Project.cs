@@ -11,11 +11,12 @@ internal static partial class Program
         var id = options.GetValueOrDefault("--id");
         if (template == null && !Console.IsInputRedirected)
         {
-            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme, 6 be.789 observer, 7 be.789 native observer] (1): ");
+            Console.Write("Template [1 Fast/Late, 2 mod, 3 song folder, 4 song provider, 5 theme, 6 be.789 observer, 7 be.789 native observer, 8 HUD and pause] (1): ");
             template = Console.ReadLine() switch
             {
                 "2" => "mod", "3" => "song", "4" => "provider", "5" => "theme", "6" => "be789", "7" => "be789-native", "1" or "" or null => "timing",
-                _ => throw new ArgumentException("Select a template from 1 to 7.")
+                "8" => "hud",
+                _ => throw new ArgumentException("Select a template from 1 to 8.")
             };
         }
         template ??= "timing";
@@ -54,15 +55,17 @@ internal static partial class Program
                 NewObserver(path, name, id, template == "be789-native");
                 return;
             }
-            if (template == "timing")
+            if (template is "timing" or "hud")
             {
+                var (sample, sampleId) = template == "hud" ? ("LiveInfo", "sample.live-info")
+                    : ("TimingReport", "sample.timing-report");
                 Directory.CreateDirectory(path);
-                foreach (var file in new[] { "plugin.json","Plugin.cs","TimingReport.csproj" })
+                foreach (var file in new[] { "plugin.json", "Plugin.cs", sample + ".csproj" })
                 {
-                    var data = File.ReadAllText(Tool("samples/TimingReport/" + file))
-                        .Replace("sample.timing-report", id, StringComparison.Ordinal)
-                        .Replace("TimingReport", name, StringComparison.Ordinal);
-                    using var stream = new StreamWriter(File.Open(Path.Combine(path, file.Replace("TimingReport", name)),
+                    var data = File.ReadAllText(Tool($"samples/{sample}/{file}"))
+                        .Replace(sampleId, id, StringComparison.Ordinal)
+                        .Replace(sample, name, StringComparison.Ordinal);
+                    using var stream = new StreamWriter(File.Open(Path.Combine(path, file.Replace(sample, name)),
                         FileMode.CreateNew, FileAccess.Write, FileShare.None));
                     stream.Write(data);
                 }
