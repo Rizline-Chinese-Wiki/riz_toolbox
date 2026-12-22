@@ -8,7 +8,7 @@ public sealed class Plugin : RizMod
 
     public override void OnEnable(ModContext context)
     {
-        var clock = context.Clock;
+        var clock = context.Optional<IGameplayClockService>(GameplayCapabilityIds.Clock).Service;
         // A retry can start before the next HUD sample. Retire its predecessor
         // immediately, but keep the current ID through the transition to results.
         context.Events.Subscribe<RunStarted>(start => _lastRun = start.RunId);
@@ -29,7 +29,7 @@ public sealed class Plugin : RizMod
             if (state.Live is not { } stats || state.RunId is not { } run) return null;
             _lastRun = run; // This mod may have been enabled in the middle of the song.
             var time = float.IsFinite(stats.ChartTime) ? $"Chart {stats.ChartTime:0.00}" : "";
-            if (state.Paused != true)
+            if (state.Paused != true && clock is not null)
             {
                 var read = clock.Read();
                 if (read.Success && read.Value?.ObservedRunId == run &&

@@ -1,0 +1,119 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "creatorSha256": "62ff14a5669d70abf9cbc4c4a55fd349cfbd293b826a116330c32235f2d60ca2",
+  "sdkPackageSha256": "40f29f88afc38bb10dd26d5bb50c25696d78f044df589010768652a30bc92f75",
+  "player": {
+    "commit": "51ce3f39389ea21b1490efa97a3f804c40a0b311",
+    "sourceFiles": 1513,
+    "localExeSha256": "e8f4ac46860bde3f9be7fa109fbe6c3f16d10068dbb0e68bbe4cf18c52a91fde",
+    "sharedSamples": [
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys"
+    ]
+  },
+  "tests": {
+    "ui": 173,
+    "standalone": 13,
+    "pairRejected": 7,
+    "liveInfoCycles": 20,
+    "developerCommands": [
+      "PASS Creator result preview, failed callback, text limits and staging fingerprints",
+      "PASS Creator HUD template, two runs, shared line limits, hidden and rejected text.",
+      "PASS overlapping editor saves discard the intermediate build and publish the latest source",
+      "PASS Creator offline watch, compiler recovery, editor replacement, unchanged DLL and manifest stop",
+      "PASS Creator SDK preview, two result layouts, callback failure and recovery",
+      "PASS Creator multi-chart song, PCM fidelity, preview, ZIP, dual sources and invalid options",
+      "PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code",
+      "PASS Creator package doctor, Player ZIP rules, extracted mod, hashes, SDK, capabilities, song and theme",
+      "PASS Creator SDK and no-code projects, single manifest, validation and version guards",
+      "PASS CLI complete"
+    ]
+  },
+  "preview": [
+    "[offline-1] HUD: Chart 12.00  Combo 6  Best 9",
+    "[offline-1] GameplayHud/live Attached 3/3",
+    "[offline-1] pause: Chart 12.00  Combo 6  Best 9",
+    "[offline-1] PauseMenu/summary Attached 3/3",
+    "[offline-1] resumed: Chart 16.00  Combo 9  Best 9",
+    "[offline-1] GameplayHud/live Attached 3/3",
+    "[offline-1] result: (empty)",
+    "[offline-1] LOCAL: (empty)",
+    "[offline-2] HUD: Chart 12.00  Challenge  Combo 6  Best 9",
+    "[offline-2] GameplayHud/live Attached 3/3",
+    "[offline-2] pause: Chart 12.00  Challenge  Combo 6  Best 9",
+    "[offline-2] PauseMenu/summary Attached 3/3",
+    "[offline-2] resumed: Chart 16.00  Challenge  Combo 9  Best 9",
+    "[offline-2] GameplayHud/live Attached 3/3",
+    "[offline-2] result: (empty)",
+    "[offline-2] LOCAL: (empty)"
+  ],
+  "installer": [
+    {
+      "type": "Runtime",
+      "fingerprint": "fb0f7973fd6b18a838f92d7471c96e20c1388da9ca6609e88e74044e68bbd6a6",
+      "imports": [
+        {
+          "id": "studio.live",
+          "sha256": "613eb2391f0998ff188135949436a8550eba60a340175976b2df902947fb8c68",
+          "files": 2,
+          "duplicateRejected": true
+        },
+        {
+          "id": "studio.timing",
+          "sha256": "029f2bfad9c7fb023d363b8ba8194a0a1662deb46079b088e9d40f6ab37e98e0",
+          "files": 2,
+          "duplicateRejected": true
+        }
+      ],
+      "activation": [
+        {
+          "id": "studio.live",
+          "enabled": true
+        },
+        {
+          "id": "studio.timing",
+          "enabled": true
+        }
+      ],
+      "repairFiles": 0
+    },
+    {
+      "type": "LOCAL",
+      "fingerprint": "d66d6973147f406e481c840a0bff86d8a13f06f1d5bf1f6cdc912d734763473a",
+      "imports": [
+        {
+          "id": "studio.live",
+          "sha256": "613eb2391f0998ff188135949436a8550eba60a340175976b2df902947fb8c68",
+          "files": 2,
+          "duplicateRejected": true
+        },
+        {
+          "id": "studio.timing",
+          "sha256": "029f2bfad9c7fb023d363b8ba8194a0a1662deb46079b088e9d40f6ab37e98e0",
+          "files": 2,
+          "duplicateRejected": true
+        }
+      ],
+      "activation": [
+        {
+          "id": "studio.live",
+          "enabled": true
+        },
+        {
+          "id": "studio.timing",
+          "enabled": true
+        }
+      ],
+      "repairFiles": 0
+    }
+  ],
+  "gameStarted": false,
+  "visualLayoutChecked": false
+}

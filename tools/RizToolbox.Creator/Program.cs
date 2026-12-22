@@ -12,14 +12,14 @@ internal static partial class Program
 {
     private const string Usage = """
         RizToolbox Creator  |  Steam 27110683
-        riz new <folder> [--template timing|mod|song|provider|theme|be789|be789-native] [--id my.mod]
+        riz new <folder> [--template timing|hud|mod|song|provider|theme|be789|be789-native] [--id my.mod]
         riz new <folder> --template song [--audio <file>] [--charts easy,hard,insane]
         riz check <folder> [--game <Rizline>]
         riz build <folder> [--output <parent> for a ready-to-play song folder]
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --offline    (watch and compile only)
-        riz dev <folder> --offline --preview [--once]    (run trusted SDK code with two sample results)
+        riz dev <folder> --offline --preview [--once]    (preview HUD, pause and result text from trusted SDK code)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)

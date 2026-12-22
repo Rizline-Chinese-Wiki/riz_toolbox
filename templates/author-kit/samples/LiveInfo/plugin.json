@@ -8,7 +8,8 @@
   "dependencies": [],
   "requiredCapabilities": [
     "riz.runs.read",
-    "riz.ui.windows",
-    "riz.gameplay.clock"
-  ]
+    "riz.ui.windows"
+  ],
+  "optionalCapabilities": ["riz.gameplay.clock"],
+  "reloadable": true
 }

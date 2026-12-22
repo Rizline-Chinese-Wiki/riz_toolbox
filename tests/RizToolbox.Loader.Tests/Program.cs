@@ -239,7 +239,15 @@ static void MalformedCommandScan()
     File.AppendAllText(manifest, "\n");
     File.WriteAllText(h.CommandFile, "{ malformed command");
     Reflect.Set(h.Host, "_nextStatus", 0d); // Allow the real TickCore status cadence.
+    var initial = Reflect.Get(h.Host, "_packageUpdates");
     var loop = h.StartWatchCommands();
+    // The five-second worker and the two-second status publisher have independent
+    // schedules. A scan can arrive just after TickCore captured the previous list.
+    // Observe its main-thread handoff first, without forcing a scan or a write.
+    var scanned = PumpUntil(h, () => loop.IsCompleted ||
+        !ReferenceEquals(initial, Reflect.Get(h.Host, "_packageUpdates")), TimeSpan.FromSeconds(8));
+    Check(scanned && !loop.IsCompleted,
+        $"Malformed command prevented the scheduled package scan. Worker: {loop.Status} {loop.Exception}");
     var sawStatus = PumpUntil(h, () =>
     {
         if (!File.Exists(h.StatusFile)) return false;
@@ -253,8 +261,8 @@ static void MalformedCommandScan()
         }
         catch (IOException) { return false; }
         catch (JsonException) { return false; }
-    }, TimeSpan.FromSeconds(8));
-    Check(sawStatus, "Malformed command prevented the scheduled package scan or status publication.");
+    }, TimeSpan.FromSeconds(4));
+    Check(sawStatus, "The scheduled scan reached the host but its changed manifest was not published.");
 
     var id = "scan-stop-" + Guid.NewGuid().ToString("N");
     File.WriteAllText(h.CommandFile, JsonSerializer.Serialize(new { id, action = "shutdown" }));

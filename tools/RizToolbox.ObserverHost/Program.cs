@@ -112,7 +112,7 @@ internal static partial class Program
             if (!activation.Success)
                 throw new InvalidOperationException(activation.Error!.Message + (preview == null
                     ? " Offline mode provides scene and run snapshots only."
-                    : " Preview provides scene and run snapshots and result text only."));
+                    : " Preview provides scene and run snapshots, HUD, pause and result text only."));
             Console.WriteLine("Loaded SDK mod: " + companion);
         }
         using var session = loadObservers?.Invoke(events, main, log);
@@ -128,12 +128,30 @@ internal static partial class Program
         for (int n = 1; n <= 2; n++)
         {
             string run = "offline-" + n;
-            Move("InLevel");
-            state.Current = new("InLevel", run, "creator-easy", true)
-                { SessionId = state.Session, Revision = ++revision, SceneGeneration = scene, Paused = false };
+            // Keep the observer fixture's original scene sequence. The SDK preview
+            // exercises the Player's HUD filter, which accepts the Level scene.
+            Move(preview == null ? "InLevel" : "Level");
+            state.Current = new(state.Current.Scene, run, "creator-easy", true)
+            {
+                SessionId = state.Session, Revision = ++revision, SceneGeneration = scene, Paused = false,
+                Live = preview == null ? null : ResultPreview.Sample(n, resumed: false)
+            };
             events.Publish(new RunStarted(run, "creator-easy")
                 { SessionId = state.Session, Revision = revision, SceneGeneration = scene });
-            state.Current = state.Current with { IsPlaying = false, Revision = ++revision, Paused = null };
+            if (preview != null)
+            {
+                preview.ShowHud(run, "HUD");
+                state.Current = state.Current with { IsPlaying = false, Revision = ++revision, Paused = true };
+                preview.ShowHud(run, "pause");
+                state.Current = state.Current with
+                {
+                    IsPlaying = true, Revision = ++revision, Paused = false,
+                    Live = ResultPreview.Sample(n, resumed: true)
+                };
+                preview.ShowHud(run, "resumed");
+            }
+            state.Current = state.Current with { IsPlaying = false, Revision = ++revision, Paused = null, Live = null };
+            preview?.LeaveLevel();
             var result = new RunFinished(run, "creator-easy", n * 400000, n * .4, 10, 8, 0, 2, false, false)
                 { SessionId = state.Session, Revision = revision, SceneGeneration = scene,
                   Timing = preview != null && n == 1 ? new ResultTiming(3, 1) : null,
