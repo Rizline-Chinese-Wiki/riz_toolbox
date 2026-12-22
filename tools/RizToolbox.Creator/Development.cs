@@ -101,7 +101,7 @@ internal static partial class Program
     private sealed record SourceProject(string Folder, PluginPackageMetadata Info, string ManifestHash);
     private sealed record BuiltImage(string Entry, string Digest);
 
-    private static void WatchOffline(string project, string? companion, bool preview, bool once)
+    private static void WatchOffline(string project, string? companion, bool preview, bool once, string? setting)
     {
         var sdk = CheckSdk();
         SourceProject Open(string folder)
@@ -127,6 +127,14 @@ internal static partial class Program
                 "The two preview projects must have different mod IDs.");
             projects.Add(second);
         }
+        if (setting != null)
+        {
+            var parts = setting.Split(['/', '=']);
+            Require(parts is [_, { Length: > 0 and <= 40 }, { Length: > 0 and <= 40 }] &&
+                setting == $"{parts[0]}/{parts[1]}={parts[2]}" && projects.Any(item => item.Info.Manifest.Id == parts[0]) &&
+                parts.Skip(1).All(part => part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')),
+                "Expected --setting mod.id/key=value for a preview project.");
+        }
         string[]? previous = null;
         Console.WriteLine(preview
             ? "Offline preview runs trusted mod code in a separate process with your permissions. No game or sandbox."
@@ -143,6 +151,7 @@ internal static partial class Program
                 for (int i = 0; i < images.Count; i++)
                     args.AddRange([i == 0 ? "--preview" : "--with", Path.GetDirectoryName(images[i].Entry)!,
                         hashes[i], projects[i].ManifestHash]);
+                if (setting != null) args.AddRange(["--setting", setting]);
                 try
                 {
                     Run("dotnet", args.ToArray());

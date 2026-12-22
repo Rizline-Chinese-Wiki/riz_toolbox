@@ -19,7 +19,7 @@ internal static partial class Program
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --offline    (watch and compile only)
-        riz dev <folder> --offline --preview [--with <SDK-project>] [--once]    (trusted SDK projects only)
+        riz dev <folder> --offline --preview [--with <SDK-project>] [--setting mod.id/key=value] [--once]    (trusted SDK projects only)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)
@@ -84,7 +84,7 @@ internal static partial class Program
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--allow-native"],
+                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--setting", "--allow-native"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -149,13 +149,15 @@ internal static partial class Program
 
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
             bool preview = options.ContainsKey("--preview");
+            var setting = options.GetValueOrDefault("--setting");
+            Require(setting is null || preview, "Use --setting only with --offline --preview.");
             Require(!preview || options.ContainsKey("--offline"), "Use --preview only with dev <project> --offline.");
             if (options.ContainsKey("--offline"))
             {
                 Require(folder != null && (options.Count == 1 || preview &&
-                    options.Keys.All(k => k is "--offline" or "--preview" or "--once" or "--with")),
-                    "Use riz dev <project> --offline [--preview [--with <SDK-project>] [--once]].");
-                WatchOffline(folder!, options.GetValueOrDefault("--with"), preview, options.ContainsKey("--once"));
+                    options.Keys.All(k => k is "--offline" or "--preview" or "--once" or "--with" or "--setting")),
+                    "Use riz dev <project> --offline [--preview [--with <SDK-project>] [--setting mod.id/key=value] [--once]].");
+                WatchOffline(folder!, options.GetValueOrDefault("--with"), preview, options.ContainsKey("--once"), setting);
                 return 0;
             }
 

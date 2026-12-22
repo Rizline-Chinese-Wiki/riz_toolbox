@@ -18,10 +18,17 @@ internal static partial class Program
         try
         {
             // This path does not load BepInEx, Unity, Doorstop or game assemblies.
+            string? setting = null;
+            if (args is ["--preview", .., "--setting", var value])
+            {
+                setting = value;
+                args = args[..^2];
+            }
             if (args is ["--preview", var folder, var dllHash, var manifestHash])
-                return Preview([new(folder, dllHash, manifestHash)]);
+                return Preview([new(folder, dllHash, manifestHash)], setting);
             if (args is ["--preview", var a, var dllA, var manifestA, "--with", var b, var dllB, var manifestB])
-                return Preview([new(a, dllA, manifestA), new(b, dllB, manifestB)]);
+                return Preview([new(a, dllA, manifestA), new(b, dllB, manifestB)], setting);
+            if (args is ["--preview", ..]) throw new ArgumentException("Invalid preview arguments.");
             bool native = args.Length is 6 or 7 && args[^4] == "--allow-native";
             if (!native && args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
             string root = Path.GetFullPath(args[0]);
@@ -87,7 +94,7 @@ internal static partial class Program
     }
 
     private static int Run(string root, string? companion, PluginDiscoveryResult? previewPackage,
-        Func<EventHub, MainThreadDispatcher, ConsoleLog, IDisposable>? loadObservers)
+        Func<EventHub, MainThreadDispatcher, ConsoleLog, IDisposable>? loadObservers, string? setting = null)
     {
         var log = new ConsoleLog();
         var events = new EventHub(log);
@@ -102,6 +109,7 @@ internal static partial class Program
         using var packages = previewPackage != null ? PluginPackageLoader.LoadDiscovered(previewPackage, log) :
             companion == null ? PluginLoadResult.Empty : PluginPackageLoader.LoadDirectory(Path.Combine(root,"mods"), log);
         using var host = new PluginHost(caps, main, events, log, Path.Combine(root,"sdk-data"));
+        preview?.RegisterSettings(caps, host);
         if (previewPackage != null || companion != null)
         {
             if (packages.Diagnostics.Count != 0 || packages.Packages.Count != (previewPackage?.Packages.Count ?? 1) ||
@@ -119,10 +127,11 @@ internal static partial class Program
                 if (status.State != PluginState.Enabled)
                     throw new InvalidOperationException($"{status.Id}: {status.LastError}" + (preview == null
                         ? " Offline mode provides scene and run snapshots only."
-                        : " Preview provides scene and run snapshots, HUD, pause and result text only."));
+                        : " Preview provides scene and run snapshots, mod settings, HUD, pause and result text only."));
                 Console.WriteLine("Loaded SDK mod: " + status.Id);
             }
         }
+        preview?.ShowSettings(setting);
         using var session = loadObservers?.Invoke(events, main, log);
         long revision = 0, scene = 0;
         void Move(string next)
