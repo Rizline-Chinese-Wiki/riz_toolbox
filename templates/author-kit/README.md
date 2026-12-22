@@ -135,6 +135,28 @@ if (!pause.Success) ctx.Log.Log(LogLevel.Warning, pause.Error!.Message);
 
 [LiveInfo](samples/LiveInfo/Plugin.cs) 还会读取左右计分栏和同一局的时钟，额外声明了 `riz.gameplay.clock`。只有确认单位为秒才显示 `s`，否则保留谱面时间的原始值并标注 `Chart`。
 
+### 检查文字有没有显示
+
+在主线程的诊断按钮回调里读取最近一次排版结果。以下代码沿用上面的 `combo`。同一个 ID 可以分属游玩 HUD 和暂停菜单，排查时要看 `Location`。
+
+```csharp
+var status = ctx.UI.ReadTextSections();
+if (status.Success && status.Value is { } rows)
+{
+    foreach (var row in rows)
+    {
+        if (row.Id != "combo") continue;
+        ctx.Log.Log(LogLevel.Info,
+            $"{row.Location}  {row.State}  {row.AttachedLines}/{row.RequestedLines}  {row.FailureCode}");
+    }
+}
+else ctx.Log.Log(LogLevel.Warning, status.Error!.Message);
+```
+
+例如，游玩时 `GameplayHud` 为 `Attached 1/1`，`PauseMenu` 为 `Waiting 0/0`。暂停后两处互换。若显示 `Attached 1/3`，表示三行中只排下第一行。看到 `Hidden` 时检查回调的返回条件，看到 `FormatFailed` 时检查异常和文本格式。
+
+用 `ctx.Results.AddSection` 注册的摘要也会出现在同一份列表中。遇到 `OutOfSpace` 时试着缩短摘要，尤其是本地结算弹窗。请在格式化回调结束后再查，回调中读取会得到 `NotReady`。默认只能查看自己注册的项目。开发模式下可以用 F10 的「界面」页对照各模组的行数和状态。
+
 ## 观察原版方法
 
 13 个示例的入口都继承 `RizMod`。模组 ID、依赖、冲突和能力只写进各自的 `plugin.json`。复用已接收 `IPluginContext` 的组件时，可传入 `ctx.Scope`，它会沿用当前模组的注册和清理范围。

@@ -289,6 +289,32 @@ public sealed partial class Plugin : RizMod
                     }
                 }
                 else yield return $"按钮状态不可用   {tabs.Error?.Code}";
+                var sections = _ctx.UI.ReadTextSections(includeOtherMods: true);
+                if (sections.Success && sections.Value is { } labels)
+                {
+                    foreach (var item in labels)
+                    {
+                        var area = item.Location switch
+                        {
+                            UiTextLocation.GameplayHud => "游玩 HUD",
+                            UiTextLocation.PauseMenu => "暂停菜单",
+                            UiTextLocation.LocalResult => "本地结算",
+                            _ => "原版结算"
+                        };
+                        var display = item.State switch
+                        {
+                            UiTextState.Attached => $"已挂载 {item.AttachedLines}/{item.RequestedLines} 行",
+                            UiTextState.Hidden => "未提供文字",
+                            UiTextState.FormatFailed => "生成文字失败",
+                            UiTextState.OutOfSpace => "剩余空间不足",
+                            UiTextState.Unavailable => "未确认挂载",
+                            _ => "等待显示"
+                        };
+                        var reason = item.FailureCode is { } code ? $"  {code}" : "";
+                        yield return $"{area}   {display}{reason}   {item.PluginId} / {item.Id}";
+                    }
+                }
+                else yield return $"文字状态不可用   {sections.Error?.Code}";
                 foreach (var mount in _ctx.UI.GetMounts())
                     yield return $"挂点   {mount.Id}    {(mount.Available ? "可用" : mount.Reason)}";
                 foreach (var key in _input.GetBindings())

@@ -205,6 +205,7 @@ internal sealed partial class UiInputService : IDisposable
         ClearHud();
         foreach (var item in _sections.Values.ToArray()) item.Dispose();
         ClearResult();
+        _localText?.Dispose();
         foreach (var window in _windows.Values.ToArray()) Cleanup(window);
         try { _input.Dispose(); } finally { _backend.Dispose(); }
     }

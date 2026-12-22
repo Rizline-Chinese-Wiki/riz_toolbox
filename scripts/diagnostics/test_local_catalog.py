@@ -66,6 +66,60 @@ def with_return(retry=False):
     return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
 
 
+class TextSectionEvidence(unittest.TestCase):
+    @staticmethod
+    def sample():
+        rows = []
+        prefix = f"[{OWNER}] sample "
+
+        def add(message):
+            rows.append(dict(message=prefix + message, context={"pluginId": OWNER}, eventCode="log"))
+
+        for row in with_return(retry=True):
+            msg = row["message"].removeprefix(prefix)
+            if msg.startswith("returned "):
+                add("section status second list cleared")
+            rows.append(row)
+            if msg.startswith("running "):
+                run = msg.split()[1]
+                for phase, area in (("playing", "GameplayHud"), ("paused", "PauseMenu"), ("resumed", "GameplayHud")):
+                    add(f"practice sample {run} {phase}")
+                    add(f"section status {run} {phase} {area}")
+                    if phase == "paused":
+                        add(f"resume requested {run} 1")
+            elif msg.startswith("captured "):
+                add(f"section status {run} popup LocalResult")
+        return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
+
+    def test_readback_for_each_phase(self):
+        report = check(self.sample(), "sample", action="RetryAndReturn", check_text_sections=True)
+        self.assertEqual([s["location"] for s in report["textSections"]],
+                         ["GameplayHud", "PauseMenu", "GameplayHud", "LocalResult"] * 2 + [None])
+
+    def test_reject_missing_stale_foreign_or_early_readback(self):
+        for failure in ("missing", "duplicate", "late", "foreign", "early", "wrong run", "wrong area", "not cleared"):
+            rows = self.sample()
+            reads = [r for r in rows if "section status " in r["message"]]
+            with self.subTest(failure=failure), self.assertRaises(MissingEvidence):
+                if failure == "missing":
+                    rows.remove(reads[2])
+                elif failure == "duplicate":
+                    rows.append(reads[1])
+                elif failure == "foreign":
+                    reads[4]["context"] = {"pluginId": "another"}
+                elif failure == "late":
+                    reads[1]["sequence"] += 2
+                elif failure == "early":
+                    reads[7]["sequence"] -= 1
+                elif failure == "wrong run":
+                    reads[4]["message"] = reads[0]["message"]
+                elif failure == "wrong area":
+                    reads[7]["message"] = reads[7]["message"].replace("LocalResult", "Result")
+                else:
+                    reads[-1]["message"] = reads[-1]["message"].replace("cleared", "attached")
+                check(rows, "sample", action="RetryAndReturn", check_text_sections=True)
+
+
 class ObserverEvidence(unittest.TestCase):
     @staticmethod
     def sample(shown):

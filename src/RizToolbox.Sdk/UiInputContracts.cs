@@ -45,6 +45,20 @@ public enum MenuButtonState { OutsideScene, Waiting, Attached, Unavailable }
 public sealed record MenuButtonSnapshot(string PluginId, string Id, string Title, MenuButtonLocation Location,
     string? MountId, MenuButtonState State, ErrorCode? FailureCode);
 
+/// <summary>Result registrations can contribute to the stock result label or the current LOCAL popup.</summary>
+public enum UiTextLocation { GameplayHud, PauseMenu, Result, LocalResult }
+
+/// <summary>Waiting includes inactive locations and missing samples. Hidden means the formatter
+/// returned no text. OutOfSpace means the complete result line did not fit. Unavailable means
+/// that the host could not confirm the original control. Attached describes the last UI update,
+/// without making any claim about pixel visibility, focus or occlusion.</summary>
+public enum UiTextState { Waiting, Hidden, Attached, OutOfSpace, FormatFailed, Unavailable }
+
+/// <summary>Only the registration identity and display outcome are shared. RequestedLines counts
+/// valid nonempty lines. A shared HUD may use fewer lines. FailureCode never contains plugin text.</summary>
+public sealed record UiTextSectionSnapshot(string PluginId, string Id, UiTextLocation Location,
+    UiTextState State, int RequestedLines, int AttachedLines, ErrorCode? FailureCode);
+
 /// <summary>Screen coordinates are physical pixels with a lower-left origin. DPI is reported only, never assumed.</summary>
 public sealed record UiViewport(float ScreenWidth, float ScreenHeight, float? Dpi,
     float PixelX, float PixelY, float PixelWidth, float PixelHeight,
@@ -124,6 +138,12 @@ public interface IOwnedUiService
     /// Including other mods requires the Developer inspection capability.</summary>
     OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
         => OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Menu diagnostics unavailable.");
+
+    /// <summary>Read the last HUD, pause and result attachment outcomes on the main thread.
+    /// This query never formats text, reads Unity objects or requests a new game snapshot.
+    /// Other owners require riz.developer.inspect in a Developer session.</summary>
+    OperationResult<IReadOnlyList<UiTextSectionSnapshot>> ReadTextSections(bool includeOtherMods = false)
+        => OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Text diagnostics unavailable.");
 
     /// <summary>Developer only. Read at most eight children of an original UI object on demand.
     /// Start with null to list known roots. Pass an unmodified node returned by this view

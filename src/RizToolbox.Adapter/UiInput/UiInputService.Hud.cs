@@ -60,7 +60,7 @@ internal sealed partial class UiInputService
                 return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "HUD section ID already in use.");
             if (entries.Count >= 4)
                 return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The gameplay HUD has four lines.");
-            var section = Own(new HudSection(this, _owner, key, format, paused));
+            var section = Own(new HudSection(this, _owner, key, id, format, paused));
             entries.Add(key, section);
             _owner._hudRevision++;
             if (_owner._hudRun?.Paused == paused) _owner._nextHud = 0;
@@ -76,8 +76,12 @@ internal sealed partial class UiInputService
         private Func<GameStateSnapshot, string?>? _format;
         private bool _reported;
         private readonly bool _paused;
-        internal HudSection(View view, UiInputService owner, string key, Func<GameStateSnapshot, string?> format, bool paused)
-            => (_view, _owner, _key, _format, _paused) = (view, owner, key, format, paused);
+        internal string PluginId => _view.PluginId;
+        internal string Id { get; }
+        internal bool Active => _format is not null && _view.Active;
+        internal TextOutcome Display;
+        internal HudSection(View view, UiInputService owner, string key, string id, Func<GameStateSnapshot, string?> format, bool paused)
+            => (_view, _owner, _key, Id, _format, _paused) = (view, owner, key, id, format, paused);
 
         internal string[]? Read(GameStateSnapshot sample)
         {
@@ -85,7 +89,13 @@ internal sealed partial class UiInputService
             try
             {
                 var text = _format(sample);
-                if (!_view.Active || _format is null || string.IsNullOrWhiteSpace(text)) return null;
+                if (!_view.Active || _format is null) return null;
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    Display = new(UiTextState.Hidden);
+                    _reported = false;
+                    return null;
+                }
                 if (text.Length > 140 || text.Any(c => c is '<' or '>' || char.IsControl(c) && c is not ('\n' or '\r')))
                     throw new ArgumentException("Expected plain HUD text.");
                 var lines = text.Replace("\r\n", "\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -96,6 +106,8 @@ internal sealed partial class UiInputService
             }
             catch (Exception error)
             {
+                Display = new(UiTextState.FormatFailed, Failure: error is ArgumentException
+                    ? ErrorCode.InvalidArgument : ErrorCode.InternalError);
                 if (!_reported) _owner.Report(LogLevel.Warning, $"HUD section {_key} failed.", error);
                 _reported = true;
                 return null;
@@ -134,36 +146,47 @@ internal sealed partial class UiInputService
             if (entries.Count == 0) return;
             _nextHud = now + .25;
             var revision = _hudRevision;
+            foreach (var item in entries.Values) item.Display = default;
             var sample = HudSnapshot!();
             bool Valid() => !_disposed && revision == _hudRevision && HudRun!() == run;
             if (!run.Matches(sample) || !Valid()) { ReleaseHudLabel(); return; }
-            var sections = new List<string[]>();
+            var sections = new List<(HudSection Item, string[] Lines)>();
             foreach (var item in entries.Values.ToArray())
             {
-                if (item.Read(sample!) is { } lines) sections.Add(lines);
-                if (!Valid()) { ReleaseHudLabel(); return; }
+                if (item.Read(sample!) is { } lines) sections.Add((item, lines));
+                if (!Valid()) { ClearHud(); return; }
             }
             if (sections.Count == 0) { ReleaseHudLabel(); return; }
             // Keep at least one line for each contributing owner, preserving
             // per-section line order when the shared four-line area is full.
             int spare = 4 - sections.Count;
             var visible = new List<string>(4);
-            foreach (var lines in sections)
+            foreach (var (item, lines) in sections)
             {
                 int extra = Math.Min(spare, lines.Length - 1);
                 visible.AddRange(lines.Take(extra + 1));
+                // Queries are blocked during this pass. A failed or invalidated
+                // mount below must withdraw every provisional attachment.
+                item.Display = new(UiTextState.Attached, lines.Length, extra + 1);
                 spare -= extra;
             }
             var text = string.Join("\n", visible);
             if (_hudLabel is not null && !_hudLabel.Present(text)) ReleaseHudLabel();
-            if (!Valid()) { ReleaseHudLabel(); return; }
-            _hudLabel ??= ((IStockHudBackend)_backend).MountHudText(text, run.Paused);
-            if (!Valid()) ReleaseHudLabel();
+            if (!Valid()) { ClearHud(); return; }
+            _hudLabel ??= ((IStockHudBackend)_backend).MountHudText(text, run.Paused)
+                ?? throw new InvalidOperationException("The original HUD returned no label.");
+            if (!Valid()) { ClearHud(); return; }
             _reportedHud = false;
         }
         catch (Exception error)
         {
             ReleaseHudLabel();
+            if (_hudRun is { } run)
+            {
+                var failure = FailureCode(error);
+                foreach (var item in (run.Paused ? _pauseSections : _hudSections).Values)
+                    item.Display = item.Display.FailedMount(failure);
+            }
             _nextHud = now + 2;
             if (!_reportedHud) Report(LogLevel.Warning, "Original gameplay HUD unavailable.", error);
             _reportedHud = true;
@@ -175,6 +198,8 @@ internal sealed partial class UiInputService
     {
         _hudRun = null;
         _nextHud = 0;
+        foreach (var item in _hudSections.Values) item.Display = default;
+        foreach (var item in _pauseSections.Values) item.Display = default;
         ReleaseHudLabel();
     }
 

@@ -125,6 +125,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         internal readonly LocalRunSessionRegistry.SessionHandle Session;
         private readonly LocalRunCapturedResult _result;
         private IUiChoiceHandle? _window;
+        private UiInput.UiInputService.ResultTextReport? _textReport;
         private long _popupGeneration;
         private bool _ready, _accepted, _disposeAttempted, _disposed;
         private int _actions;
@@ -149,7 +150,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             var progress = copy.RawCompletion is >= 0 and <= 1
                 ? FormattableString.Invariant($"　进度 {copy.RawCompletion * 100:0.##}%") : "";
             var ui = _owner._ui();
-            var summary = (ui as UiInput.UiInputService.View)?.LocalSummary(copy) ?? "";
+            UiInput.UiInputService.ResultTextReport? report = null;
+            var summary = (ui as UiInput.UiInputService.View)?.PrepareLocalSummary(copy, out report) ?? "";
             var lines = new[]
             {
                 Caption(song?.Title, "本地曲目", 14) + " / " + Caption(song?.ChartName, "本地谱", 7),
@@ -163,6 +165,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             var prompt = new UiChoicePrompt("local-result-" + _result.Session.RunGeneration.ToString(CultureInfo.InvariantCulture),
                 "本地谱 · " + Outcome(copy), string.Join("\n", lines.Where(line => line.Length != 0)));
             var generation = ++_popupGeneration;
+            ClearTextReport();
             _window?.Dispose();
             _window = null;
             var shown = ui.ShowChoice(prompt, answer =>
@@ -173,7 +176,20 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             });
             _window = shown.Success && shown.Value is not null ? shown.Value :
                 throw new InvalidOperationException(shown.Error?.Message ?? "The stock result prompt is unavailable.");
-            if (warning is null && _owner._log is { } log) ReportDisplayedResult(log, prompt);
+            var log = warning is null ? _owner._log : null;
+            if (report is null && log is null) return;
+            var confirmed = ReportDisplayedResult(log, prompt);
+            if (report is not null && generation == _popupGeneration && !_disposeAttempted && _window is not null)
+            {
+                _textReport = report;
+                report.Publish(local: true, confirmed ? null : ErrorCode.ObservationUnavailable);
+            }
+        }
+
+        private void ClearTextReport()
+        {
+            _textReport?.Dispose();
+            _textReport = null;
         }
 
         private static string Caption(string? value, string fallback, int limit)
@@ -196,7 +212,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
 
         // Confirm both strings on the actual popup. Diagnostics cannot disable
         // its original buttons or claim success for a partial presentation.
-        private void ReportDisplayedResult(ILogger log, UiChoicePrompt expected)
+        private bool ReportDisplayedResult(ILogger? log, UiChoicePrompt expected)
         {
             try
             {
@@ -204,6 +220,15 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 if (!read.Success || read.Value != expected || !_window.IsAlive)
                     throw new InvalidOperationException("The native result title or message could not be confirmed.");
                 _owner.RequireExactResult(Session, _result);
+            }
+            catch (Exception error)
+            {
+                log?.TryLog(LogLevel.Warning, "LOCAL result label readback unavailable.", error);
+                return false;
+            }
+            if (log is null) return true;
+            try
+            {
                 var run = _result.Session;
                 var copy = _result.Copy;
                 log.Log(LogLevel.Info, "LocalResultDisplayed " + JsonSerializer.Serialize(new {
@@ -212,10 +237,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                     endReason = copy.EndReason.ToString()
                 }));
             }
-            catch (Exception error)
-            {
-                try { log.Log(LogLevel.Warning, "LOCAL result label readback unavailable.", error); } catch { }
-            }
+            catch (Exception error) { log.TryLog(LogLevel.Warning, "LOCAL result logging failed.", error); }
+            return true;
         }
         internal Result Invoke(LocalRunHostResultAction action)
         {
@@ -236,6 +259,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 // first. Never send a command through a foreign modal.
                 var dismissed = _window.Dismiss();
                 if (!dismissed.Success) return dismissed;
+                ClearTextReport();
                 var result = _owner._execute(Session, action) ?? throw new InvalidOperationException("The host command returned no result.");
                 if (result.Success) _accepted = true;
                 else
@@ -259,7 +283,11 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             }
             finally { --_actions; }
         }
-        internal void MarkUnknown(OperationError failure) { Unknown = true; _ready = false; Failure ??= failure; }
+        internal void MarkUnknown(OperationError failure)
+        {
+            ClearTextReport();
+            Unknown = true; _ready = false; Failure ??= failure;
+        }
         internal void ObserveWindow()
         {
             if (_disposeAttempted || _window is null) return;
@@ -288,6 +316,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             }
             _disposeAttempted = true; _ready = false;
             ++_popupGeneration;
+            ClearTextReport();
             try { _window?.Dispose(); _window = null; }
             catch (Exception error)
             {

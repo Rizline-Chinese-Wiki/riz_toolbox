@@ -22,6 +22,8 @@ internal sealed class LocalSongProbe
     private readonly bool _testPractice;
     private string? _practiceRun;
     private (string? Run, string? Phase) _lastPracticeSample;
+    private IOwnedUiService? _practiceUi;
+    private (string? Run, string? Phase) _lastText;
     private long _practiceResumeAt;
     private int _menuStep;
     private long _menuDue, _resumeStart, _lastResumeFrame;
@@ -84,8 +86,10 @@ internal sealed class LocalSongProbe
                 ?? throw new InvalidOperationException("The SDK display service is missing.");
             var live = ui.AddHudSection("combo", PracticeSample);
             var pause = ui.AddPauseSection("combo", PracticeSample);
-            if (!live.Success || !pause.Success)
-                throw new InvalidOperationException("The independent SDK display could not register both sections.");
+            var result = ui.AddResultSection("miss", r => $"Miss {r.Miss}");
+            if (!live.Success || !pause.Success || !result.Success)
+                throw new InvalidOperationException("The independent SDK display could not register its sections.");
+            _practiceUi = ui;
         }
         context.Own(context.Events.Subscribe<FrameUpdate>(Update));
     }
@@ -104,6 +108,36 @@ internal sealed class LocalSongProbe
             Report($"practice sample {id} {phase}");
         }
         return $"Combo {stats.Combo}";
+    }
+
+    // A formatter only supplies text. Check the completed UI pass separately,
+    // including the inactive surface, without requesting Developer access.
+    private void ObserveText(string id, string phase)
+    {
+        if (_practiceUi is null || _lastText == (id, phase)) return;
+        var sections = _practiceUi.ReadTextSections();
+        if (!sections.Success || sections.Value is not { Count: 3 } rows ||
+            rows.Any(x => x.PluginId != _context.PluginId))
+            throw new InvalidOperationException("Missing or foreign SDK text sections.");
+        var target = phase switch
+        {
+            "playing" or "resumed" => UiTextLocation.GameplayHud,
+            "paused" => UiTextLocation.PauseMenu,
+            "popup" => UiTextLocation.LocalResult,
+            _ => (UiTextLocation?)null
+        };
+        foreach (var area in new[] { UiTextLocation.GameplayHud, UiTextLocation.PauseMenu,
+                     phase == "popup" ? UiTextLocation.LocalResult : UiTextLocation.Result })
+        {
+            var row = rows.SingleOrDefault(x => x.Location == area);
+            var key = area is UiTextLocation.Result or UiTextLocation.LocalResult ? "miss" : "combo";
+            var expected = area == target ? UiTextState.Attached : UiTextState.Waiting;
+            var lines = area == target ? 1 : 0;
+            if (row != new UiTextSectionSnapshot(_context.PluginId, key, area, expected, lines, lines, null))
+                return; // The lifecycle and native UI are refreshed on different ticks.
+        }
+        _lastText = (id, phase);
+        Report($"section status {id} {phase} {target?.ToString() ?? "cleared"}");
     }
 
     private void Report(string message)
@@ -172,6 +206,7 @@ internal sealed class LocalSongProbe
                     if (++_returnSamples < 17 || now - _returned < 4000) return;
                     var scores = ScoreDigest();
                     if (scores is null) return;
+                    if (_testPractice) ObserveText(_runId!, "list");
                     Report("returned LevelList " + state.SceneGeneration);
                     Finish((scores == _before ? "matched" : "changed") + " after=" + scores);
                     return;
@@ -189,6 +224,10 @@ internal sealed class LocalSongProbe
                     if (_running && _result is not null) ExercisePauseMenu(state);
                     return;
                 }
+                if (_testPractice && _running && _received == 0 && _lastPracticeSample is ({ } sampled, { } phase)
+                    && sampled == _runId && state.RunId == sampled && state.SceneGeneration == _runScene
+                    && state.Paused == (phase == "paused"))
+                    ObserveText(sampled, phase);
                 CheckResult(frame.ElapsedSeconds);
                 if (_action != "PauseBack" && !_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
                 return;
@@ -409,6 +448,7 @@ internal sealed class LocalSongProbe
             }
             return;
         }
+        if (_testPractice) ObserveText(_runId!, "popup");
         if (seconds - _received < 2) return;
         var after = ScoreDigest();
         if (after is null) return;

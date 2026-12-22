@@ -198,8 +198,41 @@ def pause_back_sequence(rows, events, started, run, queued, returned, generation
     return back
 
 
+def text_sections(events, starts, captures, displayed, retry, returning, returned):
+    # Formatters run before the host mounts a label. Require a later SDK read,
+    # tied to the same run, before accepting each phase as attached.
+    reads = [(seq, msg) for seq, msg in events if msg.startswith("section status ")]
+    require(len(reads) == 9, "Missing or repeated text section observations.")
+    evidence = []
+    for i, (start, message) in enumerate(starts):
+        run = message.removeprefix("running ")
+        def marker(expected):
+            found = [seq for seq, msg in events if msg == expected]
+            require(len(found) == 1, f"Expected one {expected}.")
+            return found[0]
+
+        playing, paused, resumed = (marker(f"practice sample {run} {phase}")
+                                    for phase in ("playing", "paused", "resumed"))
+        resume = marker(f"resume requested {run} 1")
+        live, menu, back, result = reads[4*i:4*i+4]
+        end = retry if i == 0 else returning
+        require(start < playing < live[0] < paused < menu[0] < resume < resumed < back[0]
+                < min(captures[i][0], displayed[i][0])
+                and max(captures[i][0], displayed[i][0]) < result[0] < end,
+                "Text readback did not follow its formatter, popup or lifecycle.")
+        for (seq, actual), phase, area in ((live, "playing", "GameplayHud"), (menu, "paused", "PauseMenu"),
+                                           (back, "resumed", "GameplayHud"), (result, "popup", "LocalResult")):
+            require(actual == f"section status {run} {phase} {area}", "Stale or unrelated text readback.")
+            evidence.append(dict(runId=run, sequence=seq, phase=phase, location=area))
+    seq, message = reads[-1]
+    require(returning < seq < returned and message == f"section status {run} list cleared",
+            "The final text sections did not return to the waiting state on LevelList.")
+    evidence.append(dict(runId=run, sequence=seq, phase="list", location=None))
+    return evidence
+
+
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False):
+          pause_retry=False, check_text_sections=False):
     require(not packed or provider == "sample.local-library" and action == "Return",
             "A packed LOCAL run needs the external provider and an independent return.")
     require(not dense or packed, "The Hard chart belongs to the packed fixture.")
@@ -384,6 +417,9 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
         reopened = check_folder_browser(rows, returning, finished, reopening=True)
         require(opened < reopened == int(at_list.split()[-1]), "The folder browser did not reopen in the returned scene.")
         report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, indexed=1)
+    if check_text_sections:
+        require(action == "RetryAndReturn" and not pause_retry, "Text checks require two completed attempts.")
+        report["textSections"] = text_sections(events, starts, captures, displayed, retry, returning, returned)
     intervals = {"requestToAccepted": (requested, accepted)}
     if action != "Observe":
         if count == 2:
@@ -502,6 +538,7 @@ def main():
     parser.add_argument("--dense-tail", action="store_true")
     parser.add_argument("--test-folder-activation", action="store_true")
     parser.add_argument("--test-pause-retry", action="store_true")
+    parser.add_argument("--check-text-sections", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
@@ -520,7 +557,7 @@ def main():
             (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
-                       pause_retry=args.test_pause_retry)
+                       pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:
