@@ -26,9 +26,10 @@ internal static partial class Program
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
         riz doctor --package <mod-folder|zip> [--json]   (offline Player package checks)
+        riz doctor --package <be789.zip> --from <BepInEx> [--json]   (inspect, never run)
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz check|build|pack <be789-project> --from <BepInEx>
-        riz dev <be789-project> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
+        riz dev <be789-project|be789.zip> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Songs use song.wav directly or convert music.ogg/.mp3/.flac/.wav with FFmpeg.
         Select one file via --audio <file>. Add --mono for downmixing. Set RIZ_GAME for doctor, install or dev.
@@ -80,7 +81,7 @@ internal static partial class Program
             {
                 "new" => new[] { "--template", "--id", "--charts", "--audio" },
                 "check" => ["--from", "--game", "--audio", "--mono"],
-                "doctor" => ["--game", "--bepinex", "--capability", "--package", "--json"],
+                "doctor" => ["--game", "--bepinex", "--capability", "--package", "--json", "--from"],
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
@@ -127,15 +128,23 @@ internal static partial class Program
                 return 0;
             }
 
-            if (cmd == "doctor" && (options.ContainsKey("--package") || options.ContainsKey("--json")))
+            if (cmd == "doctor" && (options.ContainsKey("--package") || options.ContainsKey("--json") || options.ContainsKey("--from")))
             {
-                Require(options.ContainsKey("--package") && options.Keys.All(k => k is "--package" or "--json"),
-                    "Use riz doctor --package <mod-folder|zip> [--json].");
-                return DoctorPackage(options["--package"], options.ContainsKey("--json"));
+                Require(options.ContainsKey("--package") && options.Keys.All(k => k is "--package" or "--json" or "--from"),
+                    "Use riz doctor --package <mod-folder|zip> [--from <BepInEx>] [--json].");
+                return DoctorPackage(options["--package"], options.ContainsKey("--json"), options.GetValueOrDefault("--from"));
             }
 
             // An advanced project cannot fall through to ordinary SDK install or hot reload.
             // Detect it before reading RIZ_GAME. No game directory is needed for author tests.
+            if (folder != null && File.Exists(folder) && Path.GetExtension(folder).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                Require(cmd == "dev" && options.ContainsKey("--offline") && options.ContainsKey("--from") &&
+                    options.Keys.All(k => k is "--offline" or "--from" or "--with" or "--allow-native"),
+                    "Use riz dev <be789.zip> --offline --from <BepInEx> for a trusted observer. Player installation and live reload are unavailable.");
+                ObserverArchive(folder, options["--from"], options);
+                return 0;
+            }
             if (cmd != "new" && folder != null && File.Exists(Path.Combine(folder, "plugin.json")) &&
                 Document(Ordinary(Path.Combine(folder, "plugin.json"))).TryGetProperty("runtime", out _))
             {

@@ -12,7 +12,6 @@
     <Compile Include="../Shared/ObserverNative.cs" Link="ObserverNative.cs" />
     <ProjectReference Include="../RizToolbox.Installation/RizToolbox.Installation.csproj" />
     <ProjectReference Include="../RizToolbox.Community/RizToolbox.Community.csproj" />
-    <Compile Include="../Shared/ModInstallPolicy.cs" Link="ModInstallPolicy.cs" />
     <InternalsVisibleTo Include="RizToolbox.Creator.Tests" />
     <ProjectReference Include="../../src/RizToolbox.Hosting/RizToolbox.Hosting.csproj" />
     <EmbeddedResource Include="../../src/RizToolbox.Adapter/profiles/steam-27110683.json" LogicalName="game-profile.json" />

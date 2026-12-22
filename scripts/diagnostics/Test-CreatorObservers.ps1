@@ -120,6 +120,58 @@ public sealed class Plugin : RizMod
     $failed = Invoke-ObserverProject @('dev',$observer,'--offline','--from',$BepDirectory) 'Observer callbacks failed (2)' -Reject
     Assert-ObserverCheck ($failed.Contains('Finished offline-2') -and !$failed.Contains('Completed 2 synthetic runs.')) 'Observer failure was not isolated.'
     Assert-ObserverCheck ([IO.File]::ReadAllText($config).Contains('ShowRunId = false')) 'Unsuccessful session overwrote config.'
+    # Treat the received archive as self-contained. Rename it and keep the
+    # source's edited settings in place to catch accidental project discovery.
+    $received = Join-Path $pack 'received observer.zip'
+    Copy-Item -LiteralPath $archive -Destination $received
+    $zipHash = (Get-FileHash $received).Hash
+    $inspect = @('doctor','--package',$received,'--from',$BepDirectory,'--json')
+    $report = Invoke-ObserverProject $inspect '"checked"' | ConvertFrom-Json -AsHashtable
+    Assert-ObserverCheck ($report.kind -ceq 'be789' -and $report.id -ceq 'creator.signal' -and
+        $report.entryAssembly -ceq 'Be789.Signal.dll' -and $report.target -ceq 'steam-27110683' -and
+        $report.archiveSha256 -eq $zipHash -and $report.files.Count -eq 2 -and
+        !$report.requiresNativeConsent -and !$report.pluginCodeExecuted -and !$report.playerInstallable -and
+        $report.dependencies[0] -ceq 'riz.observer.sessions') 'Incorrect offline inspection of the received observer.'
+    $zipDev = @('dev',$received,'--offline','--from',$BepDirectory)
+    $null = Invoke-ObserverProject @('install',$received,'--game',$env:RIZ_GAME) 'Player installation' -Reject
+    $null = Invoke-ObserverProject ($zipDev + @('--game',$env:RIZ_GAME)) 'Player installation' -Reject
+    $null = Invoke-ObserverProject ($zipDev + @('--allow-native')) 'only for projects with declared' -Reject
+    $null = Invoke-ObserverProject @('dev',$received,'--offline','--from',$wrong) 'be.789 版本' -Reject
+    $testZip = Invoke-ObserverProject ($zipDev + @('--with',$sdk)) 'Completed 2 synthetic runs.'
+    foreach ($line in 'My observer started offline-1','SDK started offline-1','My observer finished offline-2: 800000','SDK finished offline-2: 800000') {
+        Assert-ObserverCheck ([regex]::Matches($testZip,[regex]::Escape($line)).Count -eq 1) "Archive missed or repeated $line."
+    }
+    Assert-ObserverCheck ((Get-FileHash $received).Hash -eq $zipHash -and [IO.File]::ReadAllText($config).Contains('ShowRunId = false') -and
+        !$testZip.Contains('Observer settings:')) 'Archive test modified source settings or the ZIP.'
+
+    foreach ($case in @(
+        @{Name='id'; Change=$old.Replace('creator.signal','creator.other'); Error='ZIP root'},
+        @{Name='version'; Change=$old.Replace('1.0.0','1.2.3'); Error='Cannot load observer'},
+        @{Name='dependency'; Change=$old.Replace('riz.observer.sessions','riz.observer.summary'); Error='Cannot load observer'},
+        @{Name='policy'; Change=$old.Replace('isolated','normal'); Error='isolated scoring'},
+        @{Name='extra'; Entry='creator.signal/undeclared.dll'; Error='only declared files'},
+        @{Name='traversal'; Entry='creator.signal/../unexpected'; Error='不安全的文件名'},
+        @{Name='duplicate'; Entry='creator.signal/PLUGIN.JSON'; Error='禁止链接'},
+        @{Name='link'; Entry='creator.signal/linked.dll'; Error='禁止链接'}
+    )) {
+        $badZip = Join-Path $pack ($case.Name + '.zip')
+        Copy-Item -LiteralPath $archive -Destination $badZip
+        $copy = [IO.Compression.ZipFile]::Open($badZip,'Update')
+        try {
+            if ($case.ContainsKey('Change')) {
+                $copy.GetEntry('creator.signal/plugin.json').Delete()
+                $output = $copy.CreateEntry('creator.signal/plugin.json').Open()
+                try { $output.Write([Text.Encoding]::UTF8.GetBytes($case.Change)) } finally { $output.Dispose() }
+            } else {
+                $added = $copy.CreateEntry($case.Entry)
+                if ($case.Name -eq 'link') { $added.ExternalAttributes = [int][IO.FileAttributes]::ReparsePoint }
+            }
+        } finally { $copy.Dispose() }
+        $deny = Invoke-ObserverProject @('doctor','--package',$badZip,'--from',$BepDirectory,'--json') '"rejected"' -Reject | ConvertFrom-Json -AsHashtable
+        Assert-ObserverCheck ($deny.error.Contains($case.Error)) "Unexpected reason for $($case.Name): $($deny.error)"
+    }
+    $denied = Invoke-ObserverProject @('dev',(Join-Path $pack 'version.zip'),'--offline','--from',$BepDirectory) 'Cannot load observer' -Reject
+    Assert-ObserverCheck (!$denied.Contains('Loaded be.789')) 'Started an observer with a mismatched version.'
     # A separate, explicitly opted-in native observer. Test real compiled
     # C++ arithmetic in the child, never in the CLI or a game installation.
     . "$PSScriptRoot/../Toolchain.Common.ps1"
@@ -190,6 +242,28 @@ public sealed class Plugin : RizMod
         finally { $stream.Dispose() }
     } finally { $zip.Dispose() }
     $sessionCopies = Get-ChildItem -LiteralPath "$native/obj/riz-be789" -Filter $name -Recurse -File
+    $packedNative = Join-Path $pack 'creator.goal-1.0.0-be789.zip'
+    $nativeJson = Invoke-ObserverProject @('doctor','--package',$packedNative,'--from',$BepDirectory,'--json') '"checked"' | ConvertFrom-Json -AsHashtable
+    Assert-ObserverCheck ($nativeJson.requiresNativeConsent -and !$nativeJson.pluginCodeExecuted -and
+        $nativeJson.files.Count -eq 3 -and ($nativeJson.files.sha256 -contains $digest)) 'Bad native archive report.'
+    $nativeZipDev = @('dev',$packedNative,'--offline','--from',$BepDirectory)
+    $denied = Invoke-ObserverProject $nativeZipDev 'use --allow-native' -Reject
+    Assert-ObserverCheck (!$denied.Contains('Loading private DLL')) 'Loaded a private DLL without consent.'
+    $approved = Invoke-ObserverProject ($nativeZipDev + @('--allow-native')) 'Completed 2 synthetic runs.'
+    Assert-ObserverCheck ($approved.Contains('Points to goal for offline-1: 350000') -and
+        $approved.Contains('Points to goal for offline-2: 0') -and
+        [regex]::Matches($approved,'Loading private DLL for creator.goal: RizScore.dll').Count -eq 1 -and
+        [IO.File]::ReadAllText($goalConfig).Contains('Goal = 910000')) 'Packaged native observer did not run with fresh settings.'
+    $null = Invoke-ObserverProject $nativeZipDev 'use --allow-native' -Reject
+    $substituted = Join-Path $pack 'substituted.zip'
+    Copy-Item -LiteralPath $packedNative -Destination $substituted
+    $copy = [IO.Compression.ZipFile]::Open($substituted,'Update')
+    try {
+        $library = $copy.GetEntry("creator.goal/native/win-x64/$name").Open()
+        try { $library.WriteByte(0) } finally { $library.Dispose() }
+    } finally { $copy.Dispose() }
+    $null = Invoke-ObserverProject @('doctor','--package',$substituted,'--from',$BepDirectory) 'Native SHA-256 mismatch' -Reject
+    $null = Invoke-ObserverProject @('dev',$substituted,'--offline','--from',$BepDirectory,'--allow-native') 'Native SHA-256 mismatch' -Reject
     Assert-ObserverCheck (@($sessionCopies | Where-Object { $_.FullName -match '[\\/]session[\\/]' }).Count -eq 0) 'Session DLL left after exit.'
     $null = [Reflection.Assembly]::LoadFrom((Join-Path $KitDirectory 'tools/creator/RizToolbox.Installation.dll'))
     foreach ($id in 'creator.goal','creator.signal') {

@@ -341,6 +341,26 @@ $bep = 'D:\Tools\be.789\BepInEx'
 
 `--with` 编译指定的独立 SDK 项目，通过正式加载器和 PluginHost 启停。快照支持 `ctx.Game`、`ctx.Run` 和 `ctx.LiveRun`。通过 `ctx.Events` 订阅 `RunStarted` 与 `RunFinished`，可以与观察插件的同一局次记录对照。UI、输入和 Unity 对象需要真实游戏。普通 SDK 项目加上 `--preview` 即可预览[游玩和暂停文字](#在游玩和暂停时显示连击)及[结算文字](#预览两次结算)，无需 BepInEx。
 
+### 试跑收到的插件 ZIP
+
+如果拿到的是上一步生成的 `studio.signal-1.0.0-be789.zip`，可以直接核对和试跑。无需解压，也无需原工程。先指定 be.789 所在目录。
+
+```powershell
+$bep = 'D:\Tools\be.789\BepInEx'
+$zip = '.\out\studio.signal-1.0.0-be789.zip'
+.\riz.cmd doctor --package $zip --from $bep
+```
+
+检查会核对清单、入口 DLL、随包依赖和私有库，列出 ZIP 及各文件的 SHA-256。加 `--json` 可读取 `entryAssembly`、`dependencies` 和 `requiresNativeConsent`。不加 `--from` 时按普通 Player 包检查，开发包会被拒绝。
+
+确认来源可信、指纹与作者提供的一致后再运行。检查通过只说明格式与依赖匹配。插件运行时拥有当前用户的权限。
+
+```powershell
+.\riz.cmd dev $zip --offline --from $bep
+```
+
+看到 `Completed 2 synthetic runs.` 表示完成两局模拟。加 `--with .\Companion` 可同时编译并运行自己的 SDK 项目。若包中声明了原生库，每次试跑都要额外加 `--allow-native`。ZIP 试跑使用临时配置，结束后清理。需要反复修改配置时请改用源码项目。
+
 `*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看[只读示例](#bepinex-只读示例)。
 
 ### 调用自己的 C++ 库

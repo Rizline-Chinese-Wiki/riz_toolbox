@@ -13,6 +13,7 @@
     <ProjectReference Include="../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
     <Compile Include="../RizToolbox.SongPack/*.cs" Exclude="../RizToolbox.SongPack/Program.cs" LinkBase="SongPack" />
     <InternalsVisibleTo Include="RizToolbox.Installation.Tests" />
+    <InternalsVisibleTo Include="riz" />
     <EmbeddedResource Include="../../src/RizToolbox.Adapter/profiles/steam-27110683.json" LogicalName="game-profile.json" />
   </ItemGroup>
   <Import Project="../RizToolbox.SongPack/SongPack.Readers.props" />
