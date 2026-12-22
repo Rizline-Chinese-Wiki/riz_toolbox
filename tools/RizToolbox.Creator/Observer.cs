@@ -186,6 +186,7 @@ internal static partial class Program
             Console.WriteLine("Native code enabled in this child process. Stop and restart to change it.");
             launch.AddRange(["--allow-native", assembly, hash, fingerprint]);
         }
+        if (options.TryGetValue("--replay", out var replay)) launch.AddRange(["--replay", Ordinary(replay)]);
         Run("dotnet", launch.ToArray());
         if (config != null && ReadConfig(sessionConfig) is { } saved)
         {
@@ -198,8 +199,8 @@ internal static partial class Program
     {
         Require(cmd is "build" or "check" or "pack" || cmd == "dev" && options.ContainsKey("--offline"),
             "Use riz dev <project> --offline --from <BepInEx>. Player installation and live reload are unavailable for advanced observers.");
-        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with" or "--allow-native") && cmd == "dev"),
-            "Use --from with dev --offline [--with <SDK project>] [--allow-native] or pack [--output <folder>].");
+        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with" or "--allow-native" or "--replay") && cmd == "dev"),
+            "Use --from with dev --offline [--with <SDK project>] [--replay <session>] [--allow-native] or pack [--output <folder>].");
         Require(!File.Exists(Path.Combine(project, "song.json")) && !File.Exists(Path.Combine(project,"theme.json")),
             "Only one project type is permitted.");
         var sdk = CheckSdk();

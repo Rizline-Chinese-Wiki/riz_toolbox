@@ -276,5 +276,6 @@ public sealed class Plugin : RizMod
         Assert-ObserverCheck $rejected "Player did not recognize the development archive for $id."
     }
     Assert-ObserverCheck (!(Test-Path $env:RIZ_GAME)) 'Native author tests must stay outside the game.'
+    & "$PSScriptRoot/Test-CreatorReplay.ps1" -KitDirectory $KitDirectory -BepDirectory $BepDirectory -ObserverPackage $received -CompanionProject $sdk -OutputDirectory (Join-Path $root 'replay')
     Write-Output "PASS Creator be.789 ($script:checks checks), real loader, C++ x64, 3 bundled observers + 1 authored observer + SDK companion, 2 synthetic runs"
 } finally { $env:RIZ_GAME = $prior }

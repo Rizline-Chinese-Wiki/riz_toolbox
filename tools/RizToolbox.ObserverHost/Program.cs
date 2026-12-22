@@ -17,6 +17,12 @@ internal static partial class Program
     {
         try
         {
+            RecordedSession? replay = null;
+            if (args is [.., "--replay", var directory])
+            {
+                replay = RecordedSession.Read(directory);
+                args = args[..^2];
+            }
             // This path does not load BepInEx, Unity, Doorstop or game assemblies.
             string? setting = null;
             if (args is ["--preview", .., "--setting", var value])
@@ -25,9 +31,9 @@ internal static partial class Program
                 args = args[..^2];
             }
             if (args is ["--preview", var folder, var dllHash, var manifestHash])
-                return Preview([new(folder, dllHash, manifestHash)], setting);
+                return Preview([new(folder, dllHash, manifestHash)], setting, replay);
             if (args is ["--preview", var a, var dllA, var manifestA, "--with", var b, var dllB, var manifestB])
-                return Preview([new(a, dllA, manifestA), new(b, dllB, manifestB)], setting);
+                return Preview([new(a, dllA, manifestA), new(b, dllB, manifestB)], setting, replay);
             if (args is ["--preview", ..]) throw new ArgumentException("Invalid preview arguments.");
             bool native = args.Length is 6 or 7 && args[^4] == "--allow-native";
             if (!native && args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
@@ -57,7 +63,7 @@ internal static partial class Program
                 if (native)
                     NativeSession.Register(root, args[1], args[^3], args[^2], args[^1], leases);
                 return Run(root, args.Length is 3 or 7 ? args[2] : null, null,
-                    (events, main, log) => LoadObservers(root, executable, args[1], events, main, log));
+                    (events, main, log) => LoadObservers(root, executable, args[1], events, main, log), replay: replay);
             }
             finally
             {
@@ -94,12 +100,12 @@ internal static partial class Program
     }
 
     private static int Run(string root, string? companion, PluginDiscoveryResult? previewPackage,
-        Func<EventHub, MainThreadDispatcher, ConsoleLog, IDisposable>? loadObservers, string? setting = null)
+        Func<EventHub, MainThreadDispatcher, ConsoleLog, IDisposable>? loadObservers, string? setting = null, RecordedSession? replay = null)
     {
         var log = new ConsoleLog();
         var events = new EventHub(log);
         using var main = new MainThreadDispatcher();
-        var state = new Snapshots();
+        var state = replay?.Initial() ?? new Snapshots();
         var caps = new CapabilityRegistry(new("Creator offline", "2022.3.62f2", "win-x64", "fixture", false), log);
         foreach (var id in new[] { GameCapabilityIds.Scenes, GameCapabilityIds.Runs,
                      AdapterOperationCapabilityIds.SceneRead, AdapterOperationCapabilityIds.SceneObserve,
@@ -133,6 +139,29 @@ internal static partial class Program
         }
         preview?.ShowSettings(setting);
         using var session = loadObservers?.Invoke(events, main, log);
+        if (replay != null) replay.Play(state, events, preview);
+        else PlayExamples(state, events, preview);
+        if (preview != null)
+        {
+            if (host.Statuses.Any(status => status.State != PluginState.Enabled))
+                throw new InvalidOperationException("An SDK mod stopped during preview.");
+            host.Dispose(); // Reverse activation order, before evaluating cleanup errors.
+            preview.CheckReleased();
+        }
+        else if (companion != null && !host.Disable(companion).Success)
+            throw new InvalidOperationException("The SDK mod failed or did not stop cleanly.");
+        session?.Dispose();
+        if (log.Errors > 0)
+            throw new InvalidOperationException(preview == null ? $"Observer callbacks failed ({log.Errors})." :
+                $"SDK preview callbacks failed ({log.Errors}).");
+        Console.WriteLine(replay == null
+            ? "Completed 2 synthetic runs. No game or Unity runtime started."
+            : $"Replayed {replay.Count} events, {replay.Starts} starts and {replay.Results} results. No game or Unity runtime started.");
+        return 0;
+    }
+
+    private static void PlayExamples(Snapshots state, EventHub events, ResultPreview? preview)
+    {
         long revision = 0, scene = 0;
         void Move(string next)
         {
@@ -181,28 +210,17 @@ internal static partial class Program
             }
             Move("LevelList");
         }
-        if (preview != null)
-        {
-            if (host.Statuses.Any(status => status.State != PluginState.Enabled))
-                throw new InvalidOperationException("An SDK mod stopped during preview.");
-            host.Dispose(); // Reverse activation order, before evaluating cleanup errors.
-            preview.CheckReleased();
-        }
-        else if (companion != null && !host.Disable(companion).Success)
-            throw new InvalidOperationException("The SDK mod failed or did not stop cleanly.");
-        session?.Dispose();
-        if (log.Errors > 0)
-            throw new InvalidOperationException(preview == null ? $"Observer callbacks failed ({log.Errors})." :
-                $"SDK preview callbacks failed ({log.Errors}).");
-        Console.WriteLine("Completed 2 synthetic runs. No game or Unity runtime started.");
-        return 0;
     }
 
     private sealed class Snapshots : IGameStateService
     {
-        internal string Session { get; } = Guid.NewGuid().ToString("N");
+        internal string Session { get; }
         internal GameStateSnapshot Current;
-        internal Snapshots() => Current = new("LevelList", null, null, false) { SessionId = Session };
+        internal Snapshots(string? session = null, string initialScene = "LevelList")
+        {
+            Session = session ?? Guid.NewGuid().ToString("N");
+            Current = new(initialScene, null, null, false) { SessionId = Session };
+        }
         public OperationResult<GameStateSnapshot> GetSnapshot() => OperationResult<GameStateSnapshot>.Ok(Current);
     }
 

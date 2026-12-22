@@ -363,6 +363,27 @@ $zip = '.\out\studio.signal-1.0.0-be789.zip'
 
 `*-be789.zip` 仅供开发验证。普通 Player 不会导入该归档。第三方 BepInEx 插件、原生库和 Unity 绑定仍未在 Player 开放。验证随包观察插件的实际游戏回调请看[只读示例](#bepinex-只读示例)。
 
+### 用游戏记录回放一次重试
+
+如果问题只在某一局发生，可以把这次游玩的场景、开局和结算事件交给模组重放。无需再次启动游戏。请保留本次 `BepInEx\RizToolbox\diagnostics` 下的会话目录，里面有 `session.json` 和以 `events-000001.jsonl` 开头的一组日志。等游戏退出后再读取。
+
+在 Creator 目录中将 `$session` 换成这次会话的完整路径，先用第一篇教程里的 TimingDemo 查看结算文字。
+
+```powershell
+$session = 'D:\Rizline\BepInEx\RizToolbox\diagnostics\会话目录名'
+.\riz.cmd dev .\TimingDemo --offline --preview --once --replay $session
+```
+
+检查两个模组是否收到同一局的事件，可以加 `--with`。下面使用上文的 be.789 开发包与 SDK 项目。也可以把 ZIP 路径改成源码项目目录。
+
+```powershell
+.\riz.cmd dev .\out\studio.signal-1.0.0-be789.zip --offline --from $bep --with .\Companion --replay $session
+```
+
+重试后看新一局的 `RunId`。已关联的开局和结算使用同一编号，不同局使用不同编号。末尾的 `Replayed 10 events, 2 starts and 2 results.` 表示回放了 10 个事件，其中有两次开局和两次结算。缺少结算时只发出已记录的事件。没有 Fast/Late 的记录仍显示缺少数据。
+
+回放按记录顺序执行，适用于排查回调、局次关联和结算格式。它跳过没有记录的操作，不还原逐帧速度、暂停按钮、音符或 Unity 界面。当前读取 0.4.0 / Steam 27110683 的诊断格式，最多四个事件文件，每个不超过 1 MiB。缺少开头、跨会话混用、场景跳号、末行写入不完整或结算记录矛盾时会报错。请只在本机对可信模组使用，公开反馈时避免上传整份个人日志。
+
 ### 调用自己的 C++ 库
 
 这个例子在两次模拟结算中计算离 750,000 分还差多少分。C# 读取结算事件，把两个整数交给 C++，只记录计算结果。需要 Windows x64、Visual Studio 的 C++ x64 工具和上文的 `$bep`。在 **x64 Developer PowerShell** 中进入 Creator 根目录，阅读生成的源码后再编译。

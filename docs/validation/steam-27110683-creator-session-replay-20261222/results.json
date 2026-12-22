@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "platform": "win-x64",
+  "targetSteamBuildId": "27110683",
+  "version": "0.4.0",
+  "sdkVersion": "1.8.0",
+  "base": "803a007e6aaa5b798cb49e9915f68370d08f611d",
+  "creatorSha256": "5f2a8410e55dc48d2f24599b9063452a540bb07252b9e0dbee9108d8dbbad483",
+  "playerSha256": "55bd7308c3f30e672b6e68250ef970887f806f0087f0af104157bca8e6176c69",
+  "creatorCliSha256": "42fa22d3c37c9aeec968b6357d218d63372879aee2c0e2dec5998309563eda29",
+  "hostSha256": "750d531b44b88cb33b055d28cbe2cdc69565aca571319748d4f49e7bb40a0e1f",
+  "checks": {
+    "replay": 14,
+    "paired": true,
+    "timing": true,
+    "privateLibrary": true,
+    "defaultSdk": true,
+    "defaultObserver": true
+  },
+  "input": {
+    "kind": "saved-local-session",
+    "sceneChanges": 6,
+    "starts": 2,
+    "results": 2,
+    "localRetries": 1,
+    "distinctRunIds": 2,
+    "matchingPairs": 2,
+    "inputUnchanged": true
+  },
+  "gameLaunched": false,
+  "runtimeChanged": false,
+  "thirdPartyInGame": false
+}
