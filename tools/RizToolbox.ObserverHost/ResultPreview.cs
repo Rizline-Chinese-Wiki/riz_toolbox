@@ -11,7 +11,7 @@ internal static partial class Program
     // The host is short-lived to reset static state between edits, not a sandbox.
     private sealed record PreviewInput(string Folder, string DllHash, string ManifestHash);
 
-    private static int Preview(PreviewInput[] inputs, string? setting)
+    private static int Preview(PreviewInput[] inputs, string? setting, RecordedSession? replay)
     {
         var session = Directory.CreateTempSubdirectory("riz-preview-");
         try
@@ -41,7 +41,7 @@ internal static partial class Program
                 throw new InvalidDataException("Preview requires a complete set of SDK packages.");
             foreach (var package in discovery.Packages)
                 Verify(package, expected[package.Metadata.Manifest.Id]);
-            return Run(session.FullName, null, discovery, null, setting);
+            return Run(session.FullName, null, discovery, null, setting, replay);
         }
         finally { session.Delete(recursive: true); }
 

@@ -26,9 +26,11 @@ SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出
 
 ### 与 BepInEx 插件一起调试
 
-[Creator 的 be.789 流程](../templates/author-kit/README.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。两边共享同一批模拟场景、开局和结算事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
+[Creator 的 be.789 流程](../templates/author-kit/README.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。默认用相同的两局模拟事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
 
 收到 [be.789 开发 ZIP](../templates/author-kit/README.md#试跑收到的插件-zip) 后，用 `riz doctor --package <ZIP> --from <BepInEx> --json` 检查包内声明、入口、依赖和 DLL 指纹。确认来源可信后，可用 `riz dev <ZIP> --offline --from <BepInEx>` 在独立进程试跑。原生库需要逐次指定 `--allow-native`。试跑结束后不保留配置。
+
+重试后出现重复回调或漏记结算时，使用 [`--replay <会话目录>`](../templates/author-kit/README.md#用游戏记录回放一次重试)。SDK 的 `dev --offline --preview` 和 be.789 的 `dev --offline --from` 都能按原顺序回放已保存的 `GameSceneChanged`、`RunStarted` 和 `RunFinished`。只传递这三类事件，保留局次编号和可空的判定统计。逐帧数据、输入和实际画面仍需在游戏中验证。
 
 可以用 [Creator 的 C++ 模板](../templates/author-kit/README.md#调用自己的-c-库)在独立进程中调试带 Windows x64 私有 DLL 的 BasePlugin。普通 SDK 模组、Player 和热重载均不加载此类开发包。
 

@@ -101,7 +101,7 @@ internal static partial class Program
     private sealed record SourceProject(string Folder, PluginPackageMetadata Info, string ManifestHash);
     private sealed record BuiltImage(string Entry, string Digest);
 
-    private static void WatchOffline(string project, string? companion, bool preview, bool once, string? setting)
+    private static void WatchOffline(string project, string? companion, bool preview, bool once, string? setting, string? replay)
     {
         var sdk = CheckSdk();
         SourceProject Open(string folder)
@@ -152,6 +152,7 @@ internal static partial class Program
                     args.AddRange([i == 0 ? "--preview" : "--with", Path.GetDirectoryName(images[i].Entry)!,
                         hashes[i], projects[i].ManifestHash]);
                 if (setting != null) args.AddRange(["--setting", setting]);
+                if (replay != null) args.AddRange(["--replay", replay]);
                 try
                 {
                     Run("dotnet", args.ToArray());

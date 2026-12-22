@@ -19,7 +19,7 @@ internal static partial class Program
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --offline    (watch and compile only)
-        riz dev <folder> --offline --preview [--with <SDK-project>] [--setting mod.id/key=value] [--once]    (trusted SDK projects only)
+        riz dev <folder> --offline --preview [--with <SDK-project>] [--setting mod.id/key=value] [--replay <session>] [--once]    (trusted SDK projects only)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)
@@ -29,7 +29,7 @@ internal static partial class Program
         riz doctor --package <be789.zip> --from <BepInEx> [--json]   (inspect, never run)
         riz doctor --capability <id>     (offline usage, provider, limits and recovery)
         riz check|build|pack <be789-project> --from <BepInEx>
-        riz dev <be789-project|be789.zip> --offline --from <BepInEx> [--with <SDK-project>] [--allow-native]   (trusted code only)
+        riz dev <be789-project|be789.zip> --offline --from <BepInEx> [--with <SDK-project>] [--replay <session>] [--allow-native]   (trusted code only)
         riz doctor --bepinex <BepInEx>   (read-only JSON inventory, no game required)
         Songs use song.wav directly or convert music.ogg/.mp3/.flac/.wav with FFmpeg.
         Select one file via --audio <file>. Add --mono for downmixing. Set RIZ_GAME for doctor, install or dev.
@@ -85,7 +85,7 @@ internal static partial class Program
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--setting", "--allow-native"],
+                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--setting", "--allow-native", "--replay"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -140,7 +140,7 @@ internal static partial class Program
             if (folder != null && File.Exists(folder) && Path.GetExtension(folder).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 Require(cmd == "dev" && options.ContainsKey("--offline") && options.ContainsKey("--from") &&
-                    options.Keys.All(k => k is "--offline" or "--from" or "--with" or "--allow-native"),
+                    options.Keys.All(k => k is "--offline" or "--from" or "--with" or "--allow-native" or "--replay"),
                     "Use riz dev <be789.zip> --offline --from <BepInEx> for a trusted observer. Player installation and live reload are unavailable.");
                 ObserverArchive(folder, options["--from"], options);
                 return 0;
@@ -159,14 +159,16 @@ internal static partial class Program
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
             bool preview = options.ContainsKey("--preview");
             var setting = options.GetValueOrDefault("--setting");
+            var replay = options.GetValueOrDefault("--replay");
+            Require(replay is null || preview, "Use --replay only with an offline observer or an SDK preview.");
             Require(setting is null || preview, "Use --setting only with --offline --preview.");
             Require(!preview || options.ContainsKey("--offline"), "Use --preview only with dev <project> --offline.");
             if (options.ContainsKey("--offline"))
             {
                 Require(folder != null && (options.Count == 1 || preview &&
-                    options.Keys.All(k => k is "--offline" or "--preview" or "--once" or "--with" or "--setting")),
+                    options.Keys.All(k => k is "--offline" or "--preview" or "--once" or "--with" or "--setting" or "--replay")),
                     "Use riz dev <project> --offline [--preview [--with <SDK-project>] [--setting mod.id/key=value] [--once]].");
-                WatchOffline(folder!, options.GetValueOrDefault("--with"), preview, options.ContainsKey("--once"), setting);
+                WatchOffline(folder!, options.GetValueOrDefault("--with"), preview, options.ContainsKey("--once"), setting, replay == null ? null : Ordinary(replay));
                 return 0;
             }
 
