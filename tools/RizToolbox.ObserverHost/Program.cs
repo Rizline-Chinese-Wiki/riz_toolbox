@@ -19,7 +19,9 @@ internal static partial class Program
         {
             // This path does not load BepInEx, Unity, Doorstop or game assemblies.
             if (args is ["--preview", var folder, var dllHash, var manifestHash])
-                return Preview(folder, dllHash, manifestHash);
+                return Preview([new(folder, dllHash, manifestHash)]);
+            if (args is ["--preview", var a, var dllA, var manifestA, "--with", var b, var dllB, var manifestB])
+                return Preview([new(a, dllA, manifestA), new(b, dllB, manifestB)]);
             bool native = args.Length is 6 or 7 && args[^4] == "--allow-native";
             if (!native && args.Length is not (2 or 3)) throw new ArgumentException("Use riz dev <project> --offline --from <BepInEx>.");
             string root = Path.GetFullPath(args[0]);
@@ -96,24 +98,30 @@ internal static partial class Program
                      AdapterOperationCapabilityIds.SceneRead, AdapterOperationCapabilityIds.SceneObserve,
                      AdapterOperationCapabilityIds.RunRead, AdapterOperationCapabilityIds.RunObserve })
             caps.Register<IGameStateService>(id, state);
-        using var preview = previewPackage == null ? null : new ResultPreview(caps, main, log, state);
+        using var preview = previewPackage == null ? null : new ResultPreview(caps, main, log, state, previewPackage.Packages.Count > 1);
         using var packages = previewPackage != null ? PluginPackageLoader.LoadDiscovered(previewPackage, log) :
             companion == null ? PluginLoadResult.Empty : PluginPackageLoader.LoadDirectory(Path.Combine(root,"mods"), log);
         using var host = new PluginHost(caps, main, events, log, Path.Combine(root,"sdk-data"));
-        if (companion != null)
+        if (previewPackage != null || companion != null)
         {
-            if (packages.Diagnostics.Count != 0 || packages.Packages.Count != 1 ||
-                packages.Plugins.Single().Manifest.Id != companion)
-                throw new InvalidDataException("Expected one independently built SDK project: " + companion);
-            var plugin = packages.Plugins.Single();
-            var registration = host.Register(plugin);
-            if (!registration.Success) throw new InvalidOperationException(registration.Error!.Message);
-            var activation = host.Enable(companion);
-            if (!activation.Success)
-                throw new InvalidOperationException(activation.Error!.Message + (preview == null
-                    ? " Offline mode provides scene and run snapshots only."
-                    : " Preview provides scene and run snapshots, HUD, pause and result text only."));
-            Console.WriteLine("Loaded SDK mod: " + companion);
+            if (packages.Diagnostics.Count != 0 || packages.Packages.Count != (previewPackage?.Packages.Count ?? 1) ||
+                companion != null && packages.Plugins.Single().Manifest.Id != companion)
+                throw new InvalidDataException("Expected all independently built SDK projects.");
+            foreach (var plugin in packages.Plugins)
+            {
+                var registration = host.Register(plugin);
+                if (!registration.Success) throw new InvalidOperationException(registration.Error!.Message);
+            }
+            // Resolve dependencies and conflicts using the same host as Player.
+            host.EnableAll();
+            foreach (var status in host.Statuses)
+            {
+                if (status.State != PluginState.Enabled)
+                    throw new InvalidOperationException($"{status.Id}: {status.LastError}" + (preview == null
+                        ? " Offline mode provides scene and run snapshots only."
+                        : " Preview provides scene and run snapshots, HUD, pause and result text only."));
+                Console.WriteLine("Loaded SDK mod: " + status.Id);
+            }
         }
         using var session = loadObservers?.Invoke(events, main, log);
         long revision = 0, scene = 0;
@@ -164,7 +172,14 @@ internal static partial class Program
             }
             Move("LevelList");
         }
-        if (companion != null && !host.Disable(companion).Success)
+        if (preview != null)
+        {
+            if (host.Statuses.Any(status => status.State != PluginState.Enabled))
+                throw new InvalidOperationException("An SDK mod stopped during preview.");
+            host.Dispose(); // Reverse activation order, before evaluating cleanup errors.
+            preview.CheckReleased();
+        }
+        else if (companion != null && !host.Disable(companion).Success)
             throw new InvalidOperationException("The SDK mod failed or did not stop cleanly.");
         session?.Dispose();
         if (log.Errors > 0)

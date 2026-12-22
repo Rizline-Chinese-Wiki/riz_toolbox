@@ -1,0 +1,83 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "creatorSha256": "bb607e7da7078de2d07ed285355261dbdfda7cecac0b7fb7dab5516b64368754",
+  "sdkPackageSha256": "40f29f88afc38bb10dd26d5bb50c25696d78f044df589010768652a30bc92f75",
+  "player": {
+    "commit": "51ce3f39389ea21b1490efa97a3f804c40a0b311",
+    "sourceManifestCount": 1513,
+    "localExeSha256": "e8f4ac46860bde3f9be7fa109fbe6c3f16d10068dbb0e68bbe4cf18c52a91fde",
+    "sharedSamples": [
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys"
+    ]
+  },
+  "tests": {
+    "standalone": 13,
+    "playerPairRejected": 7,
+    "packageRejected": [
+      "first-dll",
+      "first-manifest",
+      "second-dll",
+      "second-manifest",
+      "missing-provider",
+      "mismatched-version",
+      "extra-content"
+    ],
+    "be789Companion": true,
+    "developerCommands": [
+      "PASS 13 independent samples",
+      "PASS Creator result preview, failed callback, text limits and staging fingerprints",
+      "PASS Creator HUD template, two runs, shared line limits, hidden and rejected text.",
+      "PASS Creator paired preview, dependencies, owner lines, both layouts, companion save and manifest stop.",
+      "PASS overlapping editor saves discard the intermediate build and publish the latest source",
+      "PASS Creator offline watch, compiler recovery, editor replacement, unchanged DLL and manifest stop",
+      "PASS Creator SDK preview, two result layouts, callback failure and recovery",
+      "PASS Creator multi-chart song, PCM fidelity, preview, ZIP, dual sources and invalid options",
+      "PASS Creator color and image themes, version, duplicate, paths, missing assets and extra code",
+      "PASS Creator package doctor, Player ZIP rules, extracted mod, hashes, SDK, capabilities, song and theme",
+      "PASS Creator SDK and no-code projects, single manifest, validation and version guards",
+      "PASS resumed preview and remaining CLI"
+    ],
+    "resumedAt": "Test-CreatorWatch.ps1 -Preview"
+  },
+  "preview": [
+    "[offline-1] studio.shared GameplayHud/live Attached 3/3",
+    "[offline-1] studio.counter GameplayHud/live Attached 1/3",
+    "[offline-1] studio.shared PauseMenu/summary Attached 3/3",
+    "[offline-1] studio.counter PauseMenu/summary Attached 1/3",
+    "[offline-1] studio.shared GameplayHud/live Attached 3/3",
+    "[offline-1] studio.counter GameplayHud/live Attached 1/3",
+    "[offline-1] studio.shared Result/timing Attached 1/1",
+    "[offline-1] studio.counter Result/timing Attached 1/1",
+    "[offline-1] studio.shared LocalResult/timing Attached 1/1",
+    "[offline-1] studio.counter LocalResult/timing OutOfSpace 0/1",
+    "[offline-2] studio.shared GameplayHud/live Attached 3/3",
+    "[offline-2] studio.counter GameplayHud/live Attached 1/3",
+    "[offline-2] studio.shared PauseMenu/summary Attached 3/3",
+    "[offline-2] studio.counter PauseMenu/summary Attached 1/3",
+    "[offline-2] studio.shared GameplayHud/live Attached 3/3",
+    "[offline-2] studio.counter GameplayHud/live Attached 1/3",
+    "[offline-2] studio.shared Result/timing Attached 1/1",
+    "[offline-2] studio.counter Result/timing Attached 1/1",
+    "[offline-2] studio.shared LocalResult/timing Attached 1/1",
+    "[offline-2] studio.counter LocalResult/timing OutOfSpace 0/1"
+  ],
+  "templates": [
+    "Loaded SDK mod: studio.live",
+    "Loaded SDK mod: studio.timing",
+    "[offline-1] result: Fast 3    Late 1",
+    "[offline-1] LOCAL: Fast 3    Late 1",
+    "[offline-2] result: 本局未采集到判定数据",
+    "[offline-2] LOCAL: 本局未采集到判定数据",
+    "Completed 2 synthetic runs. No game or Unity runtime started."
+  ],
+  "gameStarted": false,
+  "visualLayoutChecked": false
+}

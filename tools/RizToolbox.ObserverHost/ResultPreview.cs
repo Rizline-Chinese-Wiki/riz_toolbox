@@ -9,27 +9,51 @@ internal static partial class Program
 {
     // Check the same two files the CLI built, before any author constructors run.
     // The host is short-lived to reset static state between edits, not a sandbox.
-    private static int Preview(string folder, string dllHash, string manifestHash)
+    private sealed record PreviewInput(string Folder, string DllHash, string ManifestHash);
+
+    private static int Preview(PreviewInput[] inputs)
     {
-        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        var stage = Directory.GetParent(folder);
-        if (stage?.Parent?.Name != "riz-stage" || !Guid.TryParseExact(stage.Name, "N", out _))
-            throw new InvalidDataException("Expected a fresh Creator build.");
-        var discovery = PluginPackageLoader.DiscoverDirectory(stage.FullName, new ConsoleLog());
-        if (discovery.Diagnostics.Count != 0 || discovery.Packages.Count != 1)
-            throw new InvalidDataException("Preview requires exactly one SDK package.");
-        var package = discovery.Packages[0];
-        var metadata = package.Metadata;
-        if (!string.Equals(package.DirectoryPath, folder, StringComparison.OrdinalIgnoreCase) ||
-            metadata.Manifest.Id != Path.GetFileName(folder) || !metadata.Reloadable ||
-            package.Fingerprints.Count != 2 ||
-            !string.Equals(package.Fingerprints[metadata.EntryAssembly], dllHash, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(package.Fingerprints["plugin.json"], manifestHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The SDK preview package changed after compilation.");
         var session = Directory.CreateTempSubdirectory("riz-preview-");
-        try { return Run(session.FullName, metadata.Manifest.Id, discovery, null); }
+        try
+        {
+            // Only copy the explicitly named builds. Never scan sibling projects or
+            // user-installed mods. Discovery checks both packages together before load.
+            var root = session.CreateSubdirectory("mods").FullName;
+            var expected = new Dictionary<string, PreviewInput>(StringComparer.OrdinalIgnoreCase);
+            foreach (var input in inputs)
+            {
+                var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input.Folder));
+                var stage = Directory.GetParent(folder);
+                if (stage?.Parent?.Name != "riz-stage" || !Guid.TryParseExact(stage.Name, "N", out _) ||
+                    Directory.EnumerateFileSystemEntries(stage.FullName).Count() != 1)
+                    throw new InvalidDataException("Expected a fresh Creator build.");
+                var source = PluginPackageLoader.InspectDirectory(folder);
+                var id = source.Metadata.Manifest.Id;
+                if (id != Path.GetFileName(folder) || !expected.TryAdd(id, input))
+                    throw new InvalidDataException("Expected distinct SDK project IDs.");
+                Verify(source, input);
+                var copy = Directory.CreateDirectory(Path.Combine(root, id));
+                foreach (var file in source.Fingerprints.Keys)
+                    File.Copy(Path.Combine(folder, file), Path.Combine(copy.FullName, file));
+            }
+            var discovery = PluginPackageLoader.DiscoverDirectory(root, new ConsoleLog());
+            if (discovery.Diagnostics.Count != 0 || discovery.Packages.Count != expected.Count)
+                throw new InvalidDataException("Preview requires a complete set of SDK packages.");
+            foreach (var package in discovery.Packages)
+                Verify(package, expected[package.Metadata.Manifest.Id]);
+            return Run(session.FullName, null, discovery, null);
+        }
         finally { session.Delete(recursive: true); }
+
+        static void Verify(DiscoveredPluginPackage package, PreviewInput input)
+        {
+            if (!package.Metadata.Reloadable || package.Fingerprints.Count != 2 ||
+                !string.Equals(package.Fingerprints[package.Metadata.EntryAssembly], input.DllHash, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(package.Fingerprints["plugin.json"], input.ManifestHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The SDK preview package changed after compilation.");
+        }
     }
+
 
     // All registration, caching, size limits and cleanup use the managed Player code.
     // Only the native backend is replaced. It never opens a window or submits input.
@@ -37,11 +61,13 @@ internal static partial class Program
     {
         private readonly UiInputService _ui;
         private readonly TextBackend _backend;
-        private UiInputService.View? _view;
+        private readonly List<UiInputService.View> _views = [];
+        private readonly bool _showOwner;
         private RunFinished? _current;
 
-        internal ResultPreview(CapabilityRegistry caps, MainThreadDispatcher main, ConsoleLog log, Snapshots state)
+        internal ResultPreview(CapabilityRegistry caps, MainThreadDispatcher main, ConsoleLog log, Snapshots state, bool showOwner)
         {
+            _showOwner = showOwner;
             _backend = new(state);
             _ui = new(main, log, _backend)
             {
@@ -53,7 +79,7 @@ internal static partial class Program
             caps.RegisterScoped<IOwnedUiService>(UiInputCapabilityIds.Windows, context =>
             {
                 var view = _ui.ForPlugin(context);
-                if (_view is not { Active: true }) _view = view;
+                _views.Add(view);
                 return view;
             });
         }
@@ -88,15 +114,18 @@ internal static partial class Program
         }
 
         private UiTextSectionSnapshot[] Sections(UiTextLocation area)
-            => _view is { Active: true } view && view.ReadTextSections().Value is { } rows
-                ? rows.Where(x => x.Location == area).ToArray() : [];
+            => _views.Where(view => view.Active).DistinctBy(view => view.PluginId)
+                .SelectMany(view => view.ReadTextSections().Value ??
+                    throw new InvalidOperationException($"Could not read {view.PluginId} text status."))
+                .Where(row => row.Location == area).ToArray();
 
-        private static void Describe(string? run, UiTextSectionSnapshot[] rows)
+        private void Describe(string? run, UiTextSectionSnapshot[] rows)
         {
             foreach (var row in rows)
             {
                 var reason = row.FailureCode is { } code ? $" {code}" : "";
-                Console.WriteLine($"[{run}] {row.Location}/{row.Id} {row.State} {row.AttachedLines}/{row.RequestedLines}{reason}");
+                var owner = _showOwner ? row.PluginId + " " : "";
+                Console.WriteLine($"[{run}] {owner}{row.Location}/{row.Id} {row.State} {row.AttachedLines}/{row.RequestedLines}{reason}");
             }
         }
 
@@ -109,7 +138,7 @@ internal static partial class Program
                 Console.WriteLine($"[{result.RunId}] result: {_backend.Text ?? "(empty)"}");
                 Describe(result.RunId, Sections(UiTextLocation.Result));
                 UiInputService.ResultTextReport? report = null;
-                var local = _view is { Active: true } view ? view.PrepareLocalSummary(result, out report)
+                var local = _views.FirstOrDefault(v => v.Active) is { } view ? view.PrepareLocalSummary(result, out report)
                     : _ui.FormatLocalResult(result);
                 using var localLayout = report;
                 Console.WriteLine($"[{result.RunId}] LOCAL: {(string.IsNullOrEmpty(local) ? "(empty)" : local)}");
@@ -123,6 +152,12 @@ internal static partial class Program
                 _ui.Tick();
             }
         }
+        internal void CheckReleased()
+        {
+            if (_views.Any(v => v.Active) || _backend.Hud != null || _backend.Text != null)
+                throw new InvalidOperationException("A preview mod retained UI after shutdown.");
+        }
+
         public void Dispose() => _ui.Dispose();
 
         private sealed class TextBackend(Snapshots state) : IUiInputBackend, IStockResultBackend, IStockHudBackend

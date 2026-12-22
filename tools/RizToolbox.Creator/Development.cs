@@ -80,8 +80,10 @@ internal static partial class Program
         Require(target.Metadata.Reloadable && target.Metadata.Manifest.Id == id, "Game package is not reloadable.");
         string expected = Hash(current);
         var manifest = Hash(Ordinary(Path.Combine(installed, "plugin.json")));
-        WatchBuilds(project, initial, manifest, once, (next, nextHash) =>
+        WatchBuilds([new(project, initial, manifest)], once, images =>
         {
+            var next = images[0].Entry;
+            var nextHash = images[0].Digest;
             Require(Hash(Ordinary(current)) == expected && Hash(Ordinary(Path.Combine(installed, "plugin.json"))) == manifest,
                 "The installed files changed outside this session.");
             if (nextHash == expected) { Console.WriteLine("No DLL change."); return; }
@@ -96,24 +98,54 @@ internal static partial class Program
         });
     }
 
-    private static void WatchOffline(string project, PluginPackageMetadata initial, bool preview, bool once)
+    private sealed record SourceProject(string Folder, PluginPackageMetadata Info, string ManifestHash);
+    private sealed record BuiltImage(string Entry, string Digest);
+
+    private static void WatchOffline(string project, string? companion, bool preview, bool once)
     {
-        Require(initial.Reloadable, "Offline watching requires a single-DLL project with reloadable set to true.");
-        string? previous = null;
+        var sdk = CheckSdk();
+        SourceProject Open(string folder)
+        {
+            var file = Ordinary(Path.Combine(folder, "plugin.json"));
+            Require(!File.Exists(Path.Combine(folder, "song.json")) && !File.Exists(Path.Combine(folder, "theme.json")),
+                "Offline development watches a managed mod. Use check and pack for content.");
+            Require(!Document(file).TryGetProperty("runtime", out _), "Preview requires an ordinary SDK project.");
+            var hash = Hash(file);
+            var info = CheckMod(folder, sdk, null);
+            Require(info.Reloadable, "Offline watching requires a single-DLL project with reloadable set to true.");
+            return new(folder, info, hash);
+        }
+        var projects = new List<SourceProject> { Open(project) };
+        if (companion != null)
+        {
+            var other = Ordinary(companion);
+            static bool Inside(string folder, string parent) =>
+                (folder + Path.DirectorySeparatorChar).StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            Require(!Inside(project, other) && !Inside(other, project), "Use two separate SDK project folders.");
+            var second = Open(other);
+            Require(!string.Equals(second.Info.Manifest.Id, projects[0].Info.Manifest.Id, StringComparison.OrdinalIgnoreCase),
+                "The two preview projects must have different mod IDs.");
+            projects.Add(second);
+        }
+        string[]? previous = null;
         Console.WriteLine(preview
             ? "Offline preview runs trusted mod code in a separate process with your permissions. No game or sandbox."
             : "Offline watch. No installation, game connection or live reload.");
-        var manifest = Hash(Ordinary(Path.Combine(project, "plugin.json")));
-        WatchBuilds(project, initial, manifest, once, (entry, hash) =>
+        WatchBuilds(projects, once, images =>
         {
-            if (previous == hash) { Console.WriteLine("No DLL change."); return; }
-            Console.WriteLine($"Compiled {initial.Manifest.Id} | SHA-256 {hash}");
+            var hashes = images.Select(image => image.Digest).ToArray();
+            if (previous != null && hashes.SequenceEqual(previous)) { Console.WriteLine("No DLL change."); return; }
+            for (int i = 0; i < images.Count; i++)
+                Console.WriteLine($"Compiled {projects[i].Info.Manifest.Id} | SHA-256 {hashes[i]}");
             if (preview)
             {
+                var args = new List<string> { Tool("tools/observer-host/RizToolbox.Creator.ObserverHost.dll") };
+                for (int i = 0; i < images.Count; i++)
+                    args.AddRange([i == 0 ? "--preview" : "--with", Path.GetDirectoryName(images[i].Entry)!,
+                        hashes[i], projects[i].ManifestHash]);
                 try
                 {
-                    Run("dotnet", Tool("tools/observer-host/RizToolbox.Creator.ObserverHost.dll"),
-                        "--preview", Path.GetDirectoryName(entry)!, hash, manifest);
+                    Run("dotnet", args.ToArray());
                 }
                 catch (IOException ex) when (!once)
                 {
@@ -122,27 +154,28 @@ internal static partial class Program
                     return;
                 }
             }
-            previous = hash;
+            previous = hashes;
         });
     }
 
     // Live and offline development build the same isolated two-file payload. Only the
     // live caller above can change an installation. Never retry a failed host action.
-    private static void WatchBuilds(string project, PluginPackageMetadata initial, string manifest, bool once,
-        Action<string, string> accept)
+    private static void WatchBuilds(IReadOnlyList<SourceProject> projects, bool once, Action<IReadOnlyList<BuiltImage>> accept)
     {
-        var entry = initial.EntryAssembly;
-        var id = initial.Manifest.Id;
         long sourceRevision = 0;
-        void CheckManifest() => Require(Hash(Ordinary(Path.Combine(project, "plugin.json"))) == manifest,
-            "Manifest changed. Restart the watcher. Reinstall and restart the game for live development.");
+        void CheckManifests()
+        {
+            foreach (var input in projects)
+                Require(Hash(Ordinary(Path.Combine(input.Folder, "plugin.json"))) == input.ManifestHash,
+                    $"Manifest changed. Restart the watcher. Reinstall and restart the game for live development. ({input.Info.Manifest.Id})");
+        }
         static bool Ignored(string part) => part.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
             part.Equals("bin", StringComparison.OrdinalIgnoreCase) || part.Equals(".git", StringComparison.OrdinalIgnoreCase) ||
             part.Equals(".vs", StringComparison.OrdinalIgnoreCase);
         static bool SourceFile(string path) =>
             Path.GetExtension(path).ToLowerInvariant() is ".cs" or ".csproj" or ".props" or ".targets" ||
             Path.GetFileName(path).Equals("plugin.json", StringComparison.OrdinalIgnoreCase);
-        string SourceStamp()
+        static string SourceStamp(string project)
         {
             // Skip the restored NuGet feed and build output before descending.
             // A directory junction must never turn this into a scan outside the project.
@@ -168,40 +201,51 @@ internal static partial class Program
         bool Compile()
         {
             var revision = Interlocked.Read(ref sourceRevision);
-            var stamp = SourceStamp();
-            CheckManifest();
-            string payload;
-            try { payload = Build(project, true, null).Payload; }
-            catch (Exception ex) when (!once)
-            {
-                Console.Error.WriteLine("Build failed. No DLL was deployed. " + ex.Message);
-                return false;
-            }
-            var built = PluginPackageLoader.InspectDirectory(payload);
-            Require(built.Metadata.Reloadable && built.Metadata.Manifest.Id == id && built.Fingerprints.Count == 2 &&
-                built.Fingerprints.ContainsKey(entry) && Hash(Path.Combine(payload, "plugin.json")) == manifest,
-                "Changed mod contract or extra files. Install and restart.");
-            var next = Path.Combine(payload, entry);
+            var stamps = projects.Select(input => SourceStamp(input.Folder)).ToArray();
+            CheckManifests();
+            var images = new List<BuiltImage>(projects.Count);
             try
             {
-                var hash = Hash(next);
-                CheckManifest();
+                foreach (var input in projects)
+                {
+                    string payload;
+                    try { payload = Build(input.Folder, true, null).Payload; }
+                    catch (Exception ex) when (!once)
+                    {
+                        Console.Error.WriteLine("Build failed. No DLL was deployed. " + ex.Message);
+                        return false;
+                    }
+                    var built = PluginPackageLoader.InspectDirectory(payload);
+                    var entry = input.Info.EntryAssembly;
+                    Require(built.Metadata.Reloadable && built.Metadata.Manifest.Id == input.Info.Manifest.Id &&
+                        built.Fingerprints.Count == 2 && built.Fingerprints.ContainsKey(entry) &&
+                        Hash(Path.Combine(payload, "plugin.json")) == input.ManifestHash,
+                        "Changed mod contract or extra files. Install and restart.");
+                    var next = Path.Combine(payload, entry);
+                    images.Add(new(next, Hash(next)));
+                }
+                CheckManifests();
                 // Notifications can arrive late. Also compare the inputs before
                 // handing a build to the irreversible part of the reload.
-                if (revision != Interlocked.Read(ref sourceRevision) || stamp != SourceStamp())
+                if (!stamps.SequenceEqual(projects.Select(input => SourceStamp(input.Folder))) ||
+                    revision != Interlocked.Read(ref sourceRevision))
                 {
                     Console.WriteLine("Source changed during compilation. Skipped outdated DLL.");
                     return true;
                 }
-                accept(next, hash);
+                accept(images);
             }
             finally
             {
                 // Build validated the random stage and both files. Leave unrelated files alone.
-                File.Delete(next);
-                File.Delete(Path.Combine(payload, "plugin.json"));
-                Directory.Delete(payload);
-                Directory.Delete(Path.GetDirectoryName(payload)!);
+                foreach (var image in images)
+                {
+                    var payload = Path.GetDirectoryName(image.Entry)!;
+                    File.Delete(image.Entry);
+                    File.Delete(Path.Combine(payload, "plugin.json"));
+                    Directory.Delete(payload);
+                    Directory.Delete(Path.GetDirectoryName(payload)!);
+                }
             }
             return false;
         }
@@ -214,12 +258,7 @@ internal static partial class Program
         }
 
         using var requests = new AutoResetEvent(false);
-        using var changes = new FileSystemWatcher(project)
-        {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-        };
-        bool Relevant(string path)
+        bool Relevant(string project, string path)
         {
             var parts = Path.GetRelativePath(project, path).Split(Path.DirectorySeparatorChar);
             if (parts.Any(Ignored)) return false;
@@ -236,15 +275,25 @@ internal static partial class Program
                 requests.Set();
             }
         }
-        void Change(object sender, FileSystemEventArgs args) { if (Relevant(args.FullPath)) Signal(); }
-        changes.Created += Change;
-        changes.Deleted += Change;
-        changes.Changed += Change;
-        changes.Renamed += (_, e) => { if (Relevant(e.FullPath) || Relevant(e.OldFullPath)) Signal(); };
-        changes.Error += (_, _) => Signal();
-        changes.EnableRaisingEvents = true;
+        var watchers = new List<FileSystemWatcher>();
         try
         {
+            foreach (var input in projects)
+            {
+                var changes = new FileSystemWatcher(input.Folder)
+                {
+                    IncludeSubdirectories = true,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+                };
+                watchers.Add(changes);
+                void Change(object sender, FileSystemEventArgs args) { if (Relevant(input.Folder, args.FullPath)) Signal(); }
+                changes.Created += Change;
+                changes.Deleted += Change;
+                changes.Changed += Change;
+                changes.Renamed += (_, e) => { if (Relevant(input.Folder, e.FullPath) || Relevant(input.Folder, e.OldFullPath)) Signal(); };
+                changes.Error += (_, _) => Signal();
+                changes.EnableRaisingEvents = true;
+            }
             while (true)
             {
                 if (!Compile())
@@ -261,6 +310,7 @@ internal static partial class Program
         {
             // A filesystem notification may have been queued just before disposal.
             lock (requests) stopped = true;
+            foreach (var watcher in watchers) watcher.Dispose();
         }
     }
 

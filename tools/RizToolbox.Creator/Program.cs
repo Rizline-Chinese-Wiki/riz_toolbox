@@ -19,7 +19,7 @@ internal static partial class Program
         riz pack <folder> [--output <folder>]
         riz install <folder> --game <Rizline> [--keep-both]
         riz dev <folder> --offline    (watch and compile only)
-        riz dev <folder> --offline --preview [--once]    (preview HUD, pause and result text from trusted SDK code)
+        riz dev <folder> --offline --preview [--with <SDK-project>] [--once]    (trusted SDK projects only)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
         riz dev --panel on|off --game <Rizline>    (close the game first)
@@ -142,8 +142,9 @@ internal static partial class Program
                 Advanced(cmd, folder, options);
                 return 0;
             }
-            Require(!options.ContainsKey("--with") && !options.ContainsKey("--allow-native"),
-                "Only offline be.789 projects accept --with or --allow-native.");
+            Require(!options.ContainsKey("--allow-native"), "Only offline be.789 projects accept --allow-native.");
+            Require(!options.ContainsKey("--with") || options.ContainsKey("--preview"),
+                "Use --with for an offline SDK preview or a be.789 development session.");
             Require(cmd == "dev" || !options.ContainsKey("--from"), "Only be.789 projects accept --from.");
 
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
@@ -152,11 +153,9 @@ internal static partial class Program
             if (options.ContainsKey("--offline"))
             {
                 Require(folder != null && (options.Count == 1 || preview &&
-                    options.Keys.All(k => k is "--offline" or "--preview" or "--once")),
-                    "Use riz dev <project> --offline [--preview [--once]].");
-                Require(!File.Exists(Path.Combine(folder!, "song.json")) && !File.Exists(Path.Combine(folder!, "theme.json")),
-                    "Offline development watches a managed mod. Use check and pack for content.");
-                WatchOffline(folder!, CheckMod(folder!, CheckSdk(), null), preview, options.ContainsKey("--once"));
+                    options.Keys.All(k => k is "--offline" or "--preview" or "--once" or "--with")),
+                    "Use riz dev <project> --offline [--preview [--with <SDK-project>] [--once]].");
+                WatchOffline(folder!, options.GetValueOrDefault("--with"), preview, options.ContainsKey("--once"));
                 return 0;
             }
 
