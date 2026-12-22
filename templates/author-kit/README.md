@@ -762,6 +762,21 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 两个项目应放在互不包含的独立文件夹内，具有不同 ID，并满足下文的单 DLL 与可重载要求。预览只加载指定的两个项目。依赖版本、冲突和启用顺序由框架处理。缺少依赖或必需能力时请按终端提示检查清单。可以把第二个项目换成判定分析模组，检查普通结算和本地弹窗的可用空间。
 
+## 离线预览模组设置
+
+按[让玩家控制是否显示统计](#让玩家控制是否显示统计)修改 `TimingDemo` 后，在 Creator 目录运行以下命令。第一条按默认值显示两局结算，第二条模拟玩家在开局前关闭统计。
+
+```powershell
+.\riz.cmd dev TimingDemo --offline --preview --once
+.\riz.cmd dev TimingDemo --offline --preview --setting wiki.timing/showTiming=false --once
+```
+
+终端会列出模组注册的开关、列表和当前值。关闭后应看到 `[settings] wiki.timing/showTiming=false`，原版结算和本地弹窗的对应行都会隐藏。重新执行第一条命令，确认统计恢复。
+
+每次可指定一个 `模组ID/设置ID=值`。开关填 `true` 或 `false`，列表填输出中区分大小写的选项 ID。配合 `--with` 可以指定任一模组，同名设置各自独立。去掉 `--once` 后，每轮重编译都会在新的临时目录里重新应用这项设置。模组启用时注册设置，显示文字时再读当前值，才能看到变化。
+
+预览复用 Player 的设置登记、确认请求和配置保存流程，确认动作由离线宿主模拟。临时配置随预览进程结束清理。命令不会读取或改写玩家设置。只运行可信代码，模组仍有当前用户的权限。原版控件的布局和实际操作需进游戏核对。
+
 ## 保存代码时自动编译
 
 刚建好第一个模组，还没装游戏时，在 Creator 目录执行以下命令。
@@ -773,6 +788,12 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 保存 `Plugin.cs` 后，观察终端里的 DLL 指纹。可以把 `Fast` 改成 `Early` 再保存。语法出错时会打印编译错误，修好后继续编译。输出 `No DLL change.` 表示生成的代码相同。按 Ctrl+C 结束。
 
 离线模式只处理 `reloadable` 为 `true`、只含一个 DLL 和清单的托管项目。它忽略 `RIZ_GAME`，不会连接游戏或写入游戏目录。省略 `--preview` 时只编译，不加载模组。更改 `plugin.json` 后要重新运行命令。需要保留产物时用 `riz build` 或 `riz pack`。要看实际结算效果，安装到 Player 后使用下面的开发会话。
+
+### 构建缓存放在哪里
+
+普通 SDK 项目和 be.789 观察插件默认共用 `%LOCALAPPDATA%\RizToolbox\Creator\riz-feed-<SDK 包哈希前 12 位>`。同一份 SDK 只需还原一次相同的引用包。SDK 包内容变化会另建缓存，即使版本号相同。每个项目的代码、插件配置和输出仍独立保存。
+
+要换盘，在运行 `riz` 的终端里设置 `$env:RIZ_CREATOR_CACHE = 'D:\RizCreatorCache'`，请用绝对路径。直接使用 `New-RizMod.ps1` 时，显式传入的 `-RestoreDirectory` 优先。旧项目的 `obj\riz-feed-*` 在使用新版构建成功后可按需清理。正在构建或监听项目时请保留对应缓存。
 
 ## 开发中替换托管代码
 

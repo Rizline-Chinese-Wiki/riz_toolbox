@@ -11,7 +11,7 @@ internal static partial class Program
     // The host is short-lived to reset static state between edits, not a sandbox.
     private sealed record PreviewInput(string Folder, string DllHash, string ManifestHash);
 
-    private static int Preview(PreviewInput[] inputs)
+    private static int Preview(PreviewInput[] inputs, string? setting)
     {
         var session = Directory.CreateTempSubdirectory("riz-preview-");
         try
@@ -41,7 +41,7 @@ internal static partial class Program
                 throw new InvalidDataException("Preview requires a complete set of SDK packages.");
             foreach (var package in discovery.Packages)
                 Verify(package, expected[package.Metadata.Manifest.Id]);
-            return Run(session.FullName, null, discovery, null);
+            return Run(session.FullName, null, discovery, null, setting);
         }
         finally { session.Delete(recursive: true); }
 
@@ -57,7 +57,7 @@ internal static partial class Program
 
     // All registration, caching, size limits and cleanup use the managed Player code.
     // Only the native backend is replaced. It never opens a window or submits input.
-    private sealed class ResultPreview : IDisposable
+    private sealed partial class ResultPreview : IDisposable
     {
         private readonly UiInputService _ui;
         private readonly TextBackend _backend;
@@ -154,13 +154,14 @@ internal static partial class Program
         }
         internal void CheckReleased()
         {
-            if (_views.Any(v => v.Active) || _backend.Hud != null || _backend.Text != null)
-                throw new InvalidOperationException("A preview mod retained UI after shutdown.");
+            if (_views.Any(v => v.Active) || _modViews.Any(item => !item.Lifetime.IsCancellationRequested) ||
+                _backend.Hud != null || _backend.Text != null || _backend.Choice != null)
+                throw new InvalidOperationException("A preview mod retained UI or settings after shutdown.");
         }
 
         public void Dispose() => _ui.Dispose();
 
-        private sealed class TextBackend(Snapshots state) : IUiInputBackend, IStockResultBackend, IStockHudBackend
+        private sealed partial class TextBackend(Snapshots state) : IUiInputBackend, IStockResultBackend, IStockHudBackend
         {
             public string SceneIdentity => state.Current.Scene;
             public bool SupportsHudSections => true;
@@ -199,7 +200,8 @@ internal static partial class Program
             public IReadOnlyList<GameNavigationTarget> GetNavigationTargets() => [];
             public Result Navigate(string id) => Result.Fail(new(ErrorCode.OperationUnsupported, "No navigation in preview."));
             public IUiNativeWindow Create(string id, UiWindowDefinition definition) => throw new NotSupportedException();
-            public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings) => throw new NotSupportedException();
+            public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings)
+                => new([], null, false, false, false, InputActionContext.Menu);
             public void Dispose() { Hud?.Dispose(); Text = null; }
         }
     }

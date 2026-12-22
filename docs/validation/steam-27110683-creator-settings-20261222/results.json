@@ -1,0 +1,70 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "creatorSha256": "b82663bd2375791e9b4df0b5d246b02300690d01fc71f6f6aaff65e17529317e",
+  "creatorFiles": 155,
+  "sdkPackageSha256": "40f29f88afc38bb10dd26d5bb50c25696d78f044df589010768652a30bc92f75",
+  "unchangedPlayer": {
+    "commit": "51ce3f39389ea21b1490efa97a3f804c40a0b311",
+    "localExeSha256": "e8f4ac46860bde3f9be7fa109fbe6c3f16d10068dbb0e68bbe4cf18c52a91fde"
+  },
+  "checks": {
+    "settings": true,
+    "rejected": 6,
+    "paired": true,
+    "observer": 79,
+    "gameStarted": false
+  },
+  "preview": [
+    "[settings] studio.options/showTiming=false | Show timing",
+    "[settings] studio.options/format=long [long (Long), brief (Brief)] | Format",
+    "[offline-1] result: (empty)",
+    "[offline-1] LOCAL: (empty)",
+    "[offline-2] result: (empty)",
+    "[offline-2] LOCAL: (empty)",
+    "[settings] studio.options/showTiming=true | Show timing",
+    "[settings] studio.options/format=long [long (Long), brief (Brief)] | Format",
+    "[settings] studio.other/showTiming=true | Show timing",
+    "[settings] studio.other/format=brief [long (Long), brief (Brief)] | Format",
+    "[offline-1] result: studio.options-long   studio.other-brief",
+    "[offline-1] LOCAL: studio.options-long",
+    "[offline-2] result: studio.options-long   studio.other-brief",
+    "[offline-2] LOCAL: studio.options-long",
+    "[settings] studio.options/showTiming=true | Show timing",
+    "[settings] studio.options/format=long [long (Long), brief (Brief)] | Format",
+    "[offline-1] result: studio.options-long",
+    "[offline-1] LOCAL: studio.options-long",
+    "[offline-2] result: studio.options-long",
+    "[offline-2] LOCAL: studio.options-long"
+  ],
+  "restore": {
+    "shared": true,
+    "directory": "riz-feed-40f29f88afc3",
+    "projects": [
+      "observer rerun/Companion",
+      "observer rerun/ScoreGoal",
+      "observer rerun/Signal",
+      "pair/CounterDemo",
+      "pair/SharedDemo",
+      "settings/OptionDemo",
+      "settings/OtherDemo"
+    ],
+    "files": 713,
+    "logicalBytes": 78997759.0
+  },
+  "source": {
+    "docs/SDK.md": "ef4ade94cf90d9ce9912f73222c4d02133c20363861710cd49a1738375507b3c",
+    "scripts/diagnostics/Test-CreatorCommands.ps1": "9f184a0222ad4d10b8588f8a6a5a048dfad3e6340cf7a101654d159f69b35716",
+    "scripts/diagnostics/Test-CreatorObservers.ps1": "2182696acb44315f8addd0ca5b50af2d0843b50ced497d1ebddec4cd5f9c8d97",
+    "scripts/diagnostics/Test-CreatorSettings.ps1": "f88ec7da9ff90aff200ef0f90084957f39807d903a615c8bb5377b35b72d7203",
+    "templates/author-kit/New-RizMod.ps1": "9ac7a744a8ae6149296b6a2b49fc0ff9b7753c4b3f85226439b4707742b5c7f7",
+    "templates/author-kit/README.md": "41b50b44fcb22a2e56b4237020b7798cc99b2cd948f11372de8b4240320f8efb",
+    "tools/RizToolbox.Creator/Development.cs": "7bd1e985e1c21bf8c31eb5b583d133a5d87c7391b3e08abf8b3187e8fe2128d5",
+    "tools/RizToolbox.Creator/Observer.cs": "ffe51070dad34c71e8a39d2188975d6c52c7b6b6c7e98aec60cf83cdeee73c09",
+    "tools/RizToolbox.Creator/Program.cs": "037b95ec932e29e2c7d3ef56c72a0987f15d15a3422b14cc871cc7f7858e39bc",
+    "tools/RizToolbox.ObserverHost/PreviewSettings.cs": "3f129cb2dbc0fc376b0f98bf12131af9b02999482503c43918036e23680a04c2",
+    "tools/RizToolbox.ObserverHost/Program.cs": "ec5c30deda2f344d7c7ec42698d3d9845a97f0d8641ab4e114a71f15a1664fbf",
+    "tools/RizToolbox.ObserverHost/ResultPreview.cs": "314a99d0fe344891baf32ca14c45ca1693d9b83e24fc5b44045982bde84edf68"
+  }
+}

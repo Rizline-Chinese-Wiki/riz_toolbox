@@ -168,7 +168,17 @@ internal static partial class Program
             // restore net6 reference packs on machines without a local fallback.
             var sdkPackage = $"RizToolbox.Sdk.{SdkInfo.Version}.nupkg";
             var sdkHash = Hash(Tool("sdk/" + sdkPackage));
-            var packages = Ordinary(Path.Combine(project, "obj", "riz-feed-" + sdkHash[..12]));
+            // Same per-user, per-SDK restore as New-RizMod.ps1. BepInEx files and
+            // MSBuild intermediates still belong to this project alone.
+            var cache = Environment.GetEnvironmentVariable("RIZ_CREATOR_CACHE");
+            if (string.IsNullOrEmpty(cache))
+            {
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                Require(Path.IsPathFullyQualified(local), "Set RIZ_CREATOR_CACHE to an absolute path.");
+                cache = Path.Combine(local, "RizToolbox", "Creator");
+            }
+            Require(Path.IsPathFullyQualified(cache), "RIZ_CREATOR_CACHE must be an absolute path.");
+            var packages = Ordinary(Path.Combine(cache, "riz-feed-" + sdkHash[..12]));
             var properties = new[] { "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata };
             Run("dotnet", ["restore", csproj, "--configfile", Tool("NuGet.Config"), "--packages", packages,
                 "-p:NuGetAudit=false", "--nologo", "-v:q", .. properties]);

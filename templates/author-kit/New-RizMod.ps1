@@ -75,11 +75,19 @@ if ($manifest.id -cnotmatch '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$' -or ($Id -an
 }
 $Id=$manifest.id
 if ($CreateOnly) {return}
-# Separate caches for different preview builds sharing the same SDK version.
+# Share reference packs across projects, but isolate previews of the same SDK version.
+# Keep this location in sync with Creator's BepInEx observer builds.
 $restoreRoot=if ($RestoreDirectory) {
     $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RestoreDirectory)
-} else { Join-Path $projectDir 'obj' }
-$packages=Join-Path $restoreRoot "riz-feed-$($sdk.sha256.Substring(0,12))"
+} elseif ($env:RIZ_CREATOR_CACHE) {
+    if (![IO.Path]::IsPathFullyQualified($env:RIZ_CREATOR_CACHE)) { throw 'RIZ_CREATOR_CACHE must be an absolute path.' }
+    [IO.Path]::GetFullPath($env:RIZ_CREATOR_CACHE)
+} else {
+    $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if (![IO.Path]::IsPathFullyQualified($local)) { throw 'Set RIZ_CREATOR_CACHE to an absolute path.' }
+    Join-Path $local 'RizToolbox/Creator'
+}
+$packages=Join-Path $restoreRoot "riz-feed-$($sdk.sha256.Substring(0,12).ToLowerInvariant())"
 Assert-OrdinaryPath $packages
 Invoke-DotNetTool restore $projectFile --configfile $config --packages $packages '-p:NuGetAudit=false' --nologo
 $restored=Join-Path $packages "riztoolbox.sdk/$($sdk.sdkContractVersion)/$($sdk.package.ToLowerInvariant())"

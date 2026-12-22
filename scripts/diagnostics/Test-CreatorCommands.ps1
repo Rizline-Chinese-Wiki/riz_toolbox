@@ -103,6 +103,7 @@ try {
     Write-Output 'PASS Creator result preview, failed callback, text limits and staging fingerprints'
     & "$PSScriptRoot/Test-CreatorHud.ps1" -Cli $cli -Project "$out/HudDemo"
     & "$PSScriptRoot/Test-CreatorPair.ps1" -Cli $cli -OutputDirectory "$out/paired"
+    & "$PSScriptRoot/Test-CreatorSettings.ps1" -Cli $cli -OutputDirectory "$out/settings"
     & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchDemo"
     & "$PSScriptRoot/Test-CreatorWatch.ps1" -Cli $cli -Project "$out/WatchPreview" -Preview
     if (Test-Path "$out/missing") {throw 'Unsupported game directory was changed.'}
