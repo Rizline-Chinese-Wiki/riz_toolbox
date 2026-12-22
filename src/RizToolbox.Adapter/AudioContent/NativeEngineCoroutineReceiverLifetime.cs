@@ -105,6 +105,18 @@ internal sealed class NativeEngineCoroutineReceiverLifetime
             Reject("A new owned engine entry arrived after receiver death observation; no late-entry contract is admitted.");
     }
 
+    // Root retirement checks both roles before and after releasing each owner.
+    // Inspect the same live fields as Read without copying diagnostic rows.
+    internal bool MatchesConfirmedDeaths(ReadOnlySpan<NativeUnityCoroutineOwner> pairs)
+    {
+        _main.VerifyAccess();
+        if (pairs.Length != 2 || Unknown) return false;
+        for (var index = 0; index < 2; ++index)
+            if (!_zero[index] || !_death[index] || _cached[index] != 0 || _retained[index] != pairs[index])
+                return false;
+        return !Unknown;
+    }
+
     internal NativeEngineCoroutineReceiverLifetimeSnapshot Read()
     {
         _main.VerifyAccess();
@@ -139,18 +151,27 @@ internal static class NativeEngineCoroutineObserverRetirement
             || value.Nodes.Unknown || value.Nodes.Outstanding != 0 || value.Nodes.Untracked != 0
             || value.Nodes.Nodes.Count != value.Identities.Count)
             return false;
-        foreach (var row in current.Where(row => row.Published && !row.Retiring))
+        for (var index = 0; index < current.Count; ++index)
         {
+            var row = current[index];
+            if (!row.Published || row.Retiring) continue;
             if (!row.Known || !row.NaturalTerminal || !row.StartReturned) return false;
-            var matches = value.Identities.Where(identity => ReferenceEquals(identity.Tracker.Owner, row.Owner)
-                && identity.Tracker.Receiver == row.Receiver && identity.Tracker.Slot == row.Slot
-                && identity.Tracker.Generation == row.Generation && identity.Tracker.Enumerator == row.Enumerator
-                && row.SameRecord(identity.Tracker) && identity.Tracker.StartReturned
-                && identity.Tracker.ObservedHandle == row.ObservedHandle && identity.Tracker.HandleConfirmed == row.HandleConfirmed).ToArray();
-            if (matches.Length != 1) return false;
+            // SameRecord checks owner, receiver, slot, generation and enumerator.
+            // Retirement also requires the exact final handle and a unique match.
+            var found = false;
+            for (var i = 0; i < value.Identities.Count; ++i)
+            {
+                var tracker = value.Identities[i].Tracker;
+                if (!tracker.StartReturned || tracker.ObservedHandle != row.ObservedHandle ||
+                    tracker.HandleConfirmed != row.HandleConfirmed || !row.SameRecord(tracker)) continue;
+                if (found) return false;
+                found = true;
+            }
+            if (!found) return false;
         }
-        foreach (var identity in value.Identities)
+        for (var i = 0; i < value.Identities.Count; ++i)
         {
+            var identity = value.Identities[i];
             if (!HasRetainedSource(value, identity) || !HasFinalNode(value, identity)) return false;
         }
         return true;
@@ -159,10 +180,17 @@ internal static class NativeEngineCoroutineObserverRetirement
     internal static bool HasRetainedSource(NativeEngineCoroutineIdentityLedgerSnapshot state, NativeEngineCoroutineIdentitySnapshot identity)
     {
         if (identity.WaitUntilSource is not { } source) return identity.Tracker.Enumerator != 0;
-        var parents = state.Identities.Where(parent => parent.IdentityId == source.ParentIdentityId).ToArray();
+        NativeEngineCoroutineIdentitySnapshot? parent = null;
+        for (var i = 0; i < state.Identities.Count; ++i)
+        {
+            var candidate = state.Identities[i];
+            if (candidate.IdentityId != source.ParentIdentityId) continue;
+            if (parent is not null) return false;
+            parent = candidate;
+        }
         return source.ParentIdentityId > 0 && source.ParentNode != 0 && source.ParentNodeGeneration > 0
             && source.YieldSequence > 0 && source.Enumerator != 0 && source.ManagedReceiver != 0
-            && parents.Length == 1 && parents[0] is { WaitUntilSource: null } parent
+            && parent is { WaitUntilSource: null }
             && parent.NativeOwner == identity.NativeOwner && parent.Node == source.ParentNode
             && parent.EngineGeneration == source.ParentNodeGeneration && parent.Tracker.Receiver == source.ManagedReceiver
             && parent.Tracker.Slot == (int)InitializationCoroutineRole.WaitUntil && parent.Tracker.Enumerator != 0
@@ -174,16 +202,24 @@ internal static class NativeEngineCoroutineObserverRetirement
         => state.Identities.Where(identity => identity.WaitUntilSource?.ParentIdentityId == parent.IdentityId)
             .All(child => HasRetainedSource(state, child) && HasFinalNode(state, child));
 
-    private static bool HasFinalNode(NativeEngineCoroutineIdentityLedgerSnapshot state, NativeEngineCoroutineIdentitySnapshot identity)
+    internal static bool HasFinalNode(NativeEngineCoroutineIdentityLedgerSnapshot state,
+        NativeEngineCoroutineIdentitySnapshot identity, bool requireInlineProof = false)
     {
         if (identity.Node == 0 || identity.EngineGeneration <= 0 || identity.NativeOwner == 0 || identity.Enumerator == 0
             || identity.StartSequence == 0 || identity.StartSequence > (ulong)long.MaxValue || !identity.StartDisposed || !identity.NativeStartReturned)
             return false;
-        var matches = state.Nodes.Nodes.Where(node => node.Node == identity.Node && node.Generation == identity.EngineGeneration
-            && node.NativeOwner == identity.NativeOwner && node.Enumerator == identity.Enumerator
-            && node.StartSequence == checked((long)identity.StartSequence)).ToArray();
-        return matches.Length == 1 && matches[0].FinalCleanupObserved && matches[0].StartCompleted
-            && matches[0].ActiveExecutions == 0 && matches[0].OpenCalls == 0
-            && (identity.WaitUntilSource is null || !matches[0].InlineCleanupUnproven);
+        var nodes = state.Nodes.Nodes;
+        NativeEngineCoroutineNodeSnapshot? match = null;
+        for (var i = 0; i < nodes.Count; ++i)
+        {
+            var node = nodes[i];
+            if (node.Node != identity.Node || node.Generation != identity.EngineGeneration
+                || node.NativeOwner != identity.NativeOwner || node.Enumerator != identity.Enumerator
+                || node.StartSequence != checked((long)identity.StartSequence)) continue;
+            if (match is not null) return false;
+            match = node;
+        }
+        return match is { FinalCleanupObserved: true, StartCompleted: true, ActiveExecutions: 0, OpenCalls: 0 }
+            && (!match.InlineCleanupUnproven || (!requireInlineProof && identity.WaitUntilSource is null));
     }
 }

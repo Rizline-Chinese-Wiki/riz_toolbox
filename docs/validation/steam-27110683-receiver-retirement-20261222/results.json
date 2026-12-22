@@ -1,0 +1,535 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "gameAssembly": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "build": {
+    "sourceArchiveSha256": "626c78920e08027095a9dbbe66017bb264723dcd0842326bb0fe77798ae12cc4",
+    "sourceFiles": 1512,
+    "candidateManifestSha256": "4f53cc65b7df009395952582da9c6eee0025e7cd657ef6517bc246cda366819f",
+    "sdkAssemblySha256": "cff97afce4739aac705efff63f8cb6e6a0b5707457ae264fd42daa4db3a04938",
+    "sdkReferenceSha256": "4eb34cabe4c737cda24b1ad2c6fc0eea7df153502be8fa4654d2aaaf4728f738",
+    "sdkPackageSha256": "747e2e0a4d2b0f72f45baab672d994b3019e1df84b44638f2048665206343103",
+    "creatorSha256": "c53c22eb1f9ed25cd88c320612b418cad1b1f8dad47ecd194e64068a1eece54d",
+    "creatorSampleCount": 13,
+    "rejectedMismatches": 7,
+    "solutionWarnings": 87,
+    "solutionErrors": 0,
+    "engineChecks": [
+      28,
+      10,
+      8
+    ],
+    "audioContent": 1148,
+    "runtime": 416,
+    "gameplay": 309,
+    "uiInput": 169,
+    "controlled": {
+      "practiceRestarts": 20,
+      "practicePauses": 46,
+      "playKeysRestarts": 20,
+      "playKeysDispatches": 80,
+      "liveInfoCycles": 20
+    }
+  },
+  "packages": {
+    "Runtime": {
+      "fingerprint": "6d964f14f95e600ea156134ced041b9890e6bc99234bc78d39dffc7c4958cf16",
+      "bundleSha256": "8176f63a853817388a439a925446621d7b23fddcc61eaa4b25ec06ef3d657131",
+      "executableSha256": "258d4dae07af995405a58ff13caa30e616d5776edf0205964a8f38016e6ca6cf",
+      "files": 224,
+      "mods": 9,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    },
+    "LOCAL": {
+      "fingerprint": "862c44f9c2683dd8269dce2e8ac42ed7e63fd68d48a64d319f9515638e3cbfb6",
+      "bundleSha256": "d37ffc306e94eac0f11e13b640c44947bbfd0ab9dca8b56b0a614d5ff3e72a2b",
+      "executableSha256": "c93e2b8d988c9e7b28bf930670fb1f6e0504a3d4c064633585499b74cee9dfc8",
+      "files": 226,
+      "mods": 9,
+      "layouts": [
+        {
+          "Width": 1320,
+          "Height": 975,
+          "Mods": 9,
+          "Scroll": true
+        },
+        {
+          "Width": 1092,
+          "Height": 750,
+          "Mods": 9,
+          "Scroll": true
+        }
+      ]
+    }
+  },
+  "upgrades": [
+    {
+      "before": "9ec0fc85683ba196e9160051520b150c5170e146db32bade35c0b9c7e8ccefd8",
+      "after": "862c44f9c2683dd8269dce2e8ac42ed7e63fd68d48a64d319f9515638e3cbfb6",
+      "files": 226,
+      "repair": 0,
+      "beforeBackup": 269,
+      "keptTrackFiles": 4,
+      "changedOwnedFiles": [
+        "BepInEx/plugins/RizToolbox/RizToolbox.Adapter.dll",
+        "BepInEx/plugins/RizToolbox/RizToolbox.Loader.dll"
+      ],
+      "preservedChoices": 9
+    }
+  ],
+  "standard": {
+    "session": "20261222T051411511Z-b0e645f1942449909a3b73a93707eb28",
+    "exitCode": 0,
+    "activeMods": [
+      "basic.theme",
+      "fixture.local-catalog",
+      "riz.background-play",
+      "riz.mod-manager",
+      "riz.practice-tools",
+      "riz.song-scores",
+      "sample.judgement-analysis",
+      "sample.local-library",
+      "sample.play-keys",
+      "tools.local-catalog"
+    ],
+    "observedAt": [
+      "playing-1",
+      "playing-2",
+      "returned"
+    ],
+    "attempts": [
+      {
+        "runId": "91c8e147e67040aba65c026191700f43",
+        "generation": 1,
+        "windowId": "framework.local-result/local-result-1",
+        "song": "tide-signal",
+        "chart": "easy",
+        "score": 0,
+        "miss": 1,
+        "bad": 0,
+        "endReason": "Completed",
+        "timed": 0,
+        "lifecycle": [
+          {
+            "sequence": 342,
+            "kind": "RunStarted",
+            "revision": 11,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 361,
+            "kind": "Paused",
+            "revision": 13,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 369,
+            "kind": "Resumed",
+            "revision": 14,
+            "applicationFocused": true,
+            "uiFocused": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 346,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample playing"
+          },
+          {
+            "sequence": 359,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause confirmed Miss 1"
+          },
+          {
+            "sequence": 362,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample paused"
+          },
+          {
+            "sequence": 363,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause text 13"
+          },
+          {
+            "sequence": 364,
+            "owner": "fixture.local-catalog",
+            "message": "practice owner 13"
+          },
+          {
+            "sequence": 367,
+            "owner": "fixture.local-catalog",
+            "message": "resume requested 1"
+          },
+          {
+            "sequence": 370,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample resumed"
+          }
+        ]
+      },
+      {
+        "runId": "86933a860f6b4ac6bbf9af4182d3023b",
+        "generation": 2,
+        "windowId": "framework.local-result/local-result-2",
+        "song": "tide-signal",
+        "chart": "easy",
+        "score": 0,
+        "miss": 1,
+        "bad": 0,
+        "endReason": "Completed",
+        "timed": 0,
+        "lifecycle": [
+          {
+            "sequence": 465,
+            "kind": "RunStarted",
+            "revision": 21,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 476,
+            "kind": "Paused",
+            "revision": 23,
+            "applicationFocused": true,
+            "uiFocused": true
+          },
+          {
+            "sequence": 492,
+            "kind": "Resumed",
+            "revision": 24,
+            "applicationFocused": true,
+            "uiFocused": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 469,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample playing"
+          },
+          {
+            "sequence": 474,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause confirmed Miss 1"
+          },
+          {
+            "sequence": 477,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample paused"
+          },
+          {
+            "sequence": 478,
+            "owner": "riz.practice-tools",
+            "message": "Practice pause text 23"
+          },
+          {
+            "sequence": 479,
+            "owner": "fixture.local-catalog",
+            "message": "practice owner 23"
+          },
+          {
+            "sequence": 490,
+            "owner": "fixture.local-catalog",
+            "message": "resume requested 1"
+          },
+          {
+            "sequence": 493,
+            "owner": "fixture.local-catalog",
+            "message": "practice sample resumed"
+          }
+        ]
+      }
+    ],
+    "pauseOwner": "riz.practice-tools",
+    "protection": true,
+    "originalResultCalls": 0,
+    "localLevelOverClaims": 2,
+    "officialScores": {
+      "count": 471,
+      "sha256": "3480B8AFAEEA35C2249315DBD8F759211C75BC8C104667E3E9E8E08D9328D3AE",
+      "unchanged": true
+    },
+    "action": "RetryAndReturn",
+    "returnedTo": "LevelList",
+    "retired": true,
+    "observedLatencyMs": {
+      "requestToAccepted": 6891.01,
+      "acceptedToWindow": 16531.05,
+      "returnToVerifiedList": 11098.26,
+      "returnToListScene": 3417.17,
+      "retryToRunning": 9985.74
+    },
+    "practiceEvidence": 14,
+    "playerReports": 3,
+    "stockHudFailureCount": 0,
+    "transitionStepsOver100ms": [
+      {
+        "stage": "initial-bridges",
+        "elapsedMs": 2569.11,
+        "allocatedBytes": 4681800,
+        "images": 72
+      },
+      {
+        "stage": "unity-events",
+        "elapsedMs": 408.66,
+        "allocatedBytes": 3735232,
+        "images": 23
+      },
+      {
+        "stage": "tween",
+        "elapsedMs": 1834.74,
+        "allocatedBytes": 9061504,
+        "images": 0
+      },
+      {
+        "stage": "cancel-observers",
+        "elapsedMs": 106.54,
+        "allocatedBytes": 259472,
+        "images": 0
+      },
+      {
+        "stage": "engine-coordinator",
+        "elapsedMs": 430.56,
+        "allocatedBytes": 4558968,
+        "images": 0
+      },
+      {
+        "stage": "activation",
+        "elapsedMs": 133.85,
+        "allocatedBytes": 3473432,
+        "images": 48
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 166.46,
+        "allocatedBytes": 7005800,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 932.53,
+        "allocatedBytes": 44419104,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 573.26,
+        "allocatedBytes": 28219648,
+        "images": 0
+      },
+      {
+        "stage": "unity-events",
+        "elapsedMs": 237.36,
+        "allocatedBytes": 2686152,
+        "images": 0
+      },
+      {
+        "stage": "tween",
+        "elapsedMs": 1216.55,
+        "allocatedBytes": 8312416,
+        "images": 0
+      },
+      {
+        "stage": "engine-coordinator",
+        "elapsedMs": 388.15,
+        "allocatedBytes": 4548288,
+        "images": 0
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 138.3,
+        "allocatedBytes": 6997696,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 879.74,
+        "allocatedBytes": 44415360,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 578.63,
+        "allocatedBytes": 28218312,
+        "images": 0
+      }
+    ],
+    "maintenanceWarnings": [
+      {
+        "sequence": 356,
+        "tick": 14399,
+        "elapsedMs": 107.5,
+        "allocatedBytes": 12046912
+      },
+      {
+        "sequence": 381,
+        "tick": 15720,
+        "elapsedMs": 185.3,
+        "allocatedBytes": 7419064
+      },
+      {
+        "sequence": 471,
+        "tick": 15981,
+        "elapsedMs": 104.9,
+        "allocatedBytes": 12046456
+      },
+      {
+        "sequence": 495,
+        "tick": 17305,
+        "elapsedMs": 150.7,
+        "allocatedBytes": 7408112
+      }
+    ],
+    "retirementTrace": [
+      {
+        "stage": "tween",
+        "elapsedMs": 1834.74,
+        "allocatedBytes": 9061504,
+        "images": 0
+      },
+      {
+        "stage": "initial-commit",
+        "elapsedMs": 96.52,
+        "allocatedBytes": 11400624,
+        "images": 76
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 166.46,
+        "allocatedBytes": 7005800,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 932.53,
+        "allocatedBytes": 44419104,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 573.26,
+        "allocatedBytes": 28219648,
+        "images": 0
+      },
+      {
+        "stage": "tween",
+        "elapsedMs": 1216.55,
+        "allocatedBytes": 8312416,
+        "images": 0
+      },
+      {
+        "stage": "initial-commit",
+        "elapsedMs": 92.54,
+        "allocatedBytes": 11400168,
+        "images": 76
+      },
+      {
+        "stage": "initial-retirement",
+        "elapsedMs": 138.3,
+        "allocatedBytes": 6997696,
+        "images": 0
+      },
+      {
+        "stage": "retire-observers",
+        "elapsedMs": 879.74,
+        "allocatedBytes": 44415360,
+        "images": 0
+      },
+      {
+        "stage": "retire-menu-and-globals",
+        "elapsedMs": 578.63,
+        "allocatedBytes": 28218312,
+        "images": 0
+      }
+    ]
+  },
+  "restored": {
+    "mode": "Standard",
+    "files": 226,
+    "activationCount": 9,
+    "activationValues": true,
+    "activationBytes": true,
+    "runtimeBytes": true,
+    "keptSong": 4,
+    "fixturesRemoved": true
+  },
+  "physicalInputTested": false,
+  "visualLayoutChecked": false,
+  "badInGame": false,
+  "officialResultScreenTested": false,
+  "benchmark": {
+    "baseline": "1ae052eed0ebc94ee6c6de59914b17689398e0a3",
+    "framework": "net8.0",
+    "tieredCompilation": false,
+    "warmupCalls": 100,
+    "before": {
+      "BothReceivers": {
+        "calls": 20000,
+        "bytes": 8960000,
+        "bytesPerCall": 448.0,
+        "elapsedMs": 13.85
+      },
+      "Observer1": {
+        "calls": 10000,
+        "bytes": 8320000,
+        "bytesPerCall": 832.0,
+        "elapsedMs": 14.88
+      },
+      "Observer8": {
+        "calls": 4000,
+        "bytes": 20128000,
+        "bytesPerCall": 5032.0,
+        "elapsedMs": 33.79
+      },
+      "Observer32": {
+        "calls": 1000,
+        "bytes": 19432000,
+        "bytesPerCall": 19432.0,
+        "elapsedMs": 56.71
+      }
+    },
+    "after": {
+      "BothReceivers": {
+        "calls": 20000,
+        "bytes": 0,
+        "bytesPerCall": 0.0,
+        "elapsedMs": 0.34
+      },
+      "Observer1": {
+        "calls": 10000,
+        "bytes": 320000,
+        "bytesPerCall": 32.0,
+        "elapsedMs": 1.89
+      },
+      "Observer8": {
+        "calls": 4000,
+        "bytes": 128000,
+        "bytesPerCall": 32.0,
+        "elapsedMs": 17.39
+      },
+      "Observer32": {
+        "calls": 1000,
+        "bytes": 32000,
+        "bytesPerCall": 32.0,
+        "elapsedMs": 56.5
+      }
+    }
+  }
+}
