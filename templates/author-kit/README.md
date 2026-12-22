@@ -473,6 +473,7 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 2. 在下一次帧事件读取 `ctx.Gameplay.GetState()`。`LocalAttempt` 只在宿主确认了本地曲目、当前控制器、谱面与独立结算保护时有值。核对 `SessionId`、`ObservedRunId` 和 `SceneGeneration`。缺失时不请求。
 3. 将该快照原样传给 `ctx.Gameplay.Request`。它会绑定已观察到的本地局次，执行前重新核对保护和局次。只允许本地游玩的模组仍需先检查 `state.LocalAttempt`。显式使用 `Acquire` 和 `Submit` 时要自行填写 `RequiredLocalAttempt` 并释放租约。
 4. 在后续帧读取 `command.Snapshot`，区分排队、执行、拒绝、已返回和结果不明。遇到未知结果时不要自动重发。模组停用时尚未执行的请求会取消，玩家仍可操作原版暂停菜单。
+5. 确认回执属于自己、原版已经暂停且局次一致后，用 `AddPauseSection` 在原版暂停菜单补一行失误原因。示例把 `riz.ui.windows` 和 `riz.runs.read` 声明为可选能力。没有空位时保留原版暂停，继续、换曲或停用时撤回提示。
 
 ## 不写代码制作主题
 

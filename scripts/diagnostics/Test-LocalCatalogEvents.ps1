@@ -30,6 +30,66 @@ Set-StrictMode -Version Latest
     'PASS Player report attribution, missing, duplicate, foreign and reordered runs'
 }
 
+& {
+    $runs=@(('1'*32),('2'*32))
+    $tag='a'*32
+    $events=@(foreach ($i in 0,1) {
+        $id=$runs[$i]
+        $rev=13+10*$i
+        $offset=10*$i
+        $mod='riz.practice-tools'
+        $probe='fixture.local-catalog'
+        [pscustomobject]@{Owner=$probe; Sequence=$offset+2; Line='live'; Message="[$probe] $tag practice sample $id playing"}
+        [pscustomobject]@{Owner=$mod; Sequence=$offset+3; Line='receipt'; Message="[$mod] Practice pause confirmed $id Miss 1"}
+        [pscustomobject]@{Owner=$probe; Sequence=$offset+5; Line='owner'; Message="[$probe] $tag practice owner $id $rev"}
+        [pscustomobject]@{Owner=$probe; Sequence=$offset+6; Line='paused'; Message="[$probe] $tag practice sample $id paused"}
+        [pscustomobject]@{Owner=$mod; Sequence=$offset+7; Line='text'; Message="[$mod] Practice pause text $id $rev"}
+        [pscustomobject]@{Owner=$probe; Sequence=$offset+8; Line='resume'; Message="[$probe] $tag resume requested $id 1"}
+        [pscustomobject]@{Owner=$probe; Sequence=$offset+10; Line='resumed'; Message="[$probe] $tag practice sample $id resumed"}
+    })
+    $cycles=@(foreach ($i in 0,1) {
+        $id=$runs[$i]
+        $base=10*$i
+        [pscustomobject]@{kind='RunStarted';runId=$id;sequence=$base+1;revision=$base+11}
+        [pscustomobject]@{kind='Paused';runId=$id;sequence=$base+4;revision=$base+13}
+        [pscustomobject]@{kind='Resumed';runId=$id;sequence=$base+9;revision=$base+14}
+    })
+    if (@(Confirm-PracticeReports $events $runs $tag $cycles).Count -ne 14) { throw 'Missing valid practice pair.' }
+    foreach ($failure in 'missing','duplicate','foreign','stale','unrelated','order','hud','cleanup',
+            'missingResume','earlyResume','otherRun','otherPause','duplicatePause',
+            'missingHud','wrongPhase','wrongHudRun','lateHud','secondOwner') {
+        $bad=@($events | ForEach-Object { $_.PSObject.Copy() })
+        $state=@($cycles | ForEach-Object { $_.PSObject.Copy() })
+        switch ($failure) {
+            'missing'   { $bad=$bad[0..11+13] }
+            'duplicate' { $bad+=$bad[1] }
+            'foreign'   { $bad[4].Owner='unrelated' }
+            'stale'     { $bad[11].Message=$bad[11].Message.Replace(' 23',' 13') }
+            'unrelated' { $bad[11].Message=$bad[4].Message }
+            'order'     { $bad[12].Sequence=1 }
+            'missingHud'{ $bad=$bad[0..12] }
+            'wrongPhase'{ $bad[3].Message=$bad[3].Message.Replace('paused','playing') }
+            'wrongHudRun'{ $bad[13].Message=$bad[6].Message }
+            'lateHud'   { $state[2].sequence=10 }
+            'secondOwner'{ $bad+=[pscustomobject]@{Owner=$null; Message='HUD section fixture.local-catalog/combo failed.'} }
+            'hud'       { $bad+=[pscustomobject]@{Owner=$null; Message='Original gameplay HUD unavailable.'} }
+            'cleanup'   { $bad+=[pscustomobject]@{Owner=$null; Message='Original gameplay HUD cleanup failed.'} }
+            'missingResume' { $state=$state[0..4] }
+            'earlyResume'   { $state[2].sequence=6 }
+            'otherRun'      { $state[2].runId=$runs[1] }
+            'otherPause'    { $state[4].revision=22 }
+            'duplicatePause'{ $state+=$state[4] }
+        }
+        try {
+            $null=Confirm-PracticeReports $bad $runs $tag $state
+            throw "Incorrect practice evidence accepted for $failure."
+        } catch {
+            if ($_.Exception.Message -cnotmatch '^Practice ') { throw }
+        }
+    }
+    'PASS Practice receipts, independent owner, exact pause revision, HUD and resume order'
+}
+
 # A Steam URL handler can still be running after the game has exited. Do
 # not query the developer's real Steam client or start one from this test.
 & {

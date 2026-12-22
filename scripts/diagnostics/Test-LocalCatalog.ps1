@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
-      [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip,
+      [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -31,6 +31,7 @@ if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $Te
     $ResultAction -cne 'RetryAndReturn')) {
     throw 'Use -TestPauseRetry on an isolated desktop with a short -RunSong -ResultAction RetryAndReturn.'
 }
+if ($TestPracticePause -and !$StandardPlayerZip) { throw 'Practice pause verification requires the installed Standard LOCAL Player ZIP.' }
 if ($StandardPlayerZip) {
     if (!$IsolatedDesktop -or !$RunSong -or $ResultAction -cne 'RetryAndReturn' -or $LongChart -or
         $TestFolderActivation -or $TestPauseRetry -or $TestLatePlayback -or $ObserverScore) {
@@ -83,6 +84,8 @@ $Out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ou
 if ([IO.Path]::GetPathRoot($Out) -ine [IO.Path]::GetPathRoot($game)) {throw 'Keep results on the same drive as the isolated game.'}
 $null=New-Item -ItemType Directory -Path $Out
 $project=Join-Path $Out 'CatalogCheck'
+$restoreArgs=@{}
+if ($RestoreDirectory) { $restoreArgs.RestoreDirectory=$RestoreDirectory }
 $original=[IO.File]::ReadAllBytes($activation)
 [IO.File]::WriteAllBytes("$Out/activation.before.json",$original)
 $settings=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
@@ -172,7 +175,7 @@ function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$Plug
 try {
     # Use the published SDK and author template. Add a consumer to the generated
     # project only. The normal provider needs neither selection nor replacement.
-    $null=& $make -Project $project -Id $id -Template riz-song
+    $null=& $make -Project $project -Id $id -Template riz-song @restoreArgs
     if ($LongChart) {
         $variant=@()
         if ($UseInstalledFolderDemo) { $variant+='--both' }
@@ -237,6 +240,10 @@ try {
     if ($RunSong) {
         $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores','riz.window.background-play')
         $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores, BackgroundPlayCapability.Id'
+        if ($TestPracticePause) {
+            $manifest.requiredCapabilities+=@('riz.runs.read','riz.ui.windows')
+            $extra+=', AdapterOperationCapabilityIds.RunRead, UiInputCapabilityIds.Windows'
+        }
         if (!$TestLatePlayback) {
             $manifest.requiredCapabilities += 'riz.gameplay.controls'
             $extra+=', GameplayCapabilityIds.Controls'
@@ -292,7 +299,7 @@ try {
         $lateInstalled=$true
         if ($late.PluginId -cne $lateId) { throw 'Unexpected playback probe deployment.' }
     }
-    $installed=& $make -Project $project -GameDirectory $game
+    $installed=& $make -Project $project -GameDirectory $game @restoreArgs
     $deployed=$true
     if ($installed.PluginId -cne $id) {throw 'Unexpected deployment path.'}
     if (Get-Process -Name Rizline -ErrorAction SilentlyContinue) {throw 'Another session started.'}
@@ -305,6 +312,7 @@ try {
     if ($LongChart -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
+    if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
     if ($IsolatedDesktop) {
         Assert-IsolatedSteamClient
         $testDesktop=[RizControlProbeWindow]::new()
@@ -552,6 +560,13 @@ try {
             $messages=@(Read-LocalSessionLog $data $session @('Judgement analysis ','Background play armed '))
             Confirm-PlayerReports $messages $catalog.runIds |
                 Set-Content -LiteralPath "$Out/player-reports.log" -Encoding utf8
+            if ($TestPracticePause) {
+                $practice=@(Read-LocalSessionLog $data $session @('Practice pause ','practice owner ','resume requested ',
+                    'practice sample ','Original gameplay HUD unavailable','Original gameplay HUD cleanup failed','HUD section '))
+                Confirm-PracticeReports $practice $catalog.runIds $tag $catalog.focusSamples |
+                    Set-Content -LiteralPath "$Out/practice.log" -Encoding utf8
+                Write-Output 'PASS Practice owns both pauses. A second SDK display shares the menu and resumes its HUD on both runs.'
+            }
             Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports on retry.'
         }
     }
