@@ -12,6 +12,7 @@ internal static class NativeEngineCoroutineReceiverLifetimeTests
         ("Receiver lifetime keeps two live roles and immutable original native owners independently", LiveAndCopies),
         ("Controller stable zero remains Pending while the actual death pump can reach its first later frame", ControllerLaterFrame),
         ("Controller and EventTrigger each need their own zero and independent death source", IndependentRoles),
+        ("Receiver closure rechecks both ordered owners, independent death and permanent faults on every read", ReceiverClosure),
         ("Aggregate cutout closure death waits for EventTrigger cached zero and never restores Ready", AggregateSource),
         ("Receiver death sources reject foreign sessions identities roles and unconfirmed same-frame clone death", SourceRejection),
         ("Receiver lifetime rejects changed root identity class and copied native owner", ReceiverDrift),
@@ -23,6 +24,8 @@ internal static class NativeEngineCoroutineReceiverLifetimeTests
         ("Observer retirement requires exact final native generation and does not claim engine cancellation", ExactRetirement),
         ("Actual inline cleanup without a final Release receipt remains Pending and retains tracker identity", InlineCleanup),
         ("Observer retirement rejects missing duplicate or mismatched node generation owner Enumerator and Start sequence", RetirementJoin),
+        ("Observer retirement rejects ambiguous trackers, final nodes and WaitUntil parents even at matching row counts", RetirementAmbiguity),
+        ("Engine close requires inline proof even when a tracker has its own final node", InlineProof),
         ("Observer retirement retains outstanding contexts untracked calls and published tracker records without engine identities", RetirementHolds)
     };
     private static void Check(bool value)
@@ -91,6 +94,24 @@ internal static class NativeEngineCoroutineReceiverLifetimeTests
         Check(value.Receivers.All(row => row.Phase == NativeEngineCoroutineReceiverPhase.ConfirmedDead)
             && !value.AwaitingIndependentDeath && !value.MayCommit && value.Pending && !value.Unknown);
         Check(value.Receivers[0].Retained.ManagedReceiver == 101 && value.Receivers[1].Retained.ManagedReceiver == 201);
+    }
+    private static void ReceiverClosure()
+    {
+        using var f = new Fixture();
+        Check(!f.Owner.MatchesConfirmedDeaths(f.Pairs));
+        f.Observe(0, 0);
+        f.Owner.ObserveControllerDeath(true, true, f.Controller(true));
+        f.Owner.ObserveEventTriggerDeath(true, f.Events(false));
+        Check(!f.Owner.MatchesConfirmedDeaths(f.Pairs));
+        f.Observe(1, 0);
+        Check(f.Owner.MatchesConfirmedDeaths(f.Pairs));
+        Check(!f.Owner.MatchesConfirmedDeaths(f.Pairs.AsSpan(0, 1)));
+        Check(!f.Owner.MatchesConfirmedDeaths(new[] { f.Pairs[1], f.Pairs[0] }));
+        Check(!f.Owner.MatchesConfirmedDeaths(new[] { f.Pairs[0], f.Pairs[1] with { ManagedClass = new(77) } }));
+        Task.Run(() => Throws<InvalidOperationException>(() => f.Owner.MatchesConfirmedDeaths(f.Pairs))).GetAwaiter().GetResult();
+        Check(f.Owner.MatchesConfirmedDeaths(f.Pairs));
+        Throws<InvalidOperationException>(() => f.Observe(0));
+        Check(f.Owner.Unknown && !f.Owner.MatchesConfirmedDeaths(f.Pairs));
     }
     private static void AggregateSource()
     {
@@ -266,6 +287,43 @@ internal static class NativeEngineCoroutineReceiverLifetimeTests
                 Nodes = mode == "missing" ? Array.Empty<NativeEngineCoroutineNodeSnapshot>() : mode == "duplicate" ? new[] { node, node } : new[] { node } } };
             Check(!Retire(value, row) && !value.Unknown);
         }
+    }
+    private static void RetirementAmbiguity()
+    {
+        var (value, row) = Clean();
+        var id = value.Identities.Single();
+        var node = value.Nodes.Nodes.Single();
+        var other = id with { IdentityId = 2, StartSequence = 2, Node = 302 };
+        var pair = value with {
+            Identities = new[] { id, other },
+            Nodes = value.Nodes with { Nodes = new[] { node, node with { StartSequence = 2, Node = 302 } } }
+        };
+        // Each entry has a final node, but both refer to the same published tracker.
+        Check(!Retire(pair, row));
+        Check(!Retire(value, row with { ObservedHandle = row.ObservedHandle + 1 }));
+        Check(!Retire(value, row with { HandleConfirmed = false }));
+        var duplicateNodes = pair with { Nodes = pair.Nodes with { Nodes = new[] { node, node } } };
+        Check(!NativeEngineCoroutineObserverRetirement.HasFinalNode(duplicateNodes, id, requireInlineProof: true));
+
+        var parent = id with { Tracker = row with { Slot = (int)InitializationCoroutineRole.WaitUntil } };
+        var child = other with {
+            StartSequence = 4,
+            WaitUntilSource = new(parent.IdentityId, parent.Node, parent.EngineGeneration, 2, 3, row.Receiver, 1002)
+        };
+        Check(NativeEngineCoroutineObserverRetirement.HasRetainedSource(value with { Identities = new[] { parent, child } }, child));
+        Check(!NativeEngineCoroutineObserverRetirement.HasRetainedSource(value with { Identities = new[] { parent, parent, child } }, child));
+    }
+    private static void InlineProof()
+    {
+        var (value, row) = Clean();
+        var id = value.Identities.Single();
+        var node = value.Nodes.Nodes.Single();
+        Check(NativeEngineCoroutineObserverRetirement.HasFinalNode(value, id, requireInlineProof: true));
+        var gap = value with { Nodes = value.Nodes with { Nodes = new[] { node with { InlineCleanupUnproven = true } } } };
+        Check(Retire(gap, row));
+        Check(!NativeEngineCoroutineObserverRetirement.HasFinalNode(gap, id, requireInlineProof: true));
+        Check(!NativeEngineCoroutineObserverRetirement.HasFinalNode(value, id with { StartSequence = ulong.MaxValue }));
+        Check(!NativeEngineCoroutineObserverRetirement.HasFinalNode(value, id with { NativeStartReturned = false }));
     }
     private static void RetirementHolds()
     {

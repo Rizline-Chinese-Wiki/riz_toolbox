@@ -54,19 +54,10 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         _main.VerifyAccess();
         if (!_installed || Unknown || _receivers is null || _pairs.Length != 2 || _identities is null
             || _inline is null || _scheduler is null || _wait is null) return false;
-        var receivers = _receivers.Read();
-        if (receivers.Unknown || receivers.AwaitingIndependentDeath || receivers.Receivers.Count != 2) return false;
-        for (var index = 0; index < 2; ++index)
-        {
-            var row = receivers.Receivers[index];
-            if ((int)row.Role != index || row.Retained != _pairs[index] || row.CachedNativeOwner != 0
-                || !row.ZeroObserved || !row.IndependentDeathObserved || row.Phase != NativeEngineCoroutineReceiverPhase.ConfirmedDead)
-                return false;
-        }
         // These facts come from two independent retained sources and actual
         // cached-owner observations. CaptureFrame.RequireNewOwnedEntry rejects
         // any later owned entry, making such a violation permanently Unknown.
-        return true;
+        return _receivers.MatchesConfirmedDeaths(_pairs);
     }
 
     internal bool ReadSourceClosureProof(NativeLocalActiveSourceClosureSeal seal, NativeLocalActiveConsumerObligation obligation)
@@ -106,20 +97,22 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             || inline.Unknown || inline.Outstanding != 0 || schedulerPending || waitPending
             || identities.Nodes.Nodes.Count != identities.Identities.Count)
             return false;
-        foreach (var selected in identities.Identities)
+        for (var i = 0; i < identities.Identities.Count; ++i)
         {
-            if (selected.Node == 0 || selected.EngineGeneration <= 0 || selected.StartSequence == 0
-                || selected.StartSequence > (ulong)long.MaxValue || !selected.NativeStartReturned || !selected.StartDisposed
-                || !NativeEngineCoroutineObserverRetirement.HasRetainedSource(identities, selected)
-                || !_pairs.Any(pair => pair.NativeOwner == selected.NativeOwner && pair.ManagedReceiver == selected.ManagedReceiver)) return false;
-            var nodes = identities.Nodes.Nodes.Where(node => node.Node == selected.Node && node.Generation == selected.EngineGeneration
-                && node.StartSequence == checked((long)selected.StartSequence) && node.NativeOwner == selected.NativeOwner
-                && node.Enumerator == selected.Enumerator).ToArray();
-            if (nodes.Length != 1 || !nodes[0].FinalCleanupObserved || !nodes[0].StartCompleted
-                || nodes[0].OpenCalls != 0 || nodes[0].ActiveExecutions != 0 || nodes[0].InlineCleanupUnproven
+            var selected = identities.Identities[i];
+            if (!NativeEngineCoroutineObserverRetirement.HasRetainedSource(identities, selected)
+                || !HasReceiver(selected)
+                || !NativeEngineCoroutineObserverRetirement.HasFinalNode(identities, selected, requireInlineProof: true)
                 || !_scheduler.MayRetireNodeGeneration(selected) || !_wait.MayRetireNodeGeneration(selected)) return false;
         }
         return ReceiverSourcesClosed();
+    }
+
+    private bool HasReceiver(NativeEngineCoroutineIdentitySnapshot selected)
+    {
+        foreach (var pair in _pairs)
+            if (pair.NativeOwner == selected.NativeOwner && pair.ManagedReceiver == selected.ManagedReceiver) return true;
+        return false;
     }
 
     internal bool TryReleaseAfterActiveClose(LocalRunLaunchCommitState launch, OwnedNativeInactiveController factory,

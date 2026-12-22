@@ -1,0 +1,60 @@
+using RizToolbox.Adapter.AudioContent;
+using RizToolbox.Core;
+using RizToolbox.Runtime;
+using System.Diagnostics;
+
+using var main = new MainThreadDispatcher();
+var session=new LocalRunSessionIdentity("probe",new("test","song"),1,"chart",1);
+var pairs=new NativeUnityCoroutineOwner[] {new(101,0xA000,new(0xC000)),new(201,0xB000,new(0xD000))};
+var destruction=new ActiveDestructionIdentity(101,102,103,104,105);
+var original=new NativeCutoutEventObservation(101,201,202,203,204,1,true,new NativeCutoutTrigger[]{new(301,401,BitConverter.SingleToInt32Bits(1f))});
+var life=new NativeEngineCoroutineReceiverLifetime(main,session,pairs,destruction,original);
+for (var i=0;i<2;++i)
+    life.ObserveReceiver((NativeEngineCoroutineReceiverRole)i,new(pairs[i].ManagedReceiver,0,pairs[i].ManagedClass));
+life.ObserveControllerDeath(true,true,new(session,NativeLocalActiveDestructionPhase.CloneDestroyed,destruction,10,11,-1,-1,false,true,false,false,false,5,null));
+life.ObserveEventTriggerDeath(true,new(session,original with {Alive=false},false,false,true,false,0,0,0,7,null));
+
+bool Receivers()
+{
+#if UPDATED
+    return life.MatchesConfirmedDeaths(pairs);
+#else
+    var snap=life.Read();
+    if (snap.Unknown || snap.AwaitingIndependentDeath || snap.Receivers.Count!=2) return false;
+    for (int i=0;i<2;++i)
+    {
+        var x=snap.Receivers[i];
+        if ((int)x.Role!=i || x.Retained!=pairs[i] || x.CachedNativeOwner!=0 || !x.ZeroObserved ||
+            !x.IndependentDeathObserved || x.Phase!=NativeEngineCoroutineReceiverPhase.ConfirmedDead) return false;
+    }
+    return true;
+#endif
+}
+
+void Measure(string name,Func<bool> check,int repetitions)
+{
+    for(var i=0;i<100;++i)if(!check())throw new InvalidOperationException(name);
+    long bytes=GC.GetAllocatedBytesForCurrentThread();
+    long start=Stopwatch.GetTimestamp();
+    for(var i=0;i<repetitions;++i)if(!check())throw new InvalidOperationException(name);
+    long end=Stopwatch.GetTimestamp(),used=GC.GetAllocatedBytesForCurrentThread()-bytes;
+    Console.WriteLine("{0} calls={1} bytes={2} bytesPerCall={3:F2} ms={4:F2}",name,repetitions,used,(double)used/repetitions,Stopwatch.GetElapsedTime(start,end).TotalMilliseconds);
+}
+Measure("BothReceivers",Receivers,20000);
+foreach (var n in new[]{1,8,32})
+{
+    var owner=new object();
+    var rows=new NativeCoroutineCancellationIdentity[n];
+    var ids=new NativeEngineCoroutineIdentitySnapshot[n];
+    var items=new NativeEngineCoroutineNodeSnapshot[n];
+    for(var i=0;i<n;i++)
+    {
+        rows[i]=new(owner,101,i,1,1001+i,2001+i,true,true,true,false,true,true);
+        ids[i]=new(1+i,(ulong)(1+i),0xA000,rows[i],301+i,1,true,true,true);
+        items[i]=new(1,1+i,301+i,0xA000,1001+i,401,0,0,true,true,true,true,false,1,1,1,0);
+    }
+    var nodes=new NativeEngineCoroutineLedgerSnapshot(4*n,0,0,false,true,false,null,Array.AsReadOnly(items));
+    var ledger=new NativeEngineCoroutineIdentityLedgerSnapshot(4*n,0,0,false,true,false,null,Array.AsReadOnly(ids),nodes);
+    var providers=new List<NativeCoroutineCancellationIdentity>(rows);
+    Measure("Observer"+n,()=>NativeEngineCoroutineObserverRetirement.MayRetire(new(0,true),ledger,providers),n==1?10000:n==8?4000:1000);
+}
