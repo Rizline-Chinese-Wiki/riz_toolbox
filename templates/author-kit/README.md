@@ -741,6 +741,27 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 `(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地弹窗。可根据各段的 `Hidden`、`FormatFailed` 或 `OutOfSpace` 排查原因。预览支持场景和局次快照、开局与结束事件、[游玩和暂停文字](#在游玩和暂停时显示连击)及 `ctx.Results.AddSection`。不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
 
+## 一起预览两个模组
+
+在同一个 Creator 目录下准备两个可信的 SDK 项目。若已按前文创建过 `HudDemo`，跳过第一条命令。
+
+```powershell
+.\riz.cmd new HudDemo --template hud --id studio.live
+.\riz.cmd new OtherHud --template hud --id studio.other
+.\riz.cmd dev HudDemo --offline --preview --with OtherHud --once
+```
+
+两份项目都注册了名为 `live` 的 HUD 文字。终端用模组 ID 区分它们。在默认顺序下，每局会看到以下两行。总共只有四行，先为每段分配一行，再按注册顺序分配剩余空间。
+
+```text
+[offline-1] studio.live GameplayHud/live Attached 3/3
+[offline-1] studio.other GameplayHud/live Attached 1/3
+```
+
+去掉 `--once` 可以编辑任一项目。保存后，如果编译的 DLL 有变化，预览会在新进程中同时加载两份模组。修改任一份 `plugin.json` 后需要重启命令。编译失败或保存时有新的改动，预览不会混用前后两次的产物。
+
+两个项目应放在互不包含的独立文件夹内，具有不同 ID，并满足下文的单 DLL 与可重载要求。预览只加载指定的两个项目。依赖版本、冲突和启用顺序由框架处理。缺少依赖或必需能力时请按终端提示检查清单。可以把第二个项目换成判定分析模组，检查普通结算和本地弹窗的可用空间。
+
 ## 保存代码时自动编译
 
 刚建好第一个模组，还没装游戏时，在 Creator 目录执行以下命令。

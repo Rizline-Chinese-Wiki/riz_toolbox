@@ -37,7 +37,8 @@ try {
     $null = Invoke-ObserverProject @('dev',$observer,'--offline','--game',$env:RIZ_GAME) 'Use --from with dev' -Reject
     $null = Invoke-ObserverProject @('build',$observer) 'Use --from' -Reject
     $null = Invoke-ObserverProject @('new',$sdk,'--template','mod','--id','creator.companion') 'Created'
-    $null = Invoke-ObserverProject @('dev',$sdk,'--offline','--with',$observer) 'Only offline be.789' -Reject
+    $null = Invoke-ObserverProject @('dev',$sdk,'--offline','--with',$observer) 'Use --with for an offline SDK preview' -Reject
+    $null = Invoke-ObserverProject @('dev',$sdk,'--offline','--preview','--with',$observer) 'Preview requires an ordinary SDK project.' -Reject
     $old = [IO.File]::ReadAllText($manifest)
     foreach ($case in @(
         @{Before='"targetSteamBuildId": 27110683'; After='"targetSteamBuildId": 27110684'; Expected='Steam 27110683'},

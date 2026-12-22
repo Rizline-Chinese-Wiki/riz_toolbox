@@ -68,6 +68,7 @@ SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可
 SDK 1.3.0 新增了三处可直接用于插件界面的信息：
 
 - 用 `ctx.Menu.ReadButtons()` [查看原版菜单按钮状态](Ui-input-navigation.md#查看原版菜单按钮状态)。注册被受理后仍可能在等待选曲页加载。开发模式下可在 F10 的「界面」页按模组查看。
+- 两个模组共用 HUD、暂停或结算区域时，使用 [`riz dev --offline --preview --with`](../templates/author-kit/README.md#一起预览两个模组) 同时加载两个 SDK 项目，按模组 ID 检查每段文字的显示状态和行数。
 - 用 `ctx.UI.ReadTextSections()` [检查原版界面上的文字](Ui-input-navigation.md#查看文字挂载状态)。按模组、位置和注册 ID 查看游玩 HUD、暂停菜单和结算区域最近一次排版的结果，区分未显示、行数被压缩、格式错误和空间不足。
 - 用 `ILocalCatalogSelectionService.CheckPlaySupport()` 判断当前宿主是否提供本地开局，再读取 `LocalSongChartSnapshot.HasPlaybackContent` 检查谱面内容。Steam 27110683 普通包返回 `OperationUnsupported`，仍可注册和选择。
 - 玩家点击某个目录项时，把当时显示的曲目快照和谱面 ID 传给 `ILocalCatalogSelectionService.SelectRevision`。曲目在此期间更新时，按返回的错误刷新目录。实际开局看选中项的 `RequestPlay` 回执。
