@@ -96,9 +96,37 @@ public sealed partial class PlayerInstaller
         throw new InvalidDataException("请选择不超过 64 MiB 的单曲、主题或模组 ZIP。");
     }
 
-    // Creator writes a single <id>/ directory with plain files. Limit actual decompressed
-    // lengths and check every entry, even those the managed loader does not need to read.
     private static string UnpackMod(ZipArchive zip, string root)
+    {
+        var id = ReadModFiles(zip, (name, bytes) =>
+        {
+            if (name[(name.IndexOf('/') + 1)..].Equals("plugin.json", StringComparison.OrdinalIgnoreCase) && bytes.Length <= 65536)
+                CheckPlayerManifest(bytes);
+            var target = Under(root, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            output.Write(bytes);
+        });
+        return Under(root, id);
+    }
+
+    // Creator can inspect a development ZIP without importing it into a Player.
+    // Hash and read the same open file. Never let an entry supply a destination path.
+    internal static (string Sha256, Dictionary<string, byte[]> Files) ReadDevelopmentArchive(string archive)
+    {
+        using var input = OpenArchive(archive);
+        var hash = Hash(input);
+        input.Position = 0;
+        using var zip = new ZipArchive(input, ZipArchiveMode.Read);
+        Require(zip.Entries.Count is >= 2 and <= 10 && zip.Entries.All(e => !e.FullName.EndsWith('/')),
+            "Expected one observer manifest, one entry DLL and up to eight native libraries.");
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        ReadModFiles(zip, files.Add);
+        return (hash, files);
+    }
+
+    // Both consumers require the same single root, plain entries, size limits and CRCs.
+    private static string ReadModFiles(ZipArchive zip, Action<string, byte[]> accept)
     {
         Require(zip.Entries.Count is >= 2 and <= 512, "模组文件数量超出限制。");
         var names = new HashSet<string>(Comparison);
@@ -121,19 +149,14 @@ public sealed partial class PlayerInstaller
             if (directory) continue;
             Require(e.Length is >= 0 and <= 32L * MiB && (total += e.Length) <= 64L * MiB,
                 "模组解压大小超出限制。");
-            var target = Under(root, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             using var stream = e.Open();
             var bytes = new byte[(int)e.Length];
             stream.ReadExactly(bytes);
             Require(stream.ReadByte() == -1 && PngDecoder.Crc32(bytes) == e.Crc32, "模组 ZIP 校验失败 " + name);
-            if (name.Equals(id + "/plugin.json", StringComparison.OrdinalIgnoreCase) && bytes.Length <= 65536)
-                CheckPlayerManifest(bytes);
-            using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            output.Write(bytes);
+            accept(name, bytes);
         }
         Require(names.Contains(id + "/plugin.json"), "模组中缺少 plugin.json。");
-        return Under(root, id!);
+        return id!;
     }
 
     // Give authors the correct entry point. All ordinary and malformed
@@ -146,7 +169,7 @@ public sealed partial class PlayerInstaller
             var root = manifest.RootElement;
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("runtime", out var runtime) &&
                 runtime.ValueKind == JsonValueKind.String && runtime.GetString() == "bepinex-il2cpp-6.0.0-be.789")
-                throw new InvalidDataException("这是 Creator 的 be.789 离线开发包。玩家请向作者索取普通模组 ZIP。作者请在 Creator 中用 riz dev 对源项目进行离线调试。");
+                throw new InvalidDataException("这是 Creator 的 be.789 离线开发包。玩家请向作者索取普通模组 ZIP。作者可用 riz doctor --package <ZIP> --from <BepInEx> 检查，确认可信后用 riz dev <ZIP> --offline --from <BepInEx> 试跑。");
         }
         catch (JsonException) { /* Preserve the package reader's diagnostics. */ }
     }

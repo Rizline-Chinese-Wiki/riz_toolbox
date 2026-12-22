@@ -1,0 +1,34 @@
+{
+  "steam": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "creatorSha256": "e3d05a1e25a36c637c34a13d31aee20f7f24d7f19515ac9a0db0078097626fd3",
+  "creatorCliSha256": "f650eac84ea705f30fc92b637bcc1f421e510cc67ceb70888139f942b49eff33",
+  "installationSha256": "2002d150b7505c3d2b5b688fcb736a7bdc9d269a736863f14634e749680cbcb5",
+  "player": {
+    "LOCAL": {
+      "files": 226,
+      "mods": 9,
+      "bundleSha256": "26a047418c7517b42a25212a9d8a8f671be9dca7b76ae9942d51aa1de42a61f5",
+      "executableSha256": "55bd7308c3f30e672b6e68250ef970887f806f0087f0af104157bca8e6176c69",
+      "verifiedLayout": true
+    },
+    "Runtime": {
+      "files": 224,
+      "mods": 9,
+      "bundleSha256": "1df7ebe557dada47447a3d952570366922e9bfcdca30e045f2c5ed5f8fd80477",
+      "executableSha256": "f2411127084b9b9b54268cfa02c535cc9e4956e9506464cbe12077e7ab8443ee",
+      "verifiedLayout": true
+    }
+  },
+  "checks": {
+    "observer": 118,
+    "paired": true,
+    "sampleArchives": 13,
+    "installerPairChecks": 8,
+    "installation": 96,
+    "matchedCreatorFiles": 26,
+    "ordinaryPlayerAcceptsDeveloperPlugins": false,
+    "gameLaunched": false
+  }
+}

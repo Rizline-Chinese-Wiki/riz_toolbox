@@ -97,6 +97,103 @@ internal static partial class Program
         return new(id, version, dependencies, native);
     }
 
+    private static void CheckObserverConsent(Observer meta, Dictionary<string, string> options)
+    {
+        Require(!options.ContainsKey("--allow-native") || meta.Native.Length != 0,
+            "--allow-native is only for projects with declared native dependencies.");
+        if (meta.Native.Length != 0)
+        {
+            Require(options.ContainsKey("--allow-native"),
+                "Native code runs with your permissions. Inspect the source and hashes, then use --allow-native for this offline session only.");
+            Require(OperatingSystem.IsWindows() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+                System.Runtime.InteropServices.Architecture.X64, "Native development requires Windows x64.");
+        }
+    }
+
+    private static void CopyRuntime(IReadOnlyDictionary<string, byte[]> runtime, string session, List<string>? files = null)
+    {
+        var core = Directory.CreateDirectory(Path.Combine(session, "BepInEx", "core"));
+        foreach (var (file, bytes) in runtime)
+        {
+            using var stream = File.Open(Path.Combine(core.FullName, file), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            files?.Add(stream.Name);
+            stream.Write(bytes);
+        }
+    }
+
+    // Inspect the exact same four plugins for source builds and for received ZIPs.
+    private static string VerifyObserver(string session, Observer meta, string staging)
+    {
+        var bep = Path.Combine(session, "BepInEx");
+        var plugins = Path.GetDirectoryName(staging)!;
+        var assembly = Path.GetFileName(staging);
+        var host = Tool("tools/observer-host");
+        foreach (var sample in StockObservers)
+        {
+            var file = $"RizToolbox.Be789.{sample}.dll";
+            File.Copy(Path.Combine(host,file), Path.Combine(plugins,file));
+        }
+        var report = CommunityCatalog.Inspect(bep);
+        var author = report.Items.FirstOrDefault(i => i.Id == meta.Id);
+        Require(author != null && author.File == "Community/" + assembly && author.Sha256 == Hash(staging) &&
+            author.Version == meta.Version && author.Dependencies.SequenceEqual(meta.Dependencies) &&
+            report.Items.Length == 4 && report.WithIssues == 0 && report.RequiresInterop == 0,
+            "Cannot load observer. Check identity, dependencies and unsupported Unity references. " +
+            string.Join(" / ",report.Items.SelectMany(item => item.Issues.Concat(item.GameReferences))));
+        using (var file = File.OpenRead(staging)) ObserverNative.CheckImports(file, meta.Native);
+        return author!.Sha256;
+    }
+
+    private static void RunObserver(string session, Observer meta, string assembly, string hash, string fingerprint,
+        Dictionary<string, string> options, HashSet<string> sdk, string? workspace)
+    {
+        var bep = Path.Combine(session, "BepInEx");
+        var host = Tool("tools/observer-host");
+        using var plugin = File.OpenRead(Path.Combine(bep, "plugins", "Community", assembly));
+        Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(plugin)).Equals(hash, StringComparison.OrdinalIgnoreCase),
+            "Staged observer changed after inspection.");
+        Console.WriteLine("Running trusted observer code outside the game. This is not a sandbox.");
+        File.WriteAllText(Path.Combine(session,"CreatorHost.exe"), "RizToolbox offline probe");
+        var launch = new List<string> { Path.Combine(host,"RizToolbox.Creator.ObserverHost.dll"), session, meta.Id };
+        if (options.TryGetValue("--with", out var companion))
+        {
+            var source = Ordinary(companion);
+            var sdkMod = CheckMod(source, sdk, null);
+            Require(sdkMod.Manifest.Id != meta.Id, "Use distinct IDs for the two mods.");
+            var payload = Build(source, true, null).Payload;
+            var folder = Directory.CreateDirectory(Path.Combine(session,"mods",sdkMod.Manifest.Id));
+            foreach (var file in Directory.EnumerateFiles(payload, "*", SearchOption.AllDirectories))
+            {
+                var destination = Path.Combine(folder.FullName, Path.GetRelativePath(payload, Ordinary(file)));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
+            }
+            launch.Add(sdkMod.Manifest.Id);
+        }
+        // Preserve settings only for source projects. An archive never shares
+        // settings with a project or with another ZIP claiming the same ID.
+        var config = workspace == null ? null : Path.Combine(workspace, "config", meta.Id + ".cfg");
+        var sessionConfig = Path.Combine(bep, "config", meta.Id + ".cfg");
+        var before = config == null ? null : ReadConfig(config);
+        if (before != null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(sessionConfig)!);
+            using var file = File.Open(sessionConfig, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            file.Write(before);
+        }
+        if (meta.Native.Length != 0)
+        {
+            Console.WriteLine("Native code enabled in this child process. Stop and restart to change it.");
+            launch.AddRange(["--allow-native", assembly, hash, fingerprint]);
+        }
+        Run("dotnet", launch.ToArray());
+        if (config != null && ReadConfig(sessionConfig) is { } saved)
+        {
+            SaveConfig(config, before, saved);
+            Console.WriteLine("Observer settings: " + config);
+        }
+    }
+
     private static void Advanced(string cmd, string project, Dictionary<string,string> options)
     {
         Require(cmd is "build" or "check" or "pack" || cmd == "dev" && options.ContainsKey("--offline"),
@@ -113,19 +210,11 @@ internal static partial class Program
         var path = Ordinary(Path.Combine(project,"plugin.json"));
         var fingerprint = Hash(path);
         var meta = ReadObserver(path);
-        Require(!options.ContainsKey("--allow-native") || meta.Native.Length != 0,
-            "--allow-native is only for projects with declared native dependencies.");
+        if (cmd == "dev") CheckObserverConsent(meta, options);
         foreach (var dependency in meta.Native)
         {
             using var verified = dependency.Open(project);
             Console.WriteLine($"Private win-x64 DLL: {dependency.FileName} | {dependency.Sha256}");
-        }
-        if (cmd == "dev" && meta.Native.Length != 0)
-        {
-            Require(options.ContainsKey("--allow-native"),
-                "Native code runs with your permissions. Inspect the source and hashes, then use --allow-native for this offline session only.");
-            Require(OperatingSystem.IsWindows() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
-                System.Runtime.InteropServices.Architecture.X64, "Native development requires Windows x64.");
         }
         Console.WriteLine($"{meta.Id} {meta.Version} | {Be789} | Steam 27110683 | offline only");
         if (!options.TryGetValue("--from",out var from))
@@ -150,17 +239,10 @@ internal static partial class Program
         var core = Path.Combine(bep, "core");
         var plugins = Path.Combine(bep, "plugins", "Community");
         Directory.CreateDirectory(plugins);
-        Directory.CreateDirectory(core);
         var files = new List<string>();
         try
         {
-            foreach (var (file, bytes) in runtime)
-            {
-                var copy = Path.Combine(core,file);
-                using var stream = File.Open(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                files.Add(copy);
-                stream.Write(bytes);
-            }
+            CopyRuntime(runtime, session, files);
             var metadata = Path.Combine(intermediate, "Plugin.g.cs");
             File.WriteAllText(metadata, meta.Generate());
             var output = Path.Combine(intermediate, "out");
@@ -192,20 +274,7 @@ internal static partial class Program
             var dll = Ordinary(Path.Combine(output,assembly));
             var staging = Path.Combine(plugins,assembly);
             File.Copy(dll,staging);
-            var host = Tool("tools/observer-host");
-            foreach (var sample in StockObservers)
-            {
-                var file = $"RizToolbox.Be789.{sample}.dll";
-                File.Copy(Path.Combine(host,file), Path.Combine(plugins,file));
-            }
-            var report = CommunityCatalog.Inspect(bep);
-            var author = report.Items.FirstOrDefault(i => i.Id == meta.Id);
-            Require(author != null && author.File == "Community/" + assembly && author.Sha256 == Hash(dll) &&
-                author.Version == meta.Version && author.Dependencies.SequenceEqual(meta.Dependencies) &&
-                report.Items.Length == 4 && report.WithIssues == 0 && report.RequiresInterop == 0,
-                "Cannot load observer. Check identity, dependencies and unsupported Unity references. " +
-                string.Join(" / ",report.Items.SelectMany(item => item.Issues.Concat(item.GameReferences))));
-            using (var file = File.OpenRead(staging)) ObserverNative.CheckImports(file, meta.Native);
+            var authorHash = VerifyObserver(session, meta, staging);
             if (meta.Native.Length != 0 && cmd is ("build" or "dev"))
             {
                 var root = cmd == "build" ? output : session;
@@ -223,44 +292,7 @@ internal static partial class Program
             if (cmd == "build") { Console.WriteLine(dll); return; }
             if (cmd == "dev")
             {
-                Console.WriteLine("Running trusted project code outside the game. This is not a sandbox.");
-                File.WriteAllText(Path.Combine(session,"CreatorHost.exe"), "RizToolbox offline probe");
-                var launch = new List<string> { Path.Combine(host,"RizToolbox.Creator.ObserverHost.dll"), session, meta.Id };
-                if (options.TryGetValue("--with", out var companion))
-                {
-                    var source = Ordinary(companion);
-                    var sdkMod = CheckMod(source, sdk, null);
-                    Require(sdkMod.Manifest.Id != meta.Id, "Use distinct IDs for the two mods.");
-                    var payload = Build(source, true, null).Payload;
-                    var folder = Directory.CreateDirectory(Path.Combine(session,"mods",sdkMod.Manifest.Id));
-                    foreach (var file in Directory.EnumerateFiles(payload, "*", SearchOption.AllDirectories))
-                    {
-                        var destination = Path.Combine(folder.FullName, Path.GetRelativePath(payload, Ordinary(file)));
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                        File.Copy(file, destination);
-                    }
-                    launch.Add(sdkMod.Manifest.Id);
-                }
-                var config = Path.Combine(workspace,"config",meta.Id + ".cfg");
-                var sessionConfig = Path.Combine(bep,"config",meta.Id + ".cfg");
-                var before = ReadConfig(config);
-                if (before != null)
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(sessionConfig)!);
-                    using var file = File.Open(sessionConfig, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    file.Write(before);
-                }
-                if (meta.Native.Length != 0)
-                {
-                    Console.WriteLine("Native code enabled in this child process. Stop and restart to change it.");
-                    launch.AddRange(["--allow-native", assembly, author!.Sha256, fingerprint]);
-                }
-                Run("dotnet", launch.ToArray());
-                if (ReadConfig(sessionConfig) is { } saved)
-                {
-                    SaveConfig(config, before, saved);
-                    Console.WriteLine("Observer settings: " + config);
-                }
+                RunObserver(session, meta, assembly, authorHash, fingerprint, options, sdk, workspace);
                 return;
             }
 
@@ -270,6 +302,9 @@ internal static partial class Program
                 "Choose a pack destination outside the project.");
             Directory.CreateDirectory(dest);
             var archive = Ordinary(Path.Combine(dest,$"{meta.Id}-{meta.Version}-be789.zip"));
+            Require(new FileInfo(path).Length + new FileInfo(staging).Length +
+                meta.Native.Sum(item => new FileInfo(Path.Combine(project, ObserverNative.Folder, item.FileName)).Length)
+                <= 64L * 1024 * 1024, "Unpacked development files exceed 64 MiB.");
             using var memory = new MemoryStream();
             using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen:true))
             {
@@ -282,7 +317,8 @@ internal static partial class Program
                     input.CopyTo(entry);
                 }
             }
-            Require(Hash(path) == fingerprint && Hash(staging) == author!.Sha256, "Observer changed while packing.");
+            Require(Hash(path) == fingerprint && Hash(staging) == authorHash, "Observer changed while packing.");
+            Require(memory.Length <= 64L * 1024 * 1024, "Development ZIP exceeds 64 MiB.");
             using var target = File.Open(archive,FileMode.CreateNew,FileAccess.Write,FileShare.None);
             memory.Position = 0;
             memory.CopyTo(target);

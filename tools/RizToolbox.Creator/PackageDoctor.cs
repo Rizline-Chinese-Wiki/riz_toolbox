@@ -7,7 +7,7 @@ namespace RizToolbox.Creator;
 
 internal static partial class Program
 {
-    private static int DoctorPackage(string input, bool json)
+    private static int DoctorPackage(string input, bool json, string? observerRuntime)
     {
         string source;
         OfflineItem? archive = null;
@@ -15,6 +15,11 @@ internal static partial class Program
         try
         {
             source = Ordinary(input);
+            if (observerRuntime != null)
+            {
+                ObserverArchive(source, observerRuntime, run: null, json);
+                return 0;
+            }
             if (Directory.Exists(source))
                 mod = PlayerInstaller.InspectModDirectory(source);
             else
