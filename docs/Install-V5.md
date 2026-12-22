@@ -140,3 +140,13 @@ if ($LASTEXITCODE) { throw 'Player self-check failed' }
 `tests/RizToolbox.Installation.Tests` 可将 `$regular.BundlePath` 作为第七个参数，前六项依次为 LOCAL 的 player.zip、同版离线 GameAssembly.dll 的路径、独立测试模组 ZIP、单曲 ZIP、be.789 目录及 Creator 的 riz.dll。此模式只在测试目录复制文件并核对安装事务，不会启动游戏。
 
 在独立游戏副本中验证本地游玩时，使用 `Test-LocalCatalog.ps1 -RunSong -IsolatedDesktop -UsePlayerLocalOptIn`。此选项要求安装记录持有对应的 `local-play.json`，并省略 `--riztoolbox-local-play`。诊断程序仍会传入测试局次和日志参数。Creator 的 `riz doctor --game` 可在启动前只读检查当前安装与观察插件的归属。
+
+要核对练习工具，先在独立副本安装同批次的本地游玩版，导入示例曲包 Tide Signal。关闭游戏并保持 Steam 运行。以下命令使用已解压的 Creator、安装器内对应的 Player ZIP 和两个全新的输出目录。
+
+```powershell
+./scripts/diagnostics/Test-LocalCatalog.ps1 -IsolatedGameDirectory $game -KitDirectory $kit `
+    -StandardPlayerZip $playerZip -IsolatedDesktop -RunSong -ResultAction RetryAndReturn `
+    -TestPracticePause -Out $out -RestoreDirectory $restore
+```
+
+测试时让第一枚音符自然漏击。练习工具请求原版暂停，独立 SDK 模组核对暂停的发起者，随后请求继续。两局各自记录游玩、暂停、继续三次显示回调。用 `practice.log` 对照 `catalog.json` 的局次和暂停版本，再检查重试、返回选曲、原版成绩摘要及退出状态。原版控件挂载失败会使测试失败。控件位置、遮挡和手柄操作还需目视检查。

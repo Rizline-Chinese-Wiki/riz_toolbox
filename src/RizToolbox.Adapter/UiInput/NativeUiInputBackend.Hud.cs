@@ -145,18 +145,29 @@ internal sealed partial class NativeUiInputBackend : IStockHudBackend
             {
                 _api.Call(component.Target, "set_raycastTarget", A.Value(false));
                 _api.Call(component.Target, "set_supportRichText", A.Value(false));
-                _api.Call(component.Target, "set_alignment", A.Value(paused ? 1 : 0)); // UpperCenter or UpperLeft
+                var anchor = paused ? UnityEngine.TextAnchor.UpperCenter : UnityEngine.TextAnchor.UpperLeft;
+                _api.Call(component.Target, "set_alignment", A.Value(anchor));
                 _api.Call(component.Target, "set_resizeTextForBestFit", A.Value(true));
                 _api.Call(component.Target, "set_resizeTextMinSize", A.Value(12));
                 _api.Call(component.Target, "set_resizeTextMaxSize", A.Value((int)(bounds.Height / 4)));
                 _api.Call(component.Target, "set_text", _api.Str(text));
                 Place(label.Target, 0, 0, bounds.Width, bounds.Height);
                 _api.Call(slot.Target, "SetActive", A.Value(true));
+                VerifyStockLabel(component, anchor, text);
                 return new HudLabel(this, slot, component, InstanceId(controller), text, paused);
             }
             catch { component.Dispose(); throw; }
         }
         catch { Destroy(slot); throw; }
+    }
+
+    // A formatter can finish before Unity even creates the label. Read the
+    // clone back once, after OnEnable, while the mount still owns cleanup.
+    private void VerifyStockLabel(Root component, UnityEngine.TextAnchor anchor, string text)
+    {
+        if (_api.Unbox<UnityEngine.TextAnchor>(_api.Call(component.Target, "get_alignment")) != anchor ||
+            _api.Text(_api.Call(component.Target, "get_text")) != text)
+            throw new InvalidOperationException("The stock label did not retain its alignment and text.");
     }
 
     private sealed class HudLabel : IStockHudLabel

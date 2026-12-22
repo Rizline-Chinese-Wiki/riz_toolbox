@@ -66,3 +66,64 @@ function Confirm-PlayerReports($Events,[string[]]$RunIds) {
     # Preserve unknown timing as logged. A missed note has no measured offset.
     @($armed[0].Line) + @($reports.Line)
 }
+
+# Confirm two different pieces of evidence for each Tide Signal attempt.
+# The Practice mod reads its own command receipt and supplies the label. A
+# separate observer checks the controller's actual modifications before resume.
+function Confirm-PracticeReports($Events,[string[]]$RunIds,[string]$Tag,[object[]]$Lifecycle) {
+    if ($RunIds.Count -ne 2 -or $RunIds[0] -ceq $RunIds[1] -or $Tag -cnotmatch '^[0-9a-f]{32}$' -or
+        @($RunIds | Where-Object { $_ -cnotmatch '^[0-9a-f]{32}$' }).Count) {
+        throw 'Practice requires two distinct runs and a test tag.'
+    }
+    if ($Events.Message -match 'Original gameplay HUD (unavailable|cleanup failed)|HUD section (riz\.practice-tools|fixture\.local-catalog)/') {
+        throw 'Practice stock HUD reported an error.'
+    }
+    if ($Lifecycle.Count -ne 6) { throw 'Practice requires exactly one pause and one resume per attempt.' }
+    $mod='riz.practice-tools'
+    $probe='fixture.local-catalog'
+    $all=@($Events | Where-Object { $_.Owner -cin $mod,$probe })
+    $samples=@($all | Where-Object { $_.Owner -ceq $probe -and $_.Message.Contains(' practice sample ') })
+    $rows=@($all | Where-Object { !$_.Message.Contains(' practice sample ') })
+    if ($rows.Count -ne 8 -or $samples.Count -ne 6 -or $all.Count -ne 14) { throw 'Practice evidence missing or duplicated.' }
+    $previous=0
+    foreach ($item in $all) {
+        if ($item.Sequence -le $previous) { throw 'Practice events out of order.' }
+        $previous=$item.Sequence
+    }
+    foreach ($i in 0,1) {
+        $id=$RunIds[$i]
+        $group=$rows[($i*4)..($i*4+3)]
+        # These markers come from the host, independently of both plugins.
+        # Focus flags by themselves do not establish who paused the game.
+        $cycle=$Lifecycle[($i*3)..($i*3+2)]
+        if (($cycle.kind -join ',') -cne 'RunStarted,Paused,Resumed' -or
+            @($cycle | Where-Object runId -cne $id).Count -or
+            $cycle[0].revision -ge $cycle[1].revision -or $cycle[1].revision -ge $cycle[2].revision -or
+            $cycle[0].sequence -ge $group[0].Sequence -or $cycle[0].sequence -ge $cycle[1].sequence -or
+            $cycle[2].sequence -le $group[3].Sequence -or
+            ($i -gt 0 -and $cycle[0].sequence -le $Lifecycle[2].sequence)) {
+            throw 'Practice did not observe a complete pause and resume on each run.'
+        }
+        $revision=$cycle[1].revision
+        $hud=$samples[($i*3)..($i*3+2)]
+        if ($hud[0].Message -cne "[$probe] $Tag practice sample $id playing" -or
+            $hud[1].Message -cne "[$probe] $Tag practice sample $id paused" -or
+            $hud[2].Message -cne "[$probe] $Tag practice sample $id resumed" -or
+            $hud[0].Sequence -le $cycle[0].sequence -or $hud[0].Sequence -ge $cycle[1].sequence -or
+            $hud[1].Sequence -le $cycle[1].sequence -or $hud[1].Sequence -ge $group[3].Sequence -or
+            $hud[2].Sequence -le $cycle[2].sequence -or ($i -eq 0 -and $hud[2].Sequence -ge $Lifecycle[3].sequence)) {
+            throw 'Practice did not share the original pause menu or restore the other SDK display.'
+        }
+        $receipts=@($group | Where-Object Owner -ceq $mod)
+        $observations=@($group | Where-Object Owner -ceq $probe)
+        if ($receipts.Count -ne 2 -or $observations.Count -ne 2 -or $group[3].Owner -cne $probe -or
+            $receipts[1].Sequence -le $cycle[1].sequence -or $observations[0].Sequence -le $cycle[1].sequence -or
+            $receipts[0].Message -cne "[$mod] Practice pause confirmed $id Miss 1" -or
+            $observations[1].Message -cne "[$probe] $Tag resume requested $id 1" -or
+            $observations[0].Message -cne "[$probe] $Tag practice owner $id $revision" -or
+            $receipts[1].Message -cne "[$mod] Practice pause text $id $revision") {
+            throw 'Practice receipt, stock text, lifecycle revision or resume does not match.'
+        }
+    }
+    $all.Line
+}

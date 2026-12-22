@@ -273,6 +273,23 @@ var checks = new (string Name, Action Run)[]
             Fields = new[] { new NativeFieldLayout("m_Handle", "System.Single", 0) } }, handle));
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(new("System.Int32", NativeValueKind.Int32, 4), handle));
     }),
+    ("HUD, pause and result labels pass Unity TextAnchor, never a bare Int32", () => {
+        var integer = new NativeTypeLayout("System.Int32", NativeValueKind.Int32, 4);
+        var anchor = new NativeTypeLayout("UnityEngine.TextAnchor", NativeValueKind.Enum, 4, Underlying: integer);
+        foreach (var (alignment, expected) in new[] {
+            (UnityEngine.TextAnchor.UpperLeft, 0), (UnityEngine.TextAnchor.UpperCenter, 1),
+            (UnityEngine.TextAnchor.MiddleLeft, 3) })
+        {
+            using var value = A.Value(alignment);
+            NativeAbi.ValidateArgument(anchor, value);
+            Equal(expected, NativeAbi.Read<int>(value.Pointer));
+            Equal(alignment, NativeAbi.Read<UnityEngine.TextAnchor>(value.Pointer));
+            Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(integer, value));
+            Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(anchor with { Name = "UnityEngine.KeyCode" }, value));
+        }
+        using var raw = A.Value(1);
+        Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateArgument(anchor, raw));
+    }),
     ("ref/out and unknown return layouts are refused", () => {
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateReturn(new("System.Int32&", NativeValueKind.Int32, 4, true)));
         Throws<UnsupportedSignatureException>(() => NativeAbi.ValidateReturn(new("Unknown", NativeValueKind.Unsupported, 4)));

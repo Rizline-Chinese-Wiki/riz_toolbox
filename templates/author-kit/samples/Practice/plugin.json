@@ -11,5 +11,6 @@
     "riz.gameplay.controls",
     "riz.mods.installed"
   ],
+  "optionalCapabilities": ["riz.ui.windows", "riz.runs.read"],
   "reloadable": true
 }

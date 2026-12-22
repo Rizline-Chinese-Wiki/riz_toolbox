@@ -19,6 +19,10 @@ internal sealed class LocalSongProbe
     private readonly string _action;
     private readonly bool _allowResume;
     private readonly bool _testPauseRetry;
+    private readonly bool _testPractice;
+    private string? _practiceRun;
+    private (string? Run, string? Phase) _lastPracticeSample;
+    private long _practiceResumeAt;
     private int _menuStep;
     private long _menuDue, _resumeStart, _lastResumeFrame;
     private int _resumeFrames, _slowResumeFrames;
@@ -42,6 +46,7 @@ internal sealed class LocalSongProbe
         _tag = tag;
         _allowResume = allowResume;
         _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
+        _testPractice = Environment.GetCommandLineArgs().Contains("--riztoolbox-practice-pause");
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
         if (_action is not ("Observe" or "Return" or "RetryAndReturn" or "PauseBack"))
@@ -73,7 +78,32 @@ internal sealed class LocalSongProbe
             Finish("background unavailable " + (lookup.Error?.Message ?? background?.Error?.Message));
             return;
         }
+        if (_testPractice)
+        {
+            var ui = context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service
+                ?? throw new InvalidOperationException("The SDK display service is missing.");
+            var live = ui.AddHudSection("combo", PracticeSample);
+            var pause = ui.AddPauseSection("combo", PracticeSample);
+            if (!live.Success || !pause.Success)
+                throw new InvalidOperationException("The independent SDK display could not register both sections.");
+        }
         context.Own(context.Events.Subscribe<FrameUpdate>(Update));
+    }
+
+    // Exercise both stock label templates with a second owner. Do not request
+    // any controls here, and only record transitions, not every HUD update.
+    private string? PracticeSample(GameStateSnapshot sample)
+    {
+        if (_done || !_running || sample.Scene != "Level" || sample.RunId is not { } id ||
+            id != _runId || sample.SessionId != _session || sample.SceneGeneration != _runScene ||
+            sample.ChartId != _chartId || sample.Live is not { } stats) return null;
+        var phase = sample.Paused == true ? "paused" : _practiceRun == id ? "resumed" : "playing";
+        if (_lastPracticeSample != (id, phase))
+        {
+            _lastPracticeSample = (id, phase);
+            Report($"practice sample {id} {phase}");
+        }
+        return $"Combo {stats.Combo}";
     }
 
     private void Report(string message)
@@ -296,6 +326,7 @@ internal sealed class LocalSongProbe
             || state.SceneGeneration != _runScene || state.ChartId != _chartId) return;
         if (state.Paused == false) _resumeRequested = false;
         if (_resumeRequested || state.Paused != true) return;
+        if (_testPractice && _practiceRun == id && Environment.TickCount64 < _practiceResumeAt) return;
         if (_resumeAttempts >= 2) { Finish("paused again after two stock resumes"); return; }
         if (!_allowResume)
             throw new InvalidOperationException("LOCAL paused before the isolated late playback request.");
@@ -303,6 +334,26 @@ internal sealed class LocalSongProbe
         if (service.Service is not { } controls) { Finish("controls unavailable " + service.Error?.Message); return; }
         var sample = controls.GetState();
         if (sample.Value is not { Paused: true, LevelOver: false } run || run.ObservedRunId != id) return;
+        if (_testPractice && _practiceRun != id)
+        {
+            // The fixture never requests Pause in this mode. A loss of focus
+            // or an unrelated owner's command must not count as practice.
+            var pauses = run.Modifications.Where(m => m.ObservedRunId == id &&
+                m.Action == GameplayControlAction.Pause && m.Dispatched).ToArray();
+            if (run.LocalAttempt is not { } attempt || attempt.SessionId != state.SessionId ||
+                attempt.ObservedRunId != id || attempt.SceneGeneration != state.SceneGeneration ||
+                pauses.Length != 1 || pauses[0].Owner != "riz.practice-tools" ||
+                pauses[0].ControllerGeneration != run.ControllerGeneration ||
+                pauses[0].Request?.RequiredLocalAttempt != attempt)
+            {
+                Finish("missing practice-owned pause on the current LOCAL attempt");
+                return;
+            }
+            _practiceRun = id;
+            _practiceResumeAt = Environment.TickCount64 + 1250;
+            Report($"practice owner {id} {state.Revision}");
+            return;
+        }
         var ready = run.Operations.SingleOrDefault(x => x.Action == GameplayControlAction.Resume);
         if (ready is not { Supported: true, StateReadiness.Success: true })
         {

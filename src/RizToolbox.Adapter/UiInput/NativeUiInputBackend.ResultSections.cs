@@ -62,11 +62,12 @@ internal sealed partial class NativeUiInputBackend : IStockResultBackend
             using var component = HoldOfficialObject(GetComponent(label.Target, textClass), "result text", textClass, unity: true);
             _api.Call(component.Target, "set_raycastTarget", A.Value(false));
             _api.Call(component.Target, "set_supportRichText", A.Value(false));
-            _api.Call(component.Target, "set_alignment", A.Value(3)); // MiddleLeft
+            _api.Call(component.Target, "set_alignment", A.Value(UnityEngine.TextAnchor.MiddleLeft));
             _api.Call(component.Target, "set_resizeTextForBestFit", A.Value(true));
             _api.Call(component.Target, "set_text", _api.Str(text));
             Place(label.Target, 0, 0, width, height);
             _api.Call(slot.Target, "SetActive", A.Value(true));
+            VerifyStockLabel(component, UnityEngine.TextAnchor.MiddleLeft, text);
             return new ResultSlot(this, slot);
         }
         catch { Destroy(slot); throw; }
