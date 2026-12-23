@@ -290,7 +290,7 @@ internal sealed class NativeLocalRunSceneTransition : INativeLocalActiveConsumer
         {
             if (!prior.Retry || state.ActiveScene != prior.ReturnedScene || state.Manager != prior.Manager
                 || !ValidRetryOrigin(prior, _authority.Identity)
-                || prior.ReturnedScene.Name != NativeLocalRunReturnTransition.RetryScene)
+                || !prior.MatchesRetryScene)
                 throw new InvalidOperationException("Retry lost its retained song, original menu, manager or temporary scene.");
         }
         else if (state.ActiveScene.Name == NativeLocalRunReturnTransition.RetryScene)
@@ -375,11 +375,13 @@ internal sealed partial class NativeLocalRunSceneTransitionBackend : ILocalRunSc
     public int RetainedArgumentRecords => _arguments.Count;
     public long RetainedOperation { get { Check(); return _roots[2]?.Target.ToInt64() ?? 0; } }
     internal NativeLocalRunSceneTransitionBackend(NativeRuntime api, IMainThreadDispatcher main,
-        AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle manager, string targetScene = "Level")
+        AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle manager, string targetScene = "Level",
+        NativeLocalPauseRetry? stockRetry = null)
     {
         if (string.IsNullOrWhiteSpace(targetScene) || targetScene.Length > 256 || targetScene.Any(char.IsControl))
             throw new ArgumentException("The exact captured target scene name must be nonempty and bounded.", nameof(targetScene));
         (_api, _main, _profile, _module, _borrowedManager, _targetScene) = (api, main, profile, module, manager, targetScene);
+        _stockRetry = stockRetry;
         _arguments = new(main);
     }
     public void Capture()
@@ -417,7 +419,8 @@ internal sealed partial class NativeLocalRunSceneTransitionBackend : ILocalRunSc
             _api.RequireInstanceFieldLayout(_sceneManagerClass, "_async", "UnityEngine.AsyncOperation", 0x58);
             Root(0, _borrowedManager.Target);
             Root(1, _api.ReadWithPublication<IntPtr>(_roots[0]!.Target, "sceneManager"));
-            Root(4, _api.String(_targetScene)); _captured = true;
+            if (_stockRetry is null) Root(4, _api.String(_targetScene));
+            _captured = true;
             return true;
         });
     }

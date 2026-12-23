@@ -172,7 +172,7 @@ internal sealed partial class NativeLocalActiveDestructionTracker
         catch (Exception error) { Fail(error); throw new NativeLocalActiveDestructionException(this, error); }
         finally { _busy = false; }
     }
-    internal void StopPausedController(LocalRunLaunchCommitState launch)
+    internal void StopPausedController(LocalRunLaunchCommitState launch, Action<IntPtr>? stockRetry = null)
     {
         Guard();
         if (_backend is not NativeLocalActiveDestructionBackend backend || _authority is not Authority authority
@@ -184,7 +184,7 @@ internal sealed partial class NativeLocalActiveDestructionTracker
             authority.VerifyObservation();
             if (!CanStopWithoutResult(_terminal.Read()) || !_terminal.TryConfirmObservedEndedForSourceClosure())
                 throw new InvalidOperationException("A terminal coroutine already owns this controller.");
-            backend.StopPausedController(launch);
+            backend.StopPausedController(launch, stockRetry);
             authority.VerifyObservation();
             if (!CanStopWithoutResult(_terminal.Read()))
                 throw new InvalidOperationException("A terminal callback raced the pause stop.");

@@ -68,10 +68,17 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 _activeDestruction!.StopPausedController(_reservation.State);
                 _modification?.ObservePausedStop();
             }
+            void RetryPaused(Action<IntPtr> retainUnload)
+            {
+                _activeDestruction!.StopPausedController(_reservation.State, controller =>
+                    NativeLocalStockRetry.Run(_api, _broker, _module, _reservation.State, controller, retainUnload));
+                _modification?.ObservePausedStop();
+            }
             var existing = _sceneTransition.OwnedReturnFor(_reservation.State);
             try { _activeReturnOperation = existing ?? NativeLocalRunReturnTransition.Begin(_api, _main, _profile, _module,
                 _activeReturnManager, _host.Sessions, _session, _sceneTransition, retry,
-                _pausedStopQueued ? StopPaused : null); }
+                _pausedStopQueued && !retry ? StopPaused : null,
+                _pausedStopQueued && retry ? RetryPaused : null); }
             catch (NativeLocalRunReturnTransitionException error) { _activeReturnOperation = error.Responsibility; throw; }
             // The new menu resolves its existing blur source during scene load.
             // After the real manager has accepted this return, make only the

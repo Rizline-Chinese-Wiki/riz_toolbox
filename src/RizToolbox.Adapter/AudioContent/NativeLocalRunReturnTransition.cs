@@ -5,7 +5,12 @@ namespace RizToolbox.Adapter.AudioContent;
 
 internal sealed record NativeLocalRunReturnTransitionReceipt(LocalRunSessionIdentity Session, long Controller,
     long Manager, long AsyncOperation, NativeLocalRunScene OriginLevel, NativeLocalRunScene ReturnedScene,
-    NativeLocalRunScene OriginalMenu, bool Retry = false);
+    NativeLocalRunScene OriginalMenu, bool Retry = false)
+{
+    internal NativeLocalRunScene? StockTemporaryScene { get; init; }
+    internal bool MatchesRetryScene => Retry && NativeLocalRunReturnTransition.MatchesRetryScene(
+        ReturnedScene, OriginLevel, OriginalMenu, StockTemporaryScene);
+}
 internal sealed record NativeLocalRunReturnTransitionSnapshot(bool Attempted, bool Completed, bool Closed,
     bool CleanupUnknown, NativeLocalRunScene OriginLevel, NativeLocalRunScene OriginalMenu,
     long AsyncOperation, NativeLocalRunScene? ReturnedScene, string? Failure);
@@ -28,6 +33,13 @@ internal sealed class NativeLocalRunReturnTransition
     internal const string RetryScene = "RizToolbox.LocalRetry";
     private const int MaximumOwners = 32;
     private bool _retry;
+    private NativeLocalRunScene? _stockTemporaryScene;
+    internal static bool MatchesRetryScene(NativeLocalRunScene scene, NativeLocalRunScene level,
+        NativeLocalRunScene menu, NativeLocalRunScene? stock) =>
+        scene is { Loaded: true, Valid: true, Handle: not 0 } && scene.Handle != level.Handle
+        && scene.Handle != menu.Handle && !string.IsNullOrWhiteSpace(scene.Name) && scene.Name.Length <= 256
+        && !scene.Name.Any(char.IsControl) && scene.Name != level.Name && scene.Name != menu.Name
+        && (stock is null ? scene.Name == RetryScene : scene == stock && scene.Name != RetryScene);
     internal NativeLocalRunReturnTransitionReceipt CompletedReceipt
     {
         get
@@ -69,8 +81,11 @@ internal sealed class NativeLocalRunReturnTransition
     internal static NativeLocalRunReturnTransition Begin(NativeRuntime api, IMainThreadDispatcher main,
         AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle currentGameManagerRoot,
         LocalRunSessionRegistry registry, LocalRunSessionRegistry.SessionHandle session,
-        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner, bool retry = false, Action? stopPaused = null)
+        NativeLocalRunSceneTransition actualCompletedLaunchTransitionOwner, bool retry = false, Action? stopPaused = null,
+        NativeLocalPauseRetry? stockRetry = null)
     {
+        if (stockRetry is not null && (!retry || stopPaused is not null))
+            throw new InvalidOperationException("A stock Retry must be the only owner of the paused stop.");
         ArgumentNullException.ThrowIfNull(main); main.VerifyAccess(); ArgumentNullException.ThrowIfNull(api);
         ArgumentNullException.ThrowIfNull(profile); ArgumentNullException.ThrowIfNull(currentGameManagerRoot);
         ArgumentNullException.ThrowIfNull(registry); ArgumentNullException.ThrowIfNull(session);
@@ -78,7 +93,7 @@ internal sealed class NativeLocalRunReturnTransition
         var launch = actualCompletedLaunchTransitionOwner.VerifyReturnSource(registry, session);
         ValidateLaunch(launch);
         return BeginCore(main, new NativeLocalRunSceneTransitionBackend(api, main, profile, module,
-            currentGameManagerRoot, retry ? RetryScene : launch.OriginalMenu.Name), new Authority(registry, session),
+            currentGameManagerRoot, retry ? RetryScene : launch.OriginalMenu.Name, stockRetry), new Authority(registry, session),
             actualCompletedLaunchTransitionOwner, launch, registry, session, false, retry, stopPaused);
     }
 
@@ -125,7 +140,9 @@ internal sealed class NativeLocalRunReturnTransition
             {
                 // Stock Retry uses Unity's direct UnloadSceneAsync, never the
                 // menu manager's _async. Observe those two owners separately.
-                owner._returnedScene = ((ILocalRetrySceneBackend)backend).BeginRetryUnload(launch.Destination, stopPaused);
+                var unload = (ILocalRetrySceneBackend)backend;
+                owner._returnedScene = unload.BeginRetryUnload(launch.Destination, stopPaused);
+                owner._stockTemporaryScene = unload.StockTemporaryScene;
                 var state = backend.ReadState(); owner.RequireManager(state);
                 if (state.Locked || state.AsyncOperation != 0 || state.ActiveScene != owner._returnedScene)
                     throw new InvalidOperationException("Another transition interrupted the LOCAL retry.");
@@ -187,7 +204,8 @@ internal sealed class NativeLocalRunReturnTransition
             _authority.VerifyReturning(_launch);
             if (level.Loaded) return false;
             _receipt ??= new(_authority.Identity, _authority.Controller, state.Manager, _operation,
-                _launch.Destination, _returnedScene, _launch.OriginalMenu, _retry);
+                _launch.Destination, _returnedScene, _launch.OriginalMenu, _retry)
+                { StockTemporaryScene = _stockTemporaryScene };
             if (_receipt.ReturnedScene != _returnedScene)
                 throw new InvalidOperationException("The completed return target changed its scene handle.");
             return true;
@@ -269,7 +287,9 @@ internal sealed class NativeLocalRunReturnTransition
             if (_returnedScene is not null) throw new InvalidOperationException("The active scene returned to Level after the target was already observed.");
             return;
         }
-        if (!scene.Valid || !scene.Loaded || scene.Handle == _launch.Destination.Handle || scene.Name != (_retry ? RetryScene : _launch.OriginalMenu.Name))
+        if (!scene.Valid || !scene.Loaded || scene.Handle == _launch.Destination.Handle
+            || (_retry ? !MatchesRetryScene(scene, _launch.Destination, _launch.OriginalMenu, _stockTemporaryScene)
+                       : scene.Name != _launch.OriginalMenu.Name))
             throw new InvalidOperationException("The return observed a foreign or same-handle target scene.");
         if (_returnedScene is not null && _returnedScene != scene)
             throw new InvalidOperationException("The returned scene name appeared with a changed native handle.");
