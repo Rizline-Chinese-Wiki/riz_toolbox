@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "platform": "win-x64",
+  "targetSteamBuildId": "27110683",
+  "version": "0.4.0",
+  "sdkVersion": "1.8.0",
+  "base": "55fc71a0051a766652cd49e175d23cd39d9cf6d6",
+  "creatorSha256": "fc6fb65c15464a51c312af6151456e85117989f7588bd656daf90095e4be468a",
+  "playerSha256": "55bd7308c3f30e672b6e68250ef970887f806f0087f0af104157bca8e6176c69",
+  "creatorCliSha256": "0e80840a79220ca75afe9a1bedb9df7237da2b9c63265a68125ec474aedd0e4c",
+  "observerHostSha256": "336f916464f021820c2665903813fc8bb939e13de3d8b935c312483eef889f8b",
+  "observerZipSha256": "eb2f5de123103083586fc56b97683579f6374733b66bb8ef30a07fa54e035aca",
+  "localPlayerFingerprint": "d66d6973147f406e481c840a0bff86d8a13f06f1d5bf1f6cdc912d734763473a",
+  "checks": {
+    "replay": 14,
+    "follow": 6,
+    "samplePairs": 13,
+    "ownedFilesVerified": 226,
+    "activationRestored": true,
+    "externalObserverOnly": true
+  },
+  "live": {
+    "confirmed": true,
+    "isolatedDesktop": true,
+    "mode": "Standard",
+    "variant": "LOCAL",
+    "observedWhileRunning": true,
+    "privatePlugin": "creator.signal",
+    "sceneChanges": 6,
+    "starts": 2,
+    "results": 2,
+    "uniqueIds": 2,
+    "resultAction": "RetryAndReturn",
+    "returnedTo": "LevelList",
+    "practicePauses": 2,
+    "localClaims": 2,
+    "officialResultCalls": 0,
+    "officialScoreEntries": 471,
+    "officialScoresUnchanged": true,
+    "gameExit": 0,
+    "observerExit": 0,
+    "latencyMs": {
+      "requestToAccepted": 5709.41,
+      "acceptedToWindow": 16605.23,
+      "returnToVerifiedList": 9053.35,
+      "returnToListScene": 3114.61,
+      "retryToRunning": 9568.01
+    },
+    "sdkReplayMatchesBothRuns": true,
+    "humanTimingSample": false
+  }
+}

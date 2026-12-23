@@ -32,6 +32,8 @@ SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出
 
 重试后出现重复回调或漏记结算时，使用 [`--replay <会话目录>`](../templates/author-kit/README.md#用游戏记录回放一次重试)。SDK 的 `dev --offline --preview` 和 be.789 的 `dev --offline --from` 都能按原顺序回放已保存的 `GameSceneChanged`、`RunStarted` 和 `RunFinished`。只传递这三类事件，保留局次编号和可空的判定统计。逐帧数据、输入和实际画面仍需在游戏中验证。
 
+游戏仍在运行时，用 [`riz dev <项目> --follow <游戏目录>`](../templates/author-kit/README.md#边玩边查看回调) 观察当前这一次启动。Standard 和 Developer 均可使用。模组在 Creator 的独立进程中接收上述三类事件，游戏退出后观察结束。观察接口只提供事件快照，不提供 Unity 对象或写入成绩的操作。
+
 可以用 [Creator 的 C++ 模板](../templates/author-kit/README.md#调用自己的-c-库)在独立进程中调试带 Windows x64 私有 DLL 的 BasePlugin。普通 SDK 模组、Player 和热重载均不加载此类开发包。
 
 ### 查找原版能力

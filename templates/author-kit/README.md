@@ -384,6 +384,28 @@ $session = 'D:\Rizline\BepInEx\RizToolbox\diagnostics\会话目录名'
 
 回放按记录顺序执行，适用于排查回调、局次关联和结算格式。它跳过没有记录的操作，不还原逐帧速度、暂停按钮、音符或 Unity 界面。当前读取 0.4.0 / Steam 27110683 的诊断格式，最多四个事件文件，每个不超过 1 MiB。缺少开头、跨会话混用、场景跳号、末行写入不完整或结算记录矛盾时会报错。请只在本机对可信模组使用，公开反馈时避免上传整份个人日志。
 
+### 边玩边查看回调
+
+进入游戏主菜单后，在 Creator 目录打开终端。把 `$game` 改成包含 `Rizline.exe` 的目录，启动已创建的 TimingDemo。
+
+```powershell
+$game = 'D:\SteamLibrary\steamapps\common\Rizline'
+.\riz.cmd dev .\TimingDemo --follow $game
+```
+
+看到 `Loaded SDK mod` 后开始游玩。结算时终端会分别预览原版结算区域和本地结算摘要的文字。收到完整的判定统计才显示 Fast 和 Late。游戏窗口中的显示保持原样。
+
+要核对重试前后的局次编号，可同时观察 be.789 插件和独立 SDK 模组。沿用上文的 `$zip` 和 `$bep`，也可以将 `$zip` 改成观察插件项目目录。
+
+```powershell
+.\riz.cmd dev $zip --follow $game --from $bep --with .\Companion
+```
+
+- 支持 Standard 和 Developer。Creator 从本次启动的日志开头读起，随后只处理追加的完整行。每次重试观察新的开局编号。写入或刷新日志可能略有延迟。
+- 关闭游戏后，终端会读完最后一批事件并退出。也可以按 Ctrl+C 停止观察。启动另一场游戏后要重新运行命令。会话已结束时用上面的 `--replay`。
+- 观察只转发场景、开局和结算。不会安装模组、启动游戏、切换 Player 模式或把第三方 DLL 载入游戏。只运行可信项目。声明原生库的插件仍需为本次运行指定 `--allow-native`。
+- 日志轮换已删除开头时，请在下一次启动后尽早连接。若发现跨会话的记录或缺失的场景，观察会停止，已送达的回调无法撤销。
+
 ### 调用自己的 C++ 库
 
 这个例子在两次模拟结算中计算离 750,000 分还差多少分。C# 读取结算事件，把两个整数交给 C++，只记录计算结果。需要 Windows x64、Visual Studio 的 C++ x64 工具和上文的 `$bep`。在 **x64 Developer PowerShell** 中进入 Creator 根目录，阅读生成的源码后再编译。

@@ -100,6 +100,10 @@ try {
     [IO.File]::WriteAllText($last,$clean)
     [IO.File]::WriteAllText($first,[IO.File]::ReadAllText($first).Replace('27110683','27110684'))
     $null = Invoke-RecordedCheck $run 'Steam 27110683' -Reject
+    [IO.File]::WriteAllLines($first,[string[]]$rows[0..3])
+    & "$PSScriptRoot/Test-CreatorFollow.ps1" -KitDirectory $KitDirectory -BepDirectory $BepDirectory `
+        -ObserverPackage $ObserverPackage -CompanionProject $CompanionProject -TimingProject $timing `
+        -Recording $log -OutputDirectory (Join-Path $root 'follow game')
     if (Test-Path -LiteralPath $env:RIZ_GAME) {throw 'Replay touched the game.'}
     "PASS Creator replay ($script:checked checks), SDK preview and be.789 with an SDK project, two rotated files"
 } finally { $env:RIZ_GAME = $oldGame }

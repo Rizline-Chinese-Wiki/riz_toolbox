@@ -12,7 +12,7 @@ internal static partial class Program
 {
     // Only the three public observations enter the plugin event bus. Do not
     // expose diagnostic messages, exceptions or arbitrary context to plugins.
-    private sealed class RecordedSession
+    private sealed partial class RecordedSession
     {
         private readonly List<object> _items = [];
         private readonly HashSet<string> _runs = new(StringComparer.Ordinal);
@@ -21,51 +21,75 @@ internal static partial class Program
         private long _revision, _generation;
         internal int Starts => _runs.Count;
         internal int Results { get; private set; }
-        internal int Count => _items.Count;
+        internal int Count { get; private set; }
+        private readonly DirectoryInfo _directory;
+        private readonly string _id, _banner;
+        private bool _recognized;
+        private long _sequence;
 
-        // Read and validate the complete recording before loading any plugins.
-        // A partial final line or missing rotation must not silently switch to
-        // the synthetic example halfway through a developer's test.
+        private RecordedSession(string path)
+        {
+            _directory = new DirectoryInfo(Path.GetFullPath(path));
+            CheckDirectory();
+            using var header = JsonDocument.Parse(ReadText(new(Path.Combine(_directory.FullName, "session.json")), 65536));
+            _id = Header(header.RootElement);
+            _banner = $"RizToolbox 0.4.0 starting; adapter profile {SdkCapabilityGuide.Target}; diagnostic session {_id}.";
+        }
+
+        private void CheckDirectory()
+        {
+            for (var current = _directory; current != null; current = current.Parent)
+            {
+                current.Refresh();
+                CheckFile(current);
+            }
+        }
+
+        private List<FileInfo> Parts()
+        {
+            var parts = _directory.EnumerateFiles("events-*.jsonl").Take(5).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
+            Check(parts.Count is >= 1 and <= 4, "Expected one to four event files.");
+            return parts;
+        }
+
+        // Validate the entire saved session before loading any plugins.
         internal static RecordedSession Read(string path)
         {
-            var directory = new DirectoryInfo(Path.GetFullPath(path));
-            for (var current = directory; current != null; current = current.Parent)
-                CheckFile(current);
-            using var header = JsonDocument.Parse(ReadText(new(Path.Combine(directory.FullName, "session.json")), 65536));
-            var sessionId = Header(header.RootElement);
-            var parts = directory.EnumerateFiles("events-*.jsonl").Take(5).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
-            Check(parts.Count is >= 1 and <= 4, "Use a saved session with one to four event files.");
-            var record = new RecordedSession();
-            var banner = $"RizToolbox 0.4.0 starting; adapter profile {SdkCapabilityGuide.Target}; diagnostic session {sessionId}.";
-            bool recognized = false;
-            long sequence = 0;
+            var record = new RecordedSession(path);
+            var parts = record.Parts();
             for (int i = 0; i < parts.Count; ++i)
             {
                 Check(parts[i].Name == $"events-{i+1:D6}.jsonl", "Missing initial or intermediate event file.");
                 var text = ReadText(parts[i], 1048576);
                 Check(text.EndsWith('\n'), "Incomplete event file. Use a completed recording.");
-                using var reader = new StringReader(text);
-                while (reader.ReadLine() is { } line)
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    var e = doc.RootElement;
-                    var next = e.GetProperty("sequence").GetInt64();
-                    Check(Header(e) == sessionId && next > sequence, "Mixed sessions or repeated event sequence.");
-                    sequence = next;
-                    var key = e.GetProperty("eventCode").GetString();
-                    if (key == "log" && e.GetProperty("message").GetString() == banner)
-                    {
-                        Check(!recognized, "Duplicate session header.");
-                        recognized = true;
-                    }
-                    if (key != GameExtensionPoints.SceneChanged.Id && key != GameExtensionPoints.RunStarted.Id &&
-                        key != GameExtensionPoints.RunFinished.Id) continue;
-                    Check(recognized, "Missing the matching 0.4.0 Steam 27110683 startup event.");
-                    record.Add(key!, e);
-                }
+                record.Accept(text);
             }
-            Check(recognized && record.Starts != 0, "No recorded start from this Steam 27110683 session.");
+            Check(record._recognized && record.Starts != 0, "No recorded start from this Steam 27110683 session.");
             return record;
+        }
+
+        private void Accept(string text)
+        {
+            using var reader = new StringReader(text);
+            while (reader.ReadLine() is { } line)
+            {
+                using var doc = JsonDocument.Parse(line);
+                var e = doc.RootElement;
+                var next = e.GetProperty("sequence").GetInt64();
+                Check(Header(e) == _id && next > _sequence, "Mixed sessions or repeated event sequence.");
+                _sequence = next;
+                var key = e.GetProperty("eventCode").GetString();
+                if (key == "log" && e.GetProperty("message").GetString() == _banner)
+                {
+                    Check(!_recognized, "Duplicate session header.");
+                    _recognized = true;
+                }
+                if (key != GameExtensionPoints.SceneChanged.Id && key != GameExtensionPoints.RunStarted.Id &&
+                    key != GameExtensionPoints.RunFinished.Id) continue;
+                Check(_recognized, "Missing the matching 0.4.0 Steam 27110683 startup event.");
+                Add(key!, e);
+                Count++;
+            }
         }
 
         private static string Header(JsonElement data)
@@ -177,6 +201,16 @@ internal static partial class Program
 
         internal void Play(Snapshots state, EventHub events, ResultPreview? preview)
         {
+            Dispatch(state, events, preview);
+            while (_following && !_stop.WaitHandle.WaitOne(350))
+            {
+                Poll();
+                Dispatch(state, events, preview);
+            }
+        }
+
+        private void Dispatch(Snapshots state, EventHub events, ResultPreview? preview)
+        {
             foreach (var e in _items)
             {
                 switch (e)
@@ -199,6 +233,7 @@ internal static partial class Program
                         break;
                 }
             }
+            _items.Clear();
         }
     }
 }
