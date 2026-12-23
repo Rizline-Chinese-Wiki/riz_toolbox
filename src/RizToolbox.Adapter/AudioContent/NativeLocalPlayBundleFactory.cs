@@ -113,10 +113,8 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         var texture = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D");
         ConstructRoot(0, texture, new[] { "System.Int32", "System.Int32" }, A.Value(image.Width), A.Value(image.Height));
         LocalCoverTexture.Upload(_api, Root(0), image);
-        var sprite = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Sprite");
-        var createSprite = _api.Method(sprite, "Create", 4, true, new[] { "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single", "UnityEngine.Texture2D" });
-        InvokeRoot(1, createSprite, A.Value(new NativeRect(0, 0, image.Width, image.Height)),
-            A.Value(new Vec2(.5f, .5f)), A.Value(100f), A.Ref(Root(0)));
+        InvokeRoot(1, NativeTexturedSprite.CreateMethod(_api), NativeTexturedSprite.Arguments(Root(0), image.Width, image.Height));
+        NativeTexturedSprite.VerifyTexture(_api, Root(1), Root(0));
         var audio = _api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioClip");
         var createAudio = _api.Method(audio, "Create", 5, true, new[] { "System.String", "System.Int32", "System.Int32", "System.Int32", "System.Boolean" });
         InvokeRoot(2, createAudio, _api.Str("RizToolbox.LOCAL." + Guid.NewGuid().ToString("N")),

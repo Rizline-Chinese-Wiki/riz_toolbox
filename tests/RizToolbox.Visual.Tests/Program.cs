@@ -7,6 +7,12 @@ using RizToolbox.Sdk;
 using static Assert;
 
 var tests=new (string Name,Action Run)[]{
+    ("Sprite binding selects the textured overload shared by LOCAL covers and SDK assets",()=>{
+        var signature = NativeTexturedSprite.Signature;
+        Check(signature.SequenceEqual(new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }));
+        signature[0] = "UnityEngine.Rect";
+        Equal("UnityEngine.Texture2D", NativeTexturedSprite.Signature[0]);
+    }),
     ("No-code theme uses stock bindings, switches twenty times, refuses ambiguity and restores scopes",ThemePackageChecks.Run),
     ("Visual failures carry explicit codes capability targets and retry policy without interpreting message prefixes",()=>{
         using var f=new Fixture();var target=f.Add();f.Refresh();using var c=f.Context();var view=f.Service.ForPlugin(c);

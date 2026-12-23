@@ -31,7 +31,8 @@ internal sealed class VisualModule:BuiltinModule
             Method("texture.format","UnityEngine.CoreModule.dll","UnityEngine","Texture2D","Reinitialize",false,"System.Int32","System.Int32","UnityEngine.TextureFormat","System.Boolean") with {ExpectedType="System.Boolean"},
             Method("texture.upload","UnityEngine.CoreModule.dll","UnityEngine","Texture2D","LoadRawTextureData",false,"System.IntPtr","System.Int32") with {ExpectedType="System.Void"},
             Method("texture.apply","UnityEngine.CoreModule.dll","UnityEngine","Texture2D","Apply",false,"System.Boolean","System.Boolean") with {ExpectedType="System.Void"},
-            Method("sprite.new","UnityEngine.CoreModule.dll","UnityEngine","Sprite","Create",true,"UnityEngine.Rect","UnityEngine.Vector2","System.Single","UnityEngine.Texture2D") with {ExpectedType="UnityEngine.Sprite"}});
+            Method("sprite.new","UnityEngine.CoreModule.dll","UnityEngine","Sprite","Create",true,NativeTexturedSprite.Signature) with {ExpectedType="UnityEngine.Sprite"},
+            Method("sprite.texture","UnityEngine.CoreModule.dll","UnityEngine","Sprite","get_texture",false) with {ExpectedType="UnityEngine.Texture2D"}});
         if(kind==VisualTargetKind.Font)symbols.AddRange(new[]{Type("font.type","UnityEngine.TextRenderingModule.dll","UnityEngine","Font"),
             Method("font.builtin","UnityEngine.CoreModule.dll","UnityEngine","Resources","GetBuiltinResource",true,"System.Type","System.String") with {ExpectedType="UnityEngine.Object"}});
         if(kind==VisualTargetKind.Material)symbols.AddRange(new[]{

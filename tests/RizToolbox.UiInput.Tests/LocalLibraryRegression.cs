@@ -13,6 +13,8 @@ internal static partial class LocalCatalogScreenRegression
         Verify(initial.Song.Id == "tide" && initial.Charts.Single() is { Id: "easy", HasPlaybackContent: true },
             "read the bundled folder on the first scene sample");
         Verify(initial.Audio is { Format: "wav.pcm16", FormatVersion: 2 }, "folder songs register indexed PCM");
+        Verify(initial.Charts.Single() is { Name: "Easy", Playback.DifficultyText: "-" },
+            "a missing level does not repeat or truncate the difficulty name");
         scene.Scene("LevelList");
         Verify(read().Songs.Single().Revision == initial.Revision, "unchanged folder kept its registration");
 
@@ -31,6 +33,7 @@ internal static partial class LocalCatalogScreenRegression
         var pack = JsonNode.Parse(text)!;
         var next = JsonNode.Parse(pack["charts"]![0]!.ToJsonString())!;
         next["id"] = "hard"; next["name"] = "Hard"; next["difficultyIndex"] = 1; next["file"] = "hard.json";
+        next["level"] = "12+"; next["rating"] = 12.75f;
         pack["charts"]!.AsArray().Add(next);
         File.Copy(Path.Combine(folders, "tide", "chart.json"), Path.Combine(folders, "tide", "hard.json"));
         File.WriteAllText(path, pack.ToJsonString());
@@ -38,6 +41,8 @@ internal static partial class LocalCatalogScreenRegression
         var song = read().Songs.Single();
         Verify(song.Charts.Count == 2 && song.Charts.All(x => x.HasPlaybackContent)
             && song.Charts[1].Playback?.DifficultyIndex == 1 && song.Charts[1].Id == "hard", "two independent chart assets");
+        Verify(song.Charts[1] is { Name: "Hard", Playback: { DifficultyText: "12+", DifficultyRating: 12.75f } },
+            "display level, rating and difficulty name are independent");
         var bound = counts();
         for (var i = 0; i < 20; i++)
         {
@@ -69,20 +74,26 @@ internal static partial class LocalCatalogScreenRegression
             "a corrupt replacement did not block a new sibling");
         var pack = JsonNode.Parse(source)!;
         var chart = pack["charts"]![0]!;
-        chart["file"] = "../second/chart.json";
+        chart["level"] = "Easy";
         File.WriteAllText(path, pack.ToJsonString());
         scene.Scene("MainMenu");
+        Verify(read().Songs.Single(x => x.Song.Id == "tide").Revision == original.Revision,
+            "reject a name in the numeric level slot while keeping the previous registration");
+        chart.AsObject().Remove("level");
+        chart["file"] = "../second/chart.json";
+        File.WriteAllText(path, pack.ToJsonString());
+        scene.Scene("LevelList");
         Verify(read().Songs.Single(x => x.Song.Id == "tide").Revision == original.Revision, "cannot borrow a sibling file");
         var bound = counts();
         chart["file"] = "chart.json"; chart["maxHit"] = 0;
         File.WriteAllText(path, pack.ToJsonString());
-        scene.Scene("LevelList");
+        scene.Scene("MainMenu");
         Verify(read().Songs.Count == 2 && read().Songs.Single(x => x.Song.Id == "tide").Charts.Single().Playback?.MaxHit == 1,
             "catalog validation failure restored the existing assets and metadata");
         var saved = Path.Combine(folders, "tide", "chart.json");
         File.WriteAllText(path, source);
         File.WriteAllText(saved, "{}");
-        scene.Scene("MainMenu");
+        scene.Scene("LevelList");
         Verify(read().Songs.Count == 2 && read().Songs.All(x => x.Charts.Single().HasPlaybackContent) && counts() == bound,
             $"invalid chart batch kept both previous songs. {read().Songs.Count} songs, {counts()} vs {bound}");
     });

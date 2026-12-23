@@ -2121,6 +2121,23 @@ checks = checks.Concat(new (string Name, Action Run)[]
         f.Service.Tick();
         Check(native.Disposals == 1 && !choice.IsAlive && f.Ui("b").ShowChoice(prompt, _ => { }).Success);
     }),
+    ("Disc tabs leave space for localized sorting and expand back when the last extra tab closes", () => {
+        // TopBar 1045, Content inset 8, left margin 19. Sort includes its right margin.
+        Equal(1f, NativeUiInputBackend.FitDiscSelector(1037, 19, 150, 820));
+        foreach (var right in new[] { 119f, 150f, 207f })
+        foreach (var preferred in new[] { 930f, 1000f, 1130f })
+        {
+            var scale = NativeUiInputBackend.FitDiscSelector(1037, 19, right, preferred);
+            Check(scale > 0 && scale < 1 && 19 + preferred * scale + 18 + right <= 1037.01f);
+        }
+        foreach (var preferred in new[] { 0, -1, float.NaN, float.PositiveInfinity })
+        {
+            var rejected = false;
+            try { NativeUiInputBackend.FitDiscSelector(1037, 19, 150, preferred); }
+            catch (ArgumentOutOfRangeException) { rejected = true; }
+            Check(rejected);
+        }
+    }),
     ("Game song selection is exclusive, snapshot based and cannot host a hand-built panel", () => {
         using var f = new Fixture();
         f.Backend.SceneIdentity = "2:LevelList";

@@ -164,7 +164,8 @@ public sealed class Plugin : RizMod
                     new(ContentFileArea.PluginData, root + chart.File), new LocalContentDependency[] { new(audio), new(cover) }));
                 charts.Add(new(chart.Id, chart.Name, asset)
                 {
-                    Playback = new(chart.DifficultyIndex, chart.MaxHit, chart.MaxScore, chart.Name,
+                    // The stock card has separate fields for the difficulty name, visible level and rating.
+                    Playback = new(chart.DifficultyIndex, chart.MaxHit, chart.MaxScore, chart.Level ?? "-",
                         chart.Designer, color, chart.Rating, pack.Illustrator)
                 });
             }
