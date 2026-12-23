@@ -28,7 +28,7 @@ internal sealed partial class NativeUiInputBackend
             throw new UiBackendException(ErrorCode.Conflict, "The previous game popup has not closed.");
         if (menu is not null)
         {
-            if (IsMainMenuScene(SceneName)) { using var owner = Menu(); }
+            if (IsMainMenuScene(SceneName)) { using var owner = MainSettingsCanvas(); }
             else RequireOfficialScene();
         }
         return new StockChoice(this, prompt, menu);

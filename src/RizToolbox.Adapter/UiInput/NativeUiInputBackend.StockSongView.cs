@@ -497,11 +497,9 @@ internal sealed partial class NativeUiInputBackend
                     var texture = owner.C("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D");
                     _texture = api.NewExact(texture, new[] { "System.Int32", "System.Int32" }, A.Value(image.Width), A.Value(image.Height));
                     LocalCoverTexture.Upload(api, _texture.Target, image);
-                    var sprite = owner.C("UnityEngine.CoreModule.dll", "UnityEngine", "Sprite");
-                    var create = api.Method(sprite, "Create", 4, true,
-                        new[] { "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single", "UnityEngine.Texture2D" });
-                    _sprite = api.Root(api.Invoke(create, IntPtr.Zero, A.Value(new NativeRect(0, 0, image.Width, image.Height)),
-                        A.Value(new Vec2(.5f, .5f)), A.Value(100f), A.Ref(_texture.Target)));
+                    _sprite = api.Root(api.Invoke(NativeTexturedSprite.CreateMethod(api), IntPtr.Zero,
+                        NativeTexturedSprite.Arguments(_texture.Target, image.Width, image.Height)));
+                    NativeTexturedSprite.VerifyTexture(api, _sprite.Target, _texture.Target);
                 }
                 catch { Dispose(); throw; }
             }

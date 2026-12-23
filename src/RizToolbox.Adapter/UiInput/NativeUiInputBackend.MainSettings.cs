@@ -10,7 +10,11 @@ internal sealed partial class NativeUiInputBackend
     // to mainButtonCanvasGroup. Resolve it only on mount, never on every Tick.
     private Root MainSettingsCanvas()
     {
-        using var menu = Menu();
+        // Opening Settings hides MainMenuControl. Its activity is meaningful for
+        // navigation buttons only. The persistent SettingCanvas owns this tab.
+        var identity = SceneIdentity;
+        if (!IsMainMenuScene(SceneName))
+            throw new TargetExpiredException("The main settings scene changed.");
         var gameObject = C("UnityEngine.CoreModule.dll", "UnityEngine", "GameObject");
         var find = _api.Method(gameObject, "Find", 1, true, new[] { "System.String" });
         using var root = HoldOfficialObject(_api.Invoke(find, IntPtr.Zero, _api.Str("/SettingCanvas")),
@@ -19,7 +23,10 @@ internal sealed partial class NativeUiInputBackend
         using var marker = HoldOfficialObject(GetComponent(root.Target, persistent), "settings lifetime",
             persistent, unity: true);
         using var canvas = HoldOfficialObject(GetComponent(root.Target, _canvasType), "settings canvas", _canvasType, unity: true);
-        if (ObjectName(root) != "SettingCanvas" || _api.Call(Transform(root.Target), "get_parent") != IntPtr.Zero)
+        if (identity != SceneIdentity || ObjectName(root) != "SettingCanvas" ||
+            _api.Call(Transform(root.Target), "get_parent") != IntPtr.Zero ||
+            _api.Call(marker.Target, "get_gameObject") != root.Target ||
+            _api.Call(canvas.Target, "get_gameObject") != root.Target)
             throw new TargetExpiredException("Expected the original settings root.");
         return ParentCanvas(canvas.Target);
     }
@@ -32,8 +39,10 @@ internal sealed partial class NativeUiInputBackend
     // same stock GameplayTabItem style for the entry and its popup choices.
     private T WithMainSettings<T>(Root canvas, Func<Root, Root, Root, Func<bool>, T> use)
     {
-        using var menu = Menu();
         var identity = SceneIdentity;
+        using var currentCanvas = MainSettingsCanvas();
+        if (currentCanvas.Target != canvas.Target)
+            throw new TargetExpiredException("The main settings canvas changed.");
         using var canvasGo = HoldOfficialObject(_api.Call(canvas.Target, "get_gameObject"), "settings root", unity: true);
         using var transform = HoldOfficialObject(Transform(canvasGo.Target), "settings canvas transform", unity: true);
         using var root = StockChild(transform, "Settings");
@@ -42,9 +51,10 @@ internal sealed partial class NativeUiInputBackend
         using var settings = HoldOfficialObject(GetComponent(go.Target, control), "settings control", control, unity: true);
         bool Current()
         {
-            if (identity != SceneIdentity || !Active(canvas.Target) || !Alive(menu.Target)) return false;
-            using var now = Menu();
-            return now.Target == menu.Target && _api.Call(transform.Target, "get_parent") == IntPtr.Zero &&
+            if (identity != SceneIdentity || !Active(canvas.Target) || !Alive(settings.Target)) return false;
+            return _api.Call(canvas.Target, "get_gameObject") == canvasGo.Target &&
+                GetComponent(canvasGo.Target, _canvasType) == canvas.Target &&
+                _api.Call(transform.Target, "get_parent") == IntPtr.Zero &&
                 GetComponent(go.Target, control) == settings.Target;
         }
         return WithSettingsSelector(canvas, settings, ObjectScene(canvasGo), Current, (parent, verify) =>

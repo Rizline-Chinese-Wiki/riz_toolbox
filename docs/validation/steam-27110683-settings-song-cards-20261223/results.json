@@ -1,0 +1,38 @@
+{
+  "baseline": "73f397d84afec4715516c9f836201cac0e8b591c",
+  "steamBuild": 27110683,
+  "gameAssemblySha256": "426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba",
+  "adapterReleaseSha256": "6e897915f941899df6f7263a4cccb75f6c18b50f2adc68255ac0053f3596ed49",
+  "checks": [
+    {
+      "suite": "UiInput",
+      "passed": 174,
+      "total": 174
+    },
+    {
+      "suite": "Visual",
+      "passed": 99,
+      "total": 99
+    },
+    {
+      "suite": "AudioContent",
+      "passed": 1149,
+      "total": 1149
+    }
+  ],
+  "reproduction": "Use Release and the native integration fixtures from scripts/Build.ps1. UI-only changes to the final test sequence were rerun with the same adapter in all three suites.",
+  "sprite": {
+    "rectFirstRva": "0x155CCA0",
+    "rectFirstCall": "CreateSpriteWithoutTextureScripting_Injected",
+    "textureFirstRva": "0x155C5B0",
+    "textureFirstDelegateRva": "0x155C740",
+    "textureFirstCall": "CreateSprite_Injected"
+  },
+  "observedPriorPreview": {
+    "localStarts": 3,
+    "localResults": 2,
+    "stockResultStart": 0,
+    "stockRetryOriginalCalls": 0
+  },
+  "fixedBuildInteractiveCheck": "pending"
+}

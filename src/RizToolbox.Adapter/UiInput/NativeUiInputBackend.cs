@@ -771,6 +771,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         _focusSource = () => Array.Empty<InputFocusInfo>(); _latestPointer = null;
         _canvasProjections.Clear();
         _buttonActivation?.Dispose(); _buttonActivation = null;
+        _discLayout?.Dispose();
         ReleaseOverlay();
     }
     private sealed class NativeWindow : IUiNativeWindow
@@ -814,7 +815,11 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         public void Layout(UiLayout layout)
         {
             if (!Alive) throw new TargetExpiredException("Owned window or mount expired."); _layout = layout;
-            if (IsStockSlot) return;
+            if (IsStockSlot)
+            {
+                if (!_mainSettings) _owner._discLayout?.Refresh();
+                return;
+            }
             var api = _owner._api; var frame = _owner.ProjectCanvas(_canvas, _definition.MountId == UiMountIds.Overlay);
             var projection = frame.Projection; var view = frame.Fit(layout);
             if (_appliedLayout == layout && _appliedViewport == view && _appliedProjection == projection) return;
@@ -859,7 +864,13 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
                         owner.InstantiateDiscTab(_canvas, definition.Text);
                     var item = new NativeControl(this, tab.Go, null, tab.Button, tab.Text, kind, definition.Rect);
                     _controls.Add(item);
-                    try { item.InitializeActivation(); return item; } catch { item.Dispose(); throw; }
+                    try
+                    {
+                        item.InitializeActivation();
+                        if (definition.UseDiscTab) item.AttachDiscLayout();
+                        return item;
+                    }
+                    catch { item.Dispose(); throw; }
                 }
                 go = owner.NewRect(definition.Id, owner.Transform(_panel!.Target)); IntPtr value;
                 if (kind == UiControlKind.Label) value = Text(go.Target, definition.Text);
@@ -942,6 +953,8 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             private readonly UiRect _rect;
             private bool _disposed;
             private IDisposable? _activation;
+            private DiscLayout? _disc;
+            internal void AttachDiscLayout() => _disc = Owner.AttachDiscTab(_go);
             private int _pendingActivations;
             internal NativeControl(NativeWindow window, NativeRuntime.RootHandle go, NativeRuntime.RootHandle? textGo, NativeRuntime.RootHandle? component,
                 NativeRuntime.RootHandle value, UiControlKind kind, UiRect rect)
@@ -959,7 +972,16 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             private NativeUiInputBackend Owner => _window._owner;
             public bool Alive => !_disposed && Owner.Alive(_go.Target) && Owner.Alive(_value.Target);
             public bool IsFocused => _kind == UiControlKind.TextField && Alive && Owner._api.Unbox<bool>(Owner._api.Call(_value.Target, "get_isFocused"));
-            public string Text { get => Owner._api.Text(Owner._api.Call(_value.Target, "get_text")); set => Owner._api.Call(_value.Target, "set_text", Owner._api.Str(value)); }
+            public string Text
+            {
+                get => Owner._api.Text(Owner._api.Call(_value.Target, "get_text"));
+                set
+                {
+                    if (_disc is not null && Text == value) return;
+                    Owner._api.Call(_value.Target, "set_text", Owner._api.Str(value));
+                    _disc?.Invalidate();
+                }
+            }
             public bool HitTest(UiPoint screen) => Alive && _window.Contains(_go.Target, screen);
             internal void Place(float units)
             {
@@ -981,7 +1003,12 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             public void Dispose()
             {
                 if (_disposed) return; _disposed = true; _activation?.Dispose(); _activation = null; _pendingActivations = 0; _window._controls.Remove(this);
-                try { Owner.Destroy(_go); } finally { _textGo?.Dispose(); _component?.Dispose(); _value.Dispose(); }
+                try { Owner.Destroy(_go); }
+                finally
+                {
+                    try { _disc?.Detach(); }
+                    finally { _textGo?.Dispose(); _component?.Dispose(); _value.Dispose(); }
+                }
             }
         }
     }

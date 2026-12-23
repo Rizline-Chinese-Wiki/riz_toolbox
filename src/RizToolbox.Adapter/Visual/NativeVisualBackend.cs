@@ -121,11 +121,17 @@ internal sealed class NativeVisualBackend:IVisualBackend
     public IVisualObject CreateSprite(IVisualObject texture,float pixelsPerUnit)
     {
         _main.VerifyAccess();if(texture.Kind!=VisualAssetKind.Texture2D)throw new InvalidDataException("A Texture2D is required.");
-        var cls=_api.Class("UnityEngine.CoreModule.dll","UnityEngine","Sprite");
-        // dump.cs 113508: Rect, Vector2, Single, Texture2D. The other four-argument overload is not selected by arity.
-        var method=_api.Method(cls,"Create",4,true,new[]{"UnityEngine.Rect","UnityEngine.Vector2","System.Single","UnityEngine.Texture2D"});
-        var pointer=_api.Invoke(method,IntPtr.Zero,A.Value(new NativeRect(0,0,texture.Width,texture.Height)),A.Value(new Vec2(.5f,.5f)),A.Value(pixelsPerUnit),A.Ref(Pointer(texture)));
-        if(!Alive(pointer))throw new InvalidOperationException("SpriteCreationFailed");var sprite=Wrap(pointer,VisualAssetKind.Sprite,texture.Width,texture.Height,1024);sprite.HoldUntilRetained();return sprite;
+        var pointer = _api.Invoke(NativeTexturedSprite.CreateMethod(_api), IntPtr.Zero,
+            NativeTexturedSprite.Arguments(Pointer(texture), texture.Width, texture.Height, pixelsPerUnit));
+        if (!Alive(pointer)) throw new InvalidOperationException("SpriteCreationFailed");
+        var sprite = Wrap(pointer, VisualAssetKind.Sprite, texture.Width, texture.Height, 1024);
+        try
+        {
+            sprite.HoldUntilRetained();
+            NativeTexturedSprite.VerifyTexture(_api, pointer, Pointer(texture));
+            return sprite;
+        }
+        catch { sprite.DestroyOwned(); throw; }
     }
     public IVisualObject LoadFont(string name)
     {

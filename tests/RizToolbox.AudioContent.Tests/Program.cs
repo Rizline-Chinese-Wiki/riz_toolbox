@@ -31,6 +31,21 @@ if (args.Length > 0 && args[0] == NativeEngineCancellationManagedIntegration.Mod
     return NativeEngineCancellationManagedIntegration.RunChild(args);
 
 var tests=new (string Name,Action Test)[]{
+    ("LOCAL cover preserves the texture pointer, dimensions, pivot and density in Unity argument order",()=>{
+        var args = RizToolbox.Adapter.Visual.NativeTexturedSprite.Arguments((IntPtr)123, 256, 128, 64f);
+        try
+        {
+            if (args.Length != 4 || !args[0].IsReference || args[0].Pointer != (IntPtr)123 ||
+                args.Skip(1).Any(a => a.IsReference))
+                throw new Exception("Missing or misplaced cover texture.");
+            var rect = System.Runtime.InteropServices.Marshal.PtrToStructure<RizToolbox.Adapter.Visual.NativeRect>(args[1].Pointer);
+            var pivot = System.Runtime.InteropServices.Marshal.PtrToStructure<RizToolbox.Adapter.Vec2>(args[2].Pointer);
+            if (rect.X != 0 || rect.Y != 0 || rect.Width != 256 || rect.Height != 128 ||
+                pivot.X != .5f || pivot.Y != .5f || System.Runtime.InteropServices.Marshal.PtrToStructure<float>(args[3].Pointer) != 64f)
+                throw new Exception("Textured sprite argument layout changed.");
+        }
+        finally { foreach (var arg in args) arg.Dispose(); }
+    }),
     ("PCM16 decoder validates exact RIFF/chunks, geometry and signed samples",()=>{
         var bytes=Wav();var audio=WavDecoder.Decode(bytes);Equal(4,audio.SampleFrames);Equal(1,audio.Channels);Equal(8000,audio.Frequency);Equal(-1f,audio.Samples[0]);Equal(32767/32768f,audio.Samples[3]);
         var bad=bytes.ToArray();bad[4]--;Throws<InvalidDataException>(()=>WavDecoder.Decode(bad));bad=bytes.ToArray();bad[22]=3;Throws<InvalidDataException>(()=>WavDecoder.Decode(bad));bad=bytes.ToArray();bad[34]=32;Throws<InvalidDataException>(()=>WavDecoder.Decode(bad));bad=bytes.ToArray();bad[40]=255;Throws<InvalidDataException>(()=>WavDecoder.Decode(bad));

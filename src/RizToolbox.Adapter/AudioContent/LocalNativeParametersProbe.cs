@@ -46,19 +46,17 @@ internal sealed class LocalNativeParametersProbe : IDisposable
             _texture = _api.NewExact(_api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D"),
                 new[] { "System.Int32", "System.Int32" }, A.Value(2), A.Value(2));
             if (!Alive(_texture.Target)) throw new InvalidDataException("Scratch Texture2D was not live.");
-            var spriteClass = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Sprite");
-            var spriteCreate = _api.Method(spriteClass, "Create", 4, true,
-                new[] { "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single", "UnityEngine.Texture2D" });
-            _unrootedAllocation = _api.Invoke(spriteCreate, IntPtr.Zero, A.Value(new NativeRect(0, 0, 2, 2)),
-                A.Value(new Vec2(.5f, .5f)), A.Value(100f), A.Ref(_texture.Target));
+            _unrootedAllocation = _api.Invoke(NativeTexturedSprite.CreateMethod(_api), IntPtr.Zero,
+                NativeTexturedSprite.Arguments(_texture.Target, 2, 2));
             _sprite = RootPendingAllocation();
+            NativeTexturedSprite.VerifyTexture(_api, _sprite.Target, _texture.Target);
             var clipClass = _api.Class("UnityEngine.AudioModule.dll", "UnityEngine", "AudioClip");
             var audioCreate = _api.Method(clipClass, "Create", 5, true,
                 new[] { "System.String", "System.Int32", "System.Int32", "System.Int32", "System.Boolean" });
             _unrootedAllocation = _api.Invoke(audioCreate, IntPtr.Zero, _api.Str("RizToolbox.Parameters.Silent"),
                 A.Value(80), A.Value(1), A.Value(8000), A.Value(false));
             _audio = RootPendingAllocation();
-            if (_api.ObjectClass(_sprite.Target) != spriteClass || !Alive(_sprite.Target)
+            if (_api.ObjectClass(_sprite.Target) != _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Sprite") || !Alive(_sprite.Target)
                 || _api.ObjectClass(_audio.Target) != clipClass || !Alive(_audio.Target)
                 || _api.Unbox<int>(_api.Call(_audio.Target, "get_samples")) != 80
                 || _api.Unbox<int>(_api.Call(_audio.Target, "get_channels")) != 1

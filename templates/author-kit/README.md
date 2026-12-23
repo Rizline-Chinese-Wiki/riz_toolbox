@@ -724,6 +724,7 @@ BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Chart
 ```
 
 - `song.json` 填写曲名、曲师、画师、`#RRGGBB` 主题色和 `charts` 数组。每个难度一项，`id` 不重复，`file` 指向同目录的谱面 JSON。难度索引 `difficultyIndex` 为 0、1、2，`maxHit` 和 `maxScore` 使用谱面作者提供的值。
+- 曲卡下方的难度名取自 `name`，例如 `"Hard"`。大字等级取自可选的 `level`，接受一至两位数字和可选的加号，例如 `"5"`、`"12+"`。未填时显示 `-`。如需指定定数，另填数字 `rating`，例如 `12.75`。
 - 使用 PCM16 WAV（最多 32 MiB）、RGBA8 PNG（最多 16 MiB）和 Rizline v0 谱面（每份最多 4 MiB）。每个导入模组最多登记 32 项资源，合计保留预算为 64 MiB。音频和曲绘各算一项，每张谱面再算一项。
 - 文件夹曲库使用 `wav.pcm16` 第 2 版。登记时扫描文件并保存摘要，音频按 2 KiB 计入登记预算。开局时重新核对文件，分块填充 Unity 的完整音频剪辑。重试复用同一份打开的文件，退出并完成清理后才能替换它。游戏中请勿修改曲包。
 - 单曲音频与曲绘的上传预算共 64 MiB。44.1 kHz 双声道 PCM16 每秒 176,400 字节，小曲绘时约能放 190 秒。大曲绘会降低可用时长。直接调用 SDK 时，`wav.pcm16` 第 1 版仍在登记时解码，文件限 16 MiB。

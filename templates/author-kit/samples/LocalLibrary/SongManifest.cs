@@ -42,6 +42,8 @@ internal sealed record SongManifest(string Title, string Artist, string ThemeCol
                 throw new InvalidDataException($"charts[{i}] needs a name and designer of 1..256 characters without controls.");
             if (chart.DifficultyIndex is < 0 or > 2 || !float.IsFinite(chart.Rating) || chart.Rating is < 0 or > 1000)
                 throw new InvalidDataException($"charts[{i}] needs difficultyIndex 0..2 and rating 0..1000.");
+            if (chart.Level is { } level && !Regex.IsMatch(level, @"\A[0-9]{1,2}\+?\z", RegexOptions.CultureInvariant))
+                throw new InvalidDataException($"charts[{i}].level must be a short display level such as \"5\" or \"12+\".");
             if (chart.MaxHit is < 1 or > 1_000_000 || chart.MaxScore is < 1 or > 1_000_000_000)
                 throw new InvalidDataException($"charts[{i}] needs authored maxHit (1..1000000) and maxScore (1..1000000000).");
         }
@@ -53,4 +55,4 @@ internal sealed record SongManifest(string Title, string Artist, string ThemeCol
 }
 
 internal sealed record SongChart(string Id, string Name, string File, int DifficultyIndex, string Designer,
-    int MaxHit, int MaxScore, float Rating = 0);
+    int MaxHit, int MaxScore, float Rating = 0, string? Level = null);
