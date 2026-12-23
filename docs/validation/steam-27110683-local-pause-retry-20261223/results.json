@@ -1,0 +1,35 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "verification": "offline",
+  "source": {
+    "count": 1518,
+    "archiveSha256": "5179451f04fb37b76376cb7a1a2e0ed9d9ed49361d7e178ca2d8f0c011217583",
+    "unchanged": true
+  },
+  "checks": {
+    "audioContent": 1156,
+    "transport": 8,
+    "coordinator": 28,
+    "receiver": 10
+  },
+  "packaging": {
+    "managedComponents": 6,
+    "creatorSamples": 13,
+    "pairMismatchesRejected": 7,
+    "variant": "LOCAL",
+    "files": 226,
+    "mods": 9,
+    "adapterSha256": "8830df2563b1360e6254e8d78eb022d2925550936c790ba520bd8d9f345e00b5",
+    "localArchiveSha256": "c5b407f027f7d189d050f952ce378edc81beb7236a0d4f39b5d2290453e37e05",
+    "playerExecutableSha256": "6524c046c4920791b400bcb16e879e3213ec3028e3b4c6d78a45db07fd4ef268",
+    "playerBundleSha256": "889182bb8c07b5a97af19b56531ee020ecef2e8c818bb3a35ff60e3d770afb10",
+    "creatorZipSha256": "089cf5b6293ec185c1acd867a6540949422a39dd13ce7bc0887567864598708d"
+  },
+  "live": {
+    "pauseRetry": "pending",
+    "resultRetry": "local",
+    "resultView": "confirmationDialog"
+  }
+}

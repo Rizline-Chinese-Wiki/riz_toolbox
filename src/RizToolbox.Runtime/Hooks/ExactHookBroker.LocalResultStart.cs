@@ -123,6 +123,17 @@ internal sealed partial class ExactHookBroker
                 throw new UnsupportedSignatureException("LOCAL " + policy.Operation + " entry has a different trailing MethodInfo.");
             Interlocked.Increment(ref policy.Classified);
             var decision = policy.Classify(instance);
+            if (_retryCaller is { } retry && retry.Controller == instance
+                && retry.Target.Command.Address == entry.Target.Address)
+            {
+                if (retry.Admit(policy, decision))
+                {
+                    Interlocked.Increment(ref policy.Continued);
+                    return false;
+                }
+                Interlocked.Increment(ref policy.Skipped);
+                return true;
+            }
             if (decision == LocalResultStartDecision.ContinueOriginal)
             {
                 Interlocked.Increment(ref policy.Continued);

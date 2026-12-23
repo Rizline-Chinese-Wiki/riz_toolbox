@@ -26,7 +26,20 @@ internal sealed partial class ExactHookBroker
     private static byte InvokeBoolean(Entry entry, IntPtr instance, IntPtr method)
     {
         Interlocked.Increment(ref entry.VoidInFlight);
-        try { return InvokeBooleanCore(entry, instance, method); }
+        try
+        {
+            var retry = Volatile.Read(ref entry.RetryStep);
+            if (retry is null || !retry.Main.IsMainThread || !retry.TryEnter(instance, method))
+                return InvokeBooleanCore(entry, instance, method);
+            if (retry.Error is not null)
+            {
+                Interlocked.Increment(ref entry.NativeCalls);
+                return 0;
+            }
+            var result = InvokeBooleanCore(entry, instance, method);
+            retry.Finish(instance, result);
+            return 0; // Unity must not schedule the stock asset loader for this LOCAL chart.
+        }
         finally { Interlocked.Decrement(ref entry.VoidInFlight); }
     }
     private static byte InvokeBooleanCore(Entry entry, IntPtr instance, IntPtr method)

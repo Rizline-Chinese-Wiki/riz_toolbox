@@ -130,7 +130,7 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
     // Pause Retry never runs ControllerOver. Match the stock disposal path on
     // the owned clone and LevelInformation only. An accepted Destroy is still
     // just a request. The tracker independently waits for all five objects.
-    internal void StopPausedController(LocalRunLaunchCommitState launch)
+    internal void StopPausedController(LocalRunLaunchCommitState launch, Action<IntPtr>? stockRetry)
     {
         Check();
         var run = launch.Read();
@@ -144,7 +144,6 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
         _pauseStopAttempted = true;
         Observe(() =>
         {
-            var setActive = Method(_goClass, "SetActive", new[] { "System.Boolean" }, "System.Void", false, 0x1538BE0);
             var controller = Pointer(0);
             var clone = Pointer(1);
             if (!Value<bool>(_alive, IntPtr.Zero, A.Ref(controller)) || Reference(_componentGameObject, controller) != clone
@@ -161,8 +160,18 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
             if (_api.ObjectClass(go.Target) != _goClass || !Value<bool>(_activeSelf, go.Target)
                 || go.Target == clone || go.Target == Pointer(3))
                 throw new InvalidOperationException("The paused LevelInformation lost its distinct, active GameObject.");
-            InvokeOnce(_destroy, IntPtr.Zero, A.Ref(clone));
-            InvokeOnce(setActive, go.Target, A.Value(false));
+            if (stockRetry is not null)
+            {
+                // Retry owns destruction, challenge reset, canvas deactivation
+                // and the scene unload. Never replay those effects on failure.
+                stockRetry(controller);
+            }
+            else
+            {
+                var setActive = Method(_goClass, "SetActive", new[] { "System.Boolean" }, "System.Void", false, 0x1538BE0);
+                InvokeOnce(_destroy, IntPtr.Zero, A.Ref(clone));
+                InvokeOnce(setActive, go.Target, A.Value(false));
+            }
             if (Value<bool>(_activeSelf, go.Target) || Reference(_componentGameObject, infoRoot.Target) != go.Target
                 || _api.ReadWithPublication<IntPtr>(controller, "LevelInformation") != infoRoot.Target)
                 throw new InvalidOperationException("The paused LevelInformation did not become inactive.");
