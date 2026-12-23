@@ -187,6 +187,7 @@ internal static partial class Program
             launch.AddRange(["--allow-native", assembly, hash, fingerprint]);
         }
         if (options.TryGetValue("--replay", out var replay)) launch.AddRange(["--replay", Ordinary(replay)]);
+        if (options.TryGetValue("--follow", out var recording)) launch.AddRange(["--follow", recording]);
         Run("dotnet", launch.ToArray());
         if (config != null && ReadConfig(sessionConfig) is { } saved)
         {
@@ -197,9 +198,9 @@ internal static partial class Program
 
     private static void Advanced(string cmd, string project, Dictionary<string,string> options)
     {
-        Require(cmd is "build" or "check" or "pack" || cmd == "dev" && options.ContainsKey("--offline"),
+        Require(cmd is "build" or "check" or "pack" || cmd == "dev" && (options.ContainsKey("--offline") || options.ContainsKey("--follow")),
             "Use riz dev <project> --offline --from <BepInEx>. Player installation and live reload are unavailable for advanced observers.");
-        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with" or "--allow-native" or "--replay") && cmd == "dev"),
+        Require(options.Keys.All(k => k == "--from" || k == "--output" && cmd == "pack" || (k is "--offline" or "--with" or "--allow-native" or "--replay" or "--follow") && cmd == "dev"),
             "Use --from with dev --offline [--with <SDK project>] [--replay <session>] [--allow-native] or pack [--output <folder>].");
         Require(!File.Exists(Path.Combine(project, "song.json")) && !File.Exists(Path.Combine(project,"theme.json")),
             "Only one project type is permitted.");

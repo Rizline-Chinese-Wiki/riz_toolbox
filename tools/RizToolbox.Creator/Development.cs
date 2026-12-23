@@ -101,7 +101,24 @@ internal static partial class Program
     private sealed record SourceProject(string Folder, PluginPackageMetadata Info, string ManifestHash);
     private sealed record BuiltImage(string Entry, string Digest);
 
-    private static void WatchOffline(string project, string? companion, bool preview, bool once, string? setting, string? replay)
+    private static string CurrentRecording(string game)
+    {
+        var path = Data(game, "status.json");
+        Require(File.Exists(path), "Start Player and enter the main menu before using --follow.");
+        var status = Document(path);
+        var runtime = status.GetProperty("runtime");
+        Require(!status.GetProperty("stopped").GetBoolean() && runtime.GetProperty("IsValid").GetBoolean() &&
+            runtime.GetProperty("Mode").GetString() is "Standard" or "Developer" && !runtime.GetProperty("EnableProofPlugins").GetBoolean(),
+            "Use --follow with an active Player session without proof plugins.");
+        // Ignore absolute paths in the status file. Stay under this Player's diagnostics root.
+        string? id = status.GetProperty("diagnostics").GetProperty("SessionId").GetString();
+        Require(id is { Length: > 0 and <= 128 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'),
+            "Invalid diagnostic session ID.");
+        return Data(game, "diagnostics/" + id);
+    }
+
+    private static void WatchOffline(string project, string? companion, bool preview, bool once, string? setting, string? replay,
+        bool follow = false)
     {
         var sdk = CheckSdk();
         SourceProject Open(string folder)
@@ -136,7 +153,7 @@ internal static partial class Program
                 "Expected --setting mod.id/key=value for a preview project.");
         }
         string[]? previous = null;
-        Console.WriteLine(preview
+        Console.WriteLine(follow ? "Following Player events. Only run trusted projects. No sandbox or installation." : preview
             ? "Offline preview runs trusted mod code in a separate process with your permissions. No game or sandbox."
             : "Offline watch. No installation, game connection or live reload.");
         WatchBuilds(projects, once, images =>
@@ -152,7 +169,7 @@ internal static partial class Program
                     args.AddRange([i == 0 ? "--preview" : "--with", Path.GetDirectoryName(images[i].Entry)!,
                         hashes[i], projects[i].ManifestHash]);
                 if (setting != null) args.AddRange(["--setting", setting]);
-                if (replay != null) args.AddRange(["--replay", replay]);
+                if (replay != null) args.AddRange([follow ? "--follow" : "--replay", replay]);
                 try
                 {
                     Run("dotnet", args.ToArray());

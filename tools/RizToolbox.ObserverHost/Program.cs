@@ -15,12 +15,15 @@ internal static partial class Program
 {
     private static int Main(string[] args)
     {
+        using var stop = args is [.., "--follow", _] ? new CancellationTokenSource() : null;
+        void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; stop!.Cancel(); }
+        if (stop != null) Console.CancelKeyPress += Cancel;
         try
         {
             RecordedSession? replay = null;
-            if (args is [.., "--replay", var directory])
+            if (args is [.., "--replay" or "--follow", var directory])
             {
-                replay = RecordedSession.Read(directory);
+                replay = stop == null ? RecordedSession.Read(directory) : RecordedSession.Follow(directory, stop.Token);
                 args = args[..^2];
             }
             // This path does not load BepInEx, Unity, Doorstop or game assemblies.
@@ -71,11 +74,13 @@ internal static partial class Program
                 foreach (var stream in leases) stream.Dispose();
             }
         }
+        catch (OperationCanceledException) when (stop?.IsCancellationRequested == true) { return 0; }
         catch (Exception error)
         {
             Console.Error.WriteLine("ObserverHost: " + error.GetBaseException().Message);
             return 1;
         }
+        finally { if (stop != null) Console.CancelKeyPress -= Cancel; }
     }
 
     // Defer all references to the vendor assemblies until the resolver is ready.
@@ -156,7 +161,9 @@ internal static partial class Program
                 $"SDK preview callbacks failed ({log.Errors}).");
         Console.WriteLine(replay == null
             ? "Completed 2 synthetic runs. No game or Unity runtime started."
-            : $"Replayed {replay.Count} events, {replay.Starts} starts and {replay.Results} results. No game or Unity runtime started.");
+            : replay.IsLive
+                ? $"Observed {replay.Count} events, {replay.Starts} starts and {replay.Results} results. Observer stopped."
+                : $"Replayed {replay.Count} events, {replay.Starts} starts and {replay.Results} results. No game or Unity runtime started.");
         return 0;
     }
 

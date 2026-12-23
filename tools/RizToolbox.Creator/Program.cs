@@ -22,6 +22,9 @@ internal static partial class Program
         riz dev <folder> --offline --preview [--with <SDK-project>] [--setting mod.id/key=value] [--replay <session>] [--once]    (trusted SDK projects only)
         riz dev <folder> --game <Rizline> [--once | --stage]
             --stage backs up and replaces a disabled mod DLL on disk. Confirm live reload in F10.
+        riz dev <SDK-project> --follow <Rizline> [--with <SDK-project>] [--setting mod.id/key=value]
+        riz dev <be789-project|be789.zip> --follow <Rizline> --from <BepInEx> [--with <SDK-project>] [--allow-native]
+            Read the active Player session in a separate process. No deployment. Use trusted code only.
         riz dev --panel on|off --game <Rizline>    (close the game first)
         riz dev --bepinex on|off --game <Rizline> [--from <BepInEx>]   (be.789 observers only)
         riz doctor [--game <Rizline>]
@@ -85,7 +88,7 @@ internal static partial class Program
                 "build" => ["--from", "--audio", "--mono", "--output"],
                 "pack" => ["--from", "--output", "--audio", "--mono"],
                 "install" => ["--game", "--keep-both", "--audio", "--mono"],
-                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--setting", "--allow-native", "--replay"],
+                "dev" => ["--game", "--offline", "--preview", "--once", "--stage", "--panel", "--bepinex", "--from", "--with", "--setting", "--allow-native", "--replay", "--follow"],
                 _ => throw new ArgumentException(Usage)
             };
             string? folder = null;
@@ -135,12 +138,21 @@ internal static partial class Program
                 return DoctorPackage(options["--package"], options.ContainsKey("--json"), options.GetValueOrDefault("--from"));
             }
 
+            bool following = options.TryGetValue("--follow", out var player);
+            if (following)
+            {
+                Require(folder != null && options.Keys.All(k => k is "--follow" or "--from" or "--with" or "--setting" or "--allow-native"),
+                    "Use --follow <Rizline> separately from --offline, --replay, --game and installation options.");
+                // Pin this run before compiling. Do not attach to another launch if the game exits.
+                options["--follow"] = CurrentRecording(Ordinary(player!));
+            }
+
             // An advanced project cannot fall through to ordinary SDK install or hot reload.
             // Detect it before reading RIZ_GAME. No game directory is needed for author tests.
             if (folder != null && File.Exists(folder) && Path.GetExtension(folder).Equals(".zip", StringComparison.OrdinalIgnoreCase))
             {
-                Require(cmd == "dev" && options.ContainsKey("--offline") && options.ContainsKey("--from") &&
-                    options.Keys.All(k => k is "--offline" or "--from" or "--with" or "--allow-native" or "--replay"),
+                Require(cmd == "dev" && (following || options.ContainsKey("--offline")) && options.ContainsKey("--from") &&
+                    options.Keys.All(k => k is "--offline" or "--from" or "--with" or "--allow-native" or "--replay" or "--follow"),
                     "Use riz dev <be789.zip> --offline --from <BepInEx> for a trusted observer. Player installation and live reload are unavailable.");
                 ObserverArchive(folder, options["--from"], options);
                 return 0;
@@ -152,16 +164,22 @@ internal static partial class Program
                 return 0;
             }
             Require(!options.ContainsKey("--allow-native"), "Only offline be.789 projects accept --allow-native.");
-            Require(!options.ContainsKey("--with") || options.ContainsKey("--preview"),
+            Require(!options.ContainsKey("--with") || options.ContainsKey("--preview") || following,
                 "Use --with for an offline SDK preview or a be.789 development session.");
             Require(cmd == "dev" || !options.ContainsKey("--from"), "Only be.789 projects accept --from.");
 
             // Explicitly offline sessions never resolve RIZ_GAME, a host process or a mailbox.
-            bool preview = options.ContainsKey("--preview");
+            bool preview = options.ContainsKey("--preview") || following;
             var setting = options.GetValueOrDefault("--setting");
             var replay = options.GetValueOrDefault("--replay");
             Require(replay is null || preview, "Use --replay only with an offline observer or an SDK preview.");
             Require(setting is null || preview, "Use --setting only with --offline --preview.");
+            if (following)
+            {
+                Require(!options.ContainsKey("--from"), "Only be.789 projects accept --from.");
+                WatchOffline(folder!, options.GetValueOrDefault("--with"), true, true, setting, options["--follow"], follow: true);
+                return 0;
+            }
             Require(!preview || options.ContainsKey("--offline"), "Use --preview only with dev <project> --offline.");
             if (options.ContainsKey("--offline"))
             {
@@ -243,7 +261,13 @@ internal static partial class Program
         var start = new ProcessStartInfo(exe) { UseShellExecute = false };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException($"Could not start {exe}.");
-        process.WaitForExit();
+        // Ctrl+C is delivered to both console processes. Let the observer drain
+        // and release its plugins before this caller cleans the temporary tree.
+        bool following = args is [.., "--follow", _];
+        static void WaitForObserver(object? sender, ConsoleCancelEventArgs e) => e.Cancel = true;
+        if (following) Console.CancelKeyPress += WaitForObserver;
+        try { process.WaitForExit(); }
+        finally { if (following) Console.CancelKeyPress -= WaitForObserver; }
         if (process.ExitCode == 23 && args.Contains(Tool("Reload-RizMod.ps1"))) throw new ExplicitRejection();
         if (process.ExitCode != 0) throw new IOException($"{exe} exited with code {process.ExitCode}.");
     }
