@@ -22,6 +22,9 @@ internal static class NativeLocalActiveConsumersEndedTests
         ("Actual registry consumer token cannot cross session or return generation", RegistryTokenIdentity),
         ("Active globals closure rechecks all actual delegate targets without native writes", ActualGlobalClosure),
         ("Post-close global authorization reads six fields after its verifier without permitting reentry", GlobalAuthorization),
+        ("Stock pause Retry can reset the UI color before the old controller is detached", PauseRetryCallbacks),
+        ("Stock pause Retry refuses a replaced UI callback or an unrelated session before dispatch", PauseRetryOwner),
+        ("Stock pause Retry restores callbacks on a throwing call without masking a second failure", PauseRetryFailure),
         ("Returning to LevelList detaches the completed controller before the scene can call ControllerOver again", BeforeSceneReturn),
         ("Restoration history alone cannot hide a returned old delegate or changed manager", GlobalReentryAndOwner),
         ("Verified registry closure preserves actual detached-global observation until independent root retirement", GlobalAfterRegistryClose),
@@ -148,6 +151,68 @@ internal static class NativeLocalActiveConsumersEndedTests
         Check(!registry.Read(second).ProtectionRetired); Check(registry.Close(first, token));
         Check(registry.Close(second, registry.VerifyConsumersEnded(second, new ControlledVerifier())!));
     }
+    private static void PauseRetryCallbacks()
+    {
+        using var f = new GlobalFixture();
+        f.Registry.MarkProviderWithdrawn(f.Session);
+        var calls = 0;
+        f.Owner.RunPauseRetryAndRestore(f.Launch, () =>
+        {
+            ++calls;
+            Check(f.Backend.Flag);
+            Equal(203L, f.Backend.Fields[3]); // InLevelControl.SetUiColor
+            Equal(0, f.Backend.Writes);
+            Throws<InvalidOperationException>(() => f.Owner.RestoreBeforeSceneReturn(f.Launch));
+            Throws<InvalidOperationException>(() => f.Owner.RunPauseRetryAndRestore(f.Launch, () => ++calls));
+            Check(!f.Registry.Read(f.Session).ProtectionRetired);
+        });
+        Equal(103L, f.Backend.Fields[3]);
+        Check(!f.Backend.Flag);
+        Equal(7, f.Backend.Writes);
+        Throws<InvalidOperationException>(() => f.Owner.RunPauseRetryAndRestore(f.Launch, () => ++calls));
+        Equal(1, calls);
+        Equal(7, f.Backend.Writes);
+    }
+
+    private static void PauseRetryOwner()
+    {
+        using var f = new GlobalFixture(); using var other = new GlobalFixture();
+        var calls = 0;
+        Throws<InvalidOperationException>(() => f.Owner.RunPauseRetryAndRestore(f.Launch, () => ++calls));
+        f.Registry.MarkProviderWithdrawn(f.Session); other.Registry.MarkProviderWithdrawn(other.Session);
+        Throws<InvalidOperationException>(() => f.Owner.RunPauseRetryAndRestore(other.Launch, () => ++calls));
+        f.Backend.Fields[3] = 707;
+        Throws<InvalidOperationException>(() => f.Owner.RunPauseRetryAndRestore(f.Launch, () => ++calls));
+        Equal(707L, f.Backend.Fields[3]);
+        Equal(0, calls); Equal(0, f.Backend.Writes);
+    }
+
+    private static void PauseRetryFailure()
+    {
+        using var f = new GlobalFixture(); using var other = new GlobalFixture();
+        f.Registry.MarkProviderWithdrawn(f.Session); other.Registry.MarkProviderWithdrawn(other.Session);
+        var original = new ApplicationException("Retry");
+        try { f.Owner.RunPauseRetryAndRestore(f.Launch, () => throw original); Check(false); }
+        catch (ApplicationException error) { Check(ReferenceEquals(error, original)); }
+        Equal(103L, f.Backend.Fields[3]); Equal(7, f.Backend.Writes);
+        try
+        {
+            other.Owner.RunPauseRetryAndRestore(other.Launch, () =>
+            {
+                other.Backend.Fields[3] = 708;
+                throw original;
+            });
+            Check(false);
+        }
+        catch (AggregateException error)
+        {
+            Equal(2, error.InnerExceptions.Count);
+            Check(ReferenceEquals(original, error.InnerExceptions[0]));
+        }
+        Equal(708L, other.Backend.Fields[3]);
+        Check(!other.Registry.Read(other.Session).ProtectionRetired);
+    }
+
     private static void BeforeSceneReturn()
     {
         using var f = new GlobalFixture(); using var other = new GlobalFixture();

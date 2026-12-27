@@ -60,10 +60,11 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             _activeReturnBegun = true; // Unknown native outcomes cannot be retried.
             if (_activeReturnManager is null) throw new InvalidOperationException("The active return has no independently retained original manager.");
             _menu.BeginReturnOnce();
-            // LevelList can call ControllerOver during load. Detach this
-            // controller before any transition, including an interrupted run.
-            _globals.RestoreBeforeSceneReturn(_reservation.State);
             var retry = _retryQueued && !_host.StopRequested;
+            // LevelList may call ControllerOver while loading. Stock pause Retry
+            // still needs SetUiColor until it has reset the old challenge state.
+            if (!(_pausedStopQueued && retry))
+                _globals.RestoreBeforeSceneReturn(_reservation.State);
             void StopPaused()
             {
                 _activeDestruction!.StopPausedController(_reservation.State);
@@ -72,8 +73,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             void RetryPaused(Action<IntPtr> retainUnload)
             {
                 _activeDestruction!.StopPausedController(_reservation.State, controller =>
-                    NativeLocalStockRetry.Run(_api, _broker, _module, _reservation.State, controller,
-                        _activeReturnManager.Target, retainUnload));
+                    _globals.RunPauseRetryAndRestore(_reservation.State, () =>
+                        NativeLocalStockRetry.Run(_api, _broker, _module, _reservation.State, controller,
+                            _activeReturnManager.Target, retainUnload)));
                 _modification?.ObservePausedStop();
             }
             var existing = _sceneTransition.OwnedReturnFor(_reservation.State);

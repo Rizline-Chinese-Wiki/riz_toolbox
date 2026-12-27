@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
+      [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ObserverScore -and (!$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
@@ -313,6 +314,8 @@ try {
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
+    # Cold Steam/Unity startup is separate from the in-song timing budget.
+    $startupWatch=[Diagnostics.Stopwatch]::StartNew()
     if ($IsolatedDesktop) {
         Assert-IsolatedSteamClient
         $testDesktop=[RizControlProbeWindow]::new()
@@ -330,7 +333,7 @@ try {
     # transient sharing violation while the host replaces status.json.
     $observed=@{}
     if ($TestFolderActivation) {
-        Wait-Observation 120 {
+        Wait-Observation $StartupTimeoutSeconds {
             $observed.before=$current=Read-Status "$data/status.json"
             $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
                 $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
@@ -355,12 +358,17 @@ try {
             throw 'Both folder plugins must acknowledge the same activation batch.'
         }
     }
-    Wait-Observation 120 {
+    Wait-Observation $StartupTimeoutSeconds {
         $observed.selected=$s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
             (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag) selected)
     } 'registered and selected LOCAL fixture'
+    $startupWatch.Stop()
+    [ordered]@{processId=$child.Id; waitLimitSeconds=$StartupTimeoutSeconds
+        launchToSelectionMs=[Math]::Round($startupWatch.Elapsed.TotalMilliseconds,1)
+        includesFolderActivation=[bool]$TestFolderActivation
+    } | ConvertTo-Json | Set-Content -LiteralPath "$Out/startup.json" -Encoding utf8
     $s=$observed.selected
     $session=$s.diagnostics.SessionId
     if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
