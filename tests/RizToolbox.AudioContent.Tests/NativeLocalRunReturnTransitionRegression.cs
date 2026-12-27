@@ -12,6 +12,7 @@ internal static class NativeLocalRunReturnTransitionRegression
         ("Return waits for the original Level to unload after the target is active", WaitForUnload),
         ("Retry observes the real unload without entering the song list or taking the menu manager slot", RetryUnload),
         ("Retry rejects a foreign manager, reused scene, missing unload or competing scene change", RetryReject),
+        ("Stock retry carries the exact game-created scene and rejects substituted receipts", GameCreatedScene),
         ("Retry carries the original menu through the temporary scene and waits for its unload", RetryOrigin),
         ("A paused stop requires zero outstanding terminal work and no result or Cutout", PausedStop),
         ("Return refuses an incomplete launch and consumes one authorization across observer release", SourceOnce),
@@ -83,6 +84,32 @@ internal static class NativeLocalRunReturnTransitionRegression
         Equal(1, g.Backend.Unloads);
     }
 
+    private static void GameCreatedScene()
+    {
+        using var f = new Fixture();
+        f.Backend.StockTemporaryScene = new(25, "ToLevel", true, true);
+        f.Owner = NativeLocalRunReturnTransition.BeginBackend(f.Main, f.Backend, f.Authority, f.Source, true);
+        Check(!f.Owner.Tick()); Equal(1, f.Backend.Unloads); Equal(0, f.Backend.Requests);
+        f.Backend.Done = true;
+        var receipt = f.Owner.RequireCompleted();
+        Check(receipt.MatchesRetryScene && receipt.ReturnedScene == f.Backend.StockTemporaryScene);
+        f.Owner.ReleaseAfterCompleted();
+        Check(!(receipt with { StockTemporaryScene = null }).MatchesRetryScene);
+        Check(!(receipt with { Retry = false }).MatchesRetryScene);
+        foreach (var foreign in new[] { receipt.OriginalMenu, receipt.OriginLevel, receipt.ReturnedScene with { Handle = 26 },
+            receipt.ReturnedScene with { Name = "changed" }, receipt.ReturnedScene with { Loaded = false } })
+            Check(!(receipt with { ReturnedScene = foreign }).MatchesRetryScene);
+        foreach (var name in new[] { "LevelList", "unrelated", NativeLocalRunReturnTransition.RetryScene })
+        {
+            var other = receipt.ReturnedScene with { Name = name };
+            Check(!(receipt with { ReturnedScene = other, StockTemporaryScene = other }).MatchesRetryScene);
+        }
+        using var next = new Fixture(retryFrom: receipt);
+        Equal(receipt.ReturnedScene, next.Source.CompletedReceipt.Origin);
+        Equal(receipt.OriginalMenu, next.Source.CompletedReceipt.OriginalMenu);
+        next.Begin(); next.Backend.Complete(); next.Owner!.RequireCompleted(); next.Owner.ReleaseAfterCompleted();
+    }
+
     private static void RetryOrigin()
     {
         using var f = new Fixture();
@@ -96,7 +123,7 @@ internal static class NativeLocalRunReturnTransitionRegression
             id with { ChartId = "other" }, id with { SongRevision = id.SongRevision + 1 } })
             Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff, wrong));
         foreach (var menu in new[] { handoff.OriginalMenu with { Valid = false }, handoff.OriginalMenu with { Loaded = false },
-            handoff.ReturnedScene, handoff.OriginLevel })
+            handoff.ReturnedScene, handoff.OriginLevel, handoff.OriginalMenu with { Name = "ToLevel" } })
             Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff with { OriginalMenu = menu }, id));
         using var next = new Fixture(retryFrom: handoff);
         Check(next.Source.CompletedReceipt.Origin == handoff.ReturnedScene);
@@ -353,10 +380,11 @@ internal static class NativeLocalRunReturnTransitionRegression
         public NativeLocalRunSceneTransitionObservation ReadState() { Reads++; return State; }
         public NativeLocalRunScene ReadScene(int handle) { SceneReads++; Equal(_launch ? 25 : 20, handle); DuringSceneRead?.Invoke(); return OldLevel; }
         internal int Unloads;
+        public NativeLocalRunScene? StockTemporaryScene { get; set; }
         public NativeLocalRunScene BeginRetryUnload(NativeLocalRunScene level, Action? stopPaused)
         {
             Equal(State.ActiveScene, level); Unloads++;
-            var temporary = new NativeLocalRunScene(Fault == "level" ? level.Handle : 25,
+            var temporary = StockTemporaryScene ?? new NativeLocalRunScene(Fault == "level" ? level.Handle : 25,
                 Fault == "menu" ? "LevelList" : NativeLocalRunReturnTransition.RetryScene, true, true);
             State = State with { ActiveScene = temporary, CurrentManager = Fault != "other-manager" };
             stopPaused?.Invoke();

@@ -280,7 +280,7 @@ internal sealed class NativeLocalRunSceneTransition : INativeLocalActiveConsumer
     internal static bool ValidRetryOrigin(NativeLocalRunReturnTransitionReceipt prior, LocalRunSessionIdentity next)
         => prior.OriginalMenu is { Valid: true, Loaded: true, Handle: not 0 }
             && !string.IsNullOrWhiteSpace(prior.OriginalMenu.Name)
-            && prior.OriginalMenu.Name is not ("Level" or NativeLocalRunReturnTransition.RetryScene)
+            && prior.OriginalMenu.Name is not ("Level" or NativeLocalRunReturnTransition.RetryScene or NativeLocalRunReturnTransition.StockRetryScene)
             && prior.Session.SessionId == next.SessionId && prior.Session.RunGeneration > 0
             && prior.Session.RunGeneration < next.RunGeneration && prior.Session.Song == next.Song
             && prior.Session.SongRevision == next.SongRevision && prior.Session.ChartId == next.ChartId;
@@ -290,10 +290,10 @@ internal sealed class NativeLocalRunSceneTransition : INativeLocalActiveConsumer
         {
             if (!prior.Retry || state.ActiveScene != prior.ReturnedScene || state.Manager != prior.Manager
                 || !ValidRetryOrigin(prior, _authority.Identity)
-                || prior.ReturnedScene.Name != NativeLocalRunReturnTransition.RetryScene)
+                || !prior.MatchesRetryScene)
                 throw new InvalidOperationException("Retry lost its retained song, original menu, manager or temporary scene.");
         }
-        else if (state.ActiveScene.Name == NativeLocalRunReturnTransition.RetryScene)
+        else if (state.ActiveScene.Name is NativeLocalRunReturnTransition.RetryScene or NativeLocalRunReturnTransition.StockRetryScene)
             throw new InvalidOperationException("Only its exact LOCAL retry may launch from the temporary scene.");
         if (!state.CurrentManager || state.Manager == 0 || state.Locked || state.AsyncOperation != 0
             || !state.ActiveScene.Valid || !state.ActiveScene.Loaded || string.IsNullOrEmpty(state.ActiveScene.Name)
@@ -375,11 +375,13 @@ internal sealed partial class NativeLocalRunSceneTransitionBackend : ILocalRunSc
     public int RetainedArgumentRecords => _arguments.Count;
     public long RetainedOperation { get { Check(); return _roots[2]?.Target.ToInt64() ?? 0; } }
     internal NativeLocalRunSceneTransitionBackend(NativeRuntime api, IMainThreadDispatcher main,
-        AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle manager, string targetScene = "Level")
+        AdapterBuildProfile profile, IntPtr module, NativeRuntime.RootHandle manager, string targetScene = "Level",
+        NativeLocalPauseRetry? stockRetry = null)
     {
         if (string.IsNullOrWhiteSpace(targetScene) || targetScene.Length > 256 || targetScene.Any(char.IsControl))
             throw new ArgumentException("The exact captured target scene name must be nonempty and bounded.", nameof(targetScene));
         (_api, _main, _profile, _module, _borrowedManager, _targetScene) = (api, main, profile, module, manager, targetScene);
+        _stockRetry = stockRetry;
         _arguments = new(main);
     }
     public void Capture()
@@ -417,7 +419,8 @@ internal sealed partial class NativeLocalRunSceneTransitionBackend : ILocalRunSc
             _api.RequireInstanceFieldLayout(_sceneManagerClass, "_async", "UnityEngine.AsyncOperation", 0x58);
             Root(0, _borrowedManager.Target);
             Root(1, _api.ReadWithPublication<IntPtr>(_roots[0]!.Target, "sceneManager"));
-            Root(4, _api.String(_targetScene)); _captured = true;
+            if (_stockRetry is null) Root(4, _api.String(_targetScene));
+            _captured = true;
             return true;
         });
     }

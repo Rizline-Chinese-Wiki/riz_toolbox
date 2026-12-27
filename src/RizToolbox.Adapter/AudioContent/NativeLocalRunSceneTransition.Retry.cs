@@ -3,16 +3,21 @@ using A = RizToolbox.Runtime.NativeRuntime.Arg;
 
 namespace RizToolbox.Adapter.AudioContent;
 
+internal delegate void NativeLocalPauseRetry(Action<IntPtr> retainUnload);
+
 internal interface ILocalRetrySceneBackend
 {
+    NativeLocalRunScene? StockTemporaryScene => null;
     NativeLocalRunScene BeginRetryUnload(NativeLocalRunScene level, Action? stopPaused);
 }
 
 internal sealed partial class NativeLocalRunSceneTransitionBackend
 {
-    // The stock pause Retry switches to an empty scene before unloading the
-    // current Level. Its following asset loader only accepts stock metadata.
-    // Keep the scene sequence and use the pinned LOCAL bundle for the next run.
+    private readonly NativeLocalPauseRetry? _stockRetry;
+    public NativeLocalRunScene? StockTemporaryScene { get; private set; }
+
+    // The pause path calls the game's Retry. The separate result-card
+    // transition has no paused controller and cannot borrow this authority.
     public NativeLocalRunScene BeginRetryUnload(NativeLocalRunScene level, Action? stopPaused)
     {
         Check();
@@ -21,15 +26,27 @@ internal sealed partial class NativeLocalRunSceneTransitionBackend
         _requested = true;
         return Observe(() =>
         {
+            var before = ReadState();
+            if (before.ActiveScene != level || before.Locked || before.AsyncOperation != 0 || !before.CurrentManager)
+                throw new InvalidOperationException("The active Level changed before retry.");
+            if (_stockRetry is not null)
+            {
+                if (stopPaused is not null) throw new InvalidOperationException("Stock Retry owns the paused stop.");
+                _stockRetry(value => Root(2, value));
+                var after = ReadState();
+                var temporaryScene = after.ActiveScene;
+                if (_roots[2] is null || _api.ObjectClass(_roots[2]!.Target) != _asyncClass
+                    || !temporaryScene.Valid || !temporaryScene.Loaded || temporaryScene.Handle == level.Handle
+                    || after != (before with { ActiveScene = temporaryScene }) || ReadScene(temporaryScene.Handle) != temporaryScene)
+                    throw new InvalidOperationException("Stock Retry lost its original unload or newly activated scene.");
+                StockTemporaryScene = temporaryScene;
+                return temporaryScene;
+            }
             const string scene = "UnityEngine.SceneManagement.Scene";
             var manager = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine.SceneManagement", "SceneManager");
             var create = Method(manager, "CreateScene", new[] { "System.String" }, scene, true, 0x1559740);
             var activate = Method(manager, "SetActiveScene", new[] { scene }, "System.Boolean", true, 0x155A300);
             var unload = Method(manager, "UnloadSceneAsync", new[] { scene }, "UnityEngine.AsyncOperation", true, 0x155A420);
-            var before = ReadState();
-            if (before.ActiveScene != level || before.Locked || before.AsyncOperation != 0 || !before.CurrentManager)
-                throw new InvalidOperationException("The active Level changed before retry.");
-
             var temporary = Value<NativeSceneHandle>(create, IntPtr.Zero, A.Ref(_roots[4]!.Target));
             var next = ReadScene(temporary.Handle);
             if (!next.Loaded || !next.Valid || next.Handle == level.Handle || next.Name != _targetScene

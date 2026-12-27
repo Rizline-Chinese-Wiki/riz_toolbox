@@ -5,6 +5,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
+      [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
 if ($ObserverScore -and (!$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
@@ -34,8 +35,8 @@ if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $Te
 if ($TestPracticePause -and !$StandardPlayerZip) { throw 'Practice pause verification requires the installed Standard LOCAL Player ZIP.' }
 if ($StandardPlayerZip) {
     if (!$IsolatedDesktop -or !$RunSong -or $ResultAction -cne 'RetryAndReturn' -or $LongChart -or
-        $TestFolderActivation -or $TestPauseRetry -or $TestLatePlayback -or $ObserverScore) {
-        throw 'Use -StandardPlayerZip with -IsolatedDesktop -RunSong -ResultAction RetryAndReturn and no other probes.'
+        $TestFolderActivation -or ($TestPauseRetry -and $TestPracticePause) -or $TestLatePlayback -or $ObserverScore) {
+        throw 'Use -StandardPlayerZip with -IsolatedDesktop -RunSong -ResultAction RetryAndReturn and at most one of -TestPauseRetry or -TestPracticePause.'
     }
     $UsePlayerLocalOptIn=$UseInstalledFolderDemo=$true
 }
@@ -313,6 +314,8 @@ try {
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
+    # Cold Steam/Unity startup is separate from the in-song timing budget.
+    $startupWatch=[Diagnostics.Stopwatch]::StartNew()
     if ($IsolatedDesktop) {
         Assert-IsolatedSteamClient
         $testDesktop=[RizControlProbeWindow]::new()
@@ -330,7 +333,7 @@ try {
     # transient sharing violation while the host replaces status.json.
     $observed=@{}
     if ($TestFolderActivation) {
-        Wait-Observation 120 {
+        Wait-Observation $StartupTimeoutSeconds {
             $observed.before=$current=Read-Status "$data/status.json"
             $current -and !$current.stopped -and $current.processResources.processId -eq $child.Id -and
                 $current.diagnostics.SessionId -and $current.scene -ceq 'LevelList' -and
@@ -355,12 +358,17 @@ try {
             throw 'Both folder plugins must acknowledge the same activation batch.'
         }
     }
-    Wait-Observation 120 {
+    Wait-Observation $StartupTimeoutSeconds {
         $observed.selected=$s=Read-Status "$data/status.json"
         $s -and !$s.stopped -and $s.processResources.processId -eq $child.Id -and $s.diagnostics.SessionId -and
             ($s.plugins | Where-Object Id -ceq $id).State -eq 2 -and
             (Test-LocalFixtureProgress @(Read-LocalFixtureEvents $data $s.diagnostics.SessionId $tag) selected)
     } 'registered and selected LOCAL fixture'
+    $startupWatch.Stop()
+    [ordered]@{processId=$child.Id; waitLimitSeconds=$StartupTimeoutSeconds
+        launchToSelectionMs=[Math]::Round($startupWatch.Elapsed.TotalMilliseconds,1)
+        includesFolderActivation=[bool]$TestFolderActivation
+    } | ConvertTo-Json | Set-Content -LiteralPath "$Out/startup.json" -Encoding utf8
     $s=$observed.selected
     $session=$s.diagnostics.SessionId
     if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
@@ -369,7 +377,7 @@ try {
         $notice=@{checked=0}
         if ($session -cnotmatch '^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}$') {throw 'Unexpected diagnostic session ID.'}
         $sessionLogs=Join-Path "$data/diagnostics" $session
-        $fatalMessages=@('LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed')
+        $fatalMessages=@('LOCAL scene handoff failed','LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed')
         $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
         if ($LongChart) { $runBudget+=125; $notice.last=$null }
         Wait-Observation $runBudget {
@@ -425,15 +433,16 @@ try {
         } 'LOCAL request and result'
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
-        if ($StandardPlayerZip) {
-            if ($notice.checked -ne 2) { throw 'Expected two live attempts with all bundled mods.' }
+        $verifyResult=$true
+        if ($StandardPlayerZip -and !(Select-String -Path "$sessionLogs/events-*.jsonl" -SimpleMatch -Pattern $fatalMessages -Quiet)) {
+            $expectedAttempts=if ($TestPauseRetry) {3} else {2}
+            if ($notice.checked -ne $expectedAttempts) { throw "Expected $expectedAttempts live attempts with all bundled mods." }
             Wait-Observation 25 {
                 $observed.returned=Read-Status "$data/status.json"
                 $observed.returned.scene -ceq 'LevelList'
             } 'stock level list after retry'
             Save-PlayerModObservation $player $observed.returned $session $child.Id 'returned' $Out
         }
-        $verifyResult=$true
         if ($TestPauseRetry -or $ResultAction -ceq 'PauseBack') {
             # Retire the test plugin's scoped window observer on the host
             # thread before requesting normal closure of the isolated player.
@@ -559,7 +568,8 @@ try {
             }
             $catalog=Get-Content -LiteralPath "$Out/catalog.json" -Raw | ConvertFrom-Json
             $messages=@(Read-LocalSessionLog $data $session @('Judgement analysis ','Background play armed '))
-            Confirm-PlayerReports $messages $catalog.runIds |
+            $interruptedRun=if ($TestPauseRetry) { $catalog.pauseRetry.run } else { '' }
+            Confirm-PlayerReports $messages $catalog.runIds $interruptedRun |
                 Set-Content -LiteralPath "$Out/player-reports.log" -Encoding utf8
             if ($TestPracticePause) {
                 $practice=@(Read-LocalSessionLog $data $session @('Practice pause ','practice owner ','resume requested ',

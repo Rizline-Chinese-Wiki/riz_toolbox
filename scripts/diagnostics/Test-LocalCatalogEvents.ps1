@@ -27,7 +27,26 @@ Set-StrictMode -Version Latest
             if ($_.Exception.Message -cnotmatch '^(Expected one background-play|Judgement report came)') { throw }
         }
     }
-    'PASS Player report attribution, missing, duplicate, foreign and reordered runs'
+    $interrupted='3'*32
+    $middle=$reports[0].PSObject.Copy()
+    $middle.Message=$middle.Message.Replace($runs[0],$interrupted)
+    $middle.Line=$interrupted
+    $middle.Sequence=3
+    $reports[1].Sequence=4
+    $three=@($armed,$reports[0],$middle,$reports[1])
+    if (((Confirm-PlayerReports $three $runs $interrupted) -join ',') -cne "armed,$($runs[0]),$interrupted,$($runs[1])" -or
+        ((Confirm-PlayerReports $rows $runs $interrupted) -join ',') -cne "armed,$($runs -join ',')") {
+        throw 'Interrupted attempt was not scoped to the two completed attempts.'
+    }
+    foreach ($invalid in @(@(0,2,3),@(0,1,2),@(0,1,2,2,3),@(0,1,3,2))) {
+        try {
+            $null=Confirm-PlayerReports $three[$invalid] $runs $interrupted
+            throw 'Incorrect interrupted reports accepted.'
+        } catch {
+            if ($_.Exception.Message -cnotmatch '^(Expected one background-play|Judgement report came)') { throw }
+        }
+    }
+    'PASS Player report attribution and optional interrupted judgement report'
 }
 
 & {

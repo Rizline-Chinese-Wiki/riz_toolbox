@@ -261,10 +261,7 @@ internal sealed class OwnedNativeControllerGlobals : IDisposable, INativeLocalAc
         finally { _busy = false; }
     }
 
-    // Disconnect the completed run before loading the list. The native
-    // controller, session, all six leases and their protection stay owned.
-    // Actual retirement must still read the globals again after the return.
-    internal void RestoreBeforeSceneReturn(LocalRunLaunchCommitState launch)
+    private LocalRunSessionSnapshot RequireProtectedReturn(LocalRunLaunchCommitState launch)
     {
         Guard(); ArgumentNullException.ThrowIfNull(launch);
         var session = launch.Registry.Read(launch.Session);
@@ -273,6 +270,45 @@ internal sealed class OwnedNativeControllerGlobals : IDisposable, INativeLocalAc
             || session.Phase != LocalRunSessionPhase.Returning || !session.ReturnRequested || !session.ProviderWithdrawn
             || session.CleanupAttempted || session.ProtectionRetired || !_captureComplete || _cleanupUnknown)
             throw new InvalidOperationException("Scene return requires this exact protected controller after provider withdrawal.");
+        return session;
+    }
+
+    // Retry -> ChallengeTimeControl.Reset invokes GameManager.inLevelControl.SetUiColor
+    // synchronously. Returning to LevelList, in contrast, may call ControllerOver
+    // during loading. Only stock pause Retry keeps the current delegates for its call.
+    internal void RunPauseRetryAndRestore(LocalRunLaunchCommitState launch, Action retry)
+    {
+        ArgumentNullException.ThrowIfNull(retry);
+        var session = RequireProtectedReturn(launch);
+        if (session.ResultCallClaimed || session.Result is not null || session.ResultSceneIdentity != 0)
+            throw new InvalidOperationException("A result owner cannot use the paused controller.");
+        var installed = InstalledSnapshot();
+        var current = ObserveCurrent();
+        if (!current.IsCurrentOwner || !current.ControllerSet || current.OwnerIdentity != installed.OwnerIdentity
+            || !current.DelegateIdentities.SequenceEqual(installed.DelegateIdentities))
+            throw new InvalidOperationException("The paused controller no longer owns the original game callbacks.");
+
+        Exception? failure = null;
+        _busy = true;
+        try { retry(); }
+        catch (Exception error) { failure = error; throw; }
+        finally
+        {
+            _busy = false;
+            try { RestoreBeforeSceneReturn(launch); }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException("Stock pause Retry and callback restoration both failed.", failure, cleanup);
+            }
+        }
+    }
+
+    // Disconnect the completed run before loading the list. The native
+    // controller, session, all six leases and their protection stay owned.
+    // Actual retirement must still read the globals again after the return.
+    internal void RestoreBeforeSceneReturn(LocalRunLaunchCommitState launch)
+    {
+        RequireProtectedReturn(launch);
         var report = RestoreIfOwned();
         var proof = ReadActiveConsumerClosure(launch, NativeLocalActiveConsumerObligation.GlobalReferences);
         if (proof.State != NativeLocalActiveConsumerProofState.Proven)

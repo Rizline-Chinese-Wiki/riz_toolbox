@@ -194,6 +194,7 @@ tests=tests.Concat(InactiveControllerParameterBindingRegression.Cases).ToArray()
 tests=tests.Concat(NativeInactiveControllerActivationRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalRunSceneTransitionRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalRunReturnTransitionRegression.Cases).ToArray();
+tests=tests.Concat(StockLocalRetryRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalMenuLedgerRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalInitializationCoroutineRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalTerminalCoroutineRegression.Cases).ToArray();

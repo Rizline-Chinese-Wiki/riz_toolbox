@@ -1,0 +1,186 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "revision": "6ecfd6695dc49463650a3989bc07a6d0834c6dfc",
+  "verification": "isolated CLI",
+  "source": {
+    "archiveSha256": "07301edf88d310b3640d34a8321221a62692b4e5bb9ad9b91dd96b6026d8a4ee",
+    "count": 1518,
+    "unchanged": true
+  },
+  "checks": {
+    "audioContent": 1163,
+    "transport": 8,
+    "coordinator": 28,
+    "receiver": 10,
+    "diagnosticPython": 45,
+    "diagnosticPowerShellGroups": 6,
+    "diagnosticStartup": true,
+    "initialAudioTimeouts": 1,
+    "standaloneRepeatsPassed": 3,
+    "freshFullRerun": true
+  },
+  "packaging": {
+    "managedComponents": 6,
+    "mappedProcesses": 2,
+    "variant": "LOCAL",
+    "localArchiveSha256": "8798420a19f2f451de43c747cf286f272b3d4ed1e2830d5b9c429edf1e7cb7c3",
+    "bundleSha256": "34b161141de3313c22df0773af004e38bae9fc955890f8b391abc8a8d861955d",
+    "adapterSha256": "345e2e2f0fda9a9ed66e6c318123317ed485b4e909c443c2a1c5d9676b55fc2c",
+    "mods": 9,
+    "playerExecutableSha256": "49388b8e6ccc810e45990b339c9ecc0360c005e65e613fad3976c9432941b71f",
+    "rejectedMismatches": 7,
+    "creatorSha256": "9d444f257bf217af2f5624d7e38b1048d18eff2e12e8c45d1ab9d6b5ca9b8f4a",
+    "standaloneSamples": 13,
+    "files": 226
+  },
+  "live": {
+    "observedOn": "2026-12-27",
+    "song": "Tide Signal",
+    "chart": "easy",
+    "pauseRetry": "passed",
+    "scenes": [
+      "Level",
+      "ToLevel",
+      "Level"
+    ],
+    "resultRetry": "local",
+    "resultView": "confirmationDialog",
+    "latencyMs": {
+      "requestToAccepted": 6125.31,
+      "acceptedToWindow": 15563.18,
+      "returnToVerifiedList": 6590.22,
+      "returnToListScene": 1939.1,
+      "retryToRunning": 10814.04,
+      "pauseRetryToRunning": 6185.22
+    },
+    "stage": "StartCoroutine_Auto",
+    "resultViews": 2,
+    "entry": "NormalModeInLevelController.Retry",
+    "officialScoresChecked": 471,
+    "started": 3,
+    "launchToSelectionMs": 51719,
+    "returnedTo": "LevelList",
+    "pausedRunGeneration": 2,
+    "normalExitCode": 0,
+    "officialScoresUnchanged": true,
+    "localLevelOverClaims": 2,
+    "originalResultCalls": 0,
+    "activationRestored": true,
+    "resumeSample": {
+      "windowMs": 3601.9392,
+      "maxGapMs": 32.1598,
+      "ticks": 766,
+      "gapsOver50Ms": 0
+    },
+    "controllerRetry": {
+      "native": 2,
+      "claimed": 1,
+      "original": 1
+    },
+    "unverified": [
+      "physical F6/F7",
+      "pause menu button",
+      "HUD and first moving note",
+      "audio sync"
+    ]
+  },
+  "priorRC247b": {
+    "source": {
+      "count": 1518,
+      "archiveSha256": "b124a4b8ba278f3a699d0bfd2665c55d425a98bde672516c00cba6a95c28bbfc",
+      "unchanged": true
+    },
+    "checks": {
+      "audioContent": 1160,
+      "transport": 8,
+      "coordinator": 28,
+      "receiver": 10,
+      "diagnosticPython": 45,
+      "diagnosticPowerShellGroups": 6
+    },
+    "revision": "4abff9356cee3c6dc6a37c04f5fc4d286e143a1f",
+    "packaging": {
+      "managedComponents": 6,
+      "mappedProcesses": 2,
+      "variant": "LOCAL",
+      "localArchiveSha256": "bbdde688b771360269a15715496eb7f273e68ed302353bad32b4041c9f5af959",
+      "playerExecutableSha256": "9d299974b99b9224ee85f5093278c597d86d542dab983a0f07d5d7c06c76620e",
+      "bundleSha256": "11c6b923017acdaa5b5b5cdc1ad2040ed17e863ef4832a1db89fb682b7f1ac1f",
+      "creatorSha256": "4e86a8ac7ad0a771bb83485584c8ccc16617293b5b3e9b86a0e2e58e7035247b",
+      "standaloneSamples": 13,
+      "rejectedMismatches": 7
+    },
+    "live": {
+      "observedOn": "2026-12-27",
+      "pauseRetry": "failed",
+      "startup": [
+        {
+          "limitSeconds": 120,
+          "selectionReached": false
+        },
+        {
+          "limitSeconds": 360,
+          "selectionReached": true,
+          "launchToSelectionMs": 48259.1
+        }
+      ],
+      "input": "isolated CLI",
+      "resultRetry": "local",
+      "resultView": "confirmationDialog",
+      "controllerRetry": {
+        "native": 2,
+        "claimed": 1,
+        "original": 1
+      },
+      "exception": "IL2CPP invocation raised an exception in 'Retry'.",
+      "scene": "ToLevel",
+      "receivedStockUnload": false,
+      "normalExit": true,
+      "activationRestored": true
+    }
+  },
+  "priorRC247": {
+    "revision": "681366d2cefbcf1eb0123b359353d9856102c9e6",
+    "playerExecutableSha256": "6524c046c4920791b400bcb16e879e3213ec3028e3b4c6d78a45db07fd4ef268",
+    "adapterSha256": "8830df2563b1360e6254e8d78eb022d2925550936c790ba520bd8d9f345e00b5",
+    "source": {
+      "count": 1518,
+      "archiveSha256": "5179451f04fb37b76376cb7a1a2e0ed9d9ed49361d7e178ca2d8f0c011217583",
+      "unchanged": true
+    },
+    "checks": {
+      "audioContent": 1156,
+      "transport": 8,
+      "coordinator": 28,
+      "receiver": 10
+    },
+    "live": {
+      "observedOn": "2026-12-23",
+      "windowSeconds": 34.1,
+      "menuSeconds": 46.2,
+      "settingsEntries": 2,
+      "installedPages": 3,
+      "bothCoversVisible": true,
+      "completeDifficultyLabel": true,
+      "overlap": false,
+      "pauseRetry": "failed",
+      "input": "F6 then F7",
+      "scene": "ToLevel",
+      "cleanupUnknown": true,
+      "controllerRetry": {
+        "native": 2,
+        "claimed": 1,
+        "original": 1
+      },
+      "unverified": [
+        "on-screen pause menu retry",
+        "third run",
+        "return after F7",
+        "manual hit",
+        "sound sync"
+      ]
+    }
+  }
+}
