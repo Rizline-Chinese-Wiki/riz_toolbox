@@ -31,15 +31,15 @@ internal interface ILocalRunReturnTransitionAuthority
 internal sealed class NativeLocalRunReturnTransition
 {
     internal const string RetryScene = "RizToolbox.LocalRetry";
+    internal const string StockRetryScene = "ToLevel";
     private const int MaximumOwners = 32;
     private bool _retry;
     private NativeLocalRunScene? _stockTemporaryScene;
     internal static bool MatchesRetryScene(NativeLocalRunScene scene, NativeLocalRunScene level,
         NativeLocalRunScene menu, NativeLocalRunScene? stock) =>
         scene is { Loaded: true, Valid: true, Handle: not 0 } && scene.Handle != level.Handle
-        && scene.Handle != menu.Handle && !string.IsNullOrWhiteSpace(scene.Name) && scene.Name.Length <= 256
-        && !scene.Name.Any(char.IsControl) && scene.Name != level.Name && scene.Name != menu.Name
-        && (stock is null ? scene.Name == RetryScene : scene == stock && scene.Name != RetryScene);
+        && scene.Handle != menu.Handle && scene.Name != level.Name && scene.Name != menu.Name
+        && (stock is null ? scene.Name == RetryScene : scene == stock && scene.Name == StockRetryScene);
     internal NativeLocalRunReturnTransitionReceipt CompletedReceipt
     {
         get
@@ -265,7 +265,7 @@ internal sealed class NativeLocalRunReturnTransition
             || launch.Origin.Name.Length > 256 || launch.Origin.Name.Any(char.IsControl) || launch.Origin.Name == "Level"
             || !launch.Destination.Valid || !launch.Destination.Loaded || launch.Destination.Name != "Level"
             || launch.Origin.Handle == launch.Destination.Handle || !launch.OriginalMenu.Valid || !launch.OriginalMenu.Loaded
-            || string.IsNullOrWhiteSpace(launch.OriginalMenu.Name) || launch.OriginalMenu.Name is RetryScene or "Level"
+            || string.IsNullOrWhiteSpace(launch.OriginalMenu.Name) || launch.OriginalMenu.Name is RetryScene or StockRetryScene or "Level"
             || launch.OriginalMenu.Name.Length > 256 || launch.OriginalMenu.Name.Any(char.IsControl))
             throw new InvalidOperationException("Return requires an actual completed launch from a bounded non-Level origin to a different loaded Level.");
     }

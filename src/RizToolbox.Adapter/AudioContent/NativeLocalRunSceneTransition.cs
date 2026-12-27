@@ -280,7 +280,7 @@ internal sealed class NativeLocalRunSceneTransition : INativeLocalActiveConsumer
     internal static bool ValidRetryOrigin(NativeLocalRunReturnTransitionReceipt prior, LocalRunSessionIdentity next)
         => prior.OriginalMenu is { Valid: true, Loaded: true, Handle: not 0 }
             && !string.IsNullOrWhiteSpace(prior.OriginalMenu.Name)
-            && prior.OriginalMenu.Name is not ("Level" or NativeLocalRunReturnTransition.RetryScene)
+            && prior.OriginalMenu.Name is not ("Level" or NativeLocalRunReturnTransition.RetryScene or NativeLocalRunReturnTransition.StockRetryScene)
             && prior.Session.SessionId == next.SessionId && prior.Session.RunGeneration > 0
             && prior.Session.RunGeneration < next.RunGeneration && prior.Session.Song == next.Song
             && prior.Session.SongRevision == next.SongRevision && prior.Session.ChartId == next.ChartId;
@@ -293,7 +293,7 @@ internal sealed class NativeLocalRunSceneTransition : INativeLocalActiveConsumer
                 || !prior.MatchesRetryScene)
                 throw new InvalidOperationException("Retry lost its retained song, original menu, manager or temporary scene.");
         }
-        else if (state.ActiveScene.Name == NativeLocalRunReturnTransition.RetryScene)
+        else if (state.ActiveScene.Name is NativeLocalRunReturnTransition.RetryScene or NativeLocalRunReturnTransition.StockRetryScene)
             throw new InvalidOperationException("Only its exact LOCAL retry may launch from the temporary scene.");
         if (!state.CurrentManager || state.Manager == 0 || state.Locked || state.AsyncOperation != 0
             || !state.ActiveScene.Valid || !state.ActiveScene.Loaded || string.IsNullOrEmpty(state.ActiveScene.Name)

@@ -4,43 +4,40 @@ namespace RizToolbox.Runtime.Hooks;
 
 internal sealed partial class ExactHookBroker
 {
-    // Only the pinned pause command may be reissued. Its first yield is a stock
-    // Addressables loader. Returning false to Unity here prevents *starting*
-    // that loader. No plugin gets a Boolean override or an original trampoline.
+    // StartCoroutine_Auto is already observed by the LOCAL launch. Reuse its
+    // exact caller and the existing gate. Never install a detour during Retry.
     internal sealed class LocalRetryTarget
     {
-        internal readonly VerifiedHookTarget Command, Move;
-        private LocalRetryTarget(VerifiedHookTarget command, VerifiedHookTarget move) => (Command, Move) = (command, move);
+        internal readonly VerifiedHookTarget Command, Start, Alias;
+        internal readonly IntPtr Caller, Iterator;
+        private LocalRetryTarget(VerifiedHookTarget command, VerifiedHookTarget start, VerifiedHookTarget alias,
+            IntPtr caller, IntPtr iterator) => (Command, Start, Alias, Caller, Iterator) = (command, start, alias, caller, iterator);
 
         internal static LocalRetryTarget Resolve(NativeRuntime api, IntPtr module, string image)
         {
             var command = LocalRunCommandTarget.Resolve(api, module, image, LocalRunCommand.ControllerRetry).Target;
             var iterator = api.NestedClass(command.DeclaringClass, "<RetryCoroutine>d__118");
-            var move = api.ResolveExactHook("local.retry.first-yield", module, iterator, "MoveNext",
+            // State -1 returns false in this exact MoveNext body. Resolve only.
+            api.ResolveExactHook("local.retry.iterator", module, iterator, "MoveNext",
                 Array.Empty<string>(), 0x3C68B0, ExactHookAbi.InstanceBooleanReturn0);
-            return new(command, move);
+            var start = api.ResolveCoroutineStartHook(module, image: NativeFirstInstallImageProfile.Updated);
+            var alias = api.ResolveCoroutineStartHook(module, true, image: NativeFirstInstallImageProfile.Updated);
+            return new(command, start, alias, IntPtr.Add(module, 0x3C151B), iterator);
         }
     }
 
     [ThreadStatic] private static LocalRetryStep? _retryCaller;
-    internal sealed partial class Entry
-    {
-        internal LocalRetryStep? RetryStep;
-    }
 
-    internal sealed class LocalRetryStep
+    private sealed class LocalRetryStep : IDisposable
     {
         internal readonly LocalRetryTarget Target;
         internal readonly IntPtr Controller;
-        internal readonly IMainThreadDispatcher Main;
-        internal readonly Func<IntPtr, bool> Owns;
-        internal readonly Action<IntPtr> CaptureUnload, VerifyYield;
-        internal bool Admitted, Entered, Yielded;
+        private readonly IntPtr _manager;
+        private readonly Action<IntPtr> _handoff;
+        internal bool Admitted, Entered, Returned;
         internal Exception? Error;
-        internal LocalRetryStep(LocalRetryTarget target, IntPtr controller, IMainThreadDispatcher main,
-            Func<IntPtr, bool> owns, Action<IntPtr> captureUnload, Action<IntPtr> verifyYield)
-            => (Target, Controller, Main, Owns, CaptureUnload, VerifyYield) =
-                (target, controller, main, owns, captureUnload, verifyYield);
+        internal LocalRetryStep(LocalRetryTarget target, IntPtr controller, IntPtr manager, Action<IntPtr> handoff)
+            => (Target, Controller, _manager, _handoff) = (target, controller, manager, handoff);
 
         internal bool Admit(LocalResultStartPolicy policy, LocalResultStartDecision decision)
         {
@@ -53,75 +50,66 @@ internal sealed partial class ExactHookBroker
             return Admitted = true;
         }
 
-        internal bool TryEnter(IntPtr iterator, IntPtr method)
+        internal LocalRetryStep? OnStart(NativeCoroutineFrame frame)
         {
+            if (this != _retryCaller || !Admitted || frame.Self != _manager || frame.Caller != Target.Caller) return null;
             try
             {
-                if (!Owns(iterator)) return false;
-                if (this != _retryCaller || !Admitted || Entered || Error is not null
-                    || method != IntPtr.Zero && method != Target.Move.MethodInfo)
-                    throw new InvalidOperationException("A LOCAL retry iterator was late, repeated or mismatched.");
+                if (Entered || frame.Enumerator == IntPtr.Zero)
+                    throw new InvalidOperationException("The pause Retry submitted a duplicate or null iterator.");
                 Entered = true;
-                CaptureUnload(iterator);
+                _handoff(frame.Enumerator);
+                return this;
             }
-            catch (Exception error) { Error ??= error; }
-            return true; // An uncertain owner must never leak its loader to Unity.
+            catch (Exception error) { Error ??= error; return null; }
         }
-        internal void Finish(IntPtr iterator, byte result)
+        internal void OnFault(NativeCoroutineFrame frame, string reason)
         {
-            try
-            {
-                if (result == 0) throw new InvalidOperationException("Stock Retry did not yield its first loader.");
-                VerifyYield(iterator);
-                Yielded = true;
-            }
-            catch (Exception error) { Error ??= error; }
+            if (frame.Self == _manager && frame.Caller == Target.Caller)
+                Interlocked.CompareExchange(ref Error, new InvalidOperationException(reason), null);
         }
+        // The shared coroutine observer releases a per-invocation context. This
+        // scope only tracks the call. The scene transition owns the unload root.
+        public void Dispose() { }
     }
 
     private static bool SameMethod(VerifiedHookTarget left, VerifiedHookTarget right) =>
         left.Address == right.Address && left.MethodInfo == right.MethodInfo
         && left.DeclaringClass == right.DeclaringClass && left.Abi == right.Abi;
 
-    internal void RunLocalPauseRetry(LocalRetryTarget target, IntPtr controller, Action invokeCommand,
-        Func<IntPtr, bool> owns, Action<IntPtr> captureUnload, Action<IntPtr> verifyYield)
+    internal void RunLocalPauseRetry(LocalRetryTarget target, IntPtr controller, IntPtr manager,
+        Action invokeCommand, Action<IntPtr> handoff)
     {
         _main.VerifyAccess();
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(invokeCommand);
-        ArgumentNullException.ThrowIfNull(owns);
-        ArgumentNullException.ThrowIfNull(captureUnload);
-        ArgumentNullException.ThrowIfNull(verifyYield);
-        if (controller == IntPtr.Zero || _retryCaller is not null)
-            throw new InvalidOperationException("Stock pause Retry requires one live LOCAL controller.");
-        var step = new LocalRetryStep(target, controller, _main, owns, captureUnload, verifyYield);
-        using var retained = BindInternal(target.Move, _ => false, (_, _, _, _) => { }, null, null, null);
-        Entry entry;
+        ArgumentNullException.ThrowIfNull(handoff);
+        if (controller == IntPtr.Zero || manager == IntPtr.Zero || _retryCaller is not null)
+            throw new InvalidOperationException("Stock pause Retry requires one live controller and its original game manager.");
+        var step = new LocalRetryStep(target, controller, manager, handoff);
         lock (Gate)
         {
-            entry = Entries[target.Move.Address];
             if (!Entries.TryGetValue(target.Command.Address, out var command)
                 || !SameMethod(command.Target, target.Command) || command.NativeInstallFailure is not null
                 || !command.Sinks.Any(s => s.Active && s.LocalResultPolicy?.Operation == nameof(LocalRunCommand.ControllerRetry))
-                || !SameMethod(entry.Target, target.Move) || entry.CoroutineBridge is not null
-                || entry.RetryStep is not null || Interlocked.Read(ref command.VoidInFlight) != 0
-                || Interlocked.Read(ref entry.VoidInFlight) != 0 || Original(entry) is not InstanceBooleanReturn0)
-                throw new InvalidOperationException("Stock pause Retry requires its idle, exact controller and iterator gates.");
-            Volatile.Write(ref entry.RetryStep, step);
+                || Interlocked.Read(ref command.VoidInFlight) != 0
+                || !Entries.TryGetValue(target.Start.Address, out var entry)
+                || entry.CoroutineBridge?.Kind != NativeCoroutineKind.Start
+                || !entry.Sinks.Any(s => s.Active && s.CaptureCoroutine is not null))
+                throw new InvalidOperationException("Stock pause Retry requires its live controller and existing Start observer.");
         }
+        using var retained = BindNativeCoroutineObservation<LocalRetryStep>(target.Start, NativeCoroutineKind.Start,
+            () => throw new InvalidOperationException("Missing pre-installed Start observer."), step.OnStart,
+            (context, _, _) => context.Returned = true, step.OnFault, target.Alias);
+        if (retained.ReadActivity() is not { Known: true, InFlight: 0 })
+            throw new InvalidOperationException("Stock pause Retry requires a drained Start observer.");
         _retryCaller = step;
         try
         {
             invokeCommand();
-            if (step.Error is not null || !step.Admitted || !step.Entered || !step.Yielded)
-                throw new InvalidOperationException("Stock pause Retry failed before the verified LOCAL handoff.", step.Error);
+            if (step.Error is not null || !step.Admitted || !step.Entered || !step.Returned)
+                throw new InvalidOperationException($"Stock pause Retry incomplete (admitted={step.Admitted}, start={step.Entered}, returned={step.Returned}).", step.Error);
         }
-        finally
-        {
-            _retryCaller = null;
-            // A missing synchronous MoveNext cannot certify retirement. Keep
-            // the owner filter for a late Unity start on this retained run.
-            if (!step.Admitted || step.Entered) Volatile.Write(ref entry.RetryStep, null);
-        }
+        finally { _retryCaller = null; }
     }
 }

@@ -172,8 +172,17 @@ internal sealed class NativeLocalActiveDestructionBackend : IActiveDestructionBa
                 InvokeOnce(_destroy, IntPtr.Zero, A.Ref(clone));
                 InvokeOnce(setActive, go.Target, A.Value(false));
             }
-            if (Value<bool>(_activeSelf, go.Target) || Reference(_componentGameObject, infoRoot.Target) != go.Target
-                || _api.ReadWithPublication<IntPtr>(controller, "LevelInformation") != infoRoot.Target)
+            // Stock Retry already issued UnloadSceneAsync. Unity may have
+            // invalidated either component before returning to this caller.
+            // Never dereference a dead component. The retirement tracker still
+            // requires independent death of the whole factory graph.
+            var liveInformation = Value<bool>(_alive, IntPtr.Zero, A.Ref(infoRoot.Target));
+            var liveGameObject = Value<bool>(_alive, IntPtr.Zero, A.Ref(go.Target));
+            if (stockRetry is null && (!liveInformation || !liveGameObject)
+                || liveGameObject && Value<bool>(_activeSelf, go.Target)
+                || liveInformation && (!liveGameObject || Reference(_componentGameObject, infoRoot.Target) != go.Target)
+                || Value<bool>(_alive, IntPtr.Zero, A.Ref(controller))
+                    && _api.ReadWithPublication<IntPtr>(controller, "LevelInformation") != infoRoot.Target)
                 throw new InvalidOperationException("The paused LevelInformation did not become inactive.");
             return true;
         });

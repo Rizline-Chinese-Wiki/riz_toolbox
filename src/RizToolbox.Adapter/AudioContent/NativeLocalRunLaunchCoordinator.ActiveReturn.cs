@@ -1,4 +1,5 @@
 using RizToolbox.Runtime;
+using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter.AudioContent;
 
@@ -71,7 +72,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             void RetryPaused(Action<IntPtr> retainUnload)
             {
                 _activeDestruction!.StopPausedController(_reservation.State, controller =>
-                    NativeLocalStockRetry.Run(_api, _broker, _module, _reservation.State, controller, retainUnload));
+                    NativeLocalStockRetry.Run(_api, _broker, _module, _reservation.State, controller,
+                        _activeReturnManager.Target, retainUnload));
                 _modification?.ObservePausedStop();
             }
             var existing = _sceneTransition.OwnedReturnFor(_reservation.State);
@@ -79,7 +81,30 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 _activeReturnManager, _host.Sessions, _session, _sceneTransition, retry,
                 _pausedStopQueued && !retry ? StopPaused : null,
                 _pausedStopQueued && retry ? RetryPaused : null); }
-            catch (NativeLocalRunReturnTransitionException error) { _activeReturnOperation = error.Responsibility; throw; }
+            catch (NativeLocalRunReturnTransitionException error)
+            {
+                _activeReturnOperation = error.Responsibility;
+                // The retained owner records the responsibility. Keep the first
+                // native failure as well, before secondary cleanup faults arrive.
+                try { _log.Log(LogLevel.Error, $"LOCAL scene handoff failed (retry={retry}, paused={_pausedStopQueued}).", error); }
+                catch { }
+                throw;
+            }
+            if (existing is null && retry && _pausedStopQueued)
+            {
+                // This marks adoption only. The later run and retirement events
+                // independently prove whether Unity actually finished unloading.
+                try
+                {
+                    var id = current.Identity;
+                    _log.Log(LogLevel.Info, "LocalStockPauseRetry " + System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        localSessionId = id.SessionId, id.RunGeneration, id.SongRevision, id.ChartId,
+                        entry = "NormalModeInLevelController.Retry", stage = "StartCoroutine_Auto"
+                    }));
+                }
+                catch { }
+            }
             // The new menu resolves its existing blur source during scene load.
             // After the real manager has accepted this return, make only the
             // retained menu camera available before Unity awakens the list.

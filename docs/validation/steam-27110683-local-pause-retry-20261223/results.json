@@ -5,31 +5,68 @@
   "verification": "offline",
   "source": {
     "count": 1518,
-    "archiveSha256": "5179451f04fb37b76376cb7a1a2e0ed9d9ed49361d7e178ca2d8f0c011217583",
+    "archiveSha256": "b124a4b8ba278f3a699d0bfd2665c55d425a98bde672516c00cba6a95c28bbfc",
     "unchanged": true
   },
   "checks": {
-    "audioContent": 1156,
+    "audioContent": 1160,
     "transport": 8,
     "coordinator": 28,
-    "receiver": 10
+    "receiver": 10,
+    "diagnosticPython": 45,
+    "diagnosticPowerShellGroups": 6
   },
   "packaging": {
     "managedComponents": 6,
-    "creatorSamples": 13,
-    "pairMismatchesRejected": 7,
+    "mappedProcesses": 2,
     "variant": "LOCAL",
-    "files": 226,
-    "mods": 9,
-    "adapterSha256": "8830df2563b1360e6254e8d78eb022d2925550936c790ba520bd8d9f345e00b5",
-    "localArchiveSha256": "c5b407f027f7d189d050f952ce378edc81beb7236a0d4f39b5d2290453e37e05",
-    "playerExecutableSha256": "6524c046c4920791b400bcb16e879e3213ec3028e3b4c6d78a45db07fd4ef268",
-    "playerBundleSha256": "889182bb8c07b5a97af19b56531ee020ecef2e8c818bb3a35ff60e3d770afb10",
-    "creatorZipSha256": "089cf5b6293ec185c1acd867a6540949422a39dd13ce7bc0887567864598708d"
+    "localArchiveSha256": "bbdde688b771360269a15715496eb7f273e68ed302353bad32b4041c9f5af959"
   },
   "live": {
     "pauseRetry": "pending",
     "resultRetry": "local",
     "resultView": "confirmationDialog"
+  },
+  "priorRC247": {
+    "revision": "681366d2cefbcf1eb0123b359353d9856102c9e6",
+    "playerExecutableSha256": "6524c046c4920791b400bcb16e879e3213ec3028e3b4c6d78a45db07fd4ef268",
+    "adapterSha256": "8830df2563b1360e6254e8d78eb022d2925550936c790ba520bd8d9f345e00b5",
+    "source": {
+      "count": 1518,
+      "archiveSha256": "5179451f04fb37b76376cb7a1a2e0ed9d9ed49361d7e178ca2d8f0c011217583",
+      "unchanged": true
+    },
+    "checks": {
+      "audioContent": 1156,
+      "transport": 8,
+      "coordinator": 28,
+      "receiver": 10
+    },
+    "live": {
+      "observedOn": "2026-12-23",
+      "windowSeconds": 34.1,
+      "menuSeconds": 46.2,
+      "settingsEntries": 2,
+      "installedPages": 3,
+      "bothCoversVisible": true,
+      "completeDifficultyLabel": true,
+      "overlap": false,
+      "pauseRetry": "failed",
+      "input": "F6 then F7",
+      "scene": "ToLevel",
+      "cleanupUnknown": true,
+      "controllerRetry": {
+        "native": 2,
+        "claimed": 1,
+        "original": 1
+      },
+      "unverified": [
+        "on-screen pause menu retry",
+        "third run",
+        "return after F7",
+        "manual hit",
+        "sound sync"
+      ]
+    }
   }
 }

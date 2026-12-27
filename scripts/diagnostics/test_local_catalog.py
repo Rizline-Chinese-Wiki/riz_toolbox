@@ -262,13 +262,17 @@ class LocalCatalogTests(unittest.TestCase):
             reason = "LOCAL pause Retry stopped the retained controller" if i == 3 else "sample"
             trace.append(dict(eventCode="game.lifecycle", context={},
                               message=f"Observed lifecycle {phase}: sceneGeneration=6; run={run}; evidence={reason}"))
-        trace += [scene("Level", "RizToolbox.LocalRetry", 7), scene("RizToolbox.LocalRetry", "Level", 8)]
+        handoff = dict(localSessionId="test", RunGeneration=3, SongRevision=1, ChartId="easy",
+                       entry="NormalModeInLevelController.Retry", stage="StartCoroutine_Auto")
+        trace += [scene("Level", "ToLevel", 7),
+                  dict(eventCode="log", context={}, message="LocalStockPauseRetry " + json.dumps(handoff)),
+                  scene("ToLevel", "Level", 8)]
         for row in rows[12:]:
             row["message"] = row["message"].replace('"RunGeneration": 3', '"RunGeneration": 4').replace(
                 "local-result-3", "local-result-4").replace("test/3", "test/4").replace("LevelList 7", "LevelList 9")
             if row["message"].startswith("LocalRunProtection "):
                 state = json.loads(row["message"].split(" ", 1)[1])
-                state["Boundaries"][0].update(NativeCalls=1, Claimed=1, Skipped=1)
+                state["Boundaries"][0].update(NativeCalls=2, OriginalCalls=1, Claimed=1, Skipped=1)
                 row["message"] = "LocalRunProtection " + json.dumps(state)
         rows[12:12] = trace
         return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
@@ -279,7 +283,7 @@ class LocalCatalogTests(unittest.TestCase):
         self.assertEqual(report["pauseRetry"]["levelGeneration"], 8)
         self.assertEqual(report["pauseRetry"]["commands"][1]["action"], "Resume")
         self.assertEqual([x["result"]["RunGeneration"] for x in report["attempts"]], [2, 4])
-        for i in range(12, 23):
+        for i in range(12, 24):
             with self.subTest(index=i), self.assertRaises(MissingEvidence):
                 check(rows[:i] + rows[i + 1:], "sample", action="RetryAndReturn", pause_retry=True)
         for i, before, after in ((16, "b" * 32, "c" * 32), (20, "stopped", "unknown"), (-3, '"Claimed": 1', '"Claimed": 0')):
@@ -288,6 +292,31 @@ class LocalCatalogTests(unittest.TestCase):
             bad[i]["message"] = bad[i]["message"].replace(before, after)
             with self.subTest(index=i), self.assertRaises(MissingEvidence):
                 check(bad, "sample", action="RetryAndReturn", pause_retry=True)
+
+    def test_pause_retry_rejects_a_local_scene_or_unrelated_original(self):
+        for key in ("synthetic", "alias", "revision", "generation", "duplicate", "plugin", "never", "twice"):
+            rows = self.menu_rows()
+            handoff = rows[22]
+            if key == "synthetic":
+                for row in rows:
+                    row["message"] = row["message"].replace("ToLevel", "RizToolbox.LocalRetry")
+            elif key == "plugin":
+                handoff["context"] = {"pluginId": OWNER}
+            elif key == "duplicate":
+                rows.insert(22, dict(handoff))
+            elif key in ("never", "twice"):
+                tag, raw = rows[-3]["message"].split(" ", 1)
+                state = json.loads(raw)
+                n = 0 if key == "never" else 2
+                state["Boundaries"][0].update(NativeCalls=n + 1, OriginalCalls=n)
+                rows[-3]["message"] = tag + " " + json.dumps(state)
+            else:
+                tag, raw = handoff["message"].split(" ", 1)
+                wrong = {"alias": dict(stage="MoveNext"), "revision": dict(SongRevision=2),
+                         "generation": dict(RunGeneration=4)}[key]
+                handoff["message"] = tag + " " + json.dumps(dict(json.loads(raw), **wrong))
+            with self.subTest(key=key), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", pause_retry=True)
 
     def test_pause_retry_requires_quiet_interval_with_consistent_timing(self):
         for key, value in (("windowMs", 3599), ("ticks", 0), ("gapAtMs", 4000),

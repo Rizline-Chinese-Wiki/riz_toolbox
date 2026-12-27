@@ -87,7 +87,7 @@ internal static class NativeLocalRunReturnTransitionRegression
     private static void GameCreatedScene()
     {
         using var f = new Fixture();
-        f.Backend.StockTemporaryScene = new(25, "stock-owned-temp", true, true);
+        f.Backend.StockTemporaryScene = new(25, "ToLevel", true, true);
         f.Owner = NativeLocalRunReturnTransition.BeginBackend(f.Main, f.Backend, f.Authority, f.Source, true);
         Check(!f.Owner.Tick()); Equal(1, f.Backend.Unloads); Equal(0, f.Backend.Requests);
         f.Backend.Done = true;
@@ -99,6 +99,11 @@ internal static class NativeLocalRunReturnTransitionRegression
         foreach (var foreign in new[] { receipt.OriginalMenu, receipt.OriginLevel, receipt.ReturnedScene with { Handle = 26 },
             receipt.ReturnedScene with { Name = "changed" }, receipt.ReturnedScene with { Loaded = false } })
             Check(!(receipt with { ReturnedScene = foreign }).MatchesRetryScene);
+        foreach (var name in new[] { "LevelList", "unrelated", NativeLocalRunReturnTransition.RetryScene })
+        {
+            var other = receipt.ReturnedScene with { Name = name };
+            Check(!(receipt with { ReturnedScene = other, StockTemporaryScene = other }).MatchesRetryScene);
+        }
         using var next = new Fixture(retryFrom: receipt);
         Equal(receipt.ReturnedScene, next.Source.CompletedReceipt.Origin);
         Equal(receipt.OriginalMenu, next.Source.CompletedReceipt.OriginalMenu);
@@ -118,7 +123,7 @@ internal static class NativeLocalRunReturnTransitionRegression
             id with { ChartId = "other" }, id with { SongRevision = id.SongRevision + 1 } })
             Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff, wrong));
         foreach (var menu in new[] { handoff.OriginalMenu with { Valid = false }, handoff.OriginalMenu with { Loaded = false },
-            handoff.ReturnedScene, handoff.OriginLevel })
+            handoff.ReturnedScene, handoff.OriginLevel, handoff.OriginalMenu with { Name = "ToLevel" } })
             Check(!NativeLocalRunSceneTransition.ValidRetryOrigin(handoff with { OriginalMenu = menu }, id));
         using var next = new Fixture(retryFrom: handoff);
         Check(next.Source.CompletedReceipt.Origin == handoff.ReturnedScene);

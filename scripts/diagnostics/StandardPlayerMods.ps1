@@ -44,7 +44,7 @@ function Save-PlayerModObservation($Player,$Snapshot,[string]$Session,[int]$Proc
     } | ConvertTo-Json -Depth 4 -Compress | Add-Content -LiteralPath "$OutputRoot/player-mods.ndjson"
 }
 
-function Confirm-PlayerReports($Events,[string[]]$RunIds) {
+function Confirm-PlayerReports($Events,[string[]]$RunIds,[string]$InterruptedRun = '') {
     if ($RunIds.Count -ne 2 -or $RunIds[0] -ceq $RunIds[1] -or
         @($RunIds | Where-Object { $_ -cnotmatch '^[0-9a-f]{32}$' }).Count) {
         throw 'Expected two distinct LOCAL runs.'
@@ -54,6 +54,14 @@ function Confirm-PlayerReports($Events,[string[]]$RunIds) {
     $prefix='[sample.judgement-analysis] Judgement analysis '
     $reports=@($Events | Where-Object { $_.Owner -ceq 'sample.judgement-analysis' -and
         $_.Message.StartsWith($prefix, [StringComparison]::Ordinal) })
+    # JudgementAnalysis emits an interrupted run only if it already observed
+    # notes. It must never replace a completed run or arrive out of order.
+    if ($InterruptedRun) {
+        if ($InterruptedRun -cnotmatch '^[0-9a-f]{32}$' -or $InterruptedRun -cin $RunIds) {
+            throw 'Expected a distinct interrupted LOCAL run.'
+        }
+        if ($reports.Count -eq 3) { $RunIds=@($RunIds[0],$InterruptedRun,$RunIds[1]) }
+    }
     if ($armed.Count -ne 1 -or $reports.Count -ne $RunIds.Count) {
         throw 'Expected one background-play activation and one judgement report per run. Check the distribution log setting.'
     }

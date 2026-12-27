@@ -110,7 +110,7 @@ def check_folder_browser(rows, after, before, *, reopening=False):
     return windows[0][1]
 
 
-def direct_retry(rows, begin, end):
+def direct_retry(rows, begin, end, *, paused=False):
     changes = []
     for row in rows:
         if not begin < row["sequence"] < end:
@@ -123,7 +123,10 @@ def direct_retry(rows, begin, end):
         require(match and int(match[3]) == obj(row.get("context")).get("sceneGeneration"),
                 "A retry scene has no matching host generation.")
         changes.append((match[1], match[2], int(match[3])))
-    require([(a, b) for a, b, _ in changes] == [("Level", "RizToolbox.LocalRetry"), ("RizToolbox.LocalRetry", "Level")]
+    # Only an active paused controller can run stock Retry. The confirmation
+    # card has no such controller and still uses the LOCAL scene.
+    via = "ToLevel" if paused else "RizToolbox.LocalRetry"
+    require([(a, b) for a, b, _ in changes] == [("Level", via), (via, "Level")]
             and changes[0][2] > 0 and changes[1][2] == changes[0][2] + 1,
             "Expected the original Level to unload through the temporary scene, without a menu visit.")
     return changes[1][2]
@@ -161,7 +164,7 @@ def pause_sequence(rows, events, interrupted, run, fresh):
             and facts[-1][2].startswith("LOCAL pause Retry stopped the retained controller"),
             "Pause, resume or verified abort did not match the interrupted attempt.")
     return stages[-1][0], dict(run=run, commands=[value for _, value in stages],
-                               levelGeneration=direct_retry(rows, stages[-1][0], fresh))
+                               levelGeneration=direct_retry(rows, stages[-1][0], fresh, paused=True))
 
 
 def list_scene(row, generation):
@@ -262,7 +265,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     host_fault = next((row for row in rows
                        if row["sequence"] >= events[0][0] and row["eventCode"] == "log"
                        and not obj(row.get("context")).get("pluginId")
-                       and row["message"].startswith(("LOCAL composition responsibility retained",
+                       and row["message"].startswith(("LOCAL scene handoff failed", "LOCAL composition responsibility retained",
                                                       "LOCAL host transaction work is unconfirmed"))), None)
     if host_fault:
         # A failed return may leave the plugin waiting forever for a new run.
@@ -338,6 +341,13 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                         and retry < next_start < starts[1][0] and first["RunGeneration"] + 2 == second["RunGeneration"],
                         "The interrupted attempt does not separate the completed attempts.")
                 menu_retry, menu = pause_sequence(rows, events, next_start, run, starts[1][0])
+                adopted = native("LocalStockPauseRetry")
+                require(len(adopted) == 1 and menu_retry < adopted[0][0] < starts[1][0]
+                        and adopted[0][1] == dict(localSessionId=first["localSessionId"], RunGeneration=first["RunGeneration"] + 1,
+                                                  SongRevision=first["SongRevision"], ChartId=first["ChartId"],
+                                                  entry="NormalModeInLevelController.Retry", stage="StartCoroutine_Auto"),
+                        "Missing the original controller unload for this interrupted song and generation.")
+                menu["handoff"] = adopted[0][1]
             retry_level = direct_retry(rows, retry, next_start)
         returned, at_list = once("returned")
         require(re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list) and returned < finished,
@@ -402,8 +412,10 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             report["retryLevelGeneration"] = retry_level
             require(int(at_list.split()[-1]) > retry_level, "The list generation predates the retried Level.")
         if pause_retry:
-            require(delta(0, "NativeCalls") == delta(0, "Claimed") == delta(0, "Skipped") == 1
-                    and delta(0, "OriginalCalls") == 0 and terminal == count
+            # The input is first claimed. After the call drains, only the same
+            # controller is allowed through once. Result write gates stay closed.
+            require(delta(0, "NativeCalls") == 2 and delta(0, "Claimed") == delta(0, "Skipped") == 1
+                    and delta(0, "OriginalCalls") == 1 and terminal == count
                     and retry_level < menu["levelGeneration"] < int(at_list.split()[-1]),
                     "No single isolated pause retry or an unexpected result for the interrupted run.")
             report["pauseRetry"] = menu
