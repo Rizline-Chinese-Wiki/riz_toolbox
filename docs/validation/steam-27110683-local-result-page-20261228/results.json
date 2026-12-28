@@ -1,0 +1,152 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "revision": "493694758422095087af500f724a3466c5ea9a6a",
+  "verification": "isolated CLI",
+  "source": {
+    "count": 1522,
+    "unchanged": true,
+    "archiveSha256": "d622580ff65bf116f5b40dfe2379a8637679288d38d108d940e9b81b3deae27a"
+  },
+  "checks": {
+    "audioContent": 1172,
+    "transport": 8,
+    "coordinator": 28,
+    "receiver": 10,
+    "diagnosticPython": 48,
+    "diagnosticPowerShellGroups": 6,
+    "workflowRun": 52313554873,
+    "freshFullRerun": true,
+    "initialAudioTimeouts": 1
+  },
+  "packaging": {
+    "managedComponents": 6,
+    "mappedProcesses": 2,
+    "variant": "LOCAL",
+    "localArchiveSha256": "0e70c8315bb15a02daa7782ecbd38448ee30ad13fd1abbd4e309925b196b2802",
+    "adapterSha256": "2225a3151f1bc988621864a9960a3df8347b3acac9464ca5fe5ca2fad11137fe",
+    "standaloneSamples": 13,
+    "playerExecutableSha256": "a451aa774b0c1fc16e324ecf1bf979f2e71c28efbda579acf225e12bc8f16609",
+    "creatorSha256": "a32e24af0d2f7496687fd62eca44c859674e7780106256f190e0240663655984",
+    "mods": 9,
+    "bundleSha256": "5376aa46c65abe7e875432a6555263cf69494dce33e9d06206caced244ff3f4c",
+    "rejectedMismatches": 7,
+    "files": 226,
+    "creatorEntries": 155,
+    "creatorUpdatedFiles": [
+      "README.md"
+    ],
+    "installationFingerprint": "62215d2f30b04fe8690aad6ed371e09fa3ce28273c8551ac5559cc7feb4f84ec",
+    "verifiedUpgradeFiles": 2,
+    "preservedSettings": 9
+  },
+  "live": {
+    "observedOn": "2026-12-28",
+    "song": "Tide Signal",
+    "chart": "easy",
+    "pauseRetry": "passed",
+    "resultPage": "passed",
+    "resultView": "LevelOverControl.SetDetails",
+    "scenes": [
+      "Level",
+      "ToLevel",
+      "Level"
+    ],
+    "localLevelOverClaims": 2,
+    "latencyMs": {
+      "requestToAccepted": 6906.21,
+      "acceptedToWindow": 15695.57,
+      "returnToVerifiedList": 11759.76,
+      "returnToListScene": 3511.3,
+      "retryToRunning": 10582.43,
+      "pauseRetryToRunning": 9749.33
+    },
+    "returnedTo": "LevelList",
+    "resumeSample": {
+      "windowMs": 3605.2672,
+      "maxGapMs": 39.7092,
+      "ticks": 422,
+      "gapsOver50Ms": 0
+    },
+    "started": 3,
+    "originalResultCalls": 0,
+    "entry": "NormalModeInLevelController.Retry",
+    "resultViews": 2,
+    "officialScoresChecked": 471,
+    "launchToSelectionMs": 112591,
+    "pausedRunGeneration": 2,
+    "stage": "StartCoroutine_Auto",
+    "normalExitCode": 0,
+    "activationRestored": true,
+    "officialScoresUnchanged": true,
+    "controllerRetry": {
+      "native": 2,
+      "claimed": 1,
+      "original": 1
+    },
+    "protectedCallbacks": {
+      "resultStart": {
+        "native": 2,
+        "claimed": 2,
+        "original": 0
+      },
+      "resultRetry": {
+        "native": 1,
+        "claimed": 1,
+        "original": 0
+      },
+      "resultBack": {
+        "native": 1,
+        "claimed": 1,
+        "original": 0
+      }
+    },
+    "resultViewsRetired": 2,
+    "missingBlurSources": 0,
+    "resultRetry": "stock button and LOCAL loader",
+    "unverified": [
+      "physical F6/F7",
+      "mouse and gamepad",
+      "normal completion with hits",
+      "visual layout",
+      "audio sync"
+    ]
+  },
+  "practice": {
+    "observedOn": "2026-12-28",
+    "completedRuns": 2,
+    "launchToSelectionMs": 45153.5,
+    "latencyMs": {
+      "requestToAccepted": 5840.4,
+      "acceptedToWindow": 16993.21,
+      "returnToVerifiedList": 8691.49,
+      "returnToListScene": 3280.82,
+      "retryToRunning": 10048.69
+    },
+    "sectionLocations": [
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      null
+    ],
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "missingBlurSources": 0,
+    "returnedTo": "LevelList",
+    "activationRestored": true,
+    "normalExitCode": 0
+  }
+}
