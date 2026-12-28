@@ -257,11 +257,11 @@ if (roots.Value is { Children.Count: > 0 } scene)
 | `Waiting` | 当前界面未激活、没有可用的本局数据，或本次注册尚未参与排版。进入对应界面后再查。 |
 | `Hidden` | 回调返回了空白文字。检查显示条件。 |
 | `Attached` | 最近一次更新已挂载。比较 `AttachedLines` 和 `RequestedLines`，把重要内容放在第一行。 |
-| `OutOfSpace` | 结算摘要放不下这段文字。缩短内容，原版结算共享 64 个 UTF-16 代码单元，本地弹窗共享 36 个，段落之间的三个空格也计入长度。 |
+| `OutOfSpace` | 结算摘要放不下这段文字。缩短内容，官方谱面结算共享 64 个 UTF-16 代码单元，本地谱结算共享 36 个，段落之间的三个空格也计入长度。 |
 | `FormatFailed` | 回调抛错或文字格式不符合要求。先查看 `FailureCode`，并确认返回的是纯文本。 |
 | `Unavailable` | 原版控件挂载或回读失败。检查错误码和当前版本支持情况。 |
 
-`GameplayHud` 和 `PauseMenu` 交替显示。结算注册使用 `Result`，在宿主展示本地结算弹窗时改为 `LocalResult`，弹窗关闭后撤回这次显示状态。已获取的快照不会随之后的界面切换而变化。
+`GameplayHud` 和 `PauseMenu` 交替显示。通过 `ctx.Results.AddSection` 注册一次即可。官方曲目进入结算时，显示位置为 `Result`。本地谱打开原版结算页后，摘要排在曲师名之后，显示位置为 `LocalResult`。重试或返回时，宿主撤回本次显示状态。已获取的快照不会随之后的界面切换而变化。
 
 查询只复制上次更新的状态，不调用格式化函数，也不扫描游戏对象。在文字回调中查询会返回 `NotReady`，可放到下一帧或诊断按钮的点击回调中。挂载状态无法判断画面遮挡。开发模式下声明 `riz.developer.inspect` 后可传 `includeOtherMods: true`，F10 的「界面」页也使用这个接口。结果不包含模组显示的实际文字、异常详情或 Unity 对象。
 

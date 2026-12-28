@@ -152,7 +152,17 @@ jobs:
             'LOCAL result Retry gets a fresh observation and Return cannot act on another run',
             'LOCAL result actions refuse reentry and release retry slots on rejection',
             'LOCAL result actions enforce the observer budget before dispatch',
-            'LOCAL window and SDK share a single result action gate with exact capture ownership'
+            'LOCAL window and SDK share a single result action gate with exact capture ownership',
+            'Stock result page binds the exact additive scene before Start and drains persistence-free buttons once',
+            'Stock result page ignores unrelated receivers and prevents an ambiguous scene from saving',
+            'Stock result page rejects a foreign capture or an existing LevelOver before load',
+            'Stock result page never unloads a replaced scene or retries an uncertain unload',
+            'Stock result page prevents reentry and holds roots until the delayed button canvas is destroyed',
+            'Original result page owns Back only between this exact launch and its return',
+            'Original result handoff never unlocks a foreign credit or its replacement',
+            'Original result commands press only the bound button and reject reentry and mismatched callbacks',
+            'Original result command refuses a replaced scene before any press',
+            'Single production Play reader keeps foreign multicast virtual adapted and changed metadata consumers unclassified'
           )) {
             dotnet run --project tests/RizToolbox.AudioContent.Tests -c Release --no-build -- --isolated-case $case
           }

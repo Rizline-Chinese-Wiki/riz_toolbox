@@ -33,12 +33,12 @@ public sealed class Plugin : RizMod
 
 1. 在解压后的 Creator 目录运行 `.\riz.cmd new TimingDemo --template timing --id wiki.timing`，按下文[预览两次结算](#预览两次结算)。执行 `.\riz.cmd pack TimingDemo` 后，成品在 `TimingDemo/bin/packages`。
 2. 关闭游戏，执行 `.\riz.cmd install TimingDemo --game 'D:\SteamLibrary\steamapps\common\Rizline'`，替换成自己的游戏目录。
-3. 启用 `wiki.timing`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地曲目复用游戏原有的确认弹窗。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
+3. 启用 `wiki.timing`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地谱会打开原版结算页，在曲师名后显示摘要。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
 4. 切换到下一局检查数据是否更新。停用模组就会释放注册，也可以在主线程调用 `registration.Value?.Dispose()` 提前移除。
 
 `riz.runs` 提供原版结算快照，`riz.ui.windows` 提供原版界面挂载。两项均写入 `requiredCapabilities`。只看汇总无需逐音符采集。计数来自游戏最终的 `early` 和 `late`，缺失或异常时 `Timing` 为空。重试或退出没有产生原版结算时不会补造一份。
 
-每个回调处理一个不可变快照，返回单行纯文本或 `null`。原版结算区合计容纳 64 个 UTF-16 代码单元，本地弹窗容纳 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
+每个回调处理一个不可变快照，返回单行纯文本或 `null`。官方曲目的结算摘要最多占 64 个 UTF-16 代码单元，本地谱最多占 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
 
 想让玩家回看判定，打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册「上局判定」，点击时才调用 `ctx.UI.ShowChoice`。玩家可以关闭日志或结算行，仍能在设置中查看详情。两个示例都会显示 Fast / Late，实际使用时选一个即可。
 
@@ -166,7 +166,7 @@ else ctx.Log.Log(LogLevel.Warning, status.Error!.Message);
 
 例如，游玩时 `GameplayHud` 为 `Attached 1/1`，`PauseMenu` 为 `Waiting 0/0`。暂停后两处互换。若显示 `Attached 1/3`，表示三行中只排下第一行。看到 `Hidden` 时检查回调的返回条件，看到 `FormatFailed` 时检查异常和文本格式。
 
-用 `ctx.Results.AddSection` 注册的摘要也会出现在同一份列表中。遇到 `OutOfSpace` 时试着缩短摘要，尤其是本地结算弹窗。请在格式化回调结束后再查，回调中读取会得到 `NotReady`。默认只能查看自己注册的项目。开发模式下可以用 F10 的「界面」页对照各模组的行数和状态。
+用 `ctx.Results.AddSection` 注册的摘要也会出现在同一份列表中。遇到 `OutOfSpace` 时试着缩短摘要，尤其是本地谱结算页。请在格式化回调结束后再查，回调中读取会得到 `NotReady`。默认只能查看自己注册的项目。开发模式下可以用 F10 的「界面」页对照各模组的行数和状态。
 
 ## 观察原版方法
 
@@ -756,7 +756,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 ### 读取或操作自制谱结算
 
-用 `RequestPlayWithResult()` 保存本局的结果句柄。在主线程调用 `Read()` 读取结果。需要响应玩家操作时，`RequestReturn()` 请求回到选曲页，`RequestRetry()` 返回新一局的句柄。它们与结算窗口的按钮共用同一条路径。一局只接受一次操作，受理后请等场景切换。完整示例见[LOCAL 结算操作](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/Audio-content.md#从-local-结算返回或重试)。
+用 `RequestPlayWithResult()` 保存本局的结果句柄。在主线程调用 `Read()` 读取结果。需要响应玩家操作时，`RequestReturn()` 请求回到选曲页，`RequestRetry()` 返回新一局的句柄。两者都触发当前结算页的原版按钮。拿到结果时按钮可能还在入场动画中。收到可重试的 `NotReady` 时，等页面就绪再试。每局只接受一次操作，受理后请等场景切换。完整示例见[LOCAL 结算操作](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/blob/main/docs/Audio-content.md#从-local-结算返回或重试)。
 
 ## 从游戏日志读取一局结果
 
@@ -776,7 +776,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
     Format-Table RunGeneration, @{n='Song';e={$_.Song.Id}}, ChartId, Score, Perfect, Bad, Miss, endReason
 ```
 
-每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算窗口的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
+每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算页的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
 
 官方谱报告中的字段含义如下。
 
@@ -792,7 +792,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 .\riz.cmd dev TimingDemo --offline --preview --once
 ```
 
-终端会分别打印普通结算和本地弹窗能容纳的文字，并列出各段的状态和行数。第一局提供模拟的 Fast/Late，第二局省略这项统计。以下只摘录文字。
+终端会分别打印普通结算和本地谱结算能容纳的文字，并列出各段的状态和行数。第一局提供模拟的 Fast/Late，第二局省略这项统计。以下只摘录文字。
 
 ```text
 [offline-1] result: Fast 3    Late 1
@@ -803,7 +803,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 去掉 `--once` 后试着把 `Fast` 改成 `Early` 并保存。每次生成不同的 DLL 都会启动新进程再跑两局。编译或回调报错后可以继续修改。重复保存相同代码不会重复执行。`--once` 遇到错误会返回非零退出码。
 
-`(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地弹窗。可根据各段的 `Hidden`、`FormatFailed` 或 `OutOfSpace` 排查原因。预览支持场景和局次快照、开局与结束事件、[游玩和暂停文字](#在游玩和暂停时显示连击)及 `ctx.Results.AddSection`。不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
+`(empty)` 表示该位置没有可显示的文字。例如，单行 37 个普通英文字母能放进普通结算，放不进本地谱结算。可根据各段的 `Hidden`、`FormatFailed` 或 `OutOfSpace` 排查原因。预览支持场景和局次快照、开局与结束事件、[游玩和暂停文字](#在游玩和暂停时显示连击)及 `ctx.Results.AddSection`。不模拟 Unity 画面、逐音符判定或真实输入。模拟成绩不会写入游戏。
 
 ## 一起预览两个模组
 
@@ -824,7 +824,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 去掉 `--once` 可以编辑任一项目。保存后，如果编译的 DLL 有变化，预览会在新进程中同时加载两份模组。修改任一份 `plugin.json` 后需要重启命令。编译失败或保存时有新的改动，预览不会混用前后两次的产物。
 
-两个项目应放在互不包含的独立文件夹内，具有不同 ID，并满足下文的单 DLL 与可重载要求。预览只加载指定的两个项目。依赖版本、冲突和启用顺序由框架处理。缺少依赖或必需能力时请按终端提示检查清单。可以把第二个项目换成判定分析模组，检查普通结算和本地弹窗的可用空间。
+两个项目应放在互不包含的独立文件夹内，具有不同 ID，并满足下文的单 DLL 与可重载要求。预览只加载指定的两个项目。依赖版本、冲突和启用顺序由框架处理。缺少依赖或必需能力时请按终端提示检查清单。可以把第二个项目换成判定分析模组，检查普通结算和本地谱结算的可用空间。
 
 ## 离线预览模组设置
 
@@ -835,7 +835,7 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 .\riz.cmd dev TimingDemo --offline --preview --setting wiki.timing/showTiming=false --once
 ```
 
-终端会列出模组注册的开关、列表和当前值。关闭后应看到 `[settings] wiki.timing/showTiming=false`，原版结算和本地弹窗的对应行都会隐藏。重新执行第一条命令，确认统计恢复。
+终端会列出模组注册的开关、列表和当前值。关闭后应看到 `[settings] wiki.timing/showTiming=false`，原版结算和本地谱结算的对应行都会隐藏。重新执行第一条命令，确认统计恢复。
 
 每次可指定一个 `模组ID/设置ID=值`。开关填 `true` 或 `false`，列表填输出中区分大小写的选项 ID。配合 `--with` 可以指定任一模组，同名设置各自独立。去掉 `--once` 后，每轮重编译都会在新的临时目录里重新应用这项设置。模组启用时注册设置，显示文字时再读当前值，才能看到变化。
 

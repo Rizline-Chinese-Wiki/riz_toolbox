@@ -8,6 +8,8 @@ internal static class NativeLocalMenuLedgerRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Menu ledger owns one normal and back credit, releases across actual staged handoffs", Lifecycle),
+        ("Original result page owns Back only between this exact launch and its return", ResultBack),
+        ("Original result handoff never unlocks a foreign credit or its replacement", ResultBackOwnership),
         ("Menu return exposes only its owned camera while the selection scene loads", CameraHandoff),
         ("Menu camera handoff preserves inactive, revoked and replaced targets", CameraHandoffOwnership),
         ("Menu ledger leaves preexisting foreign lock credits and initially inactive objects intact", ForeignBaseline),
@@ -34,6 +36,54 @@ internal static class NativeLocalMenuLedgerRegression
         Check(f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf); Check(f.Owner.TryReleaseAfterRestored()); Equal(0, f.Backend.RootRecords);
         Equal(f.Owner.Read().Entered, f.Owner.Read().Exited);
     }
+    private static void ResultBack()
+    {
+        using var f = new Fixture();
+        f.Owner.BeginLaunchOnce();
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(9, true));
+        Throws<InvalidOperationException>(f.Owner.PrepareResultPage);
+        f.Initial();
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(9, true));
+        f.Owner.PrepareResultPage();
+        Check(f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf);
+        Throws<InvalidOperationException>(f.Owner.PrepareResultPage);
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(0, true));
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(9, false));
+        f.Owner.SetResultPageInput(9, true);
+        Equal(0, f.Backend.State.Back.Count); Check(!f.Owner.Read().BackCreditHeld);
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(9, true));
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(8, false));
+        Throws<InvalidOperationException>(f.Owner.BeginReturnOnce);
+        f.Owner.SetResultPageInput(9, false);
+        Equal(1, f.Backend.State.Back.Count); Check(f.Owner.Read().BackCreditHeld);
+        Throws<InvalidOperationException>(() => f.Owner.SetResultPageInput(9, false));
+        f.Return(); Equal(0, f.Backend.State.Back.Count);
+        Check(!f.Owner.Read().BackCreditHeld && f.Owner.TryReleaseAfterRestored());
+    }
+
+    private static void ResultBackOwnership()
+    {
+        foreach (var replaced in new[] { false, true })
+        {
+            using var f = new Fixture();
+            if (!replaced) f.Backend.Raw(LocalMenuOperation.Lock, 3);
+            f.Owner.BeginLaunchOnce(); f.Initial();
+            if (replaced)
+            {
+                f.Backend.Raw(LocalMenuOperation.Unlock, 3);
+                f.Backend.Raw(LocalMenuOperation.Lock, 3);
+            }
+            f.Backend.Raw(LocalMenuOperation.SetActive, 0, 0);
+            f.Owner.PrepareResultPage();
+            Check(!f.Backend.State.Camera.ActiveSelf && f.Backend.State.Particle.ActiveSelf);
+            f.Owner.SetResultPageInput(9, true);
+            Equal(1, f.Backend.State.Back.Count);
+            f.Owner.SetResultPageInput(9, false);
+            Equal(2, f.Backend.State.Back.Count);
+            f.Return(); Equal(1, f.Backend.State.Back.Count);
+        }
+    }
+
     private static void CameraHandoff()
     {
         using var f = new Fixture();

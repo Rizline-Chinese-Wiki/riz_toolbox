@@ -7,9 +7,8 @@ namespace RizToolbox.Adapter.AudioContent;
 
 internal enum LocalRunHostResultAction { Retry, Return }
 
-/// <summary>Host-owned result UI for the exact cached native capture. No stock
-/// result scene, score persistence, Steam call or native receiver is synthesized.
-/// The supplied UI view remains owned by the composition root.</summary>
+/// <summary>The active result surface belongs to the exact captured LOCAL
+/// session. Its controls can disappear only after their callbacks drain.</summary>
 internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink, IDisposable
 {
     private readonly IMainThreadDispatcher _main;
@@ -17,6 +16,9 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
     private readonly Func<IOwnedUiService> _ui;
     private readonly Func<LocalRunSessionRegistry.SessionHandle, LocalRunHostResultAction, Result> _execute;
     private readonly ILogger? _log;
+    internal Func<LocalRunSessionRegistry.SessionHandle, LocalRunCapturedResult, LocalStockResultPage>? CreatePage { get; init; }
+    internal bool AcceptsNativeCommand(LocalRunSessionRegistry.SessionHandle session, long receiver, LocalBoundaryKind command)
+        => _presentations.TryGetValue(session, out var item) && item.Accepts(receiver, command);
     private readonly Dictionary<LocalRunSessionRegistry.SessionHandle, Presentation> _presentations = new(32);
     private bool _busy, _disposed;
 
@@ -64,6 +66,7 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         catch (Exception error)
         {
             owner.MarkUnknown(new(ErrorCode.InternalError, "Result presentation did not complete: " + error.Message));
+            if (CreatePage is not null) _log?.TryLog(LogLevel.Error, "LOCAL result page could not be verified.", error);
             throw;
         }
         finally { _busy = false; }
@@ -90,7 +93,15 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         if (_busy) return Result.Fail(new(ErrorCode.NotReady, "The result presentation is being created."));
         if (!_presentations.TryGetValue(session, out var owner))
             return Result.Fail(new(ErrorCode.TargetMissing, "This exact run has no owned result presentation."));
-        try { owner.Dispose(); return owner.Unknown ? Result.Fail(owner.Failure!) : Result.Ok(); }
+        try
+        {
+            owner.Dispose();
+            if (owner.Unknown) return Result.Fail(owner.Failure!);
+            // Close reports disposal of the surface. The caller separately drains
+            // callbacks through ConsumersEnded before transferring the scene.
+            return owner.SurfaceClosed ? Result.Ok() :
+                Result.Fail(new(ErrorCode.NotReady, "The LOCAL result page is unloading.", Retryable: true));
+        }
         catch (Exception error) { return Result.Fail(owner.Failure ?? new(ErrorCode.InternalError, error.Message)); }
     }
     internal void Tick()
@@ -125,6 +136,10 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         internal readonly LocalRunSessionRegistry.SessionHandle Session;
         private readonly LocalRunCapturedResult _result;
         private IUiChoiceHandle? _window;
+        private LocalStockResultPage? _page;
+        private string _summary = "";
+        internal bool Accepts(long receiver, LocalBoundaryKind command) => _ready && !_accepted && !_disposeAttempted && !Unknown
+            && _page?.Accepts(receiver, command) == true;
         private UiInput.UiInputService.ResultTextReport? _textReport;
         private long _popupGeneration;
         private bool _ready, _accepted, _disposeAttempted, _disposed;
@@ -133,12 +148,18 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         internal OperationError? Failure { get; private set; }
         internal Presentation(NativeLocalRunResultSink owner, LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result)
             => (_owner, Session, _result) = (owner, session, result);
+        internal bool SurfaceClosed => _disposed && !Unknown;
         public bool ConsumersEnded
-        { get { _owner._main.VerifyAccess(); return _disposed && !Unknown && _actions == 0; } }
+        { get { _owner._main.VerifyAccess(); return SurfaceClosed && _actions == 0; } }
         internal void Create()
         {
-            // LevelOverControl.Start persists official records. WindowCanvasControl
-            // can show a native, fully interactive result without entering that path.
+            if (_owner.CreatePage is { } create)
+            {
+                _page = create(Session, _result);
+                _summary = (_owner._ui() as UiInput.UiInputService.View)?.PrepareLocalSummary(_result.Copy, out _textReport) ?? "";
+                _page.Open();
+                return;
+            }
             Show();
             _ready = true;
         }
@@ -226,13 +247,17 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
                 log?.TryLog(LogLevel.Warning, "LOCAL result label readback unavailable.", error);
                 return false;
             }
+            return ReportDisplay(log, _window!.Id, "WindowCanvasControl.PopupWindow");
+        }
+        private bool ReportDisplay(ILogger? log, string windowId, string surface)
+        {
             if (log is null) return true;
             try
             {
                 var run = _result.Session;
                 var copy = _result.Copy;
                 log.Log(LogLevel.Info, "LocalResultDisplayed " + JsonSerializer.Serialize(new {
-                    windowId = _window.Id, surface = "WindowCanvasControl.PopupWindow", localSessionId = run.SessionId, run.Song, run.SongRevision, run.ChartId, run.RunGeneration,
+                    windowId, surface, localSessionId = run.SessionId, run.Song, run.SongRevision, run.ChartId, run.RunGeneration,
                     copy.Score, copy.RawCompletion, copy.Perfect, copy.MaxPerfect, copy.Bad, copy.Miss, copy.Crashed, copy.Skipped,
                     endReason = copy.EndReason.ToString()
                 }));
@@ -252,6 +277,14 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             ++_actions;
             try
             {
+                if (_page is not null)
+                {
+                    if (!_page.Ready) throw new InvalidOperationException("The LOCAL result page is unavailable.");
+                    _owner.RequireExactResult(Session, _result);
+                    var request = _page.Press(action);
+                    if (request.Success) _accepted = true;
+                    return request;
+                }
                 if (_window?.IsAlive != true) throw new InvalidOperationException("The host result window is no longer live.");
                 _owner.RequireExactResult(Session, _result);
                 // A player answer has already popped its WindowControl. For
@@ -274,7 +307,8 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             {
                 var failure = new OperationError(ErrorCode.InternalError, "The result action outcome is unknown: " + error.Message);
                 MarkUnknown(failure);
-                if (!_disposeAttempted)
+                if (_page is not null) _owner._log?.TryLog(LogLevel.Error, "LOCAL result button failed.", error);
+                if (!_disposeAttempted && _page is null)
                 {
                     try { Show("操作未完成，请重新启动游戏"); }
                     catch (Exception notice) { _owner._log?.TryLog(LogLevel.Warning, "Could not reopen the stock result prompt.", notice); }
@@ -290,7 +324,27 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
         }
         internal void ObserveWindow()
         {
-            if (_disposeAttempted || _window is null) return;
+            if (_disposeAttempted) return;
+            if (_page is not null)
+            {
+                if (_ready || Unknown) return;
+                try
+                {
+                    if (!_page.TryShow(_summary)) return;
+                    _owner.RequireExactResult(Session, _result);
+                    _ready = true;
+                    ReportDisplay(_owner._log, FormattableString.Invariant($"LevelOver/{_result.Session.RunGeneration}/{_page.Scene}"),
+                        "LevelOverControl.SetDetails");
+                    _textReport?.Publish(local: true, null);
+                }
+                catch (Exception error)
+                {
+                    MarkUnknown(new(ErrorCode.InternalError, "LOCAL result page could not be verified: " + error.Message));
+                    _owner._log?.TryLog(LogLevel.Warning, "LOCAL result page could not be verified.", error);
+                }
+                return;
+            }
+            if (_window is null) return;
             try
             {
                 if (_window.IsAlive) return;
@@ -309,6 +363,31 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             // synchronous publish/backend callback must not end this owner
             // before Create has adopted all handles returned by that callback.
             if (_owner._busy) throw new InvalidOperationException("A result presentation cannot be disposed while its UI construction is in progress.");
+            if (_page is not null)
+            {
+                if (Unknown) throw new InvalidOperationException("The LOCAL result page remains owned after failed cleanup.");
+                if (_disposed) return;
+                _disposeAttempted = true; _ready = false;
+                try
+                {
+                    ClearTextReport();
+                    _disposed = _page.TryClose();
+                    if (_disposed && _owner._log is { } log)
+                    {
+                        var id = _result.Session;
+                        log.TryLog(LogLevel.Info, "LocalResultPageRetired " + JsonSerializer.Serialize(new {
+                            localSessionId = id.SessionId, id.RunGeneration, scene = _page.Scene
+                        }));
+                    }
+                }
+                catch (Exception error)
+                {
+                    MarkUnknown(new(ErrorCode.InternalError, "LOCAL result page cleanup failed: " + error.Message));
+                    _owner._log?.TryLog(LogLevel.Warning, "LOCAL result page cleanup failed.", error);
+                    throw;
+                }
+                return;
+            }
             if (_disposeAttempted)
             {
                 if (!_disposed || Unknown) throw new InvalidOperationException("Previous result UI cleanup is unknown and will not be retried.");

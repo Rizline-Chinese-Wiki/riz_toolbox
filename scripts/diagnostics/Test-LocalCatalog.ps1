@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
-      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry,
+      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestResultPage,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -27,6 +27,9 @@ if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $
 }
 if ($ResultAction -ceq 'PauseBack' -and !$IsolatedDesktop) {
     throw 'PauseBack requires an isolated desktop.'
+}
+if ($TestResultPage -and (!$RunSong -or !$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
+    throw 'Verify the original results on an isolated desktop with Return or RetryAndReturn.'
 }
 if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $TestLatePlayback -or
     $ResultAction -cne 'RetryAndReturn')) {
@@ -377,7 +380,7 @@ try {
         $notice=@{checked=0}
         if ($session -cnotmatch '^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}$') {throw 'Unexpected diagnostic session ID.'}
         $sessionLogs=Join-Path "$data/diagnostics" $session
-        $fatalMessages=@('LOCAL scene handoff failed','LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed')
+        $fatalMessages=@('LOCAL scene handoff failed','LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed','LOCAL result page could not be verified','LOCAL result page cleanup failed','LOCAL result button failed')
         $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
         if ($LongChart) { $runBudget+=125; $notice.last=$null }
         Wait-Observation $runBudget {
@@ -554,6 +557,11 @@ try {
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
+        if ($ResultAction -cin 'Return','RetryAndReturn') { $timing+='--test-result-page' }
+        if ($ResultAction -cne 'PauseBack' -and
+            (Select-String -LiteralPath "$Out/player.log" -Pattern 'TranslucentImageSource is missing' -SimpleMatch -Quiet)) {
+            throw 'LevelOver has no live camera blur source.'
+        }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
         if ($TestPracticePause) { $timing+='--check-text-sections' }
         if ($ObserverScore) { $timing+=@('--observer-score',$ObserverScore.ToLowerInvariant()) }
