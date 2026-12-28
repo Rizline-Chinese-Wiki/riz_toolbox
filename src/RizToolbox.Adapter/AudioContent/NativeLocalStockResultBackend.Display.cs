@@ -76,13 +76,13 @@ internal sealed partial class NativeLocalStockResultBackend
     private string Text(IntPtr field) => _api.TextWithPublication(_api.ReadWithPublication<IntPtr>(field, "m_Text"));
     private static string Label(string text) => text.Replace('<', '＜').Replace('>', '＞').Replace('\r', ' ').Replace('\n', ' ');
 
-    public void Show(long receiver, LocalRunCapturedResult result, long metadata, LocalRunDisplay display, string summary)
+    public void Show(long receiver, LocalRunCapturedResult result, LocalRunSessionSnapshot run, LocalRunDisplay display, string summary)
     {
         if (_buttons is not null || receiver == 0 || receiver != _bound.ToInt64())
             throw new InvalidOperationException("LOCAL results require their original, newly bound page.");
         var actual = Require(new IntPtr(result.NativeResultIdentity), _result, "captured native result");
         var song = Field(actual, "metadata", _metadata);
-        if (song.ToInt64() != metadata)
+        if (song.ToInt64() != run.MetadataIdentity || run.Identity != result.Session || run.ResultSceneIdentity != receiver)
             throw new InvalidOperationException("A different song owns the captured result.");
         CheckNonOwning(_bound);
 
@@ -118,5 +118,6 @@ internal sealed partial class NativeLocalStockResultBackend
             || string.IsNullOrWhiteSpace(Text(Field(_bound, "score", _text))))
             throw new InvalidOperationException("The original LevelOver controls do not show the captured LOCAL result.");
         _menu.SetResultPageInput(receiver, enabled: true);
+        StartMusic(run);
     }
 }

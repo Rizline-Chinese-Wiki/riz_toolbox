@@ -152,6 +152,7 @@ namespace RizToolbox.Adapter.AudioContent
             var buttons = _buttons.Target;
             if (!Alive(buttons)) throw new InvalidOperationException("The result buttons were already destroyed.");
             _menu.SetResultPageInput(_bound.ToInt64(), enabled: false);
+            StopMusic();
             _api.InvokeVoidWithPublication(_destroy, IntPtr.Zero, A.Ref(buttons));
             _api.InvokeReferenceWithPublication(_unload, IntPtr.Zero,
                 p => _unloadOperation = _api.Root(Require(p, _async, "scene unload")), A.Value(new NativeSceneHandle(scene)));

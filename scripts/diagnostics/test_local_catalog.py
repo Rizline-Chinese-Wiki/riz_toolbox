@@ -91,6 +91,53 @@ class OriginalResultPageEvidence(unittest.TestCase):
                 rows.append(dict(eventCode="log", context={}, message="LocalResultPageRetired " + json.dumps(receipt)))
         return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
 
+    @classmethod
+    def with_music(cls, retry=True):
+        rows = []
+        for row in cls.sample(retry):
+            if row["message"].startswith("LocalResultPageRetired "):
+                data = json.loads(row["message"].split(" ", 1)[1])
+                data.update(dsp=51.0, start=51.2, loop=53.7, duration=2.5,
+                            volume=0.4, volumeMatched=True, playing=True, stopped=True)
+                rows.append(dict(eventCode="log", context={}, message="LocalResultMusic " + json.dumps(data)))
+            rows.append(row)
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_stock_music_belongs_to_each_page_through_retry_and_back(self):
+        for retry, action in ((True, "RetryAndReturn"), (False, "Return")):
+            report = check(self.with_music(retry), "sample", action=action, result_music=True)
+            self.assertEqual(report["resultMusic"], dict(pages=1 + retry, introSeconds=[2.5] * (1 + retry)))
+            with self.assertRaisesRegex(MissingEvidence, "music receipt"):
+                check(self.sample(retry), "sample", action=action, result_music=True)
+
+    def test_rejects_stale_or_unconfirmed_result_music(self):
+        for key, value in (("RunGeneration", 3), ("localSessionId", "other"), ("scene", 43),
+                           ("volume", 1.2), ("volumeMatched", False), ("playing", 1), ("stopped", False),
+                           ("dsp", None), ("start", 51.3), ("duration", 0), ("loop", 54.0)):
+            rows = self.with_music()
+            row = next(row for row in rows if row["message"].startswith("LocalResultMusic "))
+            data = json.loads(row["message"].split(" ", 1)[1])
+            if key in ("RunGeneration", "scene"):
+                self.assertNotEqual(data[key], value)
+            data[key] = value
+            row["message"] = "LocalResultMusic " + json.dumps(data)
+            with self.subTest(key=key), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", result_music=True)
+
+    def test_music_cannot_be_claimed_by_a_plugin_or_after_teardown(self):
+        for change in ("plugin", "late", "duplicate", "early"):
+            rows = self.with_music()
+            i = next(i for i, row in enumerate(rows) if row["message"].startswith("LocalResultMusic "))
+            if change == "plugin":
+                rows[i]["context"] = {"pluginId": "sample"}
+            elif change == "duplicate":
+                rows.insert(i, rows[i])
+            else:
+                rows.insert(i + (1 if change == "late" else -1), rows.pop(i))
+            rows = [dict(row, sequence=j) for j, row in enumerate(rows, 1)]
+            with self.subTest(change=change), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", result_music=True)
+
     def test_each_page_closes_after_its_command_and_before_the_next_run(self):
         for retry, action in ((True, "RetryAndReturn"), (False, "Return")):
             report = check(self.sample(retry), "sample", action=action, result_page=True)

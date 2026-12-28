@@ -11,7 +11,7 @@ internal interface ILocalStockResultBackend
     IDisposable RetainController(long receiver);
     void Load();
     bool Loaded { get; }
-    void Show(long receiver, LocalRunCapturedResult result, long metadata, LocalRunDisplay display, string summary);
+    void Show(long receiver, LocalRunCapturedResult result, LocalRunSessionSnapshot run, LocalRunDisplay display, string summary);
     bool TryPress(LocalRunHostResultAction action);
     void Unload(int scene);
     bool Unloaded { get; }
@@ -123,7 +123,7 @@ internal sealed class LocalStockResultPage
             var run = Current();
             RequireScene();
             _phase = Phase.Drawing;
-            _backend.Show(Receiver, _result, run.MetadataIdentity, _session.Display!, summary);
+            _backend.Show(Receiver, _result, run, _session.Display!, summary);
             RequireScene(); Current();
             _phase = Phase.Visible;
             return true;

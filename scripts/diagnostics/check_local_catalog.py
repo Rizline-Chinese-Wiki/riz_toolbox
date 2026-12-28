@@ -234,8 +234,29 @@ def text_sections(events, starts, captures, displayed, retry, returning, returne
     return evidence
 
 
+def check_result_music(records, closed, action_times):
+    require(len(records) == len(closed), "Expected one music receipt per LevelOver page.")
+    durations = []
+    for (seq, music), (retired, page), pressed in zip(records, closed, action_times):
+        require(pressed < seq < retired and integer(music.get("RunGeneration"))
+                and type(music.get("scene")) is int
+                and all(music.get(key) == page[key] for key in ("localSessionId", "RunGeneration", "scene")),
+                "The music receipt belongs to another page or arrived after scene retirement.")
+        require(all(finite_number(music.get(key)) for key in ("dsp", "start", "loop", "duration", "volume"))
+                and 0 <= music["volume"] <= 1 and music.get("volumeMatched") is True
+                and music["dsp"] >= 0 and music["duration"] > 0
+                and abs(music["start"] - music["dsp"] - 0.2) < 1e-6
+                and abs(music["loop"] - music["start"] - music["duration"]) < 1e-5,
+                "LevelOver music did not use the game volume and shared DSP schedule.")
+        require(music.get("playing") is True and music.get("stopped") is True,
+                "LevelOver music was not observed playing and then stopped on departure.")
+        durations.append(music["duration"])
+    return dict(pages=len(closed), introSeconds=durations)
+
+
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False, check_text_sections=False, result_page=False):
+          pause_retry=False, check_text_sections=False, result_page=False, result_music=False):
+    result_page = result_page or result_music
     require(not result_page or action in ("Return", "RetryAndReturn"),
             "Verify the original result page with an explicit return.")
     require(not packed or provider == "sample.local-library" and action == "Return",
@@ -432,6 +453,9 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                         RunGeneration=source["RunGeneration"], scene=int(attempt["windowId"].split("/")[-1])),
                         "LevelOver or its shortcut canvas did not retire before the next run or song selection.")
             report["resultPage"]["retired"] = len(closed)
+            if result_music:
+                actions = (retry, returning) if count == 2 else (returning,)
+                report["resultMusic"] = check_result_music(native("LocalResultMusic"), closed, actions)
         if pause_back:
             require(terminal == 1 and all(delta(i, "NativeCalls") == 0 for i in range(4)),
                     "Unexpected retry, result scene or repeated terminal during pause Back.")
@@ -580,6 +604,7 @@ def main():
     parser.add_argument("--test-pause-retry", action="store_true")
     parser.add_argument("--check-text-sections", action="store_true")
     parser.add_argument("--test-result-page", action="store_true")
+    parser.add_argument("--test-result-music", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
@@ -599,7 +624,7 @@ def main():
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
                        pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections,
-                       result_page=args.test_result_page)
+                       result_page=args.test_result_page, result_music=args.test_result_music)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

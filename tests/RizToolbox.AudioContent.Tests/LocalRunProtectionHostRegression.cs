@@ -102,9 +102,10 @@ internal static class LocalRunProtectionHostRegression
         public IDisposable RetainController(long receiver) { Equal(Controller, receiver); return Root; }
         public void Load() { Loads++; Scene = 37; OnLoad?.Invoke(); }
         public bool Loaded => LoadDone;
-        public void Show(long receiver, LocalRunCapturedResult result, long metadata, LocalRunDisplay display, string summary)
+        public void Show(long receiver, LocalRunCapturedResult result, LocalRunSessionSnapshot run, LocalRunDisplay display, string summary)
         {
-            Equal(Controller, receiver); Equal(Metadata, metadata); Equal("Trial", display.Title);
+            Equal(Controller, receiver); Equal(Metadata, run.MetadataIdentity); Equal("Trial", display.Title);
+            Equal(run.Identity, result.Session); Equal(receiver, run.ResultSceneIdentity); Check(run.ControllerIdentity != 0);
             Draws++; Displayed = result;
         }
         public void Unload(int scene)
