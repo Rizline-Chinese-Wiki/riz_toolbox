@@ -1079,6 +1079,56 @@ var checks = new (string Name, Action Run)[]
         f.Playing = null; f.Service.TickHud(.02);
         Check(a.ReadTextSections().Value!.All(x => x.State == UiTextState.Waiting && x.AttachedLines == 0));
     }),
+    ("HUD waits for the lifecycle when native pause or resume lands first", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        var view = f.Ui("a");
+        Check(view.AddHudSection("playing", _ => "live").Success);
+        Check(view.AddPauseSection("paused", _ => "pause").Success);
+        f.BeginHudRun(); f.Service.TickHud(0);
+        Equal("live", f.Backend.HudText);
+        for (int i = 0; i < 20; i++)
+        {
+            bool paused = i % 2 == 0;
+            double at = i + .25;
+            f.Backend.NativePaused = paused;
+            f.Service.TickHud(at);
+            Equal(null, f.Backend.HudText);
+            Check(view.ReadTextSections().Value!.All(x => x.State == UiTextState.Waiting && x.AttachedLines == 0));
+            int attempts = f.Backend.Attempts;
+            f.Service.TickHud(at + .001);
+            Equal(attempts, f.Backend.Attempts);
+            f.Playing = f.Playing!.Value with { Paused = paused };
+            f.Counters = f.Counters! with { Paused = paused, IsPlaying = !paused };
+            f.Service.TickHud(at + .01);
+            Equal(paused ? "pause" : "live", f.Backend.HudText);
+            Equal(paused, f.Backend.OnPause);
+            Equal(1, view.ReadTextSections().Value!.Count(x => x.State == UiTextState.Attached));
+        }
+        Equal(21, f.Backend.HudMounts); Equal(20, f.Backend.HudReleases);
+        Check(!f.Log.Messages.Any(m => m.Contains("Original gameplay HUD")));
+        f.Playing = null; f.Service.TickHud(20);
+        Equal(21, f.Backend.HudReleases);
+    }),
+    ("HUD reports persistent native drift and does not carry it into a retry", () => {
+        using var f = new Fixture();
+        f.Registry.Register<object>(GameCapabilityIds.Runs, new());
+        var view = f.Ui("a");
+        Check(view.AddHudSection("live", _ => "live").Success);
+        f.Backend.NativePaused = true;
+        f.BeginHudRun(); f.Service.TickHud(0);
+        Equal(UiTextState.Waiting, view.ReadTextSections().Value!.Single().State);
+        f.Service.TickHud(.25);
+        Equal(UiTextState.Unavailable, view.ReadTextSections().Value!.Single().State);
+        Equal(1, f.Log.Messages.Count(m => m.Contains("Original gameplay HUD unavailable.")));
+        f.Service.TickHud(.5);
+        Equal(2, f.Backend.Attempts); Equal(0, f.Backend.HudMounts);
+        f.BeginHudRun("retry"); f.Service.TickHud(.51);
+        Equal(UiTextState.Waiting, view.ReadTextSections().Value!.Single().State);
+        f.Backend.NativePaused = false; f.Service.TickHud(.77);
+        Equal("live", f.Backend.HudText);
+        Equal(UiTextState.Attached, view.ReadTextSections().Value!.Single().State);
+    }),
     ("Text status separates formatter and layout failures and clears them on recovery", () => {
         using var f = new Fixture();
         f.Registry.Register<object>(GameCapabilityIds.Runs, new());

@@ -37,7 +37,7 @@ internal sealed partial class NativeUiInputBackend : IStockHudBackend
         return (0, titleHeight / 2 - artistY + artistHeight * .75f, titleWidth, Math.Min(artistHeight, 36) * 4);
     }
 
-    public IStockHudLabel MountHudText(string text, bool paused)
+    public IStockHudLabel? TryMountHudText(string text, bool paused)
     {
         _main.VerifyAccess();
         if (!SupportsHudSections || SceneName != "Level")
@@ -50,8 +50,9 @@ internal sealed partial class NativeUiInputBackend : IStockHudBackend
 
         var pause = C("Assembly-CSharp.dll", "", "PauseUIControl");
         using var menu = HoldOfficialObject(_api.Read<IntPtr>(controller.Target, "pauseUIControl"), "pause menu", pause, unity: true);
-        if (_api.Read<bool>(menu.Target, "_pausing") != paused)
-            throw new InvalidOperationException("The observed pause state has changed.");
+        // The lifecycle observer can still describe the previous surface
+        // on this frame. Do not create or modify a label on either canvas.
+        if (_api.Read<bool>(menu.Target, "_pausing") != paused) return null;
         if (paused) return MountPausedText(controller, menu, text);
 
         // sharedassets4 has *two* sibling Canvases. Walk from the actual score

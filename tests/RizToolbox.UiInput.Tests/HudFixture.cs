@@ -8,10 +8,12 @@ sealed partial class Backend : IStockHudBackend
     internal string? HudText;
     internal int HudMounts, HudReleases, Attempts;
     internal bool OnPause;
-    public IStockHudLabel MountHudText(string text, bool paused)
+    internal bool? NativePaused;
+    public IStockHudLabel? TryMountHudText(string text, bool paused)
     {
         Attempts++;
         if (FailHudMount || HudText is not null) throw new InvalidOperationException("Cannot mount here.");
+        if (NativePaused is bool actual && actual != paused) return null;
         OnPause = paused;
         HudMounts++;
         Expired = false;
@@ -26,7 +28,8 @@ sealed partial class Backend : IStockHudBackend
         private bool _disposed;
         public bool Present(string text)
         {
-            if (_disposed || backend.Expired) return false;
+            if (_disposed || backend.Expired
+                || backend.NativePaused is bool actual && actual != backend.OnPause) return false;
             backend.HudText = text;
             return true;
         }
