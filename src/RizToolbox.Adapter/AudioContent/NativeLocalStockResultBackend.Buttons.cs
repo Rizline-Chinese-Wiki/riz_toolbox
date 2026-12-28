@@ -33,25 +33,34 @@ internal sealed partial class NativeLocalStockResultBackend
     // still lead to the exact receiver registered before LevelOver.Start.
     private void RequireListener(IntPtr click, IntPtr target, string method)
     {
+        if (ReadListener(click, method, 0, 1) != target)
+            throw new InvalidOperationException("The LevelOver listener target changed: " + method);
+    }
+
+    private IntPtr ReadListener(IntPtr click, string method, int index, int count, bool enables = false)
+    {
         var group = Field(click, "m_PersistentCalls", Unity("PersistentCallGroup", "UnityEngine.Events"));
         var calls = _api.ReadWithPublication<IntPtr>(group, "m_Calls");
         var version = _api.ReadWithPublication<int>(calls, "_version");
         var invokers = Field(click, "m_Calls", Unity("InvokableCallList", "UnityEngine.Events"));
         var runtime = _api.ReadWithPublication<IntPtr>(invokers, "m_RuntimeCalls");
-        if (_api.ReadWithPublication<int>(calls, "_size") != 1 || _api.ReadWithPublication<int>(runtime, "_size") != 0)
+        if (_api.ReadWithPublication<int>(calls, "_size") != count || _api.ReadWithPublication<int>(runtime, "_size") != 0)
             throw new InvalidOperationException("Unexpected listeners on the LevelOver control: " + method);
 
         using var listener = Reference(Indexer(calls, "UnityEngine.Events.PersistentCall"), calls,
-            Unity("PersistentCall", "UnityEngine.Events"), "result listener", A.Value(0));
+            Unity("PersistentCall", "UnityEngine.Events"), "result listener", A.Value(index));
         var item = listener.Target;
-        const int voidMode = 1, runtimeOnly = 2;
-        if (_api.ReadWithPublication<IntPtr>(item, "m_Target") != target
+        const int voidMode = 1, boolMode = 6, runtimeOnly = 2;
+        var target = _api.ReadWithPublication<IntPtr>(item, "m_Target");
+        if (target == IntPtr.Zero
             || _api.TextWithPublication(_api.ReadWithPublication<IntPtr>(item, "m_MethodName")) != method
-            || (int)_api.ReadWithPublication<UnityEngine.Events.PersistentListenerMode>(item, "m_Mode") != voidMode
+            || (int)_api.ReadWithPublication<UnityEngine.Events.PersistentListenerMode>(item, "m_Mode") != (enables ? boolMode : voidMode)
+            || enables && !_api.ReadWithPublication<bool>(Field(item, "m_Arguments", Unity("ArgumentCache", "UnityEngine.Events")), "m_BoolArgument")
             || (int)_api.ReadWithPublication<UnityEngine.Events.UnityEventCallState>(item, "m_CallState") != runtimeOnly
             || _api.ReadWithPublication<IntPtr>(group, "m_Calls") != calls
             || _api.ReadWithPublication<int>(calls, "_version") != version)
             throw new InvalidOperationException("The LevelOver listener changed: " + method);
+        return target;
     }
 
     // BackButton goes through the game's shared BackInvoker. A newer popup

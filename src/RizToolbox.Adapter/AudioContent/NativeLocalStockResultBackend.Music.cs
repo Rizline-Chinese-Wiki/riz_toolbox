@@ -100,11 +100,26 @@ internal sealed partial class NativeLocalStockResultBackend
         }
     }
 
+    // Unity can report isPlaying for a scheduled source before the first
+    // sample. Read progress once on departure. A failed read must never skip Stop.
+    private float? LoopPosition(IntPtr source)
+    {
+        try
+        {
+            var time = Method(_audioSource, "get_time", "System.Single", 0x1511AD0);
+            var position = _api.InvokeValueWithPublication<float>(time, source);
+            if (float.IsFinite(position) && position >= 0) return position;
+        }
+        catch (Exception error) { _log.TryLog(LogLevel.Warning, "LOCAL result loop time unavailable.", error); }
+        return null;
+    }
+
     private void StopMusic(bool rollback = false)
     {
         if (_music is not { } music) return;
         _music = null;
         bool playing = false, stopped = true, volumeMatched = true;
+        float? loopSeconds = null;
         foreach (var track in new[] { music.Intro, music.Loop })
         {
             try
@@ -116,7 +131,9 @@ internal sealed partial class NativeLocalStockResultBackend
                 volumeMatched &= Math.Abs(current.Volume - music.Volume) <= 0.00001f;
                 if (track.PlayAttempted)
                 {
-                    playing |= Playing(current.Source);
+                    var active = Playing(current.Source);
+                    playing |= active;
+                    if (!rollback && active && track == music.Loop) loopSeconds = LoopPosition(current.Source);
                     _api.InvokeVoidWithPublication(_stop, current.Source);
                     stopped &= !Playing(current.Source);
                 }
@@ -132,7 +149,7 @@ internal sealed partial class NativeLocalStockResultBackend
         if (!rollback) _log.TryLog(LogLevel.Info, "LocalResultMusic " + JsonSerializer.Serialize(new {
             localSessionId = music.Run.SessionId, music.Run.RunGeneration, scene = music.Scene,
             dsp = music.Dsp, start = music.Start, loop = music.LoopStart, duration = music.Duration,
-            volume = music.Volume, playing, stopped, volumeMatched
+            volume = music.Volume, playing, stopped, volumeMatched, loopSeconds
         }));
     }
 }

@@ -234,6 +234,27 @@ def text_sections(events, starts, captures, displayed, retry, returning, returne
     return evidence
 
 
+def check_result_exit(records, music, closed):
+    require(len(records) == len(music) == len(closed), "Expected one native exit per result page.")
+    fades, positions = [], []
+    for i, ((at, exit_info), (stop, track), (retired, page)) in enumerate(zip(records, music, closed)):
+        expected = "Return" if i == len(closed) - 1 else "Retry"
+        require(stop < at < retired and exit_info.get("action") == expected
+                and integer(exit_info.get("RunGeneration")) and type(exit_info.get("scene")) is int
+                and all(exit_info.get(k) == page[k] for k in ("localSessionId", "RunGeneration", "scene")),
+                "The result exit does not match the selected action and page.")
+        require(all(finite_number(exit_info.get(k)) for k in ("duration", "before", "after"))
+                and abs(exit_info["duration"] - 0.3) < 1e-5
+                and 0.001 < exit_info["before"] <= 1 and 0 <= exit_info["after"] <= 0.001
+                and integer(exit_info.get("elapsedMs")) and exit_info["elapsedMs"] > 0,
+                "The native shortcut fade did not visibly complete.")
+        require(finite_number(track.get("loopSeconds")) and 0 < track["loopSeconds"] <= 25.601,
+                "The scheduled LevelOver loop did not advance.")
+        fades.append(exit_info["elapsedMs"])
+        positions.append(track["loopSeconds"])
+    return dict(pages=len(closed), fadeMs=fades, loopSeconds=positions)
+
+
 def check_result_music(records, closed, action_times):
     require(len(records) == len(closed), "Expected one music receipt per LevelOver page.")
     durations = []
@@ -255,7 +276,8 @@ def check_result_music(records, closed, action_times):
 
 
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False, check_text_sections=False, result_page=False, result_music=False):
+          pause_retry=False, check_text_sections=False, result_page=False, result_music=False, result_exit=False):
+    result_music = result_music or result_exit
     result_page = result_page or result_music
     require(not result_page or action in ("Return", "RetryAndReturn"),
             "Verify the original result page with an explicit return.")
@@ -455,7 +477,10 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             report["resultPage"]["retired"] = len(closed)
             if result_music:
                 actions = (retry, returning) if count == 2 else (returning,)
-                report["resultMusic"] = check_result_music(native("LocalResultMusic"), closed, actions)
+                music = native("LocalResultMusic")
+                report["resultMusic"] = check_result_music(music, closed, actions)
+                if result_exit:
+                    report["resultExit"] = check_result_exit(native("LocalResultOutro"), music, closed)
         if pause_back:
             require(terminal == 1 and all(delta(i, "NativeCalls") == 0 for i in range(4)),
                     "Unexpected retry, result scene or repeated terminal during pause Back.")
@@ -605,6 +630,7 @@ def main():
     parser.add_argument("--check-text-sections", action="store_true")
     parser.add_argument("--test-result-page", action="store_true")
     parser.add_argument("--test-result-music", action="store_true")
+    parser.add_argument("--test-result-exit", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
@@ -624,7 +650,7 @@ def main():
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
                        pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections,
-                       result_page=args.test_result_page, result_music=args.test_result_music)
+                       result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

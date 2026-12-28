@@ -103,6 +103,57 @@ class OriginalResultPageEvidence(unittest.TestCase):
             rows.append(row)
         return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
 
+    @classmethod
+    def with_exit(cls, retry=True):
+        rows = []
+        actions = iter(["Retry", "Return"] if retry else ["Return"])
+        for row in cls.with_music(retry):
+            if row["message"].startswith("LocalResultMusic "):
+                info = json.loads(row["message"].split(" ", 1)[1])
+                rows.append(dict(row, message="LocalResultMusic " + json.dumps(dict(info, loopSeconds=3.4))))
+                exit_info = {key: info[key] for key in ("localSessionId", "RunGeneration", "scene")}
+                exit_info.update(action=next(actions), before=1, after=0, duration=0.3, elapsedMs=318)
+                rows.append(dict(row, message="LocalResultOutro " + json.dumps(exit_info)))
+            else:
+                rows.append(row)
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_native_exit_is_between_music_stop_and_retirement(self):
+        for retry, action in ((True, "RetryAndReturn"), (False, "Return")):
+            report = check(self.with_exit(retry), "sample", action=action, result_exit=True)
+            self.assertEqual(report["resultExit"], dict(pages=1 + retry, fadeMs=[318] * (1 + retry),
+                                                        loopSeconds=[3.4] * (1 + retry)))
+            with self.assertRaisesRegex(MissingEvidence, "native exit"):
+                check(self.with_music(retry), "sample", action=action, result_exit=True)
+
+    def test_rejects_wrong_exit_or_unstarted_loop(self):
+        for edits in (dict(action="Return"), dict(scene=999), dict(RunGeneration=True), dict(after=0.6),
+                      dict(before=0), dict(duration=0.8), dict(elapsedMs=False), dict(loopSeconds=0),
+                      dict(loopSeconds=True), dict(loopSeconds=30)):
+            with self.subTest(edits=edits):
+                rows = self.with_exit()
+                kind = "LocalResultMusic " if "loopSeconds" in edits else "LocalResultOutro "
+                row = next(row for row in rows if row["message"].startswith(kind))
+                data = json.loads(row["message"][len(kind):])
+                row["message"] = kind + json.dumps(dict(data, **edits))
+                with self.assertRaises(MissingEvidence):
+                    check(rows, "sample", action="RetryAndReturn", result_exit=True)
+
+    def test_exit_rejects_plugin_duplicate_and_wrong_order(self):
+        for mutation in ("plugin", "duplicate", "late", "early"):
+            rows = self.with_exit()
+            at = next(i for i, row in enumerate(rows) if row["message"].startswith("LocalResultOutro "))
+            if mutation == "plugin":
+                rows[at]["context"] = {"pluginId": "other"}
+            elif mutation == "duplicate":
+                rows.insert(at, dict(rows[at]))
+            else:
+                other = at + (1 if mutation == "late" else -1)
+                rows[at], rows[other] = rows[other], rows[at]
+            rows = [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+            with self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", result_exit=True)
+
     def test_stock_music_belongs_to_each_page_through_retry_and_back(self):
         for retry, action in ((True, "RetryAndReturn"), (False, "Return")):
             report = check(self.with_music(retry), "sample", action=action, result_music=True)

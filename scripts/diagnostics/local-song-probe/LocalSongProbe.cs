@@ -37,6 +37,7 @@ internal sealed class LocalSongProbe
     private int _returnSamples;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
+    private bool _testLoop;
     private int _resumeAttempts;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
@@ -49,6 +50,7 @@ internal sealed class LocalSongProbe
         _allowResume = allowResume;
         _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
         _testPractice = Environment.GetCommandLineArgs().Contains("--riztoolbox-practice-pause");
+        _testLoop = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-result-loop");
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
         if (_action is not ("Observe" or "Return" or "RetryAndReturn" or "PauseBack"))
@@ -449,7 +451,9 @@ internal sealed class LocalSongProbe
             return;
         }
         if (_testPractice) ObserveText(_runId!, "popup");
-        if (seconds - _received < 2) return;
+        // Give the LevelOver overlay time to load and play its 1.6 s intro.
+        // This is only the isolated diagnostic fixture, never a player delay.
+        if (seconds - _received < (_testLoop ? 9 : 2)) return;
         var after = ScoreDigest();
         if (after is null) return;
         if (after != _before) { Finish("changed after=" + after); return; }

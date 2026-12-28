@@ -19,6 +19,7 @@ internal static class LocalRunProtectionHostRegression
         ("Stock result page rejects a foreign capture or an existing LevelOver before load", PagePreflight),
         ("Stock result page prevents reentry and holds roots until the delayed button canvas is destroyed", PageReentry),
         ("Original result commands press only the bound button and reject reentry and mismatched callbacks", PagePress),
+        ("Stock result page plays one accepted exit before releasing either canvas", PageExit),
         ("LOCAL native activity includes the complete claimed and ordinary entry until its actual exit", Activity),
         ("Provider and module withdrawal preserve all LOCAL gates until exact verified session retirement", Withdrawal),
         ("A LOCAL handler cannot detach its current protection before returning even after session retirement", HandlerStop),
@@ -90,6 +91,17 @@ internal static class LocalRunProtectionHostRegression
         internal int Level = 20, Scene, ReceiverScene = 37, Loads, Draws, Unloads, Releases;
         internal long Controller = Identity(), Metadata;
         internal bool LoadDone, ButtonsDestroyed, ThrowUnload;
+        internal int Exits;
+        internal bool ExitDone = true;
+        internal Action? OnExit;
+        internal LocalRunHostResultAction? Accepted, Observed;
+        public void BeginExit(int scene, LocalRunSessionIdentity run, LocalRunHostResultAction? action)
+        {
+            Equal(Scene, scene); Equal(Displayed!.Session, run);
+            Equal(0, Unloads); Equal(0, Exits++); Observed = action;
+            OnExit?.Invoke();
+        }
+        public bool ExitComplete => ExitDone;
         internal readonly Lease Root = new();
         internal LocalRunCapturedResult? Displayed;
         internal Action? OnLoad;
@@ -125,7 +137,8 @@ internal static class LocalRunProtectionHostRegression
         var claim = registry.TryClaimResult(run).Claim!;
         var capture = registry.CompleteResult(claim, Identity(), scene.Metadata,
             new RunFinished(null, "local", 1, 1, 1, 1, 0, 0, false, false), new Lease());
-        return (new LocalStockResultPage(f.Main, f.Owner, run, capture, scene), scene, run, capture);
+        return (new LocalStockResultPage(f.Main, f.Owner, run, capture, scene)
+            { AcceptedAction = () => scene.Accepted }, scene, run, capture);
     }
 
     private static void PageSuccess()
@@ -195,6 +208,28 @@ internal static class LocalRunProtectionHostRegression
         }
     }
 
+    private static void PageExit()
+    {
+        foreach (var action in new LocalRunHostResultAction?[] { LocalRunHostResultAction.Retry, LocalRunHostResultAction.Return, null })
+        {
+            using var f = new HostFixture();
+            var (page, scene, run, _) = PageFixture(f);
+            page.Open(); f.Transport.Invoke(LocalBoundaryKind.ResultStart, scene.Controller);
+            scene.LoadDone = true; Check(page.TryShow(""));
+            scene.Accepted = action; scene.ExitDone = false;
+            scene.OnExit = () => Check(!page.Ready && !page.TryClose());
+            f.Owner.Sessions.BeginReturn(run);
+            Check(!page.TryClose() && !page.TryClose());
+            Check(!page.Press(LocalRunHostResultAction.Return).Success);
+            Check(!page.Accepts(scene.Controller, LocalBoundaryKind.ResultRetry));
+            Check(scene.Observed == action); Equal(1, scene.Exits); Equal(0, scene.Unloads);
+            scene.Accepted = null; scene.ExitDone = true;
+            Check(!page.TryClose()); Equal(1, scene.Exits); Equal(1, scene.Unloads);
+            scene.Scene = 0; scene.ButtonsDestroyed = true;
+            Check(page.TryClose() && page.TryClose()); Equal(1, scene.Releases); f.End(run);
+        }
+    }
+
     private static void PagePressReplacement()
     {
         using var f = new HostFixture();
@@ -254,6 +289,7 @@ internal static class LocalRunProtectionHostRegression
             f.Owner.Sessions.BeginReturn(run);
             if (replaced)
             {
+                scene.ExitDone = false; Check(!page.TryClose()); Equal(1, scene.Exits);
                 scene.Scene++; Throws<InvalidOperationException>(() => page.TryClose());
             }
             else

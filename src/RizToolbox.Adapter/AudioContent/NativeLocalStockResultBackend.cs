@@ -145,14 +145,12 @@ namespace RizToolbox.Adapter.AudioContent
 
         public void Unload(int scene)
         {
-            if (_buttons is null || scene == 0 || scene != ResultScene() || !Alive(_bound) || _unloadOperation is not null)
+            if (!_departing || _exit is not null || _buttons is null || scene == 0 || scene != ResultScene() || !Alive(_bound) || _unloadOperation is not null)
                 throw new InvalidOperationException("The LevelOver retirement owner changed.");
             // BottomCanvas is marked DontDestroyOnLoad by the stock scene.
             // Never use Find here: other scenes have a BottomCanvas as well.
             var buttons = _buttons.Target;
             if (!Alive(buttons)) throw new InvalidOperationException("The result buttons were already destroyed.");
-            _menu.SetResultPageInput(_bound.ToInt64(), enabled: false);
-            StopMusic();
             _api.InvokeVoidWithPublication(_destroy, IntPtr.Zero, A.Ref(buttons));
             _api.InvokeReferenceWithPublication(_unload, IntPtr.Zero,
                 p => _unloadOperation = _api.Root(Require(p, _async, "scene unload")), A.Value(new NativeSceneHandle(scene)));
