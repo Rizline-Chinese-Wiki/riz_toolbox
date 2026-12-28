@@ -66,6 +66,79 @@ def with_return(retry=False):
     return [dict(row, sequence=i) for i, row in enumerate(rows, start=1)]
 
 
+class OriginalResultPageEvidence(unittest.TestCase):
+    @staticmethod
+    def sample(retry=True):
+        rows = []
+        count = 2 if retry else 1
+        for row in with_return(retry):
+            message = row["message"]
+            if message.startswith("LocalResultDisplayed "):
+                view = json.loads(message.split(" ", 1)[1])
+                gen = view["RunGeneration"]
+                view.update(surface="LevelOverControl.SetDetails", windowId=f"LevelOver/{gen}/{40 + gen}")
+                row["message"] = "LocalResultDisplayed " + json.dumps(view)
+            elif message.startswith("LocalRunProtection "):
+                record = json.loads(message.split(" ", 1)[1])
+                if record.get("UnretiredSessions") == 0:
+                    for boundary, n in ((1, count), (2, count - 1), (3, 1)):
+                        record["Boundaries"][boundary].update(NativeCalls=n, Claimed=n, Skipped=n)
+                    row["message"] = "LocalRunProtection " + json.dumps(record)
+            rows.append(row)
+            if "retry test/" in message or "return test/" in message:
+                gen = int(message.rsplit("/", 1)[1])
+                receipt = dict(localSessionId="test", RunGeneration=gen, scene=40 + gen)
+                rows.append(dict(eventCode="log", context={}, message="LocalResultPageRetired " + json.dumps(receipt)))
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_each_page_closes_after_its_command_and_before_the_next_run(self):
+        for retry, action in ((True, "RetryAndReturn"), (False, "Return")):
+            report = check(self.sample(retry), "sample", action=action, result_page=True)
+            self.assertEqual(report["resultPage"], dict(surface="LevelOverControl.SetDetails",
+                             claims=1 + retry, retired=1 + retry, retries=int(retry), returns=1))
+            with self.assertRaisesRegex(MissingEvidence, "original LevelOver controls"):
+                check(with_return(retry), "sample", action=action, result_page=True)
+
+    def test_receipts_cannot_replace_an_actual_retry_and_back_callback(self):
+        for kind in (2, 3):
+            for n in (0, 2):
+                rows = self.sample()
+                gate = next(row for row in rows if '"UnretiredSessions": 0' in row["message"])
+                record = json.loads(gate["message"].split(" ", 1)[1])
+                record["Boundaries"][kind].update(NativeCalls=n, Claimed=n, Skipped=n)
+                gate["message"] = "LocalRunProtection " + json.dumps(record)
+                with self.subTest(kind=kind, n=n), self.assertRaisesRegex(MissingEvidence, "protected LevelOver"):
+                    check(rows, "sample", action="RetryAndReturn")
+
+    def test_rejects_foreign_or_missing_original_scene_evidence(self):
+        for problem in ("stale", "missing", "late", "counter", "plugin", "wrong-scene", "official", "wrong-command"):
+            rows = self.sample()
+            index = next(i for i, row in enumerate(rows) if row["message"].startswith("LocalResultPageRetired "))
+            if problem == "stale":
+                rows[index]["message"] = rows[index]["message"].replace('"RunGeneration": 2', '"RunGeneration": 3')
+            elif problem == "missing":
+                rows.pop(index)
+            elif problem == "late":
+                rows.insert(index + 3, rows.pop(index))
+            elif problem == "plugin":
+                rows[index]["context"]["pluginId"] = OWNER
+            elif problem == "wrong-scene":
+                rows[index]["message"] = rows[index]["message"].replace('"scene": 42', '"scene": 43')
+            elif problem == "wrong-command":
+                rows[index - 1]["message"] = rows[index - 1]["message"].replace("test/2", "test/3")
+            else:
+                gate = next(row for row in rows if '"UnretiredSessions": 0' in row["message"])
+                record = json.loads(gate["message"].split(" ", 1)[1])
+                if problem == "counter":
+                    record["Boundaries"][1]["Claimed"] = 1
+                else:
+                    record["Boundaries"][2]["OriginalCalls"] = 1
+                gate["message"] = "LocalRunProtection " + json.dumps(record)
+            with self.subTest(problem=problem), self.assertRaises(MissingEvidence):
+                check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample",
+                      action="RetryAndReturn", result_page=True)
+
+
 class TextSectionEvidence(unittest.TestCase):
     @staticmethod
     def sample():

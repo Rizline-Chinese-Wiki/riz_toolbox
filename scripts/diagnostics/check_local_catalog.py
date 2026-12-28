@@ -235,7 +235,9 @@ def text_sections(events, starts, captures, displayed, retry, returning, returne
 
 
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False, check_text_sections=False):
+          pause_retry=False, check_text_sections=False, result_page=False):
+    require(not result_page or action in ("Return", "RetryAndReturn"),
+            "Verify the original result page with an explicit return.")
     require(not packed or provider == "sample.local-library" and action == "Return",
             "A packed LOCAL run needs the external provider and an independent return.")
     require(not dense or packed, "The Hard chart belongs to the packed fixture.")
@@ -266,7 +268,8 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                        if row["sequence"] >= events[0][0] and row["eventCode"] == "log"
                        and not obj(row.get("context")).get("pluginId")
                        and row["message"].startswith(("LOCAL scene handoff failed", "LOCAL composition responsibility retained",
-                                                      "LOCAL host transaction work is unconfirmed"))), None)
+                                                      "LOCAL host transaction work is unconfirmed", "LOCAL result button failed",
+                                                      "LOCAL result page could not be verified", "LOCAL result page cleanup failed"))), None)
     if host_fault:
         # A failed return may leave the plugin waiting forever for a new run.
         # Keep the originating observation error even without a finish marker.
@@ -294,6 +297,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     require(len(backs) == int(pause_back) and len(displayed) == count - int(pause_back) and len(captures) == count,
             "Expected one SDK result and exactly the requested presentation or direct Back.")
     outcomes = backs if pause_back else displayed
+    result_page = result_page or any(view.get("surface") == "LevelOverControl.SetDetails" for _, view in displayed)
     attempts = []
     for (captured, result), (shown, view) in zip(captures, outcomes):
         sdk = record(result.removeprefix("captured "), "SDK result")
@@ -312,6 +316,12 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             require(shown < captured and sdk["Skipped"] and not sdk["Crashed"] and sdk["endReason"] == "Skipped"
                     and view == dict(localSessionId=sdk["localSessionId"], RunGeneration=generation),
                     "Pause Back needs the same skipped capture and no result window.")
+        elif result_page:
+            require(window.pop("surface", None) == "LevelOverControl.SetDetails"
+                    and isinstance(window_id, str)
+                    and re.fullmatch(rf"LevelOver/{generation}/-?[1-9][0-9]*", window_id)
+                    and integer(window.get("RunGeneration")) and window == sdk,
+                    "Missing original LevelOver controls for this LOCAL result.")
         else:
             require(window.pop("surface", None) == "WindowCanvasControl.PopupWindow",
                     "Missing confirmation from the original game popup.")
@@ -397,6 +407,13 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     report = dict(launched=True, result=sdk, windowId=window_id, protection=True,
                   localLevelOverClaims=terminal, originalResultCalls=0,
                   officialScores=dict(count=int(digest[1]), sha256=digest[2], unchanged=True))
+    if result_page:
+        for kind, name, expected in ((1, "Start", count), (2, "Retry", count - 1), (3, "Back", int(action != "Observe"))):
+            require(delta(kind, "NativeCalls") == delta(kind, "Skipped") == delta(kind, "Claimed") == expected
+                    and delta(kind, "OriginalCalls") == 0,
+                    f"Expected {expected} protected LevelOver.{name} callback(s) and no official write path.")
+        report["resultPage"] = dict(surface="LevelOverControl.SetDetails", claims=count, retired=0,
+                                    retries=count - 1, returns=int(action != "Observe"))
     if action != "Observe":
         report["runIds"] = [msg.split(" ", 1)[1] for _, msg in starts]
         retired = [(seq, state) for seq, state in gates if returning < seq < finished]
@@ -404,6 +421,17 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 and retired[-1][1].get("HandlerWorkPending") is False,
                 "Return did not retire the LOCAL session and its outstanding work.")
         report.update(resultAction=action, attempts=attempts, returnedTo="LevelList", retired=True)
+        if result_page:
+            closed = native("LocalResultPageRetired")
+            require(len(closed) == count, "A LevelOver page is stale or was retired twice.")
+            for index, ((seq, receipt), attempt) in enumerate(zip(closed, attempts)):
+                source = attempt["result"]
+                begin, end = (retry, next_start) if index == 0 and count == 2 else (returning, returned)
+                require(begin < seq < end and integer(receipt.get("RunGeneration")) and type(receipt.get("scene")) is int
+                        and receipt == dict(localSessionId=source["localSessionId"],
+                        RunGeneration=source["RunGeneration"], scene=int(attempt["windowId"].split("/")[-1])),
+                        "LevelOver or its shortcut canvas did not retire before the next run or song selection.")
+            report["resultPage"]["retired"] = len(closed)
         if pause_back:
             require(terminal == 1 and all(delta(i, "NativeCalls") == 0 for i in range(4)),
                     "Unexpected retry, result scene or repeated terminal during pause Back.")
@@ -551,6 +579,7 @@ def main():
     parser.add_argument("--test-folder-activation", action="store_true")
     parser.add_argument("--test-pause-retry", action="store_true")
     parser.add_argument("--check-text-sections", action="store_true")
+    parser.add_argument("--test-result-page", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
@@ -569,7 +598,8 @@ def main():
             (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
-                       pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections)
+                       pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections,
+                       result_page=args.test_result_page)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

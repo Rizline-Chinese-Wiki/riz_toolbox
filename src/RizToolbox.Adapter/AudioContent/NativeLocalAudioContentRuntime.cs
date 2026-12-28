@@ -92,7 +92,12 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             traceSteps?.Step("initial-bridges");
             _awake = NativeControllerAwakeLedger.Bind(_api, _main, _profile, _module, _broker, _bridge.ReadFrameForAwake);
             traceSteps?.Step("initial-awake");
-            _sink = new(_main, _host.Sessions, _ui, new NativeLocalRunResultCommands(_main, _host.Sessions, this), _log);
+            _sink = new(_main, _host.Sessions, _ui, new NativeLocalRunResultCommands(_main, _host.Sessions, this), _log)
+            {
+                CreatePage = (session, result) => new LocalStockResultPage(_main, _host, session, result,
+                    new NativeLocalStockResultBackend(_api, _main, _profile, _module, _log,
+                        (_run ?? throw new InvalidOperationException("The LOCAL launch is missing.")).Coordinator.RequireResultMenu(session)))
+            };
             _handler = new(_main, _host.Sessions, _bridge, _sink, this);
             _host.InstallHandler(this); _installed = true; Failure = null; return true;
         }
@@ -260,10 +265,14 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             return Result.Fail(new(ErrorCode.Conflict, "A LOCAL transaction is already in progress."));
         if ((action == LocalRunHostResultAction.Retry) != (retry is not null) || ReferenceEquals(retry, current))
             return Result.Fail(new(ErrorCode.InvalidArgument, "A retry needs its own result observation."));
+        if (_stopping && action == LocalRunHostResultAction.Retry)
+            return Result.Fail(new(ErrorCode.ScopeExpired, "LOCAL admission was withdrawn; only Return is available."));
         _dispatchingResult = true;
         try
         {
             var result = _sink.RequestAction(session, current, action);
+            if (result.Success && run.Requested != action)
+                return Result.Fail(new(ErrorCode.InvalidGameState, "The original button did not deliver the expected LOCAL result command."));
             if (result.Success) run.RetryObservation = retry;
             return result;
         }
@@ -337,12 +346,14 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             return;
         }
         if (run.Requested is not null) return; // Once-only, including conflicting late requests.
+        if (boundary is LocalBoundaryKind.ResultBack or LocalBoundaryKind.ResultRetry
+            && _sink?.AcceptsNativeCommand(session, exactReceiver, boundary) != true) return;
         _busy = true;
         try
         {
             var retry = boundary != LocalBoundaryKind.ResultBack && !_stopping;
             run.RetryPrefab = run.Coordinator.QueueOwnedBoundaryReturn(_host.Sessions, session, boundary, exactReceiver, retry);
-            if (retry) run.RetryObservation = run.Observation?.StartPlayerRetry();
+            if (retry && !_dispatchingResult) run.RetryObservation = run.Observation?.StartPlayerRetry();
             run.Requested = retry ? LocalRunHostResultAction.Retry : LocalRunHostResultAction.Return;
         }
         catch (Exception error) { Fail(error); throw; }

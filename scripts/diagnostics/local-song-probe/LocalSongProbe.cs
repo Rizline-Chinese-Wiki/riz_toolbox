@@ -457,6 +457,8 @@ internal sealed class LocalSongProbe
         if (_action == "RetryAndReturn" && _first is null)
         {
             var request = _result.RequestRetry();
+            if (!request.Success && request.Error is { KnownCode: ErrorCode.NotReady, Retryable: true }
+                && seconds - _received < 30) return;
             if (!request.Success || request.Value is null)
             { Finish("retry refused " + request.Error?.Code + " " + request.Error?.Message); return; }
             _first = actual;
@@ -469,6 +471,8 @@ internal sealed class LocalSongProbe
             return;
         }
         var response = _result.RequestReturn();
+        if (!response.Success && response.Error is { KnownCode: ErrorCode.NotReady, Retryable: true }
+            && seconds - _received < 30) return;
         if (!response.Success)
         { Finish("return refused " + response.Error?.Code + " " + response.Error?.Message); return; }
         _returning = true;

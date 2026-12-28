@@ -42,6 +42,8 @@ internal sealed class NativeLocalMenuLedger
     private long _entered, _exited, _captured, _disposed;
     private int _fault;
     private bool _busy, _attempted, _initialDone, _returnAttempted, _restored, _closed, _releaseAttempted;
+    private long _pageReceiver;
+    private bool _pagePrepared, _pageRetiring;
     private int _expectedSlot = -1; private LocalMenuOperation _expectedOperation; private bool _seenExpected, _finishedExpected;
     private NativeMenuObservation _baseline = null!;
     private NativeLocalRunSceneTransition? _initialOwner;
@@ -126,9 +128,67 @@ internal sealed class NativeLocalMenuLedger
             throw new InvalidOperationException("Menu initial scene completion is missing, invalid or already consumed.");
         Execute(() => { Reconcile(); if (_credits[0]) Mutate(LocalMenuOperation.Unlock, 2); _initial = receipt; _initialOwner = source; _initialDone = true; });
     }
+    // LevelOver's TranslucentImage components look up the game's camera on
+    // startup. Return only the original camera and particles that we hid,
+    // before requesting the scene. Never reacquire a revoked SetActive.
+    internal void PrepareResultPage()
+    {
+        Guard();
+        if (!_initialDone || _returnAttempted || _pagePrepared)
+            throw new InvalidOperationException("The original result scene needs a completed Level handoff.");
+        if (_launch is not null)
+        {
+            var current = _launch.Registry.Read(_launch.Session);
+            if (current.Identity != _launch.Identity || current.ControllerIdentity != _initial!.Controller
+                || current.ResultSceneIdentity != 0 || current.Result is null || current.ReturnRequested
+                || current.Phase != LocalRunSessionPhase.ResultReady || current.ProtectionRetired
+                || current.CleanupAttempted || current.Failure is not null)
+                throw new InvalidOperationException("A retained LOCAL result must precede the scene handoff.");
+        }
+        Execute(() => {
+            Reconcile(); _pagePrepared = true;
+            RestoreObject(0); RestoreObject(1);
+        });
+    }
+
+    // The original LevelOverControl.Start releases BackLock. LOCAL bypasses
+    // that score-writing Start, so release only this launch's surviving credit.
+    // Let the original BackInvoker/BackAction own input until the page retires.
+    internal void SetResultPageInput(long receiver, bool enabled)
+    {
+        Guard();
+        if (receiver == 0 || !_pagePrepared || _returnAttempted || _pageRetiring
+            || (enabled ? _pageReceiver != 0 : _pageReceiver != receiver))
+            throw new InvalidOperationException("The original LOCAL result page does not own this menu handoff.");
+        if (_launch is not null)
+        {
+            var current = _launch.Registry.Read(_launch.Session);
+            if (current.Identity != _launch.Identity || current.ControllerIdentity != _initial!.Controller
+                || current.ResultSceneIdentity != receiver || current.ResultSceneGeneration != current.Identity.RunGeneration
+                || current.Result is null || current.ReturnRequested == enabled || current.ProtectionRetired
+                || current.CleanupAttempted || current.Failure is not null
+                || current.Phase != (enabled ? LocalRunSessionPhase.ResultReady : LocalRunSessionPhase.Returning))
+                throw new InvalidOperationException("The result page lost its exact LOCAL launch.");
+        }
+        Execute(() => {
+            Reconcile();
+            if (enabled)
+            {
+                _pageReceiver = receiver;
+                if (_credits[1]) Mutate(LocalMenuOperation.Unlock, 3);
+            }
+            else
+            {
+                // Protect the old Level while Unity removes the result canvas.
+                // Restore() repays only this new credit, preserving foreign locks.
+                _pageRetiring = true;
+                Mutate(LocalMenuOperation.Lock, 3);
+            }
+        });
+    }
     internal void BeginReturnOnce()
     {
-        Guard(); if (!_initialDone || _returnAttempted) throw new InvalidOperationException("Menu return requires the completed first scene, once.");
+        Guard(); if (!_initialDone || _returnAttempted || (_pagePrepared && !_pageRetiring)) throw new InvalidOperationException("Menu return requires the completed first scene, once.");
         if (_launch is not null && _launch.Registry.Read(_launch.Session).Phase != LocalRunSessionPhase.Returning)
             throw new InvalidOperationException("Registry.BeginReturn must precede native menu return work.");
         if (_initialCoroutines is not null && !_initialCoroutines.TryConfirmNaturalEndForReturn())

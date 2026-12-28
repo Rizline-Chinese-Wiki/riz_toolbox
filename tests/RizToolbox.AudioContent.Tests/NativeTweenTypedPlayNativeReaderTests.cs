@@ -24,9 +24,12 @@ internal static partial class NativeTweenTypedPlayNativeReaderTests
     }
     private static void NativeReaderRefusals()
     {
+        // These cases mutate only their own metadata and delegates. Map the same
+        // read-only module once so file cleanup cannot dominate the test budget.
+        using var module = new Image();
         foreach (var mode in new[] { "foreign", "multicast", "virtual", "invoke", "code", "methodptr", "method", "return", "argument", "static", "generic", "inflated", "declaring", "entry" })
         {
-            using var f = new Fixture(); f.InitializePlayConsumer();
+            using var f = new Fixture(sharedMetadata: module); f.InitializePlayConsumer();
             switch (mode)
             {
                 case "foreign": f.Owned = false; break;
@@ -69,7 +72,8 @@ internal static partial class NativeTweenTypedPlayNativeReaderTests
         private readonly Dictionary<IntPtr, TypeRow> _classes = new();
         private readonly List<FieldRow> _fields = new(); private readonly List<MethodRow> _methods = new();
         private readonly Dictionary<string, System.Delegate> _exports = new(); private readonly List<IntPtr> _allocations = new();
-        private readonly Image _image; private readonly IntPtr _assemblies, _mscorlib, _unity, _game, _mscorlibName, _unityName, _gameName;
+        private readonly Image? _ownedImage;
+        private readonly IntPtr _assemblies, _mscorlib, _unity, _game, _mscorlibName, _unityName, _gameName;
         internal readonly IntPtr Module, ObjectType, PointerType, IntType, ListType, DelegateClass, ActionClass, TargetClass, EventBaseClass, CallsClass, ListClass, Delegate, Target, EventClass;
         internal readonly IntPtr InvokableClass, ActionType;
         internal IntPtr VoidType => _void;
@@ -121,10 +125,14 @@ internal static partial class NativeTweenTypedPlayNativeReaderTests
         internal int FieldReads, MethodExports, Enumerations, ClassLookups;
         internal bool EndlessEnumeration;
         internal Action<FieldRow>? OnRead;
-        internal Fixture(bool tween = false, IntPtr nativeInvoke = default, IntPtr nativePlay = default)
+        internal Fixture(bool tween = false, IntPtr nativeInvoke = default, IntPtr nativePlay = default,
+            Image? sharedMetadata = null)
         {
-            _image = new(nativeInvoke, nativePlay);
-            Module = _image.Address; _assemblies = Allocate(24); _mscorlib = Allocate(16); _unity = Allocate(16); _game = Allocate(16);
+            if (sharedMetadata is not null && (nativeInvoke != IntPtr.Zero || nativePlay != IntPtr.Zero))
+                throw new ArgumentException("A native callback fixture requires its own image.", nameof(sharedMetadata));
+            if (sharedMetadata is null) _ownedImage = new(nativeInvoke, nativePlay);
+            Module = (sharedMetadata ?? _ownedImage!).Address;
+            _assemblies = Allocate(24); _mscorlib = Allocate(16); _unity = Allocate(16); _game = Allocate(16);
             Marshal.WriteIntPtr(_assemblies, 0, _mscorlib); Marshal.WriteIntPtr(_assemblies, 8, _unity); Marshal.WriteIntPtr(_assemblies, 16, _game);
             _mscorlibName = AllocName("mscorlib.dll"); _unityName = AllocName("UnityEngine.CoreModule.dll"); _gameName = AllocName("Assembly-CSharp.dll");
             _void = AddType("System.Void", 1, true, 0); _boolean = AddType("System.Boolean", 2, true, 1);
@@ -234,7 +242,7 @@ internal static partial class NativeTweenTypedPlayNativeReaderTests
         private IntPtr ParameterType(IntPtr method, uint index) => Method(method).Parameters[index];
         private bool Generic(IntPtr method) => Method(method).Generic;
         private bool Inflated(IntPtr method) => Method(method).Inflated;
-        public void Dispose() { foreach (var root in Roots.Values) root.Dispose(); _image.Dispose(); foreach (var p in _allocations) Marshal.FreeHGlobal(p); Base.Dispose(); GC.KeepAlive(_exports); }
+        public void Dispose() { foreach (var root in Roots.Values) root.Dispose(); _ownedImage?.Dispose(); foreach (var p in _allocations) Marshal.FreeHGlobal(p); Base.Dispose(); GC.KeepAlive(_exports); }
     }
     private sealed class Image : IDisposable
     {

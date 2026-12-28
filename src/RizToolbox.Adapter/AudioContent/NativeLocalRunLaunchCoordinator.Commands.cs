@@ -22,8 +22,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     internal bool HasConfirmedBack(LocalRunSessionRegistry.SessionHandle session)
         => ReferenceEquals(_session, session) && _modification?.HasConfirmedBack(session) == true;
 
-    // The host UI has no stock ResultScene receiver. Its authority is this
-    // exact retained launch and actual cached result, never receiver==0 alone.
+    internal NativeLocalMenuLedger RequireResultMenu(LocalRunSessionRegistry.SessionHandle session)
+    {
+        RequireCommandOwner(_host.Sessions, session);
+        return _menu ?? throw new InvalidOperationException("The LOCAL result page requires its original menu ledger.");
+    }
+
+    // A programmatic request is authorised by the exact retained launch and cached result.
     internal NativeRuntime.RootHandle? QueueOwnedResultReturn(LocalRunSessionRegistry registry,
         LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result, bool retry)
     {

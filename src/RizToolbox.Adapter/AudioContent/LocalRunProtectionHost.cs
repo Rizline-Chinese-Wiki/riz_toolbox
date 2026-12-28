@@ -146,6 +146,22 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
         }
         return Sessions.RegisterPrepared(descriptor, metadataIdentity, bundle, resultObservation);
     }
+    // Only an explicit additive load may claim a new result controller.
+    private LocalStockResultPage? _resultPage;
+    internal void AwaitResultPage(LocalStockResultPage owner)
+    {
+        _main.VerifyAccess();
+        if (!_allInstalled || _stopped || _unknown || _handler is null || _handlerFaulted || _resultPage is not null)
+            throw new InvalidOperationException("The LOCAL result Start gate is unavailable or reserved.");
+        Volatile.Write(ref _resultPage, owner);
+    }
+    internal void ReleaseResultPage(LocalStockResultPage owner)
+    {
+        _main.VerifyAccess();
+        if (!ReferenceEquals(owner, _resultPage))
+            throw new InvalidOperationException("Only the retired LOCAL page can release its Start gate.");
+        Volatile.Write(ref _resultPage, null);
+    }
     private bool Classify(LocalBoundaryKind boundary, long receiver)
     {
         Interlocked.Increment(ref _classifying);
@@ -155,6 +171,13 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
             if (retiring is not null && receiver != 0 && (boundary is LocalBoundaryKind.ControllerRetry or LocalBoundaryKind.ControllerLevelOver
                 ? receiver == retiring.Controller : receiver == retiring.ResultScene)) return true;
             var session = Sessions.FindProtectedSession(boundary, receiver);
+            if (session is null && boundary == LocalBoundaryKind.ResultStart
+                && Volatile.Read(ref _resultPage) is { } pending)
+            {
+                // ExactHookBroker also suppresses the original on a classifier
+                // fault. Never fall through to LevelOverControl.Start on error.
+                return pending.TryBindStart(receiver);
+            }
             if (session is null) return false;
             if (boundary == LocalBoundaryKind.ControllerLevelOver)
             {
@@ -258,7 +281,7 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
     internal bool TryCompleteStop()
     {
         _main.VerifyAccess(); if (_stopped) return true;
-        if (!_stopRequested || _unknown || _handlerWorkUnknown || _composition?.Unknown == true
+        if (!_stopRequested || _unknown || _resultPage is not null || _handlerWorkUnknown || _composition?.Unknown == true
             || Interlocked.Read(ref _claimObservationFaults) != 0 || _retirementGuard is not null || _handling != 0 || Volatile.Read(ref _classifying) != 0 || Sessions.UnretiredSessionCount != 0
             || NativeNeverActivatedRetirement.HasPendingWorkForHost(this)
             || NativeLocalRunTerminationBoundaryState.HasPendingWorkForHost(this)

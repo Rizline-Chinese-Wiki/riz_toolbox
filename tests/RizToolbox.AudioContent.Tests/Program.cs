@@ -183,7 +183,7 @@ tests=tests.Concat(NativeLocalPlayRetrySourceRefreshRegression.Cases).ToArray();
 tests=tests.Concat(LocalReferenceProbeRegression.Cases).ToArray();
 tests=tests.Concat(FactoryCleanupRegression.Cases).ToArray();
 tests=tests.Concat(LocalRunSessionRegistryRegression.Cases).ToArray();
-tests=tests.Concat(LocalRunProtectionHostRegression.Cases).ToArray();
+tests=tests.Concat(LocalRunProtectionHostRegression.Cases).Concat(LocalRunProtectionHostRegression.RetainedPageCases).ToArray();
 tests=tests.Concat(NativeControllerGlobalsRegression.Cases).ToArray();
 tests=tests.Concat(NativeLocalParametersRegression.Cases).ToArray();
 tests=tests.Concat(ControllerPrefabResolverRegression.Cases).ToArray();
@@ -270,6 +270,7 @@ else
     // Give each recycling scenario its own process rather than exhausting the
     // production owner quota with unrelated scenarios in this test executable.
     var isolated = NativeLocalRunTerminationBoundaryStateRegression.InitializationSettingsCases
+        .Concat(LocalRunProtectionHostRegression.RetainedPageCases)
         .Concat(NativeLocalInitializationCoroutineRegression.Cases)
         .Concat(NativeLocalTerminalCoroutineRegression.Cases.Where(test => test.Name == "Terminal external launch or source faults stop post-root reads terminal publication and independent cleanup"))
         .Concat(NativeLocalTerminalRecycleRegression.Cases)
