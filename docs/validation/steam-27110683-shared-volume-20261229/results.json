@@ -1,0 +1,81 @@
+{
+  "revision": "fb3dd88749aee964a9fb386591798b3f7931d790",
+  "runtimeSource": "968261f26fea1f0202767a865c590c72f5facebf",
+  "steamBuild": 27110683,
+  "framework": "0.4.0 preview",
+  "sdk": "1.8.0",
+  "testFilesSha256": {
+    "scripts/diagnostics/settings-probe/Plugin.cs": "6e42ed4e09d80137a34c3430f6748c6a44946721d83681ed53e57fe1fd89449a",
+    "tests/RizToolbox.Settings.Tests/Program.cs": "19bef41b2064dfea2ad50d5b59b37d1a510c56cd25c18ce6b9ecba14b483a710",
+    "scripts/diagnostics/Test-ManagedReload.ps1": "587c19ce643f02a4901e4eb71527f121f5390e657eeceb9d3b48089dc081e0ac",
+    "scripts/diagnostics/settings-probe/SharedVolume.cs": "ec844588727bae325faa1f9f6cab06bf58fbe9fdf49a8e41b7af28f5e690ebf7"
+  },
+  "packages": {
+    "playerExecutableSha256": "fe0972d2c095ded63a0cbd88c5012b52c5f4013e490c64dd7d4e8a666f00b260",
+    "creatorSha256": "a8aebd094fbeff7cf97f531f46f08c4a440c42cf86fa8e0ddfddd222a69913b5",
+    "playerBundleSha256": "4ed3c537b70934f8652ce6d21624befea539ffe7ae0cb4242f5ee81e0bfc0f7d"
+  },
+  "offline": {
+    "settingsPassed": 71,
+    "settingsTotal": 71,
+    "observedSetterCallsInSameValueTest": 0,
+    "compiled": [
+      "host",
+      "client",
+      "replacement"
+    ]
+  },
+  "isolated": {
+    "modeRestored": "Standard",
+    "sameActivationHash": true,
+    "exitCode": 0,
+    "activations": 2,
+    "changedDll": true,
+    "creator": {
+      "backupVerified": true,
+      "matchesArchive": true,
+      "unchangedSkipped": true
+    },
+    "panel": null,
+    "levelList": [
+      {
+        "generation": 3,
+        "writable": 4
+      },
+      {
+        "generation": 3,
+        "writable": 4
+      }
+    ],
+    "openedOnce": true,
+    "shared": {
+      "generation": 3,
+      "checked": 4,
+      "layers": 2,
+      "holders": 0
+    },
+    "sharedProvider": false,
+    "scene": "LevelList",
+    "method": "sameValue",
+    "setting": "rizline.audio.uise-volume",
+    "prioritySequence": [
+      [],
+      [
+        10
+      ],
+      [
+        20,
+        10
+      ],
+      [
+        10
+      ],
+      []
+    ],
+    "sampledFourValuesUnchanged": true,
+    "overrideRestored": false,
+    "overrideRestoredApplicable": false,
+    "physicalInputVerified": false,
+    "observedSetterCalls": null
+  }
+}
