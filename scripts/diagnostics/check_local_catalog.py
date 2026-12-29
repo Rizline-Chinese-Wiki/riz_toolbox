@@ -276,7 +276,7 @@ def check_result_music(records, closed, action_times):
 
 
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False, check_text_sections=False, result_page=False, result_music=False, result_exit=False):
+          pause_retry=False, check_text_sections=False, result_page=False, result_music=False, result_exit=False, score_card=False):
     result_music = result_music or result_exit
     result_page = result_page or result_music
     require(not result_page or action in ("Return", "RetryAndReturn"),
@@ -330,9 +330,11 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     accepted, receipt = once("accepted")
     require(selected < requested < accepted < finished and receipt == "accepted" and selection == "selected",
             "The LOCAL launch events are out of order.")
-    digest = re.fullmatch(r"dispatch before=(\d+)/([0-9A-F]{64})", before)
+    digest = re.fullmatch(r"dispatch before=([1-9][0-9]{0,4})/([0-9]{1,5})/([0-9]{1,5})/([0-9A-F]{64})", before)
     require(digest and after == "finished matched after=" + before.split("=", 1)[1],
             "The before and after official score samples are missing or differ.")
+    slots, recorded, positive = map(int, digest.groups()[:3])
+    require(positive <= recorded <= slots <= 20000, "Invalid official score counts.")
     count = 2 if action == "RetryAndReturn" else 1
     captures = [(seq, msg) for seq, msg in events if msg.startswith("captured ")]
     displayed = native("LocalResultDisplayed")
@@ -449,7 +451,23 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             "No matching LOCAL LevelOver claim or an original result write path ran.")
     report = dict(launched=True, result=sdk, windowId=window_id, protection=True,
                   localLevelOverClaims=terminal, originalResultCalls=0,
-                  officialScores=dict(count=int(digest[1]), sha256=digest[2], unchanged=True))
+                  officialScores=dict(count=slots, recorded=recorded, positive=positive, unplayed=slots - recorded,
+                                      sha256=digest[4], unchanged=True))
+    if score_card:
+        at, msg = once("official-card")
+        card = record(msg[len("official-card "):], "current card comparison")
+        require(selected < at < requested and integer(card.get("charts"), 1) and card["charts"] <= min(32, slots)
+                and integer(card.get("recorded"), 0) and card["recorded"] <= min(recorded, card["charts"])
+                and card["charts"] - card["recorded"] <= slots - recorded
+                and card.get("selected") in ("positive", "zero", "unplayed")
+                and integer(card.get("labels")) and card["labels"] == 4,
+                "The official card comparison has invalid counts or was outside the current selection.")
+        if card["selected"] == "unplayed":
+            require(card["recorded"] < card["charts"], "The unplayed chart counted as a personal best.")
+        else:
+            require(card["recorded"] > 0 and (positive > 0 if card["selected"] == "positive" else recorded > positive),
+                    "The current best does not belong to the observed catalog.")
+        report["scoreCard"] = {k: card[k] for k in ("charts", "recorded", "selected", "labels")}
     if result_page:
         for kind, name, expected in ((1, "Start", count), (2, "Retry", count - 1), (3, "Back", int(action != "Observe"))):
             require(delta(kind, "NativeCalls") == delta(kind, "Skipped") == delta(kind, "Claimed") == expected
@@ -631,6 +649,7 @@ def main():
     parser.add_argument("--test-result-page", action="store_true")
     parser.add_argument("--test-result-music", action="store_true")
     parser.add_argument("--test-result-exit", action="store_true")
+    parser.add_argument("--test-score-card", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
@@ -650,7 +669,8 @@ def main():
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
                        pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections,
-                       result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit)
+                       result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit,
+                       score_card=args.test_score_card)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

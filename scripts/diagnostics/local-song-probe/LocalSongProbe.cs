@@ -13,7 +13,8 @@ internal sealed class LocalSongProbe
     private readonly string _chartId, _song, _difficulty;
     private readonly IGameLifecycleService _lifecycle;
     private readonly IGameNavigationService _navigation;
-    private readonly IScoreService _scores;
+    private readonly IDataSnapshotService _data;
+    private readonly IOfficialChartSelectionService? _officialCard;
     private readonly string _tag;
     private ILocalRunResultHandle? _result;
     private readonly string _action;
@@ -65,7 +66,10 @@ internal sealed class LocalSongProbe
         _chartId = $"riztoolbox.local/{provider}/{_song}/chart/{_difficulty}";
         _lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         _navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
-        _scores = context.GetService<IScoreService>(CapabilityIds.Scores).Service!;
+        _data = context.GetService<IDataSnapshotService>(DataCapabilityIds.Read).Service!;
+        if (Environment.GetCommandLineArgs().Contains("--riztoolbox-test-score-card"))
+            _officialCard = context.GetService<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection).Service
+                ?? throw new InvalidOperationException("Official chart selection is unavailable.");
         var supported = context.GetService<ILocalCatalogSelectionService>(
             AudioContentCapabilityIds.LocalCatalogSelection).Service!.CheckPlaySupport();
         if (!supported.Success)
@@ -155,12 +159,69 @@ internal sealed class LocalSongProbe
         Report("finished " + message);
     }
 
-    private string? ScoreDigest()
+    private string? ScoreDigest(OfficialSongScores? card = null)
     {
-        var scores = _scores.GetBestScoresSnapshot();
-        if (!scores.Success || scores.Value is null) return null;
-        var ordered = scores.Value.OrderBy(x => x.ChartId, StringComparer.Ordinal).ToArray();
-        return ordered.Length + "/" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(ordered)));
+        // Refresh on both sides of the LOCAL run. Count all official charts,
+        // including an account's untouched slots, in the comparison.
+        var fresh = _data.Refresh();
+        if (!fresh.Success || fresh.Value is not { IsStale: false, ChartCount: > 0 } header) return null;
+        var charts = Copy<ChartInfo>(header.ChartCount, request => _data.GetCharts(request));
+        var records = Copy<ScoreRecord>(header.BestScoreCount, request => _data.GetBestScores(request));
+        if (charts is null || records is null) return null;
+        var byId = records.ToDictionary(s => s.ChartId, StringComparer.Ordinal);
+        var slots = charts.OrderBy(c => c.Id, StringComparer.Ordinal)
+            .Select(c => new { c.Id, Best = byId.GetValueOrDefault(c.Id) }).ToArray();
+        if (slots.Count(x => x.Best is not null) != byId.Count) return null;
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(slots)));
+        if (card is not null) VerifyCard(card, charts, byId);
+        return $"{slots.Length}/{records.Count}/{records.Count(x => x.Score > 0)}/{hash}";
+
+        List<T>? Copy<T>(int total, Func<DataPageRequest, Result<DataPage<T>>> read)
+        {
+            var rows = new List<T>(total);
+            while (rows.Count < total)
+            {
+                var result = read(new(header.Token, Offset: rows.Count));
+                if (!result.Success || result.Value is not { } page || page.Header.Token != header.Token ||
+                    page.Header.IsStale || page.TotalCount != total || page.Offset != rows.Count ||
+                    page.Items.Count == 0) return null;
+                rows.AddRange(page.Items);
+            }
+            return rows;
+        }
+    }
+
+    private void VerifyCard(OfficialSongScores card, List<ChartInfo> charts, Dictionary<string, ScoreRecord> records)
+    {
+        var active = card.Charts.Single(r => r.Chart.Id == card.Selection.ChartId);
+        foreach (var row in card.Charts)
+            if (!charts.Any(c => c.Id == row.Chart.Id && c.SongId == row.Chart.SongId) ||
+                records.GetValueOrDefault(row.Chart.Id) != row.Best)
+                throw new InvalidOperationException("The score card and the fresh catalog disagree.");
+
+        var display = card.Display ?? throw new InvalidOperationException("Missing original card text.");
+        if (string.IsNullOrWhiteSpace(display.Completion)) throw new InvalidOperationException("Empty completion label.");
+        CheckLabel("score", display.Score, active.Best?.Score ?? 0, active.Chart.MaxScore);
+        CheckLabel("hit", display.Hit, active.Best?.HitCount ?? 0, active.Chart.MaxHit);
+        CheckLabel("bad", display.Bad, active.Best?.BadCount ?? 0, null);
+        CheckLabel("miss", display.Miss, active.Best?.MissCount ?? 0, null);
+        // Only aggregate counts and record presence leave this comparison.
+        Report("official-card " + JsonSerializer.Serialize(new {
+            charts = card.Charts.Count, recorded = card.Charts.Count(c => c.Best is not null),
+            selected = active.Best is null ? "unplayed" : active.Best.Score > 0 ? "positive" : "zero",
+            labels = 4
+        }));
+    }
+
+    private static void CheckLabel(string role, string label, long expected, long? maximum)
+    {
+        var digits = System.Text.RegularExpressions.Regex.Replace(label, "<[^>]+>", "").Split('/');
+        static bool Match(string text, long value) => long.TryParse(text.Trim(),
+            System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            && n == value;
+        if (digits.Length != (maximum.HasValue ? 2 : 1) || !Match(digits[0], expected) ||
+            (maximum.HasValue && !Match(digits[1], maximum.Value)))
+            throw new InvalidOperationException("The original " + role + " label differs from the current chart.");
     }
 
     private void Update(FrameUpdate frame)
@@ -273,7 +334,19 @@ internal sealed class LocalSongProbe
             }
             if (_ready == 0) _ready = frame.ElapsedSeconds + 3;
             if (frame.ElapsedSeconds < _ready) return;
-            _before = ScoreDigest();
+            OfficialSongScores? card = null;
+            if (_officialCard is not null)
+            {
+                var scoreRead = _officialCard.ReadSongScores(includeDisplay: true);
+                if (!scoreRead.Success || scoreRead.Value is null)
+                {
+                    if (frame.ElapsedSeconds - _ready < 12) return;
+                    Finish("official score card unavailable " + scoreRead.Error?.Message);
+                    return;
+                }
+                card = scoreRead.Value;
+            }
+            _before = ScoreDigest(card);
             if (_before is null) { Report("waiting for score read"); return; }
             if (_lifecycle.GetSnapshot().Value is not { } current || current.SceneGeneration != state.SceneGeneration
                 || current.SessionId != _session || current.RunId is not null || !_selection.IsCurrent) return;

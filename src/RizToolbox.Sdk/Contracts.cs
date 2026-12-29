@@ -164,6 +164,8 @@ public interface ICatalogService
 
 public interface IScoreService
 {
+    /// <summary>One entry per recorded chart. Unplayed chart placeholders are omitted.
+    /// A recorded score of zero is valid. Use ICatalogService for all chart IDs.</summary>
     OperationResult<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot();
 }
 

@@ -37,7 +37,7 @@ internal sealed partial class NativeUiInputBackend
     }
 
     private Result<OfficialChartSelectionSnapshot> UseOfficialChart(OfficialChartUse use,
-        OfficialChartSelectionSnapshot? expected = null, Action<OfficialSongScores>? copyScores = null)
+        OfficialChartSelectionSnapshot? expected = null, SongScoreRequest? copyScores = null)
     {
         _main.VerifyAccess();
         var observe = use == OfficialChartUse.Observe;
@@ -63,7 +63,7 @@ internal sealed partial class NativeUiInputBackend
     }
 
     private OfficialChartSelectionSnapshot CaptureOfficialChart(OfficialChartUse use, OfficialChartSelectionSnapshot? expected,
-        Action<OfficialSongScores>? copyScores)
+        SongScoreRequest? copyScores)
     {
         var scene = RequireOfficialScene();
         var metadata = _officialChartMetadata ??= new OfficialChartMetadata(this);
@@ -97,8 +97,10 @@ internal sealed partial class NativeUiInputBackend
         {
             // A sheet of scores needs the card, not the Play button or the current EventSystem focus.
             var song = CaptureSongScores(metadata, snapshot, level, charts, chartIndex);
+            if (copyScores.IncludeDisplay)
+                song = song with { Display = CaptureScoreDisplay(metadata, card, scene) };
             RequireOfficialSelectionIdentity(identity, ReadCurrentChart());
-            copyScores(song);
+            copyScores.Song = song;
             return snapshot;
         }
         if (use == OfficialChartUse.Observe)

@@ -188,7 +188,8 @@ static Result SubmitDisplayedChart(IPluginContext context, OfficialChartSelectio
 SDK 1.8.0 的实验服务 `riz.navigation.official-chart-selection` 在 Steam Windows x64 `27110683` 提供按需读取。
 
 - `ctx.Selection.ReadCurrent()` 仅查询曲卡和可选 Play 状态。
-- `ctx.Selection.ReadSongScores()` 只访问当前原版曲卡，按原顺序复制各难度的信息与最佳成绩。通过 `Selection.ChartId` 找目前选择的难度。缺少记录时 `Best` 为空。原始完成率没有换算成百分比。读取期间发生选曲或场景切换时丢弃结果。本地列表占用曲卡时拒绝读取。
+- `ctx.Selection.ReadSongScores()` 只访问当前原版曲卡，按原顺序复制各难度的信息与最佳成绩。通过 `Selection.ChartId` 找目前选择的难度。未游玩时 `Best` 为空。游戏会预先为每张谱面创建空成绩。曲目与难度标识都没写入、所有成绩字段都为初始值时，查分显示「暂无记录」。有游玩记录的 0 分会保留。`IScoreService` 与 `IDataSnapshotService` 的最佳成绩列表只包含有记录的谱面。要列出所有难度，请按谱面 ID 与曲库列表关联。原始完成率没有换算成百分比。读取期间发生选曲或场景切换时丢弃结果。本地列表占用曲卡时拒绝读取。
+- 如需原版曲卡上的文字，调用 `ctx.Selection.ReadSongScores(includeDisplay: true)`。成功时 `Display` 包含选中难度的 `Score`、`Hit`、`Bad`、`Miss` 和 `Completion`，保留原版数字格式、分隔符和富文本。请用 `Best` 判断是否玩过这张谱。读取失败时可用无参调用取得数值，普通查分不会遍历标签。
 - `ctx.Menu.AddSongSelectButton(id, title, callback)` 使用原版曲包栏。另须声明 `riz.scenes` 和 `riz.ui.windows`。标题最多 16 个字符。一个注册在每次进入选曲页后重新挂载，停用时移除。注册成功不保证当前场景已经显示按钮。版本或控件不支持时不会打开调试窗口。
 
 完整示例见 [SongScores](../templates/author-kit/samples/SongScores/Plugin.cs)。

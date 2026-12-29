@@ -79,7 +79,7 @@ internal interface IUiInputBackend : IDisposable
         => Result.Fail(new(ErrorCode.OperationUnsupported, "This adapter cannot submit an observed chart.",
             UiInputCapabilityIds.Navigation));
     bool SupportsSongButtons => false;
-    Result<OfficialSongScores> ReadOfficialSongScores()
+    Result<OfficialSongScores> ReadOfficialSongScores(bool includeDisplay)
         => Result<OfficialSongScores>.Fail(new(ErrorCode.OperationUnsupported,
             "This adapter cannot read the current song scores.", UiInputCapabilityIds.OfficialChartSelection));
     Result<OfficialChartSelectionSnapshot> ReadOfficialChartSelection()
@@ -368,8 +368,8 @@ internal sealed partial class UiInputService : IDisposable
         }
         public Result<OfficialChartSelectionSnapshot> ReadCurrent()
             => ReadSelection(_owner._backend.ReadOfficialChartSelection);
-        public Result<OfficialSongScores> ReadSongScores()
-            => ReadSelection(_owner._backend.ReadOfficialSongScores);
+        public Result<OfficialSongScores> ReadSongScores(bool includeDisplay = false)
+            => ReadSelection(() => _owner._backend.ReadOfficialSongScores(includeDisplay));
         private Result<T> ReadSelection<T>(Func<Result<T>> read)
         {
             const string capability = UiInputCapabilityIds.OfficialChartSelection;

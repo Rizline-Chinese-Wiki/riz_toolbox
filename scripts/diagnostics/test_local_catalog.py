@@ -11,7 +11,7 @@ from local_soak import extend, summarize, validate_tail
 
 
 def example():
-    scores = "78/" + "A" * 64
+    scores = "78/32/29/" + "A" * 64
     result = dict(Song=SONG, SongRevision=1, ChartId="easy", localSessionId="test", RunGeneration=2,
                   Score=0, RawCompletion=0.0, Perfect=0, MaxPerfect=0, Miss=3, Bad=0, Crashed=True,
                   Skipped=False, endReason="Failed")
@@ -715,8 +715,62 @@ class LocalCatalogTests(unittest.TestCase):
     def test_exact_readback_with_zero_score(self):
         report = check(example(), "sample")
         self.assertEqual(report["officialScores"]["count"], 78)
+        self.assertEqual(report["officialScores"]["recorded"], 32)
+        self.assertEqual(report["officialScores"]["positive"], 29)
+        self.assertEqual(report["officialScores"]["unplayed"], 46)
         self.assertEqual(report["result"]["Miss"], 3)
         self.assertEqual(report["localLevelOverClaims"], 1)
+
+    def test_unplayed_catalog_still_compares_all_official_chart_slots(self):
+        rows = example()
+        for row in rows:
+            row["message"] = row["message"].replace("78/32/29/", "78/0/0/")
+        scores = check(rows, "sample")["officialScores"]
+        self.assertEqual(scores["unplayed"], scores["count"])
+        self.assertEqual(scores["recorded"], 0)
+
+    def test_empty_song_is_valid_on_both_new_and_active_profiles(self):
+        for prefix in ("78/0/0/", "78/32/29/"):
+            rows = example()
+            for row in rows:
+                row["message"] = row["message"].replace("78/32/29/", prefix)
+            rows.insert(2, dict(eventCode="log", context={"pluginId": OWNER},
+                                message=f"[{OWNER}] sample official-card " + json.dumps(
+                                    dict(charts=3, recorded=0, selected="unplayed", labels=4))))
+            for i, row in enumerate(rows):
+                row["sequence"] = i + 1
+            with self.subTest(prefix=prefix):
+                result = check(rows, "sample", score_card=True)
+                self.assertEqual(result["scoreCard"]["recorded"], 0)
+                self.assertEqual(result["scoreCard"]["selected"], "unplayed")
+
+    def test_bad_official_score_counts_even_with_matching_digests(self):
+        for prefix in ("0/0/0/", "78/79/29/", "78/0/1/", "78/32/33/", "78/", "78/32/"):
+            rows = example()
+            for row in rows:
+                row["message"] = row["message"].replace("78/32/29/", prefix)
+            with self.subTest(prefix=prefix), self.assertRaises(MissingEvidence):
+                check(rows, "sample")
+
+    def test_official_card_comparison_tied_to_selected_song_and_catalog(self):
+        def card(at=2, **kwargs):
+            rows = example()
+            data = dict(charts=3, recorded=1, selected="zero", labels=4)
+            data.update(kwargs)
+            rows.insert(at, dict(eventCode="log", context={"pluginId": OWNER},
+                                 message=f"[{OWNER}] sample official-card " + json.dumps(data)))
+            for i, row in enumerate(rows):
+                row["sequence"] = i + 1
+            return rows
+
+        for kind in ("zero", "positive", "unplayed"):
+            report = check(card(selected=kind), "sample", score_card=True)
+            self.assertEqual(report["scoreCard"]["selected"], kind)
+        for rows in (example(), card(at=0), card(at=4), card(charts=0), card(recorded=4), card(recorded=True),
+                     card(recorded=0), card(selected="unplayed", recorded=-1), card(selected="unplayed", recorded=3),
+                     card(selected="other"), card(labels=3), card(labels=4.0)):
+            with self.assertRaises(MissingEvidence):
+                check(rows, "sample", score_card=True)
 
     def test_requires_actual_terminal_claim_and_no_original_result(self):
         for index, key, value in [(1, "OriginalCalls", 1), (4, "OriginalCalls", 1),
@@ -808,7 +862,7 @@ class LocalCatalogTests(unittest.TestCase):
             check(rows, "sample", action="Return")
 
     def test_host_fault_published_after_plugin_callback(self):
-        for finished in ("finished unobserved", "finished matched after=78/" + "A" * 64):
+        for finished in ("finished unobserved", "finished matched after=78/32/29/" + "A" * 64):
             rows = example()
             rows[-1]["message"] = f"[{OWNER}] sample {finished}"
             rows.append(dict(sequence=10, eventCode="log", context={},

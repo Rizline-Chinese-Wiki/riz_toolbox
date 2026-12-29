@@ -36,6 +36,9 @@ public interface IDataSnapshotService
     Result<DataSnapshotHeader> Refresh(CancellationToken cancellationToken = default);
     Result<DataSnapshotHeader> GetHeader(bool allowStale = false);
     Result<DataPage<ChartInfo>> GetCharts(DataPageRequest request, CancellationToken cancellationToken = default);
+    /// <summary>Only recorded charts have rows. A recorded zero is a score.
+    /// Match ScoreRecord.ChartId to ChartInfo.Id from the same token. An empty
+    /// score page is valid even when the catalog has playable charts.</summary>
     Result<DataPage<ScoreRecord>> GetBestScores(DataPageRequest request, CancellationToken cancellationToken = default);
     Result<DataPage<GameSettingSnapshot>> GetSettings(DataPageRequest request, CancellationToken cancellationToken = default);
     Result<RunFinished> GetCurrentResult(DataSnapshotToken token, bool allowStale = false);

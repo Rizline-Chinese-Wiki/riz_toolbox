@@ -235,12 +235,20 @@ public sealed record OfficialChartSelectionSnapshot(string ChartId, int SceneHan
 /// EventSystem selects this button's GameObject. These facts do not grant play, unlock or pointer reachability.</summary>
 public sealed record OfficialChartPlayButtonSnapshot(int InstanceId, bool Active, bool Interactable, bool Focused);
 
-/// <summary>A copied chart and its original best record. Null denotes a missing or stock Empty entry.
+/// <summary>A copied chart and its original best record. Null denotes a missing record, the stock Empty entry or an untouched chart placeholder.
 /// A zero score is retained when the game actually supplied one.</summary>
 public sealed record OfficialChartScore(ChartInfo Chart, ScoreRecord? Best);
 
+/// <summary>Original UGUI text from the selected difficulty. Formatting, separators and rich text
+/// belong to the game. Use OfficialChartScore.Best for numeric data and record presence.</summary>
+public sealed record OfficialScoreDisplay(string Score, string Hit, string Bad, string Miss, string Completion);
+
 /// <summary>Only the current song, in game order. No Unity references are retained.</summary>
-public sealed record OfficialSongScores(OfficialChartSelectionSnapshot Selection, IReadOnlyList<OfficialChartScore> Charts);
+public sealed record OfficialSongScores(OfficialChartSelectionSnapshot Selection, IReadOnlyList<OfficialChartScore> Charts)
+{
+    /// <summary>Copied only when requested. Applies to Selection.ChartId.</summary>
+    public OfficialScoreDisplay? Display { get; init; }
+}
 
 public interface IOfficialChartSelectionService
 {
@@ -248,7 +256,9 @@ public interface IOfficialChartSelectionService
     /// PlayButton is supplied only when the current EventSystem and uniquely attributable stock listener can be verified.</summary>
     Result<OfficialChartSelectionSnapshot> ReadCurrent();
     /// <summary>Read the current song and its best scores together on demand. Never scans the
-    /// catalog, submits Play or reads the hidden official card while a local list owns the view.</summary>
-    Result<OfficialSongScores> ReadSongScores()
+    /// catalog, submits Play or reads the hidden official card while a local list owns the view.
+    /// Set includeDisplay to also copy the five current score labels. If a label is unavailable
+    /// that request fails. The default numeric read does not depend on the text layout.</summary>
+    Result<OfficialSongScores> ReadSongScores(bool includeDisplay = false)
         => Result<OfficialSongScores>.Fail(new(ErrorCode.OperationUnsupported, "Stock song scores are unavailable."));
 }
