@@ -249,11 +249,25 @@ $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'
 | 事件 | 最近的场景和游玩事件。仅在查看此页时订阅可用的判定、暂停、继续、重试、暂停菜单返回和跳过回调，保留最近 32 条。判定的 raw 为回调原始值 |
 | 性能 | 最近采样窗口中各回调的 P95、P99 和峰值。游戏整帧和 GPU 耗时需另测 |
 | 依赖 | 从「模组」页选中一项后查看它的[依赖、冲突及停用影响](#查看模组依赖与冲突) |
-| 效果 | 查看当前局次、未关联和丢弃计数、仍生效的修改。可翻页查看最近 32 条记录，最新的排在最前。点「刷新」重新读取 |
+| 效果 | 查看当前局次、未关联和丢弃计数、仍生效的修改。可翻页查看最近 32 条记录，最新的排在最前。点「查看音量」[核对各模组的音量覆盖](#查看原版音量和覆盖来源) |
 
 面板复用宿主发布的状态。「依赖」页按需读取宿主登记的模组清单，「效果」页按需读取已有的修改审计。三项操作都不会搜索游戏对象。SDK 模组可将 `riz.developer.inspect` 声明为可选能力，用 `ctx.Optional<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect)` 检查后再调用 `Read()`。只有有效的 Developer 模式且关闭验证插件时才会提供服务。第一份快照发布前返回 `NotReady`。
 
 退出游戏后运行 `.\riz.cmd dev --panel off`，撤出面板并恢复开启前的运行配置。原本已使用 Developer 的环境仍为 Developer。其他模组的开关保持当前选择。已有同名模组、无效配置、验证插件已启用或文件被外部改动时，命令会保留原文件并提示冲突。保管好 `.riz-toolbox/developer.json`，这是该安装的恢复记录。
+
+### 查看原版音量和覆盖来源
+
+在 F10 的「效果」页点「查看音量」。四项读数沿用游戏的原始数值，分别对应总音量、音乐、打击音效和界面音效。每次进入或点「刷新」时读取一次。翻页不会自动重读，返回审计、关闭面板或切换场景会清空这次读数。
+
+| 字段 | 含义 |
+| --- | --- |
+| 当前 | 游戏实际返回的值。玩家刚调整音量时，它可能与「生效」不同 |
+| 基线 | 覆盖开始前或之后由协调器接纳的原值。没有模组持有时，显示当前值 |
+| 生效 | 最近一次成功协调的值。同一优先级下，后来登记的模组胜出 |
+
+例如，基线是 0.8，两个模组分别请求了 0.3 和 0.6。若请求 0.6 的优先级较高，面板会标出它的名称和优先级。即使两者请求相同数值，面板也按登记记录标注归属。无法确认恢复结果时，基线和生效显示「—」，仍可看到游戏当前值。
+
+Creator 面板可选请求 `riz.settings.read`，不请求 `riz.settings.override`。读数不依赖设置界面，不查找滑块，也不会重放覆盖。自制诊断模组可以把 `riz.developer.inspect` 和 `riz.settings.read` 加入 `optionalCapabilities`，在主线程调用 `ctx.Developer.ReadVolumes()`。服务尚未就绪时会返回 `NotReady`，请稍后刷新。
 
 ### 从自己的模组打开诊断页
 
@@ -270,7 +284,7 @@ if (view is { Available: true, Descriptor.ProviderId: "riz.developer-panel", Ser
 }
 ```
 
-可用页面依次为 `session`、`mods`、`capabilities`、`modules`、`ui`、`events`、`performance`、`dependencies`、`modifications`。
+可用页面依次为 `session`、`mods`、`capabilities`、`modules`、`ui`、`events`、`performance`、`dependencies`、`modifications`。也可用 `volumes` 直接打开「效果」下的音量页。页面就绪时 `Fields["volumeCount"]` 是本次显示的音量条数，读取失败时为 `0`。导航服务不返回音量值。再次打开同一页不会自动刷新。
 
 `show` 受理后通常返回 `pending`。在后续帧中调用 `panel.Invoke(new("status"))`，当 `Value.Value` 为 `ready` 且 `Value.Fields["page"]` 对应目标页时，面板已完成该页的控件更新。等待时请设置超时。面板停用后丢弃旧引用，重新查询服务。发送 `close` 可收起面板，状态变为 `closed`。确认操作或文本输入期间切页会返回 `Conflict`。导航服务仅控制页面显示，启停和重载仍由用户在原版弹窗中确认。
 

@@ -19,7 +19,7 @@ public sealed partial class Plugin
         if (_tab == 5 && tab != 5) StopWatching();
         var mod = _modId;
         ClearRelations();
-        _modificationLines = null;
+        ClearModifications();
         if ((tab == RelationsTab && _tab == 1) || (_tab == RelationsTab && tab == 1))
             _modId = mod;
         ClearTree();
@@ -40,6 +40,7 @@ public sealed partial class Plugin
             if (index >= 0) _detail = rows[(index + direction + rows.Length) % rows.Length].Id;
             else { _detail = null; _part = 0; }
         }
+        else if (_volumeLines != null) _volumePart += direction;
         else _part += direction;
         _selected = null;
         _canReload = false;
@@ -84,6 +85,13 @@ public sealed partial class Plugin
     private void Activation()
     {
         if (Exploring) { ParentBranch(); return; }
+        if (_tab == ModificationTab && _presentedTab == ModificationTab)
+        {
+            if (VolumePage) CloseVolumes();
+            else LoadVolumes();
+            _drawAt = 0;
+            return;
+        }
         if (_tab != 1) { SelectTab(1); return; }
         if (_selected is null) { SelectTab(0); return; }
         _queued ??= (_selected, false);
@@ -92,7 +100,13 @@ public sealed partial class Plugin
     private void Refresh()
     {
         if (_tab == RelationsTab) { _relationLines = null; _drawAt = 0; return; }
-        if (_tab == ModificationTab) { _modificationLines = null; _drawAt = 0; return; }
+        if (_tab == ModificationTab)
+        {
+            if (_volumeLines == null) _modificationLines = null;
+            else LoadVolumes();
+            _drawAt = 0;
+            return;
+        }
         if (_tab == 4) { EnterBranch(); return; }
         if (_tab == 2 && _developer.Read().Value is { } copy)
         {

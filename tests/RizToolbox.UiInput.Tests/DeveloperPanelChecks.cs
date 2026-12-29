@@ -41,6 +41,17 @@ internal static class DeveloperPanelChecks
         public bool Ready;
         public int Reads;
         public int GraphReads;
+        public int VolumeReads;
+        public bool VolumeFault;
+        public long Revision = 77;
+        public OperationResult<IReadOnlyList<DeveloperVolumeInfo>> Volumes =
+            OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.NotReady, "Settings not ready");
+        public OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes()
+        {
+            ++VolumeReads;
+            if (VolumeFault) throw new InvalidOperationException("PRIVATE volume error");
+            return Volumes;
+        }
         public string? LastMod;
         public OperationResult<DeveloperModRelations> ReadRelations(string modId)
         {
@@ -61,7 +72,7 @@ internal static class DeveloperPanelChecks
         {
             ++Reads;
             if (!Ready) return OperationResult<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for snapshot");
-            return OperationResult<DeveloperSnapshot>.Ok(new(77, 312, "LevelList", 2, "run-42", "song-Easy",
+            return OperationResult<DeveloperSnapshot>.Ok(new(Revision, 312, "LevelList", 2, "run-42", "song-Easy",
                 RunLifecyclePhase.Playing, false, true, null, 4,
                 new[] { new DeveloperModInfo("test.mod", InstalledModState.Enabled, true, 1, 4, 2,
                     ErrorCode.NotReady, "<b>name</b>\nextra", true),
@@ -86,6 +97,9 @@ internal static class DeveloperPanelChecks
                 string.Join(" ", f.Log.Messages.TakeLast(5)));
         }
         Require(loaded.Diagnostics.Count == 0 && loaded.Plugins.Single().Manifest.Id == id, "external package");
+        var optional = loaded.Plugins.Single().Manifest.OptionalCapabilities;
+        Require(optional?.Contains(GameSettingsCapabilityIds.Read) == true &&
+            !optional.Contains(GameSettingsCapabilityIds.Override), "read-only settings opt-in");
         var manager = f.InstallManagement(out var scene);
         f.Registry.Register<object>(GameCapabilityIds.Runs, new());
         f.Registry.Register<IPerformanceService>(PerformanceCapabilityIds.Read, new CallbackPerformanceMonitor());
@@ -106,6 +120,9 @@ internal static class DeveloperPanelChecks
         Declare(GameHookPoints.Skip);
         f.Registry.RegisterScoped<IHookService>(HookCapabilityIds.Observe, c => hooks.ForPlugin(c));
         Require(f.Host.Register(loaded.Plugins.Single()).Success && f.Host.Enable(id).Success, "activate");
+        var demand = f.Host.GetRequiredCapabilityDemand();
+        Require(!demand.Contains(GameSettingsCapabilityIds.Override) && demand.Contains(GameSettingsCapabilityIds.Read) &&
+            !demand.Contains(GameSettingsCapabilityIds.Changes), "developer panel needs read-only settings, without changes or slider access");
         var peers = services.ForPlugin(f.Contexts["b"]);
         var query = new ServiceQuery("riz.developer-panel.navigation", new(1, 0), new(2, 0));
         var view = peers.Lookup<IPluginDataService>(query);
@@ -134,7 +151,7 @@ internal static class DeveloperPanelChecks
         bool Contains(string text) => Find("body").Text.Contains(text, StringComparison.Ordinal);
         Tick();
         Tick(2);
-        Require(diagnostics.Reads == 0 && Subscribers() == 0 && Panels() == 0, "closed at startup");
+        Require(diagnostics.Reads == 0 && diagnostics.VolumeReads == 0 && Subscribers() == 0 && Panels() == 0, "closed at startup");
         Require(Navigate("status").Value?.Value == "closed" && Navigate("show", "bad").Error?.Code == ErrorCode.InvalidArgument &&
             Navigate("reload").Error?.Code == ErrorCode.InvalidArgument && !Navigate("close", "events").Success &&
             !Navigate("show").Success && diagnostics.Reads == 0 && Panels() == 0, "reject unknown panel requests without work");
@@ -344,8 +361,88 @@ internal static class DeveloperPanelChecks
                 Navigate("show", page).Value?.Value == "ready" && Panels() == 1, $"confirm {page} once");
             Require(Subscribers() == (page == "events" ? 12 : 0), $"trace demand {page}");
         }
+
+        // Opening Effects, changing scenes and toggling F10 above must never sample volume.
+        modifications.Full = true;
+        Click("refresh");
+        Click("next");
+        Require(diagnostics.VolumeReads == 0 && Find("activation").Text == "查看音量" && Contains("#32 "),
+            "volume inspection is opt-in even on the audit tab");
+        Click("activation");
+        Require(diagnostics.VolumeReads == 1 && Contains("待游戏就绪后刷新") &&
+            Find("activation").Text == "返回审计" && Navigate("status").Value?.Fields?["volumeCount"] == "0",
+            "unavailable settings stay explicit");
+        Tick(1);
+        Require(diagnostics.VolumeReads == 1, "no automatic retry while settings are unavailable");
+
+        var empty = Array.Empty<MutationHolder<float>>();
+        var volumes = new DeveloperVolumeInfo[]
+        {
+            new("rizline.audio.master-volume", .41f, .85f, .62f, new MutationHolder<float>[]
+            {
+                new("lease-1", "weak.mod", MutationStrategy.PriorityOverride, 1, 1, .24f, false, "lower priority"),
+                new("lease-2", "high.mod", MutationStrategy.PriorityOverride, 20, 2, .62f, true, "highest priority")
+            }),
+            new("rizline.audio.music-volume", 0, null, null, empty),
+            new("rizline.audio.hitfx-volume", .5f, .5f, .5f, empty),
+            new("rizline.audio.uise-volume", .75f, .75f, .75f, empty)
+        };
+        diagnostics.Volumes = OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Ok(volumes);
+        Click("refresh");
+        bool VolumeRow(params string[] parts) => Find("body").Text.Split('\n').Any(row =>
+            parts.All(part => row.Contains(part, StringComparison.Ordinal)));
+        Require(diagnostics.VolumeReads == 2 && VolumeRow("总音量", "当前 0.41", "基线 0.85", "生效 0.62") &&
+            VolumeRow("总音量", "胜出", "优先级 20", "high.mod") && VolumeRow("总音量", "持有", "优先级 1", "weak.mod") &&
+            VolumeRow("音乐", "当前 0", "基线 —", "生效 —") && Contains("覆盖状态未知") &&
+            Contains("打击音效") && Contains("界面音效") && Contains("无持有者"), "volume values, missing data and owners");
+        diagnostics.Revision++;
+        Tick(1);
+        Click("next"); Click("prev");
+        Require(diagnostics.VolumeReads == 2 && Contains("high.mod"), "redraw and paging keep the manual sample");
+        volumes[0] = new("rizline.audio.master-volume", .34f, .34f, .34f, empty);
+        Click("refresh");
+        Require(diagnostics.VolumeReads == 3 && Contains("当前 0.34") && !Contains("high.mod"),
+            "manual refresh replaces the last sample");
+        diagnostics.VolumeFault = true;
+        Click("refresh");
+        Require(diagnostics.VolumeReads == 4 && Contains("音量读取失败") && !Contains("PRIVATE") && !Contains("0.34"),
+            "isolate the volume provider exception and discard stale values");
+        Click("activation");
+        Require(Contains("#32 ") && diagnostics.VolumeReads == 4, "return to the previous audit page");
+        diagnostics.VolumeFault = false;
+        modifications.Busy = true;
+        Click("refresh");
+        Click("activation");
+        Require(diagnostics.VolumeReads == 5 && Contains("当前 0.34") && !Contains("Audit"),
+            "volume reads recover independently of the audit service");
+        modifications.Busy = false;
+        f.Events.Publish(new GameSceneChanged("LevelList", "InLevel"));
+        Tick();
+        Require(diagnostics.VolumeReads == 5 && !Contains("0.34") && Find("activation").Text == "查看音量",
+            "scene change discards the volume view without sampling");
+        var requested = Navigate("show", "volumes").Value;
+        Require(requested?.Value == "pending" && requested.Fields?["page"] == "volumes" &&
+            requested.Fields!.Count == 1 && diagnostics.VolumeReads == 5, "defer subpage getters to its first draw");
+        Tick(1);
+        var summary = Navigate("status").Value;
+        Require(summary?.Value == "ready" && summary.Fields?["page"] == "volumes" &&
+            summary.Fields?["volumeCount"] == "4" && summary.Fields.Count == 2 && Contains("当前 0.34") &&
+            Navigate("show", "volumes").Value?.Value == "ready" && diagnostics.VolumeReads == 6,
+            "report the rendered volume count without returning any setting values or resampling");
+        Require(Navigate("show", "modifications").Value?.Value == "pending", "audit must render again");
+        Tick(1);
+        Require(Navigate("status").Value?.Fields?["page"] == "modifications" && !Contains("0.34") &&
+            Navigate("close").Success && Navigate("show", "volumes").Value?.Value == "pending",
+            "open the volume view while closed");
+        Tick(1);
+        Require(Navigate("status").Value?.Fields?["volumeCount"] == "4" && diagnostics.VolumeReads == 7,
+            "preserve the subpage request while creating the first window");
+        Require(Navigate("close").Success && Navigate("show", "volumes").Success && Navigate("close").Success,
+            "cancel pending volume request");
+        Tick(1);
+        Require(diagnostics.VolumeReads == 7, "closing before draw must cancel the read");
         Require(Navigate("close").Value?.Value == "closed" && Navigate("close").Success && Panels() == 0 &&
             f.Host.Disable(id).Success, "close navigation twice and clean up");
-        Console.WriteLine($"PASS Creator developer panel: nine pages, mod dependencies and modification audit, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
+        Console.WriteLine($"PASS Creator developer panel: nine pages, mod dependencies and modification audit, read-only volume subpage, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, {stable}.");
     }
 }

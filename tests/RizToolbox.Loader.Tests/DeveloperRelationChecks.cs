@@ -21,6 +21,7 @@ internal static class DeveloperRelationChecks
         var view = (IDeveloperDiagnosticsService)Reflect.Get(h.Host, "_developer")!;
         const string id = "test.provider";
         Check(view.ReadRelations(id).Error?.Code == ErrorCode.NotReady, "Early dependency data.");
+        Check(view.ReadVolumes().Error?.Code == ErrorCode.NotReady, "Early volume inspection.");
         var stopped = new List<string>();
         var sdk = new Version(1,8);
         var v1 = new Version(1,0);
@@ -45,6 +46,9 @@ internal static class DeveloperRelationChecks
             view.ReadRelations("test.missing").Error?.Code == ErrorCode.TargetMissing, "Unknown mod inspection.");
         Check(Task.Run(() => view.ReadRelations(id)).GetAwaiter().GetResult().Error?.Code == ErrorCode.WrongThread,
             "Off-thread graph read.");
+        Check(view.ReadVolumes().Error?.Code == ErrorCode.NotReady, "No settings on the test adapter.");
+        Check(Task.Run(() => view.ReadVolumes()).GetAwaiter().GetResult().Error?.Code == ErrorCode.WrongThread,
+            "Off-thread volume read.");
         var before = view.ReadRelations(id).Value!;
         Check(before.Enabled && before.Version == v2 && before.Rules.Count == 6 &&
             before.ActiveDependents.SequenceEqual(new[] { "test.indirect", "test.direct" }), "Dependency chain.");
@@ -75,5 +79,6 @@ internal static class DeveloperRelationChecks
             "Old relation report mutated, or new read stale.");
         Reflect.Call(h.Host, "Shutdown", false, "dependencies");
         Check(!view.ReadRelations(id).Success, "Stopped host served dependencies.");
+        Check(!view.ReadVolumes().Success, "Stopped host served volumes.");
     }
 }

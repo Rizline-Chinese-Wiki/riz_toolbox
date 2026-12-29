@@ -76,7 +76,10 @@ public sealed partial class Plugin : RizMod
         _drawAt = now + .5;
         if (_window?.IsAlive != true)
         {
+            // The first window may not exist yet when another mod asks for a subpage.
+            var pending = _volumePending;
             ReleasePage();
+            _volumePending = pending;
             if (!Open()) { _drawAt = now + 1; return; }
         }
         Draw();
@@ -89,7 +92,7 @@ public sealed partial class Plugin : RizMod
         _primary = _secondary = _previous = _next = null;
         ClearTree();
         ClearRelations();
-        _modificationLines = null;
+        ClearModifications();
         _selected = null;
         _canReload = false;
         _summary = _body = _footer = null;
@@ -163,7 +166,7 @@ public sealed partial class Plugin : RizMod
         {
             _presentedTab = -1;
             ClearRelations();
-            _modificationLines = null;
+            ClearModifications();
             _summary!.SetText("宿主状态暂不可用");
             _body!.SetText(Plain(result.Error!.Message));
             _footer!.SetText("等待下一次采集");

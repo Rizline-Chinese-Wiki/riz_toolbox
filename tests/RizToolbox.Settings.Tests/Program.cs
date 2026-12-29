@@ -15,6 +15,9 @@ var checks = new (string Name, Action Run)[]
     ("read operation remains ready when the actual settings UI is unavailable", ReadWithoutUi),
     ("raw game slider ranges are used without assuming normalized volume", ActualRanges),
     ("periodic refresh skips idle slider discovery and still checks ranges before held values", PeriodicRangeReads),
+    ("developer volume reads distinguish live values, baselines and priority layers without replay", DeveloperVolumeLayers),
+    ("developer volume reads isolate missing channels and failed getters from active leases", DeveloperVolumeFailures),
+    ("failed volume releases leave ownership unknown until reconciliation or a fresh write", DeveloperVolumeReleaseFailures),
     ("read and override modules declare and publish separate operation capabilities", SeparateModules),
     ("same property double-package priority override restores next layer and original", PriorityLayers),
     ("same-priority setting layers use stable last-registration order", EqualPriority),
@@ -151,6 +154,103 @@ static void UserBaseline()
     Equal(.65f, a.Write.Describe("music").Value!.Baseline); lease.Dispose(); Equal(.65f, f.Backend.Values["music"]);
 }
 
+static Result<IReadOnlyList<DeveloperVolumeInfo>> VolumeReport(Fixture f)
+{
+    var before = (f.Backend.Writes, f.Backend.RangeProbes);
+    var result = f.Service.ReadVolumes();
+    Check(before == (f.Backend.Writes, f.Backend.RangeProbes), "Volume inspection wrote a setting or scanned sliders.");
+    return result;
+}
+
+static void DeveloperVolumeLayers()
+{
+    using var f = new Fixture();
+    DeveloperVolumeInfo Music() => VolumeReport(f).Value!.Single(x => x.Id == "music");
+    f.Backend.Values["music"] = .42f;
+    Check(Music() is { Current: .42f, Baseline: .42f, Effective: .42f, Holders.Count: 0 }, "Idle baseline was stale.");
+    var high = Lease(f.Start("high"), "music", .6f, 20);
+    var low = Lease(f.Start("low"), "music", .3f, 10);
+    f.Backend.UiReady = false;
+    f.Backend.Values["music"] = .57f;
+    var held = Music();
+    Check(held is { Current: .57f, Baseline: .42f, Effective: .6f, Holders.Count: 2 } &&
+        held.Holders.Single(x => x.Winner) is { Owner: "high", Priority: 20, Candidate: .6f } &&
+        held.Holders.Single(x => !x.Winner) is { Owner: "low", Priority: 10, Candidate: .3f },
+        "Inspection lost the pending external change or misreported the winning layer.");
+    Equal(.57f, f.Backend.Values["music"]);
+    high.Dispose();
+    var next = Music();
+    Check(next is { Current: .3f, Baseline: .57f, Effective: .3f } && next.Holders.Single() is { Owner: "low", Winner: true },
+        "Releasing the winner lost the next layer or the new baseline.");
+    low.Dispose();
+    Check(Music() is { Current: .57f, Baseline: .57f, Effective: .57f, Holders.Count: 0 } && held.Holders.Count == 2,
+        "Release lost the external baseline or changed a prior snapshot.");
+}
+
+static void DeveloperVolumeFailures()
+{
+    using var f = new Fixture();
+    using var lease = Lease(f.Start("owner"), "music", .2f);
+    f.Backend.List.Add(new("readonly", "getter only", () => .7f, null));
+    var rows = VolumeReport(f).Value!;
+    Check(rows.Single(x => x.Id == "readonly") is { Current: .7f, Baseline: null, Effective: null, Holders.Count: 0 },
+        "A getter without a channel invented override evidence.");
+    f.Backend.Values["sfx"] = float.NaN;
+    Check(VolumeReport(f).Error?.Code == ErrorCode.CapabilityUnavailable, "Nonfinite getter produced a volume snapshot.");
+    f.Backend.Values["sfx"] = .6f;
+    f.Backend.List.Add(new("throwing", "broken getter", () => throw new InvalidOperationException(), null));
+    Check(VolumeReport(f).Error?.Code == ErrorCode.CapabilityUnavailable, "Throwing getter produced a volume snapshot.");
+    f.Backend.List.RemoveAt(f.Backend.List.Count - 1);
+    Check(lease.IsActive && VolumeReport(f).Value!.Single(x => x.Id == "music") is
+        { Current: .2f, Baseline: .8f, Effective: .2f, Holders.Count: 1 }, "Failed inspection damaged a live lease or blocked recovery.");
+}
+
+static void DeveloperVolumeReleaseFailures()
+{
+    using var f = new Fixture();
+    DeveloperVolumeInfo Music() => VolumeReport(f).Value!.Single(x => x.Id == "music");
+    void FailRelease(IGameSettingLease lease, float rolledBack)
+    {
+        f.Backend.ThrowOnceAfterWrite = true;
+        lease.Dispose();
+        var row = Music();
+        Check(!f.Backend.ThrowOnceAfterWrite && !lease.IsActive && row.Current == rolledBack &&
+            row.Baseline is null && row.Effective is null && !row.Holders.Any(x => x.Winner),
+            "A rolled-back release falsely attributed the old value to a remaining layer or a restored baseline.");
+    }
+
+    var owner = f.Start("low");
+    var low = Lease(owner, "music", .3f, 10);
+    var high = Lease(f.Start("high"), "music", .6f, 20);
+    FailRelease(high, .6f);
+    Check(low.IsActive && f.Service.Refresh().Success, "The remaining layer could not be reconciled.");
+    var next = Music();
+    Check(next is { Current: .3f, Baseline: .8f, Effective: .3f } && next.Holders.Single() is { Owner: "low", Winner: true },
+        "Successful reconciliation did not restore evidence for the remaining layer.");
+
+    FailRelease(low, .3f);
+    int before = f.Backend.Writes;
+    var pending = owner.Write.Describe("music");
+    Check(pending.Success && pending.Value!.Holders.Count == 0 && f.Backend.Writes == before &&
+        f.Backend.Values["music"] == .3f, "Describing a failed release retried its setter.");
+    int ranges = f.Backend.RangeProbes;
+    Check(f.Service.Refresh().Success && f.Backend.RangeProbes == ranges && f.Backend.Writes == before + 1 &&
+        Music() is { Current: .8f, Baseline: .8f, Effective: .8f, Holders.Count: 0 },
+        "The normal tick did not finish the pending baseline restore.");
+
+    var another = Lease(owner, "music", .3f);
+    FailRelease(another, .3f);
+    f.Backend.Values["music"] = .45f;
+    before = f.Backend.Writes;
+    Check(f.Service.Refresh().Success && f.Backend.Writes == before &&
+        Music() is { Current: .45f, Baseline: .45f, Effective: .45f, Holders.Count: 0 },
+        "A pending restore overwrote the player's external change.");
+    using var fresh = Lease(owner, "music", .4f);
+    var current = Music();
+    Check(current is { Current: .4f, Baseline: .45f, Effective: .4f } && current.Holders.Single() is { Owner: "low", Winner: true },
+        "A fresh successful write did not establish a new volume baseline and winner.");
+}
+
 static void ExternalBeforeRelease()
 {
     using var f = new Fixture(); var a = f.Start("mod"); var lease = Lease(a, "music", .2f);
@@ -199,6 +299,8 @@ static void ReadBackMismatch()
     Equal(.5f, f.Backend.Values["music"]);
     var state = views.Write.Describe("music").Value!;
     Check(!state.Valid && state.Holders.Count == 0 && !views.Read.Read("music").Value!.Descriptor.OverrideAvailable, "Failed setting lease leaked or descriptor claims an expired binding is writable.");
+    Check(VolumeReport(f).Value!.Single(x => x.Id == "music") is { Current: .5f, Baseline: null, Effective: null, Holders.Count: 0 },
+        "An invalid channel reported its unverified value as a restored baseline.");
     int writes = f.Backend.Writes;
     Check(views.Write.Override(new("music", .3f)).Error?.Code == ErrorCode.TargetExpired && f.Backend.Writes == writes, "Expired binding allowed another write.");
     f.Service.Dispose(); Equal(.5f, f.Backend.Values["music"]);
@@ -232,6 +334,7 @@ static void ModuleRelease()
 {
     using var f = new Fixture(); var views = f.Start("mod"); var lease = Lease(views, "music", .2f);
     f.Service.Dispose(); Equal(.8f, f.Backend.Values["music"]);
+    Check(VolumeReport(f).Error?.Code == ErrorCode.ScopeExpired, "A withdrawn module still exposed a volume snapshot.");
     Check(!lease.IsActive && views.Read.Read("music").Error?.Code == ErrorCode.ScopeExpired && f.Backend.DisposeCount == 1 && f.Backend.ValueAtDispose == .8f,
         "Module disposal failed to restore live baseline before backend cleanup/expire views.");
     f.Service.Dispose(); lease.Dispose(); Check(f.Backend.DisposeCount == 1, "Repeated module release double-freed backend.");
@@ -329,7 +432,8 @@ static void DataSnapshots()
 static void ThreadAccess()
 {
     using var f = new Fixture(); var views = f.Start("mod"); int reads = f.Backend.Reads, writes = f.Backend.Writes, ranges = f.Backend.RangeProbes;
-    var codes = Task.Run(() => new[] { views.Read.Read("music").Error?.Code, views.Write.Override(new("music", .2f)).Error?.Code }).GetAwaiter().GetResult();
+    var codes = Task.Run(() => new[] { views.Read.Read("music").Error?.Code, views.Write.Override(new("music", .2f)).Error?.Code,
+        f.Service.ReadVolumes().Error?.Code }).GetAwaiter().GetResult();
     Check(codes.All(x => x == ErrorCode.WrongThread) && f.Backend.Reads == reads && f.Backend.Writes == writes && f.Backend.RangeProbes == ranges, "Worker reached native setting callbacks.");
 }
 

@@ -71,12 +71,13 @@ internal sealed partial class GameSettingsService : IDisposable
             }
             // Held values need current slider limits before a channel can reapply them.
             // A change observer also needs the actual descriptor after any writes.
-            // Idle channels refresh their baseline on first Override or explicit Describe.
+            // Fully released channels are idle. A failed final write still needs
+            // reconciliation on the normal settings tick, never during inspection.
             if (_bound.Values.Any(binding => binding.Channel.HasHolders)) RefreshRanges();
             foreach (var bound in _bound.Values.ToArray())
             {
                 if (Verify() is { } retired) return Result.Fail(retired);
-                if (!bound.Channel.Valid || !bound.Channel.HasHolders) continue;
+                if (!bound.Channel.Valid || (!bound.Channel.HasHolders && bound.Channel.IsCoordinated)) continue;
                 using var mutation = UseMutation();
                 var result = bound.Channel.Refresh();
                 if (!result.Success) return Result.Fail(result.Error!);
@@ -130,6 +131,28 @@ internal sealed partial class GameSettingsService : IDisposable
     internal Result<IReadOnlyList<GameSettingSnapshot>> CaptureDataSettings()
         => CaptureAll(includeWriteDescriptor: false, static read => new GameSettingSnapshot(read.Binding.Id,
             read.Value.ToString("R", CultureInfo.InvariantCulture), read.Binding.Source, read.Binding.Unit));
+
+    // The developer view has no write capability. Describing an idle channel through
+    // the override API would refresh it, and refreshing a held channel can reapply it.
+    internal Result<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes()
+    {
+        if (Verify() is { } error) return Result<IReadOnlyList<DeveloperVolumeInfo>>.Fail(error);
+        if (_backendUses != 0 || _mutationDepth != 0)
+            return Result<IReadOnlyList<DeveloperVolumeInfo>>.Fail(new(ErrorCode.Conflict,
+                "A settings operation is in progress.", Retryable: true));
+        return CaptureAll(includeWriteDescriptor: false, read =>
+        {
+            var id = read.Binding.Id;
+            var current = read.Value;
+            if (!_bound.TryGetValue(id, out var bound) || !bound.Channel.IsCoordinated)
+                return new DeveloperVolumeInfo(id, current, null, null, Array.Empty<MutationHolder<float>>());
+            if (!bound.Channel.HasHolders)
+                return new DeveloperVolumeInfo(id, current, current, current, Array.Empty<MutationHolder<float>>());
+            var snapshot = bound.Channel.Describe();
+            return new DeveloperVolumeInfo(id, current, snapshot.Baseline, snapshot.Effective,
+                Array.AsReadOnly(snapshot.Holders.ToArray()));
+        });
+    }
 
     private Result<IReadOnlyList<GameFloatSettingValue>> GetAll()
         => CaptureAll(includeWriteDescriptor: true, static read => DescribeValue(read));
@@ -346,7 +369,7 @@ internal sealed partial class GameSettingsService : IDisposable
             var error = Check(); if (error is not null) return Result<MutationSnapshot<float>>.Fail(error);
             if (!_owner._bound.TryGetValue(id, out var binding))
                 return Result<MutationSnapshot<float>>.Fail(new(ErrorCode.OperationUnsupported, "No setting mutation channel exists.", TargetId: id));
-            if (binding.Channel.Valid && !binding.Channel.HasHolders)
+            if (binding.Channel.IsCoordinated && !binding.Channel.HasHolders)
             {
                 using var backend = _owner.UseBackend();
                 using var mutation = _owner.UseMutation();

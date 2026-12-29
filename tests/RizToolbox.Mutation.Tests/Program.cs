@@ -18,6 +18,8 @@ var tests = new (string Name, Action Run)[]
     ("preserve external policy ends leases including initially equal value", PreserveExternal),
     ("explicit ownership policy reasserts and restores only owned writes", RejectExternal),
     ("write callback mutating then throwing rolls back and preserves older holders", WriteRollback),
+    ("failed winner release hides the unapplied replacement until refresh", ReleaseRollback),
+    ("failed final release retries only an owned value and preserves external changes", RestoreRetry),
     ("readback ownership mismatch invalidates without overwriting foreign writes", LostWriteOwnership),
     ("destroy and rebuild invalidates old mutations without writing dead objects", DestroyAndRebuild),
     ("plugin views auto own leases and reject cached operations after stop", ScopedServices),
@@ -260,12 +262,63 @@ static void RejectExternal()
 
 static void WriteRollback()
 {
-    using var f = new Fixture(); var target = Target(f); var fail = false;
-    var channel = Channel(f, target, write: v => { f.Value = v; f.Writes++; if (fail) { fail = false; throw new Exception("writer failed after write"); } });
-    var a = Need(channel.Override("a", 20)); fail = true;
+    using var f = new Fixture(); var channel = Channel(f, Target(f), write: f.Write);
+    var a = Need(channel.Override("a", 20)); f.FailNextWrite = true;
     Check(!channel.Override("b", 30, 1).Success && f.Value == 20 && a.IsActive && channel.Valid, "Failed write did not restore existing holder.");
-    fail = true; Check(!a.SetValue(25).Success && f.Value == 20, "Failed SetValue did not restore old candidate.");
+    f.FailNextWrite = true; Check(!a.SetValue(25).Success && f.Value == 20, "Failed SetValue did not restore old candidate.");
     a.Dispose(); Check(f.Value == 10, "Failed write damaged original baseline.");
+}
+
+static void ReleaseRollback()
+{
+    using var f = new Fixture(); var channel = Channel(f, Target(f, value: 85), write: f.Write);
+    var low = Need(channel.Override("low", 30, 1));
+    var high = Need(channel.Override("high", 60, 2));
+    Check(channel.IsCoordinated && f.Value == 60 && channel.Describe().Holders.Single(x => x.Winner).Owner == "high",
+        "Higher priority value was not applied.");
+    f.FailNextWrite = true;
+    high.Dispose();
+    var rolledBack = channel.Describe();
+    Check(channel.Valid && !channel.IsCoordinated && !high.IsActive && low.IsActive && f.Value == 60
+        && rolledBack.Baseline == 85 && rolledBack.Effective == 60
+        && rolledBack.Holders.Single() is { Owner: "low", Winner: false },
+        "A pending replacement was reported as the winner after rollback.");
+    Good(channel.Refresh());
+    var recovered = channel.Describe();
+    Check(channel.IsCoordinated && f.Value == 30 && recovered.Effective == 30
+        && recovered.Holders.Single() is { Owner: "low", Winner: true },
+        "Refresh did not apply and identify the remaining owner.");
+    low.Dispose();
+    Check(channel.IsCoordinated && f.Value == 85, "Removing the recovered winner lost the original baseline.");
+}
+
+static void RestoreRetry()
+{
+    foreach (var external in new[] { false, true })
+    {
+        using var f = new Fixture(); var channel = Channel(f, Target(f, value: 85), write: f.Write);
+        var last = Need(channel.Override("last", 60));
+        f.FailNextWrite = true;
+        last.Dispose();
+        var rolledBack = channel.Describe();
+        Check(channel.Valid && !channel.IsCoordinated && !last.IsActive && rolledBack.Holders.Count == 0
+            && f.Value == 60 && rolledBack.Effective == 60 && rolledBack.Baseline == 85,
+            "Failed final release lost its pending baseline or retained a holder.");
+
+        var writes = f.Writes;
+        if (external) f.Value = 42;
+        var expected = external ? 42 : 85;
+        Good(channel.Refresh());
+        var refreshed = channel.Describe();
+        Check(channel.IsCoordinated && f.Value == expected && refreshed.Baseline == expected && refreshed.Effective == expected
+            && f.Writes == writes + (external ? 0 : 1),
+            external ? "Refresh overwrote a newer game value." : "Refresh adopted the rolled-back override as its baseline.");
+        var next = Need(channel.Override("next", 25));
+        Check(channel.IsCoordinated && f.Value == 25 && channel.Describe().Holders.Single().Winner,
+            "Next override did not recover coordination.");
+        next.Dispose();
+        Check(channel.IsCoordinated && f.Value == expected, "Next release restored a stale baseline.");
+    }
 }
 
 static void LostWriteOwnership()
@@ -347,6 +400,14 @@ sealed class Fixture : IDisposable
     public MainThreadDispatcher Main = new(); public Logger Log = new();
     public SemanticTargetRegistry Targets; public MutationCoordinator Mutations;
     public int Value, Writes, RootsFreed; public bool Alive = true;
+    public bool FailNextWrite;
+    public void Write(int value)
+    {
+        Value = value; Writes++;
+        if (!FailNextWrite) return;
+        FailNextWrite = false;
+        throw new Exception("writer failed after write");
+    }
     public Fixture() { Targets = new(Main, Log); Mutations = new(Targets, Main, Log); }
     public void Dispose() { Mutations.Dispose(); Targets.Dispose(); Main.Dispose(); }
 }

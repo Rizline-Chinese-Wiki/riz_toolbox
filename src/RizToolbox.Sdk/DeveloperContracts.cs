@@ -56,6 +56,13 @@ public sealed record DeveloperModRule(DeveloperModRuleKind Kind,
 public sealed record DeveloperModRelations(string Id, Version Version, bool Enabled,
     IReadOnlyList<DeveloperModRule> Rules, IReadOnlyList<string> ActiveDependents);
 
+/// <summary>One actual volume getter and its last coordinated override, in game scalar units.
+/// Effective can differ from Current after an external change. Baseline and Effective are
+/// null when the binding cannot establish ownership. An idle valid binding uses Current
+/// for both. Holders are detached priority records, never handles to live settings.</summary>
+public sealed record DeveloperVolumeInfo(string Id, float Current, float? Baseline, float? Effective,
+    IReadOnlyList<MutationHolder<float>> Holders);
+
 public interface IDeveloperDiagnosticsService
 {
     /// <summary>Returns the latest published host snapshot. Main thread only.
@@ -65,4 +72,9 @@ public interface IDeveloperDiagnosticsService
     /// <summary>Read current rules involving one registered mod on demand, on the main thread.
     /// Does not activate dependencies, load files, refresh a game object or apply changes.</summary>
     OperationResult<DeveloperModRelations> ReadRelations(string modId);
+
+    /// <summary>Explicit main-thread inspection of the settings module already in use.
+    /// Does not request the module, inspect sliders, refresh overrides or change values.
+    /// Returns NotReady when no enabled mod is using the settings reader.</summary>
+    OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes();
 }

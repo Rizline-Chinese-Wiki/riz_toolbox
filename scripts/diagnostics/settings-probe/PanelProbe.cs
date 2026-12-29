@@ -6,14 +6,15 @@ namespace ReloadCheck;
 // No direct reference to the panel, game types or a particular hotkey callback.
 internal sealed class PanelProbe
 {
+    // Visit the nine tabs first, then the volume detail inside modifications.
     private static readonly string[] Pages =
-        { "session", "mods", "capabilities", "modules", "ui", "events", "performance", "dependencies", "modifications" };
+        { "session", "mods", "capabilities", "modules", "ui", "events", "performance", "dependencies", "modifications", "volumes" };
     private readonly ModContext _context;
     private readonly IPluginServices _peers;
     private readonly IInputActionService _input;
     private readonly ServiceQuery _query = new("riz.developer-panel.navigation", new(1, 0), new(2, 0));
     private int _next;
-    private bool _sent;
+    private bool _sent, _volumeRead;
     private double? _started;
     internal long Generation { get; private set; }
 
@@ -67,6 +68,19 @@ internal sealed class PanelProbe
                     State: MenuButtonState.Attached, FailureCode: null })
                     throw new InvalidOperationException($"Expected the panel's attached LevelList settings button, got {tab}.");
                 _context.Log.Log(LogLevel.Info, $"PanelProbe settings {Generation} {tab.PluginId}/{tab.Id} {tab.State}");
+            }
+            if (Pages[_next] == "volumes")
+            {
+                if (status.Fields?["volumeCount"] != "4" || _volumeRead)
+                    throw new InvalidOperationException("Expected one complete volume page.");
+                _volumeRead = true;
+                var result = _context.Developer.ReadVolumes();
+                var expected = new[] { "hitfx-volume", "master-volume", "music-volume", "uise-volume" };
+                if (!result.Success || result.Value is not { Count: 4 } rows ||
+                    !rows.Select(row => row.Id).SequenceEqual(expected.Select(id => "rizline.audio." + id)) ||
+                    rows.Any(row => !float.IsFinite(row.Current) || row.Baseline != row.Current ||
+                        row.Effective != row.Current || row.Holders is not { Count: 0 }))
+                    throw new InvalidOperationException("Expected four idle volume channels with matching baseline and effective values.");
             }
             _context.Log.Log(LogLevel.Info, $"PanelProbe ready {Generation} {Pages[_next]}");
             if (++_next == Pages.Length)
