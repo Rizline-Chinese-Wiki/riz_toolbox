@@ -28,7 +28,9 @@ if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $
 if ($ResultAction -ceq 'PauseBack' -and !$IsolatedDesktop) {
     throw 'PauseBack requires an isolated desktop.'
 }
-if ($TestScoreCard -and (!$IsolatedDesktop -or !$RunSong)) { throw 'Check the stock score card only on an isolated LOCAL run.' }
+if ($TestScoreCard -and (!$IsolatedDesktop -or !$RunSong -or $ResultAction -ceq 'Observe')) {
+    throw 'Check both stock score cards on an isolated LOCAL run with a return to LevelList.'
+}
 if (($TestResultPage -or $TestResultMusic -or $TestResultExit) -and (!$RunSong -or !$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
     throw 'Verify the original results on an isolated desktop with Return or RetryAndReturn.'
 }

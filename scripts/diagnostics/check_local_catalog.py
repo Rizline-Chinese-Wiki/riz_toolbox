@@ -288,6 +288,8 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     expected_chart = "hard" if dense else "easy"
     pause_back = action == "PauseBack"
     require(action in ("Observe", "Return", "RetryAndReturn", "PauseBack"), "Unknown LOCAL action.")
+    require(not score_card or action in ("Return", "RetryAndReturn", "PauseBack"),
+            "Score card verification requires a return to LevelList.")
     require(not pause_retry or action == "RetryAndReturn", "Pause retry needs a preceding LOCAL result retry.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
@@ -454,20 +456,29 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                   officialScores=dict(count=slots, recorded=recorded, positive=positive, unplayed=slots - recorded,
                                       sha256=digest[4], unchanged=True))
     if score_card:
-        at, msg = once("official-card")
-        card = record(msg[len("official-card "):], "current card comparison")
-        require(selected < at < requested and integer(card.get("charts"), 1) and card["charts"] <= min(32, slots)
-                and integer(card.get("recorded"), 0) and card["recorded"] <= min(recorded, card["charts"])
-                and card["charts"] - card["recorded"] <= slots - recorded
-                and card.get("selected") in ("positive", "zero", "unplayed")
-                and integer(card.get("labels")) and card["labels"] == 4,
-                "The official card comparison has invalid counts or was outside the current selection.")
-        if card["selected"] == "unplayed":
-            require(card["recorded"] < card["charts"], "The unplayed chart counted as a personal best.")
-        else:
-            require(card["recorded"] > 0 and (positive > 0 if card["selected"] == "positive" else recorded > positive),
-                    "The current best does not belong to the observed catalog.")
-        report["scoreCard"] = {k: card[k] for k in ("charts", "recorded", "selected", "labels")}
+        require(all(row.get("sessionId") == rows[0].get("sessionId") for row in rows),
+                "Score card verification spans different host sessions.")
+
+        def card_summary(name, begin, end):
+            at, msg = once(name)
+            require(begin < at < end, f"{name} was outside its LevelList selection.")
+            card = record(msg[len(name) + 1:], name)
+            require(integer(card.get("charts")) and card["charts"] <= min(32, slots)
+                    and integer(card.get("recorded"), 0) and card["recorded"] <= min(recorded, card["charts"])
+                    and card["charts"] - card["recorded"] <= slots - recorded
+                    and card.get("selected") in ("positive", "zero", "unplayed")
+                    and integer(card.get("labels")) and card["labels"] == 4,
+                    f"Invalid {name} counts or selected chart.")
+            if card["selected"] == "unplayed":
+                require(card["recorded"] < card["charts"], f"{name} counted an unplayed chart as a personal best.")
+            else:
+                require(card["recorded"] > 0 and (positive > 0 if card["selected"] == "positive" else recorded > positive),
+                        f"The {name} best does not belong to the observed catalog.")
+            return {k: card[k] for k in ("charts", "recorded", "selected", "labels")}
+
+        # The game may select a different song when the list reopens.
+        report["scoreCard"] = card_summary("official-card", selected, requested)
+        report["restoredCard"] = card_summary("restored-card", returned, finished)
     if result_page:
         for kind, name, expected in ((1, "Start", count), (2, "Retry", count - 1), (3, "Back", int(action != "Observe"))):
             require(delta(kind, "NativeCalls") == delta(kind, "Skipped") == delta(kind, "Claimed") == expected
