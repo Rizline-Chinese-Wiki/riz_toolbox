@@ -28,6 +28,17 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         return _menu ?? throw new InvalidOperationException("The LOCAL result page requires its original menu ledger.");
     }
 
+    internal IntPtr RequireResultClip(LocalRunSessionRegistry.SessionHandle session, LocalRunSessionSnapshot expected)
+    {
+        RequireCommandOwner(_host.Sessions, session);
+        // Forced shutdown suppresses the action animation. The launch queue
+        // is authoritative even when the page has no action to animate.
+        if (_activeReturnQueued || _activeReturnBegun)
+            throw new InvalidOperationException("The LOCAL launch already queued its return.");
+        return (_bundle ?? throw new InvalidOperationException("The LOCAL launch released its bundle."))
+            .RequireResultClip(session, expected);
+    }
+
     // A programmatic request is authorised by the exact retained launch and cached result.
     internal NativeRuntime.RootHandle? QueueOwnedResultReturn(LocalRunSessionRegistry registry,
         LocalRunSessionRegistry.SessionHandle session, LocalRunCapturedResult result, bool retry)

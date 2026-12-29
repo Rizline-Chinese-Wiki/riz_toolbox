@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace RizToolbox.Runtime.Hooks;
 
@@ -391,17 +390,12 @@ internal sealed partial class NativeFirstInstall
         return unchecked((uint)Marshal.ReadInt32(header, 0x50));
     }
     private static string ModulePath(IntPtr module)
-    {
-        var text = new StringBuilder(32768); var count = GetModuleFileName(module, text, text.Capacity);
-        if (count == 0 || count >= text.Capacity) throw new UnsupportedSignatureException("A loaded native image path cannot be verified.");
-        return Path.GetFullPath(text.ToString());
-    }
+        => NativePlaybackExecutableSeal.ModulePath(module);
     private static void VerifyExecutable(IntPtr address)
         => HookTargetValidation.VerifyExecutableAddress(address);
     [StructLayout(LayoutKind.Sequential)] private struct MemoryInformation
     { internal IntPtr BaseAddress, AllocationBase; internal uint AllocationProtect; internal ushort PartitionId; internal nuint RegionSize; internal uint State, Protect, Type; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern uint GetModuleFileName(IntPtr module, StringBuilder path, int capacity);
     [DllImport("kernel32.dll")] private static extern nuint VirtualQuery(IntPtr address, out MemoryInformation info, nuint length);
     [DllImport("kernel32.dll")] private static extern IntPtr RtlLookupFunctionEntry(ulong controlPc, out ulong imageBase, IntPtr historyTable);
 }

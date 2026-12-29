@@ -96,7 +96,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
             {
                 CreatePage = (session, result) => new LocalStockResultPage(_main, _host, session, result,
                     new NativeLocalStockResultBackend(_api, _main, _profile, _module, _log,
-                        (_run ?? throw new InvalidOperationException("The LOCAL launch is missing.")).Coordinator.RequireResultMenu(session)))
+                        (_run ?? throw new InvalidOperationException("The LOCAL launch is missing.")).Coordinator, session))
                 {
                     // Consult the accepted request, including physical button presses.
                     // A forced cleanup has no player action to animate.

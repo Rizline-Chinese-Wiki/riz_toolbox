@@ -23,20 +23,24 @@ namespace RizToolbox.Adapter.AudioContent
         private readonly IntPtr _module;
         private readonly ILogger _log;
         private readonly NativeLocalMenuLedger _menu;
+        private readonly NativeLocalRunLaunchCoordinator _launch;
+        private readonly LocalRunSessionRegistry.SessionHandle _session;
         private readonly IntPtr _controller, _gameObject, _async, _alive, _destroy, _getObject, _sceneOf;
         private readonly IntPtr _active, _byIndex, _name, _valid, _loaded, _load, _unload, _done;
         private Root? _loadOperation, _unloadOperation, _buttons;
         private IntPtr _bound;
 
         internal NativeLocalStockResultBackend(NativeRuntime api, IMainThreadDispatcher main,
-            AdapterBuildProfile profile, IntPtr module, ILogger log, NativeLocalMenuLedger menu)
+            AdapterBuildProfile profile, IntPtr module, ILogger log, NativeLocalRunLaunchCoordinator launch,
+            LocalRunSessionRegistry.SessionHandle session)
         {
             main.VerifyAccess();
             if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || module == IntPtr.Zero
                 || profile.GameAssemblySha256 != LocalContentBuild.Fingerprint || profile.UnityVersion != "2022.3.62f2"
                 || !LocalContentBuild.MatchesImage())
                 throw new UnsupportedSignatureException("LevelOver presentation requires the verified Steam 27110683 image.");
-            (_api, _module, _log, _menu) = (api, module, log, menu);
+            (_api, _module, _log, _menu) = (api, module, log, launch.RequireResultMenu(session));
+            (_launch, _session) = (launch, session);
             _controller = Game("LevelOverControl");
             _gameObject = Unity("GameObject");
             _async = Unity("AsyncOperation");

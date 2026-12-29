@@ -2,7 +2,12 @@
 
 当前只维护这份进度表。目标为 Windows x64、Steam 27110683、SDK 1.8.0。状态为开发预览。安装、实测和交付都按同一版本的文件验收。不同批次的实测按各自文件指纹记录。历史记录保留在 [validation](validation/)。
 
-[RC257 隔离实测](validation/steam-27110683-retry-observation-20261229/)在 SDK 排队和直接调用后分别用 9.95 秒和 9.70 秒观察到同谱新局。六次完整结算后均读回了音乐状态。另测密集长谱时，失败结算页可以返回，音乐检查未通过。真人按键与听感仍待复测。可用[退场检查器](../scripts/diagnostics/check_local_retirement.py)按局次核对已结束的协程调用。
+**[RC258 隔离实测](validation/steam-27110683-local-deferred-music-20261229/)** 已完成 4 次启动、9 局本地谱，7 次进入原版结算页。长谱失败结算后等待了 12.53 秒，确认原曲停播后接入结算音乐。暂停重试到观察到同谱新局，SDK 排队用时 10.20 秒，直接调用用时 10.15 秒。开局初段仍有一次至少 50 毫秒的阻塞。
+
+**待现场复核**　在[本地谱](Player.md#本地谱怎么开局)检查实体 F6、F7、原版菜单重试、手柄、实际音画和真人判定。重试中断的局不生成成绩。看到背景气泡但没有音符时，按[排查步骤](Player.md#排查-f6-和-f7)保留同一编号的 `F7 诊断` 记录。
+
+<details>
+<summary>六批基础功能与历史实测</summary>
 
 | 批次 | 本轮实现与验证 | 仍需完成 |
 | --- | --- | --- |
@@ -12,6 +17,8 @@
 | 4 扩展与协作 | 四个 SDK 模组同局启用，GetJudge 前后配对与逐音符订阅共存。命令支持等待激活和开发模式下的单 DLL 重载。两个独立包之间已验证 20 轮服务撤回和恢复。隔离游戏连续 40 轮交替换曲和模组启停通过。[按谱面比较选曲页资源](Performance.md#按谱面对比换曲后的资源)已用三组历史记录复算 64 轮 | 仍需观察更长游玩期间的内存和切场景开销 |
 | 5 本地内容 | 支持单曲 ZIP、[后台索引](validation/steam-27110683-local-import-20261217/)、多难度和同名保留。本地谱已接入[原版曲包栏、选曲卡和确认窗口](validation/steam-27110683-local-stock-ui-20261219/)，[选曲页隔离实测](validation/steam-27110683-creator-reload-20261221/)通过。此前版本已实测[框架直接重开本地谱](validation/steam-27110683-local-direct-retry-20261218/)、[暂停返回](validation/steam-27110683-local-native-back-20261218/)、[延后清理开局协程](validation/steam-27110683-local-init-retirement-20261218/)及[减少重复读取](validation/steam-27110683-local-init-audits-20261219/)。[暂停重试](validation/steam-27110683-local-pause-retry-20261223/)由关卡控制器执行。[原版结算页实测](validation/steam-27110683-local-result-page-20261228/)确认两次显示本局数据、原版按钮重试和返回，471 条官方成绩摘要未变。练习模组另跑两局，核对 HUD、暂停、结算文字和退场清理。[结算音乐实测](validation/steam-27110683-local-result-music-20261229/)核对了四次结算的音量、循环播放进度、停播及原版退场动画。练习模式自动暂停时，HUD 会等待原版界面与暂停事件同步后重新挂载。重试沿用同一份谱面校验结果，每次独立持有请求，重新检查音频与封面数据。[本地谱连续游玩](validation/steam-27110683-retry-observation-20261229/)中，已完成的协程调用释放记录槽位，仍保留原始启动归属和未确认的操作。 | 待复核实体 F6/F7、手柄、原版菜单点击、首段暂停、退出闪回与音画同步。结算重试由原版按钮触发，谱面资源仍由本地曲库加载 |
 | 6 作者交付 | [LOCAL 一次安装](validation/steam-27110683-local-library-install-20261218/)可选曲库、浏览器和示例曲，6 局实测、重复安装和 29 个安装场景通过。卸载后核对 1,076 个原版文件。`New-RizSong.ps1` 支持单曲检查、导入、转码和同名保留。根目录含 `song.json` 的下载副本按去掉 ` (数字)` 后的 ID 预检，Player 在导入后说明如何找到曲目或启用缺少的模组。当前作者包包含 64 项能力、84 个接口、2 种项目模板、13 个独立示例和 63 条查询表达式。[Windows 构建](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/actions/workflows/build.yml)提供常规包与验证结果 | LOCAL 包需要本地游戏文件和引擎验证记录，仍单独构建。上一版已确认真人开局、打击和结算。本版仍待手动复核和长时间试玩 |
+
+</details>
 
 ## 平台重构
 
@@ -151,6 +158,7 @@ LocalLibrary 只引用公开 SDK。每次进入主菜单或选曲页时，[后�
 | `-IsolatedDesktop -UseInstalledFolderDemo -TestLatePlayback -ResultAction Return` | 自制谱结算并返回选曲后才启用只读播放控制模组。检查同一会话从准备到 Ready 的记录，保留 `late-ready.json` 和 `late-playback.log`。需要同版文件夹示例。不会执行变速。 |
 | `-LongChart -ResultAction Return` | 默认在临时工程中把示例音频扩展到约 120 秒，14 个 Tap 从第 105 秒开始。无需模拟输入，适合测量谱面播放时的基础开销。 |
 | `-LongChart -DenseTail -ResultAction Return` | 保持相同音频和首个 Tap 的时间，末段改为 112 个 Tap，每秒 8 个。对照原版失败、LOCAL 独立结算和返回选曲。原版可能提前结束，脚本分别保存编排数量与实际结算计数。 |
+| `-TestDeferredResultMusic` | 隔离副本启用 Developer 后，配合 `-IsolatedDesktop -UsePlayerLocalOptIn -RunSong -LongChart -DenseTail -ResultAction Return -TestResultPage -TestResultMusic -TestResultExit`。探针会保留结算页 30 秒，核对原曲停播、结算前奏、循环进度与返回。玩家可随时操作。 |
 | `-UseInstalledFolderDemo -LongChart -ResultAction Return` | 需要 FFmpeg。用作者包生成双声道 44.1 kHz、120.25 秒的示例曲包，安装时核对五个文件的摘要。默认选 Easy，加 `-DenseTail` 选 Hard。退出后把生成的曲包移回本轮结果目录，保留原示例。 |
 
 `-LongChart` 或 `-ResultAction RetryAndReturn` 会自动开启耗时诊断。正常启动默认关闭。每 1024 个宿主更新汇总一次耗时达到 1 毫秒的模块和阶段。模块可能包含在阶段内，两组统计不能相加。
@@ -168,6 +176,9 @@ $report.transitionStages.retryToRunning | Sort-Object elapsedMs -Descending |
 长谱报告把开局和稳态分开。`gameplay.opening` 从首次采到 Playing 算起，到相隔至少 8 秒的第一条样本为止。用两次累计计数之差报告这段时间的帧数和耗时至少 50 毫秒的帧数。实际秒数取决于采样间隔。首条样本之前的请求和加载耗时可查 `observedLatencyMs` 与 `transitionStages`。
 
 稳态数据从开局区间结束时起算，至少 45 秒。分位数只统计完全落在稳态区间内的 2048 帧窗口。`gameplay.ndjson` 保存原始计数，`catalog.json` 中的 `gameplay.withinBudget` 只反映框架稳态开销。密集末段只检查编排、原版超时判定、失败和返回。原版可提前终止，最终计数不能当作逐音符回调次数。两组都没有实际打击，无法评估手感。
+
+<details>
+<summary>早期性能、设置和安装验证记录</summary>
 
 ### 空闲输入和画布刷新
 
@@ -285,6 +296,8 @@ $report.transitionStages.retryToRunning | Sort-Object elapsedMs -Descending |
 - 2026-12-14 修复了启用命令接受旧状态的问题。`waiting` 回执带有宿主处理命令时的版本，CLI 只接受同一会话的更新状态。临时文件占用只在后台重试发布同一份已生成的快照。宿主 38 项、命令发送器 38 项以及能力报告脚本通过，含未就绪、旧快照、宿主重启、缺少版本、锁定文件和单模组报告。
 - 同日用 27110683 的隔离副本完成 20 轮跨场景回归。20 个不同局次分别收到一次原版暂停和返回，停用后作用域、资源和缓存视图清零，重新启用后三组计数为 `2/9/3、1/3/1、1/3/1`。最后一次采样前发布状态 289 次，写入失败为 0。原进程正常退出并恢复启用记录。该轮 Loader 为 `ef38d7755985`，Adapter 为 `ee5e4565fc74`，早于 UI 日志优化。
 - 设置和颜色联合测试使用可控原版读写端、真实宿主和修改协调服务。覆盖高低优先级交换停用、外部改值、设置页消失和启用过程中抛错。闲置颜色不再逐个写入恢复日志。
+
+</details>
 
 <details>
 <summary>此前各批次结果，按当时的源码和验证范围保留</summary>

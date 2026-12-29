@@ -12,6 +12,9 @@ internal interface ILocalStockResultBackend
     void Load();
     bool Loaded { get; }
     void Show(long receiver, LocalRunCapturedResult result, LocalRunSessionSnapshot run, LocalRunDisplay display, string summary);
+    long? MusicWaitStarted { get; }
+    void CheckMusic(LocalRunSessionSnapshot run);
+    void CancelMusicWait(string reason);
     bool TryPress(LocalRunHostResultAction action);
     void BeginExit(int scene, LocalRunSessionIdentity run, LocalRunHostResultAction? action);
     bool ExitComplete { get; }
@@ -34,7 +37,9 @@ internal sealed class LocalStockResultPage
     private IDisposable? _unpublishedRoot;
     private Phase _phase;
     private int _level;
-    private long _deadline;
+    private long _deadline, _nextMusicCheck;
+    internal const int MusicWaitLimitMs = 20_000;
+    private const int MusicCheckIntervalMs = 250;
     private LocalRunHostResultAction? _pressing;
     private bool _sent;
     internal Func<LocalRunHostResultAction?>? AcceptedAction { get; init; }
@@ -134,6 +139,35 @@ internal sealed class LocalStockResultPage
         catch { _phase = Phase.Unknown; throw; }
     }
 
+    // A failed chart may still be audible. Nothing in this optional handoff
+    // should block the first draw, ordinary buttons or scene retirement.
+    internal void ObserveMusic(long now)
+    {
+        if (!Ready || _backend.MusicWaitStarted is not long since) return;
+        _main.VerifyAccess();
+        try
+        {
+            if (_host.StopRequested || _sent || _pressing is not null || AcceptedAction?.Invoke() is not null)
+            {
+                _backend.CancelMusicWait("result action or shutdown requested");
+                return;
+            }
+            if (now - since >= MusicWaitLimitMs)
+            {
+                _backend.CancelMusicWait("level audio did not become idle in time");
+                return;
+            }
+            if (now - since < MusicCheckIntervalMs || now < _nextMusicCheck) return;
+            _nextMusicCheck = now + MusicCheckIntervalMs;
+            RequireScene();
+            _backend.CheckMusic(Current());
+        }
+        catch (Exception error)
+        {
+            _backend.CancelMusicWait(error.Message);
+        }
+    }
+
     // A player can press either button. An SDK request must come back through
     // that same button, on this page, before the next run can take ownership.
     internal bool Accepts(long receiver, LocalBoundaryKind command)
@@ -179,6 +213,7 @@ internal sealed class LocalStockResultPage
             {
                 RequireScene();
                 _phase = Phase.StartingExit;
+                _backend.CancelMusicWait("result page exiting");
                 _backend.BeginExit(Scene, _result.Session, AcceptedAction?.Invoke());
                 _phase = Phase.Exiting;
             }

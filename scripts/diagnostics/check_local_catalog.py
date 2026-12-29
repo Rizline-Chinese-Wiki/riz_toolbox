@@ -303,9 +303,33 @@ def check_result_music(records, closed, action_times):
     return dict(pages=len(closed), introSeconds=durations)
 
 
+def check_deferred_music(waits, schedules, running, displayed, returning, page, music):
+    require(len(waits) == len(schedules) == 1, "Expected one music wait and one deferred schedule.")
+    waiting, wait = waits[0]
+    scheduled, start = schedules[0]
+    # The SDK polls every 250 ms. Its independent capture can follow Show.
+    # The host wait, display and schedule must stay inside this exact run.
+    require(running < waiting < displayed < scheduled < returning,
+            "Deferred music did not span the original result display before Return.")
+    require(all(integer(row.get("RunGeneration")) and type(row.get("scene")) is int
+                and all(row.get(key) == page[key] for key in ("localSessionId", "RunGeneration", "scene"))
+                for row in (wait, start)), "Deferred music belongs to a different LOCAL page.")
+    elapsed = start.get("waitedMs")
+    require(integer(elapsed) and elapsed <= 20000 and start.get("levelPlaying") is False
+            and finite_number(start.get("dsp")) and start["dsp"] == music["dsp"],
+            "Missing a bounded wait, idle level audio or the exact deferred DSP schedule.")
+    return dict(waitedMs=elapsed)
+
+
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
           pause_retry=False, queued_retry=False, check_text_sections=False, result_page=False, result_music=False,
-          result_exit=False, score_card=False):
+          result_exit=False, score_card=False, deferred_music=False):
+    if deferred_music:
+        require(action == "Return" and result_page and result_music and result_exit,
+                "Deferred music requires Return and explicit result page, music and exit checks.")
+        require(rows and isinstance(rows[0].get("sessionId"), str) and rows[0]["sessionId"]
+                and all(row.get("sessionId") == rows[0]["sessionId"] for row in rows),
+                "Deferred music must come from one host session.")
     result_music = result_music or result_exit
     result_page = result_page or result_music
     require(not result_page or action in ("Return", "RetryAndReturn"),
@@ -541,6 +565,12 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 report["resultMusic"] = check_result_music(music, closed, actions)
                 if result_exit:
                     report["resultExit"] = check_result_exit(native("LocalResultOutro"), music, closed)
+                if deferred_music:
+                    require(sdk["endReason"] == "Failed" and sdk["Crashed"] is True and sdk["Skipped"] is False,
+                            "Deferred music requires a failed, unskipped LOCAL attempt.")
+                    report["deferredMusic"] = check_deferred_music(
+                        native("LocalResultMusicWait"), native("LocalResultMusicScheduled"),
+                        starts[0][0], displayed[0][0], returning, closed[0][1], music[0][1])
         if pause_back:
             require(terminal == 1 and all(delta(i, "NativeCalls") == 0 for i in range(4)),
                     "Unexpected retry, result scene or repeated terminal during pause Back.")
@@ -693,10 +723,14 @@ def main():
     parser.add_argument("--test-result-page", action="store_true")
     parser.add_argument("--test-result-music", action="store_true")
     parser.add_argument("--test-result-exit", action="store_true")
+    parser.add_argument("--test-deferred-result-music", action="store_true")
     parser.add_argument("--test-score-card", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     args = parser.parse_args()
     try:
+        require(not args.test_deferred_result_music or args.long_chart and args.dense_tail
+                and args.result_action == "Return" and args.test_result_page and args.test_result_music and args.test_result_exit,
+                "Deferred music requires a dense long chart, Return and explicit result page, music and exit checks.")
         closed = load(args.out / "closure.json", "game exit")
         last = load(args.out / "latest.json", "host status")
         require(closed.get("closed") is True and closed.get("exitCode") == 0
@@ -715,7 +749,7 @@ def main():
                        pause_retry=args.test_pause_retry, queued_retry=args.test_queued_retry,
                        check_text_sections=args.check_text_sections,
                        result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit,
-                       score_card=args.test_score_card)
+                       score_card=args.test_score_card, deferred_music=args.test_deferred_result_music)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:

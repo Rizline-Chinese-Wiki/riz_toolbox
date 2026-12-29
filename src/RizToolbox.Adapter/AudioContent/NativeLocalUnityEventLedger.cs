@@ -434,25 +434,44 @@ internal sealed partial class NativeLocalUnityEventLedger
             && !_events.Any(row => Interlocked.Read(ref row.InFlight) != 0 || row.Invoke._active || row.Prepare._active
                 || row.Dispatches.Any(dispatch => !dispatch.Completed) || row.Mutations.Any(mutation => !mutation.Completed));
     }
+    internal readonly record struct ActivityCounts(long Invocations, long ReturnedInvocations, long NativeInFlight,
+        long InvokableDispatches, long ReturnedDispatches, long AbnormalDispatches, long ObservedMutations, long ReturnedMutations);
+
+    internal ActivityCounts ReadActivityCounts()
+    {
+        _main.VerifyAccess();
+        return CollectCounts(null);
+    }
+
     internal NativeLocalUnityEventLedgerSnapshot Read()
     {
-        _main.VerifyAccess(); var rows = new List<NativeUnityEventLedgerEventSnapshot>(_count); long entered = 0, active = 0;
+        _main.VerifyAccess();
+        var rows = new List<NativeUnityEventLedgerEventSnapshot>(_count);
+        var counts = CollectCounts(rows);
+        return new(_count, counts.Invocations, counts.ReturnedInvocations, _prepared, counts.NativeInFlight, _backend.RootRecords,
+            true, false, Unknown, Volatile.Read(ref _failure), rows.AsReadOnly(), InvokableDispatches: counts.InvokableDispatches,
+            ReturnedDispatches: counts.ReturnedDispatches, AbnormalDispatches: counts.AbnormalDispatches,
+            ObservedMutations: counts.ObservedMutations, ReturnedMutations: counts.ReturnedMutations);
+    }
+
+    // Retirement reads fresh counts before and after each release. Only diagnostics need copies of the event histories.
+    private ActivityCounts CollectCounts(List<NativeUnityEventLedgerEventSnapshot>? rows)
+    {
+        long entered = 0, active = 0;
         for (var index = 0; index < _count; ++index)
         {
             var row = _events[index]; entered += Interlocked.Read(ref row.Entered);
-            active += Interlocked.Read(ref row.InFlight) + (row.Prepare._active ? 1 : 0) + row.Dispatches.Count(dispatch => !dispatch.Completed)
-                + row.Mutations.Count(mutation => !mutation.Completed);
-            if (row.Initial is not null) rows.Add(new(index, row.Event, Interlocked.Read(ref row.Entered), Interlocked.Read(ref row.Exited),
+            active += Interlocked.Read(ref row.InFlight) + (row.Prepare._active ? 1 : 0);
+            foreach (var dispatch in row.Dispatches) if (!dispatch.Completed) ++active;
+            foreach (var mutation in row.Mutations) if (!mutation.Completed) ++active;
+            if (rows is not null && row.Initial is not null) rows.Add(new(index, row.Event, Interlocked.Read(ref row.Entered), Interlocked.Read(ref row.Exited),
                 Interlocked.Read(ref row.InFlight), row.Generation, row.Returned, row.Changed, row.Initial, row.Pre, row.Prepared, row.Post,
                 row.PrepareGeneration, row.PrepareCaller, row.InvokeCaller, row.InvokeMethod, row.NativeInvokeObserved, row.Inline,
                 Array.AsReadOnly(row.Dispatches.Select(dispatch => dispatch.Snapshot()).ToArray()), row.MutationGeneration,
                 Array.AsReadOnly(row.Mutations.Select(mutation => mutation.Snapshot()).ToArray())));
         }
         active += Interlocked.Read(ref _typedMutationsInFlight);
-        return new(_count, entered, _returned, _prepared, active, _backend.RootRecords, true, false, Unknown,
-            Volatile.Read(ref _failure), rows.AsReadOnly(), InvokableDispatches: _dispatches,
-            ReturnedDispatches: _dispatchReturned, AbnormalDispatches: _dispatchAbnormal,
-            ObservedMutations: _mutationCount, ReturnedMutations: _mutationReturned);
+        return new(entered, _returned, active, _dispatches, _dispatchReturned, _dispatchAbnormal, _mutationCount, _mutationReturned);
     }
     private static bool HasCalls(EventRecord row, long receiver) => receiver != 0 && (row.Initial?.Calls == receiver
         || row.Pre?.Calls == receiver || row.Post?.Calls == receiver || row.Prepared?.Graph.Calls == receiver);

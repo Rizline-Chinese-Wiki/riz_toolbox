@@ -9,6 +9,7 @@ internal static class NativeCoroutineCancellationLedgerTests
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Cancellation requests match only exact current enumerator or confirmed handle without engine completion", ExactReferences),
+        ("Cancellation retention matches live diagnostics before, during and after Stop and on fault", RetentionStateMatchesDiagnostics),
         ("Cancellation StopAll freezes same receiver records and rejects Starts or reused generations during Stop", StopAllSnapshots),
         ("Cancellation nested wrappers preserve physical sequences and ancestry without logical cancel credit", NestedWrappers),
         ("Cancellation immutable provider registration and foreign or worker faults never read tracker providers", ForeignAndWorkers),
@@ -73,6 +74,31 @@ internal static class NativeCoroutineCancellationLedgerTests
         Check(actualContext is not null && combined.Read().Requests.Single().Matched.Single().Equals(active));
         combined.Complete(actualContext!, actualFrame, NativeOperationExitFlags.Returned); actualContext!.Dispose();
         Check(!combined.Unknown && combined.Read() is { Pending: true, EngineCancelled: false, Outstanding: 0 });
+    }
+
+    private static void RetentionStateMatchesDiagnostics()
+    {
+        using var f = new Fixture(); f.First.Add(0, 1, 1001, 5001);
+        void Verify(bool retain)
+        {
+            var state = f.Ledger.ReadRetentionState(); var full = f.Ledger.Read();
+            Check(state.ObservedRequests == full.ObservedRequests && state.Outstanding == full.Outstanding
+                && state.HasObservedRequests == full.HasObservedRequests && state.CanConfirmRequestIdle == full.CanConfirmRequestIdle
+                && state.Pending == full.Pending && state.EngineCancelled == full.EngineCancelled && state.Unknown == full.Unknown);
+            Check(NativeCoroutineCancellationObserver.RequiresRetention(new(0, true), state) == retain
+                && NativeCoroutineCancellationObserver.RequiresRetention(new(0, true), full) == retain
+                && NativeCoroutineCancellationObserver.RequiresRetention(new(1, true), state)
+                && NativeCoroutineCancellationObserver.RequiresRetention(new(0, false), state));
+        }
+        Task.Run(() => Throws<InvalidOperationException>(() => f.Ledger.ReadRetentionState())).GetAwaiter().GetResult();
+        Verify(false);
+        const NativeCoroutineCancellationOperation operation = NativeCoroutineCancellationOperation.StopAll;
+        var frame = f.Frame(operation); var context = f.Capture(operation, frame); Verify(true);
+        f.Ledger.Complete(context, frame, NativeOperationExitFlags.Returned); Verify(true);
+        context.Dispose(); Verify(true);
+        Check(f.Ledger.ReadRetentionState() is { Outstanding: 0, CanConfirmRequestIdle: true, Pending: true, Unknown: false });
+        f.Ledger.ObserveFault(operation, frame, "Controlled post-Stop fault"); Verify(true);
+        Check(f.Ledger.ReadRetentionState() is { Outstanding: 0, CanConfirmRequestIdle: false, Pending: true, Unknown: true });
     }
 
     private static void StopAllSnapshots()

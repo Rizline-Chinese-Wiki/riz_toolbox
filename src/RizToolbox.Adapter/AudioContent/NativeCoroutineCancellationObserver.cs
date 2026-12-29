@@ -167,18 +167,21 @@ internal sealed partial class NativeCoroutineCancellationObserver
             { Fault(); return new(active, false); }
             active += value.InFlight;
         }
-        var scalar = _ledger.Read();
+        var scalar = _ledger.ReadRetentionState();
         return new(Math.Max(active, scalar.Outstanding), Volatile.Read(ref _unknown) == 0 && !scalar.Unknown);
     }
     internal bool MustRetainCoroutineResources()
     {
-        _main.VerifyAccess(); var activity = ReadActivity(); var snapshot = _ledger.Read();
+        _main.VerifyAccess(); var activity = ReadActivity(); var snapshot = _ledger.ReadRetentionState();
         if (!activity.Known || snapshot.Unknown) { Fault(); return true; }
         return RequiresRetention(activity, snapshot);
     }
     // Shared by the actual coordinator path and its finite scalar regressions.
     // Local request idle does not override persistent cancellation Pending.
     internal static bool RequiresRetention(ExactHookBroker.ManagedBoundaryActivity activity, NativeCoroutineCancellationSnapshot snapshot)
+        => RequiresRetention(activity, new NativeCoroutineCancellationRetentionState(snapshot.ObservedRequests, snapshot.Outstanding,
+            snapshot.HasObservedRequests, snapshot.CanConfirmRequestIdle, snapshot.Pending, snapshot.EngineCancelled, snapshot.Unknown));
+    internal static bool RequiresRetention(ExactHookBroker.ManagedBoundaryActivity activity, NativeCoroutineCancellationRetentionState snapshot)
         => !activity.Known || activity.InFlight != 0 || snapshot.Unknown || snapshot.Outstanding != 0
             || !snapshot.CanConfirmRequestIdle || snapshot.Pending
             || (snapshot.HasObservedRequests || snapshot.ObservedRequests != 0) && !snapshot.EngineCancelled;

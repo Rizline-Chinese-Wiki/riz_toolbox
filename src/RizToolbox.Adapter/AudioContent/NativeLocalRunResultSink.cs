@@ -327,7 +327,12 @@ internal sealed class NativeLocalRunResultSink : ILocalRunTerminationResultSink,
             if (_disposeAttempted) return;
             if (_page is not null)
             {
-                if (_ready || Unknown) return;
+                if (Unknown) return;
+                if (_ready)
+                {
+                    if (!_accepted && _actions == 0) _page.ObserveMusic(Environment.TickCount64);
+                    return;
+                }
                 try
                 {
                     if (!_page.TryShow(_summary)) return;
