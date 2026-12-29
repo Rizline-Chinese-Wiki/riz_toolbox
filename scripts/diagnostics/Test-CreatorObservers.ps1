@@ -95,7 +95,37 @@ public sealed class Plugin : RizMod
             'My observer finished offline-2: 800000','SDK finished offline-2: 800000') {
         Assert-ObserverCheck ([regex]::Matches($log,[regex]::Escape($line)).Count -eq 1) "Missing or repeated $line. $log"
     }
+
+    # Exercise a real typed reference in the same project, then remove the direct
+    # dependency. Summary depends on Settings itself, but cannot grant that reference.
+    $asset = Join-Path $observer 'Plugin.cs'
+    $binding = '        var settings = RizObservers.Settings;' +
+        [Environment]::NewLine + '        RizEvents.Report($"Typed ShowScore={settings.ShowScore}");' + [Environment]::NewLine
+    $load = '        var verbose ='
+    [IO.File]::WriteAllText($asset,[IO.File]::ReadAllText($asset).Replace($load,$binding + $load))
+    $typedManifest = $old.Replace('"riz.observer.sessions"','"riz.observer.sessions","riz.observer.settings"')
+    [IO.File]::WriteAllText($manifest,$typedManifest)
     $null = Invoke-ObserverProject @('build',$observer,'--from',$BepDirectory) 'Be789.Signal.dll'
+    foreach ($dependency in 'riz.observer.sessions','riz.observer.summary') {
+        [IO.File]::WriteAllText($manifest,$old.Replace('riz.observer.sessions',$dependency))
+        $failure = Invoke-ObserverProject @('build',$observer,'--from',$BepDirectory) 'Settings' -Reject
+        Assert-ObserverCheck ($failure -match 'CS0117') "Expected the generated Settings property to be absent with only $dependency. $failure"
+    }
+    # A hand-written reference can still compile. Inspect the emitted DLL for undeclared dependencies.
+    $projectFile = Join-Path $observer 'Signal.csproj'
+    $projectText = [IO.File]::ReadAllText($projectFile)
+    $typedSource = [IO.File]::ReadAllText($asset)
+    try {
+        [IO.File]::WriteAllText($manifest,$old)
+        [IO.File]::WriteAllText($projectFile,$projectText.Replace('$(RizObserverSettings)', 'true'))
+        [IO.File]::WriteAllText($asset,$typedSource.Replace('var settings = RizObservers.Settings;',
+            'var settings = (global::RizToolbox.Be789.Settings)global::BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins["riz.observer.settings"].Instance;'))
+        $null = Invoke-ObserverProject @('build',$observer,'--from',$BepDirectory) 'Undeclared be.789 observer reference' -Reject
+    } finally {
+        [IO.File]::WriteAllText($asset,$typedSource)
+        [IO.File]::WriteAllText($projectFile,$projectText)
+        [IO.File]::WriteAllText($manifest,$typedManifest)
+    }
     $pack = Join-Path $root 'packages'
     $null = Invoke-ObserverProject @('pack',$observer,'--from',$BepDirectory,'--output',$pack) 'development archive'
     $archive = Join-Path $pack 'creator.signal-1.0.0-be789.zip'
@@ -113,7 +143,7 @@ public sealed class Plugin : RizMod
     $changed = Invoke-ObserverProject @('dev',$observer,'--offline','--from',$BepDirectory) 'Completed 2 synthetic runs.'
     Assert-ObserverCheck (!$changed.Contains('My observer started offline-') -and
         [regex]::Matches($changed,'My observer started\.').Count -eq 2) 'The next session did not read the edited config.'
-    $asset = Join-Path $observer 'Plugin.cs'
+    Assert-ObserverCheck ([regex]::Matches($changed,'Typed ShowScore=False').Count -eq 1) 'The authored observer did not read the loaded Settings instance.'
     $original = [IO.File]::ReadAllText($asset)
     $bad = $original.Replace('if (result.AssociatedWithObservedStart)', 'if (result.AssociatedWithObservedStart) throw new InvalidOperationException("test fault"); else')
     [IO.File]::WriteAllText($asset,$bad)
@@ -131,24 +161,25 @@ public sealed class Plugin : RizMod
         $report.entryAssembly -ceq 'Be789.Signal.dll' -and $report.target -ceq 'steam-27110683' -and
         $report.archiveSha256 -eq $zipHash -and $report.files.Count -eq 2 -and
         !$report.requiresNativeConsent -and !$report.pluginCodeExecuted -and !$report.playerInstallable -and
-        $report.dependencies[0] -ceq 'riz.observer.sessions') 'Incorrect offline inspection of the received observer.'
+        $report.dependencies.Count -eq 2 -and $report.dependencies -ccontains 'riz.observer.sessions' -and
+        $report.dependencies -ccontains 'riz.observer.settings') 'Incorrect offline inspection of the received observer.'
     $zipDev = @('dev',$received,'--offline','--from',$BepDirectory)
     $null = Invoke-ObserverProject @('install',$received,'--game',$env:RIZ_GAME) 'Player installation' -Reject
     $null = Invoke-ObserverProject ($zipDev + @('--game',$env:RIZ_GAME)) 'Player installation' -Reject
     $null = Invoke-ObserverProject ($zipDev + @('--allow-native')) 'only for projects with declared' -Reject
     $null = Invoke-ObserverProject @('dev',$received,'--offline','--from',$wrong) 'be.789 版本' -Reject
     $testZip = Invoke-ObserverProject ($zipDev + @('--with',$sdk)) 'Completed 2 synthetic runs.'
-    foreach ($line in 'My observer started offline-1','SDK started offline-1','My observer finished offline-2: 800000','SDK finished offline-2: 800000') {
+    foreach ($line in 'Typed ShowScore=False','My observer started offline-1','SDK started offline-1','My observer finished offline-2: 800000','SDK finished offline-2: 800000') {
         Assert-ObserverCheck ([regex]::Matches($testZip,[regex]::Escape($line)).Count -eq 1) "Archive missed or repeated $line."
     }
     Assert-ObserverCheck ((Get-FileHash $received).Hash -eq $zipHash -and [IO.File]::ReadAllText($config).Contains('ShowRunId = false') -and
         !$testZip.Contains('Observer settings:')) 'Archive test modified source settings or the ZIP.'
 
     foreach ($case in @(
-        @{Name='id'; Change=$old.Replace('creator.signal','creator.other'); Error='ZIP root'},
-        @{Name='version'; Change=$old.Replace('1.0.0','1.2.3'); Error='Cannot load observer'},
-        @{Name='dependency'; Change=$old.Replace('riz.observer.sessions','riz.observer.summary'); Error='Cannot load observer'},
-        @{Name='policy'; Change=$old.Replace('isolated','normal'); Error='isolated scoring'},
+        @{Name='id'; Change=$typedManifest.Replace('creator.signal','creator.other'); Error='ZIP root'},
+        @{Name='version'; Change=$typedManifest.Replace('1.0.0','1.2.3'); Error='Cannot load observer'},
+        @{Name='dependency'; Change=$typedManifest.Replace('riz.observer.settings','riz.observer.summary'); Error='Cannot load observer'},
+        @{Name='policy'; Change=$typedManifest.Replace('isolated','normal'); Error='isolated scoring'},
         @{Name='extra'; Entry='creator.signal/undeclared.dll'; Error='only declared files'},
         @{Name='traversal'; Entry='creator.signal/../unexpected'; Error='不安全的文件名'},
         @{Name='duplicate'; Entry='creator.signal/PLUGIN.JSON'; Error='禁止链接'},

@@ -256,6 +256,7 @@ if (args.Length == 2 && args[0] == "--creator-manager-package")
         Check(Visible("切换主题").ReadPrompt().Message.Contains("已停用或重载"));
         Equal("sky",theme.Selected); Equal(1,theme.Changes);
         Answer("切换主题"); Answer("模组",cancel:true);
+        ManagerImpactChecks.Run(f, Open, Visible, Answer);
         Open(); Answer("模组",0); Answer("已安装",1); Answer("b",0);
         var closing=Visible("确认停用模组");
         Check(f.Host.Disable(plugin.Manifest.Id).Success);

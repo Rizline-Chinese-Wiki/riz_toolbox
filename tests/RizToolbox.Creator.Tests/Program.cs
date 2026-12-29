@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using Cli = RizToolbox.Creator.Program;
 using RizToolbox.Hosting;
 
-// No game, executable substitution or plugin activation. Only the mailbox outcomes are simulated.
+// No game, executable substitution or plugin activation. Use isolated files and simulated mailbox outcomes.
 var sandbox = Directory.CreateTempSubdirectory("riz-creator-");
 try
 {
@@ -51,6 +51,63 @@ try
     Scenario("disable-error", true, "disable-failed", "disable", "a");
     Scenario("enable-error", true, "enable-failed", "disable,reload,enable", "b");
     Scenario("external-change", true, "external", "disable,reload", "another writer");
+
+    var startupRoot = sandbox.CreateSubdirectory("doctor");
+    var startupFile = Path.Combine(startupRoot.CreateSubdirectory("BepInEx/RizToolbox").FullName, "runtime-startup.json");
+    string Report(string json)
+    {
+        File.WriteAllText(startupFile, json);
+        var report = Cli.StartupSummary(startupRoot.FullName);
+        Expect(!report.Contains("private"), "Raw startup details were disclosed.");
+        return report;
+    }
+    Expect(Cli.StartupSummary(startupRoot.FullName).Contains("暂无启动记录"), "Missing startup record.");
+    const string receipt = """
+        {"schemaVersion":1,"processId":42,"observedAtUtc":"2026-10-25T01:02:04+00:00","detail":"private",
+         "timings":{"managedStartedAtUtc":"2026-10-25T01:02:03.125Z","processStartedAtUtc":"2026-10-25T01:02:03Z",
+         "observedMs":180,"transportAttachedMs":170,"firstTickEnteredMs":40,"hostInitializationStartedMs":42,
+         "hostInitializationCompletedMs":151,"firstTickReturnedMs":159}}
+        """;
+    var timing = Report(receipt);
+    foreach (var part in new[] { "最近一次", "未确认是否来自当前版本", "PID 42", "2026-10-25 01:02:04.000 UTC",
+        "托管入口 125 ms", "首回调 40 ms", "初始化 109 ms", "Tick 8 ms", "附着 170 ms" })
+        Expect(timing.Contains(part), "Missing startup timing " + part);
+    var invalidConfig = receipt.Replace("\"detail\":\"private\"", """
+        "error":null,"hostState":"FirstTickReturned","optionalWritesAllowedByStartup":false,
+        "runtime":{"IsValid":false,"AllowOptionalWrites":false,"ConfigurationError":{"Message":"private"},
+        "SourcePath":"private","ConfigurationDetail":"private"}
+        """);
+    var degraded = Report(invalidConfig);
+    Expect(degraded.Contains("运行配置无效，已关闭可选写入") && degraded.Contains("Tick 8 ms") &&
+        !degraded.Contains("启动出现错误"), "A returned Tick hid the invalid configuration or implied a host failure.");
+    Expect(Report(invalidConfig.Replace("timings", "absent")).Contains("运行配置无效"), "Legacy configuration failure was hidden.");
+    Expect(!Report(receipt.Replace("\"detail\":\"private\"", """
+        "runtime":{"IsValid":true},"optionalWritesAllowedByStartup":false
+        """)).Contains("运行配置无效"), "A startup gate alone does not identify a configuration error.");
+    var partial = Report(receipt.Replace("processStartedAtUtc", "absent").Replace("159", "null")
+        .Replace("170", "0").Replace("\"detail\":\"private\"", "\"error\":{\"message\":\"private\"}"));
+    Expect(partial.Contains("启动出现错误") && partial.Contains("托管入口 暂无数据") && partial.Contains("初始化 109 ms") &&
+        partial.Contains("Tick 暂无数据") && partial.Contains("附着 0 ms"), "Lost partial or legacy timing.");
+    Expect(Report(receipt.Replace("01:02:03Z", "01:02:05Z")).Contains("托管入口 暂无数据"), "Negative clock estimate.");
+    var rollback = Report(receipt.Replace("01:02:04+00:00", "01:02:03+00:00"));
+    Expect(rollback.Contains("托管入口 暂无数据") && rollback.Contains("Tick 8 ms"), "Invalid wall clock affected monotonic timings.");
+    Expect(Report(receipt.Replace("timings", "absent")).Contains("无分段计时"), "Legacy startup without timings.");
+    foreach (var invalid in new[] { "{private", "{}", receipt.Replace("Version\":1", "Version\":2"),
+        receipt.Replace("+00:00", ""), receipt.Replace("processId\":42", "processId\":0"),
+        receipt.Replace("170", "-1"), receipt.Replace("170", "181"), receipt.Replace("151", "41"),
+        receipt.Replace("151", "null"), receipt.Replace("159", "\"private\"") })
+        Expect(Report(invalid).Contains("无法读取"), "Invalid startup timing accepted.");
+    Console.WriteLine("PASS optional startup timings, partial failures and independent transport attachment");
+
+    var statusFile = Path.Combine(Path.GetDirectoryName(startupFile)!, "status.json");
+    Expect(Cli.HostOverviewNotice(startupRoot.FullName) != null, "A missing snapshot requested the live overview.");
+    File.WriteAllText(statusFile, """{"revision":3,"stopped":true,"stopReason":"private"}""");
+    var stopped = Cli.HostOverviewNotice(startupRoot.FullName);
+    Expect(stopped != null && stopped.Contains("宿主已停止") && !stopped.Contains("private"),
+        "A stopped snapshot requested the live overview or disclosed the stop reason.");
+    File.WriteAllText(statusFile, """{"revision":4,"stopped":false}""");
+    Expect(Cli.HostOverviewNotice(startupRoot.FullName) == null, "A live snapshot lost its overview.");
+    Console.WriteLine("PASS offline doctor handles stopped host snapshots");
 
     if (args is [var folder])
     {

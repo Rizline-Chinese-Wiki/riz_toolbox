@@ -1,0 +1,313 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "revision": "8fd538da7f6ce3c54b56a245532596ec6fd2a961",
+  "buildRevision": "8fd538da7f6ce3c54b56a245532596ec6fd2a961",
+  "verification": "isolated CLI",
+  "source": {
+    "archiveSha256": "48935f74821a4a9b6a8e3fb383ecec1f93274e8c18744a5a2fd1facbe27f3d52",
+    "count": 1526,
+    "unchanged": true
+  },
+  "checks": {
+    "audioContent": 1173,
+    "transport": 8,
+    "coordinator": 28,
+    "receiver": 10,
+    "loader": 43,
+    "background": 9,
+    "configuration": 6,
+    "creator": 10,
+    "uiInput": 177,
+    "diagnostics": 61,
+    "managerGroups": 4,
+    "managerToggles": 20,
+    "observerChecks": 125,
+    "replayChecks": 14,
+    "followChecks": 6
+  },
+  "packaging": {
+    "managedComponents": 6,
+    "mappedProcesses": 2,
+    "variant": "LOCAL",
+    "rejectedMismatches": 8,
+    "adapterSha256": "87382ebd379e2a1a2670a8e086741dd8e61585a2cdb2b9b16b7b18a48099f8c2",
+    "mods": 9,
+    "bundleSha256": "88108e7f76946c41606d0b61ae3c223b60997f602aa3d7b38877ca0e389bcf07",
+    "localArchiveSha256": "af40b63aac7ee595b3f89fdb66020f44e7b88adf1c5f97893692cd849e3b0d3d",
+    "files": 226,
+    "standaloneSamples": 13,
+    "creatorSha256": "5abf4846577dd11f84767fd569b32507a9526c954729f209dd01517e10167902",
+    "playerExecutableSha256": "8b359c158884fb63ffaacf1a838d6cdc72a17002dd09cc6dd1629611af0de622",
+    "updatedFiles": 2,
+    "retainedProfileChoices": 9,
+    "keptTrackFiles": 4,
+    "repairFiles": 0,
+    "inputs": 2216,
+    "managerDllSha256": "2c65ebebf5ef10f43dfe4c6341c1fc21326d24b0cf674e54fe86ad2c926456d4",
+    "managerManifestSha256": "43026065cf86f4f3011ac1ceff3b670a70729753e571e0f078d4817ec2e87e53",
+    "loaderSha256": "b54f8b96ec773b9a3b27f03100d17378354d7f0429f06f1737aeba5a065ee8b7",
+    "creatorCliSha256": "21f8b9f63530aa072cf7e595985d2bf8d849b8db32d9a61c32ee50f11adee9b5",
+    "manifestFingerprint": "b539f7b15dfc86a4f83d5987a9bd51de34a7faf43873443df9bac2cd3ffa6211",
+    "embeddedManifestVerified": true
+  },
+  "officialCatalog": {
+    "count": 471,
+    "recorded": 40,
+    "positive": 39,
+    "unplayed": 431,
+    "recordedZero": 1
+  },
+  "live": {
+    "observedOn": "2026-12-29",
+    "launchToSelectionMs": 107101.3,
+    "latencyMs": {
+      "requestToAccepted": 6763.9,
+      "acceptedToWindow": 15543.88,
+      "returnToVerifiedList": 11639.82,
+      "returnToListScene": 3498.99,
+      "retryToRunning": 9633.04,
+      "pauseRetryToRunning": 9629.32
+    },
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "activationRestored": true,
+    "normalExitCode": 0,
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        360,
+        359
+      ],
+      "loopSeconds": [
+        7.863991,
+        7.863991
+      ]
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ],
+      "observations": [
+        {
+          "generation": 1,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        },
+        {
+          "generation": 3,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        }
+      ]
+    },
+    "missingBlurSources": 0,
+    "completedRuns": 2,
+    "song": "Tide Signal",
+    "chart": "easy",
+    "pauseRetry": "passed",
+    "resultPage": "passed",
+    "resultView": "LevelOverControl.SetDetails",
+    "resultViews": 2,
+    "resultViewsRetired": 2,
+    "pausedRunGeneration": 2,
+    "started": 3,
+    "entry": "NormalModeInLevelController.Retry",
+    "stage": "StartCoroutine_Auto",
+    "resumeSample": {
+      "windowMs": 3600.6813,
+      "maxGapMs": 36.3887,
+      "ticks": 444,
+      "gapsOver50Ms": 0
+    },
+    "controllerRetry": {
+      "Boundary": 0,
+      "NativeCalls": 2,
+      "OriginalCalls": 1,
+      "Claimed": 1,
+      "Faults": 0
+    },
+    "resultRetry": "stock button and LOCAL loader",
+    "startup": {
+      "schemaVersion": 1,
+      "revision": 5,
+      "processMatched": true,
+      "runtimeValid": true,
+      "host": "FirstTickReturned",
+      "transport": "Ready",
+      "elapsed": {
+        "processToManagedEstimateMs": 43239,
+        "managedToFirstCallbackMs": 42786,
+        "hostInitializeMs": 5906,
+        "firstTickMs": 3369,
+        "transportAttachedMs": 20643
+      },
+      "matchesDoctor": true,
+      "managerFilesVerified": 2,
+      "hostStopped": false,
+      "loggedSlowActivationsMs": {
+        "rizline.runs": 1410.7,
+        "rizline.result-origin": 1876.3
+      },
+      "eventMarkersAfterManagedEntryMs": {
+        "mode": 11312,
+        "profile": 20297,
+        "bridge": 20642,
+        "tickBound": 42783,
+        "firstPackageRegistration": 48434
+      }
+    }
+  },
+  "practice": {
+    "observedOn": "2026-12-29",
+    "launchToSelectionMs": 45102.3,
+    "latencyMs": {
+      "requestToAccepted": 5558.16,
+      "acceptedToWindow": 16714.91,
+      "returnToVerifiedList": 11559.46,
+      "returnToListScene": 3381.4,
+      "retryToRunning": 9790.41
+    },
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "activationRestored": true,
+    "normalExitCode": 0,
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        328,
+        328
+      ],
+      "loopSeconds": [
+        8.01331,
+        7.8213153
+      ]
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ],
+      "observations": [
+        {
+          "generation": 1,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        },
+        {
+          "generation": 2,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        }
+      ]
+    },
+    "missingBlurSources": 0,
+    "completedRuns": 2,
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "sectionLocations": [
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      null
+    ],
+    "startup": {
+      "schemaVersion": 1,
+      "revision": 5,
+      "processMatched": true,
+      "runtimeValid": true,
+      "host": "FirstTickReturned",
+      "transport": "Ready",
+      "elapsed": {
+        "processToManagedEstimateMs": 27662,
+        "managedToFirstCallbackMs": 6814,
+        "hostInitializeMs": 653,
+        "firstTickMs": 197,
+        "transportAttachedMs": 593
+      },
+      "matchesDoctor": true,
+      "managerFilesVerified": 2,
+      "hostStopped": false,
+      "loggedSlowActivationsMs": {},
+      "eventMarkersAfterManagedEntryMs": {
+        "mode": 100,
+        "profile": 251,
+        "bridge": 593,
+        "tickBound": 6813,
+        "firstPackageRegistration": 7212
+      }
+    }
+  },
+  "unverified": [
+    "positive or recorded zero as active stock labels",
+    "physical keys and controller",
+    "manual hits and audio sync",
+    "visual layout",
+    "window appearance and first interactive frame",
+    "physical dependency preview and confirmation",
+    "third-party plugins inside the running game"
+  ],
+  "ci": {
+    "name": "Build Windows x64",
+    "number": 523,
+    "id": 52445167676,
+    "status": "completed",
+    "result": "success",
+    "sha": "8fd538da7f6ce3c54b56a245532596ec6fd2a961",
+    "ev": "pull_request"
+  }
+}

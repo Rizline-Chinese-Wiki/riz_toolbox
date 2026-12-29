@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using RizToolbox.Community;
@@ -10,7 +12,13 @@ internal static partial class Program
 {
     private const string Be789 = "bepinex-il2cpp-6.0.0-be.789";
     private const string ObserverTemplate = "advanced/be789/Observer";
-    private static readonly string[] StockObservers = ["Settings", "Sessions", "Summary"];
+    private const string ObserverAssemblyPrefix = "RizToolbox.Be789.";
+    private static readonly Dictionary<string, string> StockObservers = new(StringComparer.Ordinal)
+    {
+        ["riz.observer.settings"] = "Settings",
+        ["riz.observer.sessions"] = "Sessions",
+        ["riz.observer.summary"] = "Summary"
+    };
 
     private static void NewObserver(string path, string name, string id, bool native)
     {
@@ -43,6 +51,15 @@ internal static partial class Program
         internal string Generate()
         {
             var lines = Dependencies.Select(id => $"[BepInDependency(\"{id}\")]");
+            // Let authors reference a loaded dependency without repeating its ID or casting PluginInfo.
+            // Each getter consults the chainloader only when used, after dependency activation.
+            var instances = Dependencies.Select(id =>
+            {
+                var label = StockObservers[id];
+                var type = "global::" + ObserverAssemblyPrefix + label;
+                return $"    internal static {type} {label} => ({type})" +
+                    $"global::BepInEx.Unity.IL2CPP.IL2CPPChainloader.Instance.Plugins[\"{id}\"].Instance;";
+            });
             var binding = Native.Length == 0 ? "" : """
                 [global::System.Runtime.CompilerServices.ModuleInitializer]
                 internal static void BindPrivateLibraries()
@@ -54,7 +71,8 @@ internal static partial class Program
                 }
                 """;
             return $"using BepInEx;\nnamespace Observer;\n[BepInPlugin(\"{Id}\", \"{Id}\", \"{Version}\")]\n" +
-                   string.Join('\n',lines) + "\npublic sealed partial class Plugin {\n" + binding + "\n}\n";
+                   string.Join('\n',lines) + "\npublic sealed partial class Plugin {\n" + binding + "\n}\n" +
+                   "internal static class RizObservers {\n" + string.Join('\n', instances) + "\n}\n";
         }
     }
 
@@ -91,8 +109,7 @@ internal static partial class Program
         var dependencies = data.GetProperty("dependencies").EnumerateArray().Select(ReadId).ToArray();
         Require(dependencies.Length == dependencies.Distinct(StringComparer.Ordinal).Count() &&
             !dependencies.Contains(id) && dependencies.Length <= 128, "Invalid observer dependencies.");
-        var supported = StockObservers.Select(label => "riz.observer." + label.ToLowerInvariant());
-        var missing = dependencies.Except(supported, StringComparer.Ordinal).ToArray();
+        var missing = dependencies.Except(StockObservers.Keys, StringComparer.Ordinal).ToArray();
         Require(missing.Length == 0, "The offline host does not provide: " + string.Join(", ", missing));
         return new(id, version, dependencies, native);
     }
@@ -128,19 +145,43 @@ internal static partial class Program
         var plugins = Path.GetDirectoryName(staging)!;
         var assembly = Path.GetFileName(staging);
         var host = Tool("tools/observer-host");
-        foreach (var sample in StockObservers)
+        foreach (var sample in StockObservers.Values)
         {
-            var file = $"RizToolbox.Be789.{sample}.dll";
+            var file = ObserverAssemblyPrefix + sample + ".dll";
             File.Copy(Path.Combine(host,file), Path.Combine(plugins,file));
         }
         var report = CommunityCatalog.Inspect(bep);
+        // Match the actual staged dependency assemblies to the kit used to build the project.
+        var toolHashes = Document(Tool("sdk/player-build.json")).GetProperty("tools");
+        foreach (var (id, label) in StockObservers)
+        {
+            var file = ObserverAssemblyPrefix + label + ".dll";
+            Require(toolHashes.TryGetProperty("observer-host/" + file, out var hash) &&
+                report.Items.Any(item => item.Id == id && item.File == "Community/" + file &&
+                    item.Sha256 == hash.GetString()),
+                "Creator observer dependency mismatch. Extract the full Creator kit again: " + file);
+        }
         var author = report.Items.FirstOrDefault(i => i.Id == meta.Id);
         Require(author != null && author.File == "Community/" + assembly && author.Sha256 == Hash(staging) &&
             author.Version == meta.Version && author.Dependencies.SequenceEqual(meta.Dependencies) &&
             report.Items.Length == 4 && report.WithIssues == 0 && report.RequiresInterop == 0,
             "Cannot load observer. Check identity, dependencies and unsupported Unity references. " +
             string.Join(" / ",report.Items.SelectMany(item => item.Issues.Concat(item.GameReferences))));
-        using (var file = File.OpenRead(staging)) ObserverNative.CheckImports(file, meta.Native);
+        // A custom project or received ZIP may have bypassed the template's compile-time references.
+        using var plugin = File.OpenRead(staging);
+        using (var image = new PEReader(plugin, PEStreamOptions.LeaveOpen))
+        {
+            var reader = image.GetMetadataReader();
+            foreach (var handle in reader.AssemblyReferences)
+            {
+                var name = reader.GetString(reader.GetAssemblyReference(handle).Name);
+                if (!name.StartsWith(ObserverAssemblyPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                Require(meta.Dependencies.Any(id => name == ObserverAssemblyPrefix + StockObservers[id]),
+                    "Undeclared be.789 observer reference: " + name);
+            }
+        }
+        plugin.Position = 0;
+        ObserverNative.CheckImports(plugin, meta.Native);
         return author!.Sha256;
     }
 
@@ -263,7 +304,10 @@ internal static partial class Program
             }
             Require(Path.IsPathFullyQualified(cache), "RIZ_CREATOR_CACHE must be an absolute path.");
             var packages = Ordinary(Path.Combine(cache, "riz-feed-" + sdkHash[..12]));
-            var properties = new[] { "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata };
+            var properties = new List<string> { "-p:BepCore=" + core, "-p:CreatorRoot=" + Kit, "-p:CreatorMetadata=" + metadata };
+            // Only fixed switches reach MSBuild. A dependency ID never becomes a path or property name.
+            foreach (var (id, sample) in StockObservers)
+                properties.Add($"-p:RizObserver{sample}={meta.Dependencies.Contains(id, StringComparer.Ordinal)}");
             Run("dotnet", ["restore", csproj, "--configfile", Tool("NuGet.Config"), "--packages", packages,
                 "-p:NuGetAudit=false", "--nologo", "-v:q", .. properties]);
             var restored = Ordinary(Path.Combine(packages, "riztoolbox.sdk", SdkInfo.Version.ToString(),
