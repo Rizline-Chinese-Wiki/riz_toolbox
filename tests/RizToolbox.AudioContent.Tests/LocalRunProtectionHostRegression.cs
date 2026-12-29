@@ -20,6 +20,8 @@ internal static class LocalRunProtectionHostRegression
         ("Stock result page prevents reentry and holds roots until the delayed button canvas is destroyed", PageReentry),
         ("Original result commands press only the bound button and reject reentry and mismatched callbacks", PagePress),
         ("Stock result page plays one accepted exit before releasing either canvas", PageExit),
+        ("Stock result music waits off the button path and observes the same page at bounded intervals", PageWait),
+        ("Pending result music cancels on expiry, failed checks, accepted commands and release", PageWaitCancellation),
         ("LOCAL native activity includes the complete claimed and ordinary entry until its actual exit", Activity),
         ("Provider and module withdrawal preserve all LOCAL gates until exact verified session retirement", Withdrawal),
         ("A LOCAL handler cannot detach its current protection before returning even after session retirement", HandlerStop),
@@ -91,7 +93,21 @@ internal static class LocalRunProtectionHostRegression
         internal int Level = 20, Scene, ReceiverScene = 37, Loads, Draws, Unloads, Releases;
         internal long Controller = Identity(), Metadata;
         internal bool LoadDone, ButtonsDestroyed, ThrowUnload;
-        internal int Exits;
+        internal int Exits, MusicChecks, MusicCancels;
+        internal Action? OnMusic;
+        public long? MusicWaitStarted { get; set; }
+        public void CheckMusic(LocalRunSessionSnapshot run)
+        {
+            Check(MusicWaitStarted is not null && ReferenceEquals(Displayed, run.Result));
+            Equal(Controller, run.ResultSceneIdentity);
+            MusicChecks++;
+            OnMusic?.Invoke();
+        }
+        public void CancelMusicWait(string reason)
+        {
+            if (MusicWaitStarted is null) return;
+            MusicWaitStarted = null; MusicCancels++;
+        }
         internal bool ExitDone = true;
         internal Action? OnExit;
         internal LocalRunHostResultAction? Accepted, Observed;
@@ -205,6 +221,56 @@ internal static class LocalRunProtectionHostRegression
             f.Owner.Sessions.BeginReturn(run); Check(!page.TryClose());
             scene.Scene = 0; scene.ButtonsDestroyed = true;
             Check(page.TryClose()); f.End(run);
+        }
+    }
+
+    private static void PageWait()
+    {
+        using var f = new HostFixture();
+        var (page, scene, run, _) = PageFixture(f);
+        page.Open(); f.Transport.Invoke(LocalBoundaryKind.ResultStart, scene.Controller);
+        scene.MusicWaitStarted = 1000; scene.LoadDone = true;
+        Check(page.TryShow("") && page.Ready);
+        page.ObserveMusic(1249); Equal(0, scene.MusicChecks);
+        scene.OnMusic = () => page.ObserveMusic(1250);
+        page.ObserveMusic(1250); page.ObserveMusic(1499); Equal(1, scene.MusicChecks);
+        scene.OnMusic = () => scene.MusicWaitStarted = null;
+        page.ObserveMusic(1500); page.ObserveMusic(1900);
+        Equal(2, scene.MusicChecks); Equal(0, scene.MusicCancels); Equal(1, scene.Draws);
+        Check(page.Accepts(scene.Controller, LocalBoundaryKind.ResultRetry));
+        f.Owner.Sessions.BeginReturn(run); Check(!page.TryClose());
+        scene.Scene = 0; scene.ButtonsDestroyed = true; Check(page.TryClose()); f.End(run);
+    }
+
+    private static void PageWaitCancellation()
+    {
+        foreach (var condition in new[] { "deadline", "changed-scene", "read-fault", "command", "stop", "close" })
+        {
+            using var f = new HostFixture();
+            var (page, scene, run, _) = PageFixture(f);
+            page.Open(); f.Transport.Invoke(LocalBoundaryKind.ResultStart, scene.Controller);
+            scene.LoadDone = true; scene.MusicWaitStarted = 1000;
+            Check(page.TryShow(""));
+            if (condition == "changed-scene") scene.Scene++;
+            if (condition == "stop") Check(!f.Owner.RequestStop());
+            if (condition == "command") scene.Accepted = LocalRunHostResultAction.Return;
+            if (condition == "read-fault") scene.OnMusic = () => throw new IOException("expired clip");
+            if (condition != "close")
+            {
+                page.ObserveMusic(condition == "deadline" ? 21000 : 1250);
+                Check(scene.MusicWaitStarted is null);
+                Equal(1, scene.MusicCancels);
+                scene.Scene = 37; scene.Accepted = null;
+                if (condition != "deadline") page.ObserveMusic(1500);
+                page.ObserveMusic(22000);
+                Check(page.Ready && page.Accepts(scene.Controller, LocalBoundaryKind.ResultBack));
+                Equal(1, scene.MusicCancels);
+            }
+            f.Owner.Sessions.BeginReturn(run); Check(!page.TryClose());
+            page.ObserveMusic(23000);
+            Equal(condition == "read-fault" ? 1 : 0, scene.MusicChecks);
+            Equal(1, scene.MusicCancels); Equal(1, scene.Draws);
+            scene.Scene = 0; scene.ButtonsDestroyed = true; Check(page.TryClose()); f.End(run);
         }
     }
 

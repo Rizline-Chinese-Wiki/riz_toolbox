@@ -235,6 +235,24 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
         _main.VerifyAccess(); if (!_ready || _destroyRequested || _closed || _unknown || _unconfirmedCall)
             throw new ObjectDisposedException(nameof(OwnedNativeLocalPlayBundle));
     }
+    // The launch retains the clip until all Level and LevelOver consumers retire.
+    // Its identity lets the result page observe this song, never stop its source.
+    internal IntPtr RequireResultClip(LocalRunSessionRegistry.SessionHandle session, LocalRunSessionSnapshot expected)
+    {
+        GuardRead();
+        if (!ReferenceEquals(_session, session) || _registry is null || CleanupUnknown
+            || _metadata!.NativeIdentity != expected.MetadataIdentity)
+            throw new InvalidOperationException("The result page lost its original LOCAL audio bundle.");
+        var current = _registry.Read(session);
+        if (current.Phase != LocalRunSessionPhase.ResultReady || current.ReturnRequested || current.ProtectionRetired
+            || current.CleanupAttempted || current.Failure is not null || current.Result is null
+            || !ReferenceEquals(current.Result, expected.Result) || current.Identity != expected.Identity
+            || current.ControllerIdentity != expected.ControllerIdentity || current.MetadataIdentity != expected.MetadataIdentity
+            || current.ResultSceneIdentity != expected.ResultSceneIdentity || current.ResultSceneGeneration != expected.ResultSceneGeneration)
+            throw new InvalidOperationException("The LOCAL result no longer owns this clip.");
+        return Root(2);
+    }
+
     internal LocalNativePlayBundleObservation Read()
     {
         GuardRead(); var image = _inputs!.Cover; var pcm = _inputs.AudioLayout;

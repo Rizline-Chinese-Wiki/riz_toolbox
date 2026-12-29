@@ -18,9 +18,12 @@ public sealed class Plugin : RizMod
     {
         var service = context.Gameplay;
         var actions = context.Input;
-        (IGameplayControlCommand Command, string LogPrefix)? pending = null;
+        (IGameplayControlCommand Command, string LogPrefix, long Number)? pending = null;
         IGameLifecycleService? lifecycle = null;
-        (GameLifecycleSnapshot Start, string Prefix, long Requested)? retry = null;
+        (GameLifecycleSnapshot Start, string Prefix, long Requested, long Number, string Chart)? retry = null;
+        // Local to this activation. A repeated press must not relabel the pending command.
+        long presses = 0, observed = 0;
+        void Report(long number, string text) => context.Log.Log(LogLevel.Info, $"F7 诊断 #{number} {text}");
         // The action service can become available before the first keyboard
         // sample. Bind once after hardware appears, without faulting at startup.
         bool bound = false;
@@ -36,6 +39,17 @@ public sealed class Plugin : RizMod
                 context.Log.Log(LogLevel.Info, $"{finished.LogPrefix} stage=completed state={outcome.State} " +
                     $"dispatched={Flag(outcome.Receipt?.Modification.Dispatched)} " +
                     $"immediate={Flag(outcome.Receipt?.ImmediatePostconditionObserved)} error={Code(outcome.Error)}");
+                if (finished.Number != 0)
+                {
+                    string status = outcome.State switch
+                    {
+                        GameplayControlCommandState.Succeeded when outcome.Receipt?.Modification.Dispatched == true => "已确认派发",
+                        GameplayControlCommandState.Rejected => "执行被拒绝",
+                        GameplayControlCommandState.Cancelled => "请求已取消",
+                        _ => "派发结果未知"
+                    };
+                    Report(finished.Number, $"{status}，{(observed == finished.Number ? "已观察到新局" : "尚未确认新局")}。");
+                }
                 if (outcome.Error is { } error) context.Log.Log(LogLevel.Warning, error.Message);
             }
             if (bound || frame.ElapsedSeconds < checkAt) return;
@@ -49,12 +63,22 @@ public sealed class Plugin : RizMod
 
         void Bind(string name, string key, GameplayControlAction? specific)
         {
-            void Ignore(string reason, OperationError? error = null) =>
-                context.Log.Log(LogLevel.Info, $"PlayKeys key={key} action={specific?.ToString() ?? "Toggle"} " +
-                    $"run=- request=- stage=ignored reason={reason} error={Code(error)}");
-
             var handle = actions.Register(new(name, new(InputDeviceKind.Keyboard, key)), _ =>
             {
+                long number = specific == GameplayControlAction.Retry ? ++presses : 0;
+                void Ignore(string reason, OperationError? error = null)
+                {
+                    context.Log.Log(LogLevel.Info, $"PlayKeys key={key} action={specific?.ToString() ?? "Toggle"} " +
+                        $"run=- request=- stage=ignored reason={reason} error={Code(error)}");
+                    if (number != 0) Report(number, reason switch
+                    {
+                        "Pending" => "已忽略，上一项操作仍在处理。",
+                        "Focus" => "已忽略，弹窗或文字输入占用焦点。",
+                        "NoRun" => "已忽略，尚未识别当前局次。",
+                        _ => "已忽略，暂时无法读取游玩状态。"
+                    });
+                }
+
                 if (pending is not null) { Ignore("Pending"); return; }
                 if (actions.GetFocusStack().Any(x => x.Modal || x.TextEditing)) { Ignore("Focus"); return; }
                 var read = service.GetState();
@@ -67,6 +91,8 @@ public sealed class Plugin : RizMod
                 if (!request.Success)
                 {
                     context.Log.Log(LogLevel.Info, $"{prefix}- stage=rejected error={Code(request.Error)}");
+                    if (number != 0) Report(number, request.Error?.KnownCode == ErrorCode.InvalidGameState
+                        ? "请求被拒绝，请在暂停菜单中重试。" : $"请求被拒绝（{Code(request.Error)}）。");
                     context.Log.Log(LogLevel.Info, request.Error!.Message);
                     return;
                 }
@@ -74,10 +100,10 @@ public sealed class Plugin : RizMod
                 var command = request.Value!;
                 var id = command.Snapshot.Id.ToString("N");
                 prefix += id;
-                pending = (command, prefix);
+                pending = (command, prefix, number);
                 context.Log.Log(LogLevel.Info, $"{prefix} stage=accepted");
                 retry = null;
-                if (action == GameplayControlAction.Retry) TrackRetry(state, id, requested);
+                if (action == GameplayControlAction.Retry) TrackRetry(state, id, requested, number);
             });
             if (!handle.Success || handle.Value is null)
             {
@@ -88,7 +114,7 @@ public sealed class Plugin : RizMod
             context.Own(handle.Value);
         }
 
-        void TrackRetry(GameplayControlSnapshot state, string id, long requested)
+        void TrackRetry(GameplayControlSnapshot state, string id, long requested, long number)
         {
             // Subscribe lazily once per activation. InitialSnapshot is the baseline, never a new start.
             GameLifecycleSnapshot? start = null;
@@ -104,10 +130,12 @@ public sealed class Plugin : RizMod
             if (start is { RunsAvailable: true, Revision: > 0, Phase: not RunLifecyclePhase.ObservationLost } &&
                 start.RunId == state.ObservedRunId && ValidId(start.RunId) && ValidId(start.SessionId))
             {
-                origin = $"session={start.SessionId} revision={start.Revision} chart={Chart(start.ChartId)}";
-                retry = (start, prefix, requested);
+                string chart = Chart(start.ChartId);
+                origin = $"session={start.SessionId} revision={start.Revision} chart={chart}";
+                retry = (start, prefix, requested, number, chart);
             }
             context.Log.Log(LogLevel.Info, $"{prefix} stage=bound paused={state.Paused} levelOver={state.LevelOver} {origin}");
+            Report(number, retry is null ? "请求已受理，等待回执。无法跟踪新局。" : "请求已受理，等待回执。");
         }
 
         void Observe(GameLifecycleChange change)
@@ -132,8 +160,12 @@ public sealed class Plugin : RizMod
             retry = null; // Consume the first real start even if the chart differs or identity is incomplete.
             if (current.RunId != next.RunId || current.ChartId != next.ChartId) return;
             if (next.RunId == watch.Start.RunId || !ValidId(next.RunId)) return;
+            string chart = Chart(next.ChartId);
             context.Log.Log(LogLevel.Info, $"{watch.Prefix} stage=observed session={next.SessionId} " +
-                $"revision={next.Revision} nextRun={next.RunId} nextRunMs={delayMs} chart={Chart(next.ChartId)}");
+                $"revision={next.Revision} nextRun={next.RunId} nextRunMs={delayMs} chart={chart}");
+            observed = watch.Number;
+            string match = chart == "-" || watch.Chart == "-" ? "谱面未知" : chart == watch.Chart ? "同谱" : "异谱";
+            Report(watch.Number, $"请求后 {delayMs} 毫秒观察到新局（{match}）。画面和声音需另行确认。");
         }
 
         static bool ValidId(string? id) => Guid.TryParseExact(id, "N", out var guid) && guid.ToString("N") == id;

@@ -10,6 +10,7 @@ internal static partial class NativeLocalUnityEventLedgerRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
         ("UnityEvent actual broker Invoke returns without Prepare and remains explicitly pending", InlineInvoke),
+        ("UnityEvent retirement counts match fresh snapshots during Prepare, Invoke and listener mutation", RetirementCounts),
         ("UnityEvent independent Prepare captures its real return and caller outside any parent Invoke", IndependentPrepare),
         ("UnityEvent foreign physical child cannot inherit parent execution proof or Invoke identity", ForeignChild),
         ("UnityEvent worker and metadata probe faults perform no graph or root reads", WorkerAndMetadata),
@@ -47,6 +48,40 @@ internal static partial class NativeLocalUnityEventLedgerRegression
         Check(!row.ChangedSinceCapture && state.Pending && state.InlineExecutionUnobserved && !state.DispatchPathVerified);
         f.Backend.DuringInvoke = null; f.Backend.Call(101);
         Equal(2L, f.Owner.Read().EventSnapshots.Single().Generation); Equal(2, f.Backend.Originals); Check(f.Owner.TryConfirmNativeIdle());
+    }
+
+    private static void RetirementCounts()
+    {
+        using var f = new Fixture();
+        void Compare(long inFlight)
+        {
+            var reads = (f.Backend.GraphReads, f.Backend.ActivityReads);
+            var counts = f.Owner.ReadActivityCounts();
+            Equal(reads, (f.Backend.GraphReads, f.Backend.ActivityReads));
+            var full = f.Owner.Read();
+            Equal(new NativeLocalUnityEventLedger.ActivityCounts(full.Invocations, full.ReturnedInvocations,
+                full.NativeInFlight, full.InvokableDispatches, full.ReturnedDispatches, full.AbnormalDispatches,
+                full.ObservedMutations, full.ReturnedMutations), counts);
+            Equal(inFlight, counts.NativeInFlight);
+        }
+
+        Compare(0);
+        var graph = f.Backend.Graphs[0];
+        f.Backend.DuringPrepare = () => Compare(1);
+        f.Backend.Prepare(graph.Calls, graph.ExecutingCalls.Object, 0x245679AB);
+        f.NoPrepareError(); Compare(0);
+        SetEffectsEmpty(f);
+        f.Backend.DuringInvoke = receiver => {
+            ObserveEffectsInline(f, receiver); Compare(1);
+            var frame = EffectMutationFrame(UnityEventOperation.RemoveAllListeners, 1002);
+            using var mutation = f.Owner.CaptureMutation(UnityEventOperation.RemoveAllListeners, frame)!;
+            Compare(2);
+            f.Owner.CompleteMutation(mutation, frame, NativeOperationExitFlags.Returned);
+            Compare(1);
+        };
+        f.Backend.Call(101); Compare(0);
+        var final = f.Owner.ReadActivityCounts();
+        Equal(1L, final.ReturnedInvocations); Equal(1L, final.ReturnedMutations); Check(!f.Owner.Unknown);
     }
 
     private static void IndependentPrepare()

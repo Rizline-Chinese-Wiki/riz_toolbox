@@ -21,6 +21,9 @@ internal sealed record NativeCoroutineCancellationRequestSnapshot(long RequestId
     IReadOnlyList<NativeCoroutineCancellationIdentity> Before, IReadOnlyList<NativeCoroutineCancellationIdentity> Matched,
     IReadOnlyList<NativeCoroutineCancellationIdentity> After);
 
+internal readonly record struct NativeCoroutineCancellationRetentionState(long ObservedRequests, long Outstanding,
+    bool HasObservedRequests, bool CanConfirmRequestIdle, bool Pending, bool EngineCancelled, bool Unknown);
+
 internal sealed record NativeCoroutineCancellationSnapshot(int Providers, long ObservedRequests,
     long NativeReturnedRequests, long AbnormalRequests, long Outstanding, long UntrackedRequests,
     bool HasObservedRequests, bool CanConfirmRequestIdle, bool Pending, bool EngineCancelled, bool Unknown,
@@ -199,17 +202,25 @@ internal sealed class NativeCoroutineCancellationLedger
         _ = operation;
         if (OwnsReceiver(frame.Self.ToInt64()) || _main.IsMainThread && NearestOwned(_current) is not null) Fault(reason);
     }
-    internal NativeCoroutineCancellationSnapshot Read()
+    // Recheck completion at every retention boundary. Only the full diagnostic
+    // read needs copies of the request history and the candidate lists.
+    internal NativeCoroutineCancellationRetentionState ReadRetentionState()
     {
         _main.VerifyAccess();
         var outstanding = _untracked + _untrackedEngineAssociations + _physical.LongCount(context => !context.Disposed);
         var observed = _observed != 0; var unknown = Unknown;
         var completed = !unknown && outstanding == 0 && _current is null && _completion?.IsCurrentFor(this) == true;
-        return new(_providers.Length, _observed, _nativeReturned, _abnormal, outstanding, _untracked, observed,
-            !unknown && outstanding == 0 && _current is null, unknown || observed && !completed, completed, unknown,
+        return new(_observed, outstanding, observed, !unknown && outstanding == 0 && _current is null,
+            unknown || observed && !completed, completed, unknown);
+    }
+    internal NativeCoroutineCancellationSnapshot Read()
+    {
+        var state = ReadRetentionState();
+        return new(_providers.Length, state.ObservedRequests, _nativeReturned, _abnormal, state.Outstanding, _untracked,
+            state.HasObservedRequests, state.CanConfirmRequestIdle, state.Pending, state.EngineCancelled, state.Unknown,
             Volatile.Read(ref _failure), Array.AsReadOnly(_requests.Select(context => context.Snapshot()).ToArray()),
             Array.AsReadOnly(_detachCandidates.ToArray()), _physical.Count, _foreignMasks, _untrackedEngineAssociations,
-            completed ? _completion!.ReadCompletedCandidates() : Array.Empty<NativeCoroutineCancellationCompletionSnapshot>());
+            state.EngineCancelled ? _completion!.ReadCompletedCandidates() : Array.Empty<NativeCoroutineCancellationCompletionSnapshot>());
     }
     private void Release(RequestContext context)
     {

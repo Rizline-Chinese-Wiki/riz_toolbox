@@ -41,6 +41,7 @@ internal static class PlayKeysPackageChecks
         const string local = "riztoolbox.local/sample.local-library/tide-signal/chart/easy";
         const string privatePath = @"C:\songs\custom.chart";
         string retryPrefix = "";
+        int presses = 0, acceptedRetry = 0, observedRetry = 0;
         using var broker = new InputActionBroker(f.Main,log);
         using var host = new PluginHost(registry,f.Main,events,log);
         registry.RegisterScoped<IInputActionService>(UiInputCapabilityIds.Actions,c => new Keys(broker,c.PluginId));
@@ -71,6 +72,9 @@ internal static class PlayKeysPackageChecks
                     ? $"session={runs.SessionId} revision={runs.Revision} chart={(runs.ChartId is chart or local ? runs.ChartId : "-")}"
                     : "session=- revision=- chart=-";
                 log.Expect($"{retryPrefix} stage=bound paused=True levelOver=False {origin}");
+                acceptedRetry = ++presses;
+                log.Expect($"F7 诊断 #{acceptedRetry} 请求已受理，等待回执。" +
+                    (runs.RunId == f.Lifecycle!.RunId ? "" : "无法跟踪新局。"));
             }
             Check(log.Empty, "Acceptance was reported as completion inside the input callback.");
             return line[..^suffix.Length];
@@ -82,6 +86,7 @@ internal static class PlayKeysPackageChecks
             Key(key);
             string repeated = key == "F6" ? "Toggle" : "Retry";
             log.Expect($"key={key} action={repeated} run=- request=- stage=ignored reason=Pending error=-");
+            if (key == "F7") log.Expect($"F7 诊断 #{++presses} 已忽略，上一项操作仍在处理。");
             Check(f.Backend.Dispatches.Count == before,"Action ran inside the key callback.");
             f.Service.PumpControlCommand();
             f.Service.PumpControlCommand();
@@ -89,6 +94,9 @@ internal static class PlayKeysPackageChecks
             beforeFrame?.Invoke();
             Frame();
             log.Expect($"{accepted} stage=completed state=Succeeded dispatched=True immediate={immediate} error=-");
+            // The later ignored press has a different number. A start can precede this receipt.
+            if (key == "F7") log.Expect($"F7 诊断 #{acceptedRetry} 已确认派发，" +
+                (observedRetry == acceptedRetry ? "已观察到新局。" : "尚未确认新局。"));
             Check(log.Empty, "The command produced duplicate receipts.");
             Check(f.Backend.Dispatches.Count == before + 1 && f.Backend.Dispatches.Last() == action,
                 $"Expected exactly one {action} dispatch.");
@@ -104,6 +112,7 @@ internal static class PlayKeysPackageChecks
                 runs.Controller(++graph, true, false, i switch { 5 => privatePath, 11 or 12 or 13 => local, _ => chart });
                 f.Lifecycle = runs.LifecycleSnapshot();
             }
+            presses = acceptedRetry = observedRetry = 0;
             Check(host.Enable(id).Success,"Cannot enable PlayKeys.");
             Frame();
             Check(broker.GetBindings().Count==2,"Expected one binding per key.");
@@ -113,6 +122,7 @@ internal static class PlayKeysPackageChecks
             Check(log.Empty, "Modal focus did not intercept the key.");
             Key("F7"); // Original retry is available only in the pause menu.
             log.Expect($"key=F7 action=Retry run={f.Lifecycle!.RunId} request=- stage=rejected error=InvalidGameState");
+            log.Expect($"F7 诊断 #{++presses} 请求被拒绝，请在暂停菜单中重试。");
             f.Service.PumpControlCommand();
             Check(before==f.Backend.Dispatches.Count,"Modal input or playing retry reached the game.");
             if (i == 0)
@@ -137,6 +147,7 @@ internal static class PlayKeysPackageChecks
                 Check(log.Empty, "The unassociated retry was reported before FrameUpdate.");
                 Frame();
                 log.Expect($"{retry} stage=completed state=Unknown dispatched=- immediate=- error=TargetExpired");
+                log.Expect($"F7 诊断 #{acceptedRetry} 派发结果未知，尚未确认新局。");
                 Key("F6");
                 log.Expect("key=F6 action=Toggle run=- request=- stage=ignored reason=StateUnavailable error=TargetExpired");
                 associated = true;
@@ -193,9 +204,13 @@ internal static class PlayKeysPackageChecks
                         $"nextRun={runs.RunId} nextRunMs=";
                     string suffix = $" chart={(i is 5 or 13 ? "-" : nextChart)}";
                     string line = log.Take();
+                    int ms = 0;
                     Check(line.StartsWith(prefix, StringComparison.Ordinal) && line.EndsWith(suffix, StringComparison.Ordinal)
-                        && int.TryParse(line[prefix.Length..^suffix.Length], out int ms) && ms is >= 0 and <= 60000,
+                        && int.TryParse(line[prefix.Length..^suffix.Length], out ms) && ms is >= 0 and <= 60000,
                         $"Unexpected new run observation: {line}");
+                    observedRetry = acceptedRetry;
+                    string match = i switch { 2 or 12 => "异谱", 5 or 13 => "谱面未知", _ => "同谱" };
+                    log.Expect($"F7 诊断 #{observedRetry} 请求后 {ms} 毫秒观察到新局（{match}）。画面和声音需另行确认。");
                 }
                 runs.Controller(++graph, true, false, chart);
                 Check(log.Empty, "Unbound or repeated start was attributed to a retry.");
@@ -242,12 +257,14 @@ internal static class PlayKeysPackageChecks
                     f.Service.PumpControlCommand();
                     Frame();
                     log.Expect($"{second} stage=completed state=Rejected dispatched=- immediate=- error=TargetExpired");
+                    log.Expect($"F7 诊断 #{acceptedRetry} 执行被拒绝，尚未确认新局。");
                 }
                 if (i == 19)
                 {
                     f.Service.Dispose(); // Cancel the queued command while the mod still receives lifecycle events.
                     events.Publish(new FrameUpdate(++time));
                     log.Expect($"{second} stage=completed state=Cancelled dispatched=- immediate=- error=Cancelled");
+                    log.Expect($"F7 诊断 #{acceptedRetry} 请求已取消，尚未确认新局。");
                 }
                 NextRun(i == 8); // Only the most recent retry may be observed, until a non-success receipt.
                 f.Backend.Paused = false;
@@ -271,6 +288,7 @@ internal static class PlayKeysPackageChecks
     {
         private const string Prefix = "[sample.play-keys] PlayKeys ";
         private const string RetryPrefix = "[sample.play-keys] PlayKeysRetry ";
+        private const string Owner = "[sample.play-keys] ";
         private readonly Queue<string> _events = new();
         internal bool Empty => _events.Count == 0;
         public void Log(LogLevel level, string message, Exception? exception = null)
@@ -279,6 +297,8 @@ internal static class PlayKeysPackageChecks
                 _events.Enqueue(message[Prefix.Length..]);
             if (level == LogLevel.Info && message.StartsWith(RetryPrefix, StringComparison.Ordinal))
                 _events.Enqueue("retry " + message[RetryPrefix.Length..]);
+            if (level == LogLevel.Info && message.StartsWith(Owner + "F7 诊断 ", StringComparison.Ordinal))
+                _events.Enqueue(message[Owner.Length..]);
         }
         internal string Take() => _events.TryDequeue(out var line) ? line :
             throw new InvalidOperationException("Missing PlayKeys event.");

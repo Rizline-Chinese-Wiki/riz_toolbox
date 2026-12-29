@@ -58,7 +58,7 @@ internal sealed partial class NativeLocalUnityEventLedger : INativeLocalObserver
         _activeObserverRetirement ??= new(_main, this, context);
         void Facts()
         {
-            var value = Read();
+            var value = ReadActivityCounts();
             if (Unknown || _busy || _initializing || _physicalDepth != 0 || _current is not null || value.NativeInFlight != 0
                 || value.Invocations != value.ReturnedInvocations || value.InvokableDispatches != value.ReturnedDispatches
                 || value.ObservedMutations != value.ReturnedMutations || value.AbnormalDispatches != 0)

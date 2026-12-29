@@ -19,6 +19,7 @@ internal static class NativeEngineCoroutineIdentityTests
         ("Engine identity abnormal wrong-frame parent and duplicate completions cannot erase exact context duties", Completion),
         ("Engine identity workers only inspect immutable scalars and provider reentry preserves Unknown responsibility", WorkersAndReentry),
         ("Engine identity reuses completed execution slots without losing the retained Start or cumulative calls", CompletedExecutions),
+        ("Engine identity tracks mixed Execute and Release calls past 2048 through final cleanup", MixedCalls),
         ("Engine identity keeps nested Start evidence and rejects actual concurrent record overflow", NestedExecutions),
         ("Engine identity bounded records preserve overflow and unknown state never resumes provider reads", Bounds),
         ("Engine identity bounds active foreign masks and overflow cannot borrow retained outer scopes after unwind", PhysicalBounds),
@@ -251,6 +252,41 @@ internal static class NativeEngineCoroutineIdentityTests
         f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release, owner: 0)), raw: 0);
         Check(!f.Ledger.Unknown && !f.Ledger.TryGetSchedulerNode(301, out _, out _)
             && f.Ledger.Read().Nodes.Nodes.Single() is { DetachReturned: true, FinalCleanupObserved: true });
+    }
+    private static void MixedCalls()
+    {
+        using var f = new Harness();
+        var start = f.Begin();
+        f.Provider.Rows[0] = f.Provider.Rows[0] with { StartReturned = true, ObservedHandle = 5001, HandleConfirmed = true };
+        f.Ledger.RefreshTrackedIdentities();
+
+        void Checkpoint(int calls, int executions, int releases, bool final = false)
+        {
+            var state = f.Ledger.Read();
+            var node = state.Nodes.Nodes.Single();
+            Check(state is { Unknown: false, Outstanding: 0, Untracked: 0, EngineCancelled: false }
+                && state.Nodes is { Unknown: false, Outstanding: 0, Untracked: 0, EngineCancelled: false }
+                && state.Calls == calls && state.Nodes.Calls == calls
+                && node is { ActiveExecutions: 0, OpenCalls: 0, DetachCalls: 0 }
+                && node.ExecuteCalls == executions && node.ReleaseCalls == releases
+                && node.FinalCleanupObserved == final && node.LastReleaseByte == (final ? 0u : 1u),
+                $"Mixed calls at {calls}: tracker={state.Calls}, nodes={state.Nodes.Calls}, failure={state.Failure}");
+            var live = f.Ledger.TryGetSchedulerNode(301, out var identity, out var bound);
+            Check(final ? !live : live && ReferenceEquals(identity, start.Identity) && ReferenceEquals(bound, start.Identity!.Node));
+        }
+
+        // Begin observed Start and its first Execute. Each synthetic cycle adds three completed calls.
+        for (var cycle = 1; cycle <= 2730; ++cycle)
+        {
+            f.Return(f.Ledger.Capture(f.Node()));
+            if (cycle == 683) Checkpoint(2049, 684, 1364);
+            f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release)), raw: 1);
+            f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release)), raw: 1);
+            if (cycle == 682) Checkpoint(2048, 683, 1364);
+        }
+        Checkpoint(8192, 2731, 5460);
+        f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release)), raw: 0);
+        Checkpoint(8193, 2731, 5461, final: true);
     }
     private static void NestedExecutions()
     {

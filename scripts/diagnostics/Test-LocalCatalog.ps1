@@ -6,6 +6,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestQueuedRetry,
       [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
+      [switch]$TestDeferredResultMusic,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -34,6 +35,11 @@ if ($TestScoreCard -and (!$IsolatedDesktop -or !$RunSong -or $ResultAction -ceq 
 }
 if (($TestResultPage -or $TestResultMusic -or $TestResultExit) -and (!$RunSong -or !$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
     throw 'Verify the original results on an isolated desktop with Return or RetryAndReturn.'
+}
+if ($TestDeferredResultMusic -and (!$IsolatedDesktop -or !$RunSong -or !$LongChart -or !$DenseTail -or
+    $ResultAction -cne 'Return' -or !$TestResultPage -or !$TestResultMusic -or !$TestResultExit -or
+    $UseInstalledFolderDemo -or $StandardPlayerZip)) {
+    throw 'Use -TestDeferredResultMusic only with the generated fixture and -IsolatedDesktop -RunSong -LongChart -DenseTail -ResultAction Return -TestResultPage -TestResultMusic -TestResultExit.'
 }
 if ($TestQueuedRetry -and (!$TestPauseRetry -or !$StandardPlayerZip)) {
     throw 'Use -TestQueuedRetry with -TestPauseRetry and -StandardPlayerZip. Tests SDK requests only, not physical keys.'
@@ -329,6 +335,7 @@ try {
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($TestQueuedRetry) { $launch += '--riztoolbox-local-queued-retry' }
     if ($TestResultExit) { $launch += '--riztoolbox-local-result-loop' }
+    if ($TestDeferredResultMusic) { $launch += '--riztoolbox-local-result-deferred' }
     if ($TestScoreCard) { $launch += '--riztoolbox-test-score-card' }
     if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
     # Cold Steam/Unity startup is separate from the in-song timing budget.
@@ -397,6 +404,7 @@ try {
         $fatalMessages=@('LOCAL scene handoff failed','LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed','LOCAL result page could not be verified','LOCAL result page cleanup failed','LOCAL result button failed')
         $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
         if ($LongChart) { $runBudget+=125; $notice.last=$null }
+        if ($TestDeferredResultMusic) { $runBudget+=21 } # Allow the probe 30 seconds for the song tail, intro and loop.
         Wait-Observation $runBudget {
             # A failed transaction cannot produce another result. Let normal
             # close flush its evidence, then run the same strict verifier.
@@ -578,6 +586,7 @@ try {
         }
         if ($TestResultMusic) { $timing+='--test-result-music' }
         if ($TestResultExit) { $timing+='--test-result-exit' }
+        if ($TestDeferredResultMusic) { $timing+='--test-deferred-result-music' }
         if ($TestScoreCard) { $timing+='--test-score-card' }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
         if ($TestQueuedRetry) { $timing+='--test-queued-retry' }

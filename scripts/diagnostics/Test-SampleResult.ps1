@@ -303,7 +303,9 @@ try {
     $summaryOptions=@{RetrySummary=$true;Json=$true}
     $binding="$stamp [Info] [sample.play-keys] Bound retry to F7. "
     $warning="$stamp [Warning] [sample.play-keys] F7 unavailable: C:\private\secret.txt "
-    $only=Read-Report @($header,$binding) $summaryOptions | ConvertFrom-Json
+    # Player-facing hints are not receipts or lifecycle events.
+    $hint="$stamp [Info] [sample.play-keys] F7 诊断 #2 请求后 9299 毫秒观察到新局（同谱）。画面和声音需另行确认。"
+    $only=Read-Report @($header,$binding,$hint) $summaryOptions | ConvertFrom-Json
     if ($only.registration -cne 'Bound' -or $only.pressRecords -ne 0 -or $null -ne $only.last) {
         throw 'F7 registration was counted as a key press.'
     }
@@ -321,7 +323,7 @@ try {
         (Read-Report @($header,$rejected.Replace('Conflict','ConfidentialName')) $summaryOptions) -match 'ConfidentialName') {
         throw 'Lost a known rejection or exposed an arbitrary log token.'
     }
-    $dispatch=Read-Report ($boundRows+@($retryDone)) $summaryOptions | ConvertFrom-Json
+    $dispatch=Read-Report ($boundRows+@($retryDone,$hint)) $summaryOptions | ConvertFrom-Json
     if ($dispatch.dispatchedRequests -ne 1 -or $dispatch.observedRuns -or $null -ne $dispatch.lastObservedMs) {
         throw 'An F7 receipt was counted as a new run.'
     }

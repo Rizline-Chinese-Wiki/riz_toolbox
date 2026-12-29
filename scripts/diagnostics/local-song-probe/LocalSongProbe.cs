@@ -40,7 +40,7 @@ internal sealed class LocalSongProbe
     private int _returnSamples;
     private string? _before, _session, _last;
     private double _next, _ready, _received;
-    private bool _testLoop;
+    private readonly bool _testLoop, _testDeferredResultMusic;
     private int _resumeAttempts;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
@@ -57,10 +57,13 @@ internal sealed class LocalSongProbe
             throw new InvalidOperationException("Queued controls require a LOCAL pause retry.");
         _testPractice = Environment.GetCommandLineArgs().Contains("--riztoolbox-practice-pause");
         _testLoop = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-result-loop");
+        _testDeferredResultMusic = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-result-deferred");
         const string option = "--riztoolbox-local-result=";
         _action = Environment.GetCommandLineArgs().Single(arg => arg.StartsWith(option, StringComparison.Ordinal))[option.Length..];
         if (_action is not ("Observe" or "Return" or "RetryAndReturn" or "PauseBack"))
             throw new InvalidOperationException("Unexpected LOCAL test action.");
+        if (_testDeferredResultMusic && (!_testLoop || _action != "Return" || selection is null))
+            throw new InvalidOperationException("Deferred result music requires the generated fixture and a loop test with Return.");
         _context = context;
         _selection = selection;
         var provider = selection is null ? "sample.local-library" : context.PluginId;
@@ -623,9 +626,9 @@ internal sealed class LocalSongProbe
             return;
         }
         if (_testPractice) ObserveText(_runId!, "popup");
-        // Give the LevelOver overlay time to load and play its 1.6 s intro.
-        // This is only the isolated diagnostic fixture, never a player delay.
-        if (seconds - _received < (_testLoop ? 9 : 2)) return;
+        // The dense fixture can reach LevelOver while the song is still playing.
+        // Only its automated Return waits for the song tail and the result loop.
+        if (seconds - _received < (_testDeferredResultMusic ? 30 : _testLoop ? 9 : 2)) return;
         var after = ScoreDigest(out _);
         if (after is null) return;
         if (after != _before) { Finish("changed after=" + after); return; }
@@ -648,7 +651,7 @@ internal sealed class LocalSongProbe
         }
         var response = _result.RequestReturn();
         if (!response.Success && response.Error is { KnownCode: ErrorCode.NotReady, Retryable: true }
-            && seconds - _received < 30) return;
+            && seconds - _received < (_testDeferredResultMusic ? 45 : 30)) return;
         if (!response.Success)
         { Finish("return refused " + response.Error?.Code + " " + response.Error?.Message); return; }
         _returning = true;

@@ -836,7 +836,9 @@ $r.completed       # 原版是否判定通关
 ./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary
 ```
 
-只想知道 F7 卡在哪一步时，把本次启动的 `toolbox.log` 和已有的连续分卷 `toolbox.log.1` 至 `toolbox.log.3` 放到 `logs` 目录，执行第三条命令。也可以用 `-GameDirectory $game -RetrySummary` 直接读本机日志。摘要分别列出快捷键注册、按键记录、受理、派发和新局观察。注册成功且按键记录为 0 时，只能确认绑定成功。摘要保留最近一次按键和最近一次新局观察，两者可能来自不同的请求。加 `-Json` 可读取字段 `last`、`lastObservedMs` 和 `lastObservedSameChart`。
+只需玩家口头反馈时，可以让对方在本次启动的日志里搜索 `F7 诊断`，找到同一次启用、同一编号的几行记录。文字提示供人阅读，脚本仍按 `PlayKeys` 和 `PlayKeysRetry` 的请求标识关联。界面和音频恢复时间需另行观察。
+
+要核对整次启动的 F7 记录，把本次启动的 `toolbox.log` 和已有的连续分卷 `toolbox.log.1` 至 `toolbox.log.3` 放到 `logs` 目录，执行第三条命令。也可以用 `-GameDirectory $game -RetrySummary` 直接读本机日志。摘要分别列出快捷键注册、按键记录、受理、派发和新局观察。注册成功且按键记录为 0 时，只能确认绑定成功。摘要保留最近一次按键和最近一次新局观察，两者可能来自不同的请求。加 `-Json` 可读取字段 `last`、`lastObservedMs` 和 `lastObservedSameChart`。
 
 `-PlayKeys` 的每条已记录按键事件占一行。先看 `stage` 和 `reason`，再看执行状态。短时间内相同的忽略或拒绝记录可能被合并，不能据此统计按键次数。
 

@@ -296,7 +296,7 @@ internal sealed partial class NativePlaybackExecutableSeal
             count = ReadModulePath(module, path);
         }
         if (count == 0 || count >= path.Length)
-            throw new UnsupportedSignatureException("Playback loaded image path is unavailable.");
+            throw new UnsupportedSignatureException("The loaded native module path is unavailable.");
         return Path.GetFullPath(new string(path[..(int)count]));
     }
     private static unsafe uint ReadModulePath(IntPtr module, Span<char> path)

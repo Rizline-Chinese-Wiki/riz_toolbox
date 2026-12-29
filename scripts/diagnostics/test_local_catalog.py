@@ -5,8 +5,9 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
-from check_local_catalog import check, check_folder_commands, check_observers, focus_samples, MissingEvidence, OWNER, SONG
+from check_local_catalog import check, check_folder_commands, check_observers, focus_samples, main, MissingEvidence, OWNER, SONG
 from local_soak import extend, summarize, validate_tail
 
 
@@ -235,6 +236,103 @@ class OriginalResultPageEvidence(unittest.TestCase):
             with self.subTest(problem=problem), self.assertRaises(MissingEvidence):
                 check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample",
                       action="RetryAndReturn", result_page=True)
+
+
+class DeferredMusicEvidence(unittest.TestCase):
+    @staticmethod
+    def sample(waited=720):
+        rows = OriginalResultPageEvidence.with_exit(False)
+        captured = next(r for r in rows if " captured " in r["message"])
+        rows.remove(captured)
+        display = next(r for r in rows if r["message"].startswith("LocalResultDisplayed "))
+        music = next(r for r in rows if r["message"].startswith("LocalResultMusic "))
+        stop = json.loads(music["message"].split(" ", 1)[1])
+        page = {key: stop[key] for key in ("localSessionId", "RunGeneration", "scene")}
+        start = dict(page, levelPlaying=False, waitedMs=waited, dsp=stop["dsp"])
+        at = rows.index(display)
+        rows[at:at + 1] = [captured, dict(music, message="LocalResultMusicWait " + json.dumps(page)),
+                           display, dict(music, message="LocalResultMusicScheduled " + json.dumps(start))]
+        return [dict(row, sessionId="host", sequence=i) for i, row in enumerate(rows, 1)]
+
+    @staticmethod
+    def verify(rows):
+        return check(rows, "sample", action="Return", result_page=True, result_music=True,
+                     result_exit=True, deferred_music=True)
+
+    def test_wait_bounds_and_existing_proofs(self):
+        for waited in (1, 20000):
+            rows = self.sample(waited)
+            report = self.verify(rows)
+            self.assertEqual(report["deferredMusic"], {"waitedMs": waited})
+            self.assertEqual(report["resultMusic"]["pages"], 1)
+            self.assertGreater(report["resultExit"]["loopSeconds"][0], 0)
+            self.assertNotIn("deferredMusic", check(rows, "sample", action="Return", result_exit=True))
+        for prefix in ("LocalResultMusic ", "LocalResultOutro ", "LocalResultPageRetired "):
+            with self.subTest(prefix=prefix), self.assertRaises(MissingEvidence):
+                self.verify([r for r in rows if not r["message"].startswith(prefix)])
+
+    def test_sdk_can_read_the_same_capture_after_the_host_displays_it(self):
+        rows = self.sample()
+        capture = next(row for row in rows if " captured " in row["message"])
+        rows.remove(capture)
+        at = next(i for i, row in enumerate(rows) if row["message"].startswith("LocalResultDisplayed "))
+        rows.insert(at + 1, capture)
+        report = self.verify([dict(row, sequence=i) for i, row in enumerate(rows, 1)])
+        self.assertEqual(report["deferredMusic"]["waitedMs"], 720)
+
+    def test_unique_host_events_in_order(self):
+        for prefix in ("LocalResultMusicWait ", "LocalResultMusicScheduled "):
+            for change in ("absent", "plugin", "host", "duplicate", "early", "late"):
+                rows = self.sample()
+                at = next(i for i, row in enumerate(rows) if row["message"].startswith(prefix))
+                if change == "absent":
+                    rows.pop(at)
+                elif change == "plugin":
+                    rows[at]["context"] = {"pluginId": OWNER}
+                elif change == "host":
+                    rows[at]["sessionId"] = "other"
+                elif change == "duplicate":
+                    rows.insert(at, rows[at])
+                else:
+                    boundary = next(i for i, r in enumerate(rows) if " return " in r["message"])
+                    early = next(i for i, r in enumerate(rows) if " running " in r["message"]) \
+                        if prefix == "LocalResultMusicWait " else at - 1
+                    rows.insert(early if change == "early" else boundary, rows.pop(at))
+                with self.subTest(prefix=prefix, change=change), self.assertRaises(MissingEvidence):
+                    self.verify([dict(r, sequence=i) for i, r in enumerate(rows, 1)])
+
+    def test_wrong_source_or_invalid_schedule(self):
+        identity = [dict(localSessionId="other"), dict(RunGeneration=3), dict(scene=84), dict(scene=42.0)]
+        invalid = [dict(waitedMs=n) for n in (0, 20001, True, 1.5)]
+        invalid += [dict(dsp=52), dict(dsp=None), dict(levelPlaying=True), dict(levelPlaying=0)]
+        for prefix, changes in (("LocalResultMusicWait ", identity), ("LocalResultMusicScheduled ", identity + invalid)):
+            for edit in changes:
+                rows = self.sample()
+                row = next(r for r in rows if r["message"].startswith(prefix))
+                data = json.loads(row["message"][len(prefix):])
+                row["message"] = prefix + json.dumps(dict(data, **edit))
+                with self.subTest(prefix=prefix, edit=edit), self.assertRaises(MissingEvidence):
+                    self.verify(rows)
+
+    def test_requires_failed_unskipped_attempt(self):
+        for edit in (dict(Crashed=False), dict(endReason="Completed"), dict(Skipped=True)):
+            rows = self.sample()
+            for row in rows:
+                if " captured " in row["message"] or row["message"].startswith("LocalResultDisplayed "):
+                    prefix, data = row["message"].split("{", 1)
+                    row["message"] = prefix + json.dumps(dict(json.loads("{" + data), **edit))
+            with self.subTest(edit=edit), self.assertRaisesRegex(MissingEvidence, "failed, unskipped"):
+                self.verify(rows)
+
+    def test_cli_requires_all_long_chart_and_page_checks(self):
+        args = ["check_local_catalog", "--events", ".", "--out", ".", "--session", "host", "--tag", "sample",
+                "--pid", "1", "--test-deferred-result-music"]
+        flags = ["--long-chart", "--dense-tail", "--test-result-page", "--test-result-music", "--test-result-exit"]
+        for missing in flags + ["Return"]:
+            action = "RetryAndReturn" if missing == "Return" else "Return"
+            argv = args + ["--result-action", action] + [f for f in flags if f != missing]
+            with self.subTest(missing=missing), patch("sys.argv", argv), self.assertRaisesRegex(SystemExit, "dense long"):
+                main()
 
 
 class TextSectionEvidence(unittest.TestCase):
