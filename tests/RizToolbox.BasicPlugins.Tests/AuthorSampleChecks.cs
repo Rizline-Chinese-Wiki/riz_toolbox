@@ -80,15 +80,29 @@ internal static class AuthorSampleChecks
         f.Start(new CreatorSourceFixture(new JudgementAnalysis.Plugin()));
         int index = 0;
         void Submit(float delta, JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference,
-            GameplayClockUnit unit = GameplayClockUnit.Seconds, bool returned = true, bool associated = true)
+            GameplayClockUnit unit = GameplayClockUnit.Seconds, bool returned = true, bool associated = true,
+            string run = "run", bool counters = true)
         {
             source.Callback!(new(++index, 0, delta, null, "fixture", unit, "fixture")
             {
                 DeltaKind = kind, OriginalReturned = returned,
-                RuntimeNote = associated ? new("session", "run", index) : null,
-                CountersAfter = new(1, 1, 9, 3, 4, 8, 0)
+                RuntimeNote = associated ? new("session", run, index) : null,
+                CountersAfter = counters ? new(1, 1, 9, 3, 4, 8, 0) : null
             });
         }
+        void Start(string run) => f.Events.Publish(new RunStarted(run, "song") { SessionId = "session" });
+        void Finish(string run, ResultTiming? timing)
+        {
+            var result = new RunFinished(run, "song", 123456, 1, 9, 6, 1, 0, false, false)
+                { SessionId = "session", AssociatedWithObservedStart = true, Timing = timing };
+            f.Events.Publish(new GameLifecycleChange(GameLifecycleChangeKind.RunEnded, RunLifecyclePhase.Playing,
+                new("session", 10, 3, "Level", run, "song", RunLifecyclePhase.Finished, null, true, true, true,
+                    Array.Empty<OperationError>()),
+                new(DateTimeOffset.UtcNow, LifecycleObservationSource.VerifiedCallback, 0, "result"),
+                RunEndReason.Completed, result));
+        }
+        string Report(string run) => f.Log.Entries.Single(x => x.Message.Contains($"Judgement analysis {run}:")).Message;
+
         Submit(0);
         Submit(MathF.BitDecrement(.030f));
         Submit(-.030f);
@@ -104,9 +118,35 @@ internal static class AuthorSampleChecks
         Submit(.01f, associated: false);
         f.ChangeScene("LevelList", 2);
         f.ChangeScene("MainMenu", 3);
-        var report = f.Log.Entries.Single(x => x.Message.Contains("Judgement analysis run:")).Message;
-        Check.Contains(report, "11 associated returns, early 3, late 4, 8 timed, 1 uncalibrated", "Units and association");
+        var report = Report("run");
+        Check.Contains(report, "11 associated returns, sampled early 3, late 4, 8 timed, 1 uncalibrated", "Units and association");
+        Check.Contains(report, "Final Fast/Late unavailable. 1 non-timing, 1 invalid.", "Scene change without a result");
         Check.Contains(report, "2 / 2 / 2 / 2", "Half-open time ranges");
+
+        Start("raw");
+        Submit(.030f, unit: GameplayClockUnit.RawGameUnits, run: "raw");
+        Submit(0, JudgementDeltaKind.Sentinel, run: "raw");
+        Submit(float.PositiveInfinity, run: "raw");
+        Submit(.01f, JudgementDeltaKind.Unknown, run: "raw");
+        Finish("raw", new(7, 11));
+        var raw = Report("raw");
+        Check.Contains(raw, "4 associated returns, sampled early 3, late 4, 0 timed, 1 uncalibrated", "Uncalibrated samples");
+        Check.Contains(raw, "Final Fast 7, Late 11. 1 non-timing, 2 invalid. Absolute ms unavailable.", "Original counters and exclusions");
+        Check.Excludes(raw, "0 / 0 / 0 / 0", "Missing timing must not produce an empty histogram");
+
+        // Retry in the same scene, then deliver stale observations and a result for the abandoned run.
+        Start("abandoned");
+        Submit(.01f, run: "abandoned");
+        Start("retry");
+        Submit(.12f, run: "abandoned");
+        Finish("abandoned", new(77, 88));
+        Submit(.060f, run: "retry", counters: false);
+        Finish("retry", null);
+        var retry = Report("retry");
+        Check.Contains(retry, "1 associated returns, sampled early/late unavailable, 1 timed, 0 uncalibrated", "Retry reset");
+        Check.Contains(retry, "Final Fast/Late unavailable. 0 non-timing, 0 invalid.", "No final timing or inherited exclusions");
+        Check.Contains(retry, "0 / 0 / 1 / 0", "Only the retried run contributes");
+        Check.True(!f.Log.Has("Judgement analysis abandoned:"), "Late result closed the wrong run.");
         f.Disable("sample.judgement-analysis");
         Check.True(source.Callback is null, "Subscription survived plugin shutdown.");
     }

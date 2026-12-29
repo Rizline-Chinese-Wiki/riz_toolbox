@@ -1,6 +1,6 @@
 # 逐音符判定的接入边界
 
-已有实验性的 `IGameplayJudgementService`，通过 `riz.gameplay.judgements` 能力获取。原生调用者捕获、局内身份注册表、真实对象图遍历及 SDK 订阅已经接通。受支持本体为 Steam build 25977441 / Unity 2022.3.62f2 / Windows x64。当前游戏证据见[集成验证](validation/runtime-judgement-identity-20261020/README.md)。十二个调用源的完整实机覆盖、偏差单位标定和 B11 整项验收仍在进行。
+实验性的 `IGameplayJudgementService` 通过 `riz.gameplay.judgements` 能力获取。Steam 27110683 的[判定分析示例验证](validation/steam-27110683-judgement-summary-20261221/README.md)与 Steam 25977441 的[早期身份关联验证](validation/runtime-judgement-identity-20261020/README.md)分开记录。十二个调用源的完整实机覆盖、偏差单位标定和 B11 整项验收仍在进行。
 
 原游戏的外层 `GetJudgeControl.GetJudge` 参数是 int32 和浮点偏差，内层 NormalMode 参数才是 enum32。12 个实际调用点通过不同寄存器、列表或协程字段持有 NoteInformation，不能按时间最近的音符猜测归属。内层 NormalMode 还可能提前返回，或根据游戏状态改变评分。已实现的调用链为：
 
@@ -11,6 +11,10 @@
 5. SDK 只接收不可变的语义数据。原生地址、寄存器、Unity 对象和 InstanceID 留在内部。
 
 ## 在 Mod 中使用
+
+只需原版 Fast / Late 时，按 [TimingReport](../templates/author-kit/samples/TimingReport/Plugin.cs) 读取 `RunFinished.Timing` 即可。要[回看上局判定](../templates/author-kit/README.md#回看上局判定)，在清单的 `requiredCapabilities` 中声明 `riz.gameplay.judgements`。在 `RizMod.OnEnable(ModContext ctx)` 中调用 `ctx.Judgements.Subscribe`，成功后用 `ctx.Own` 托管订阅。完整示例见 [JudgementAnalysis](../templates/author-kit/samples/JudgementAnalysis/Plugin.cs)。
+
+使用底层 `IPluginContext` 时可直接查询服务。
 
 ```csharp
 var service = context.GetService<IGameplayJudgementService>(
@@ -41,6 +45,15 @@ if (service.Service is { } judgements)
 | SceneGeneration / LifecycleRevisionAtEntry | 捕获时来源；最后一次判定结束该局也不改成下一局 |
 
 SDK 订阅受插件作用域、优先级和异常归属约束。旧版 `GameplayJudgementObservation` 构造签名保留，新字段通过 init 属性扩展。
+
+## 区分结算、采样和时间偏差
+
+按 `RuntimeNote.SessionId` 和 `ObservedRunId` 匹配当前局，只处理 `OriginalReturned` 为真的回调。重试时即使场景没变，也要清空上局汇总。
+
+- **计数**　原版结算优先使用关联到本局的 `RunFinished.Timing`。若缺失，回看时可另标「末次采样」，取最近一次 `CountersAfter.Early` 和 `Late` 都非负的快照。即使是非计时回调，计数也可能有效。两者都没读到时提示暂无数据。
+- **偏差**　`Sentinel` 表示非计时。其余回调中，类型不是 `MeasuredTimeDifference` 或 `RawDelta` 非有限值的归为无效。只有 `DeltaUnit == GameplayClockUnit.Seconds` 的有效值可按 `MathF.Abs(RawDelta)` 与 `.030f`、`.060f`、`.090f` 比较，等于边界时归入右侧一档。
+
+Steam 27110683 提供的 `RawGameUnits` 单位未确认。没有可换算的样本时省略四档分布，保留可用的计数。不要用偏差的正负推算 Fast / Late。
 
 ## 内部保证与验证范围
 

@@ -44,9 +44,14 @@ public sealed class Plugin : RizMod
 
 每个回调处理一个不可变快照，返回单行纯文本或 `null`。官方曲目的结算摘要最多占 64 个 UTF-16 代码单元，本地谱最多占 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
 
-想让玩家回看判定，打开 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs)。它只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册「上局判定」，点击时才调用 `ctx.UI.ShowChoice`。玩家可以关闭日志或结算行，仍能在设置中查看详情。两个示例都会显示 Fast / Late，实际使用时选一个即可。
+### 回看上局判定
 
-每局只保留一份汇总。开局时换新，停用时释放。只接受与会话和局次匹配的回调，最终计数取自关联的原版结算。只读到最后一次判定后的计数时标明「采样」。偏差统计仅接收原方法已返回、有音符身份、类型为 `MeasuredTimeDifference`、单位为 `Seconds` 的有限值。按单精度秒比较绝对值，30、60、90 ms 边界各归入右侧一档。当前 Steam 27110683 的逐音符偏差为 `RawGameUnits`，会显示单位未确认的次数，不能据此计算毫秒。
+启用 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) 后游玩一局，回到主菜单或选曲页，打开「设置 → 上局判定」。关闭日志或结算行仍可回看。示例只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册按钮，点击时才调用 `ctx.UI.ShowChoice`。与 TimingReport 同时启用会重复显示 Fast / Late。
+
+每局只保留一份汇总，重试时换新，停用时释放。按会话和局次核对来源。
+
+- 「原版结算」的 Fast / Late 来自 `RunFinished.Timing`。缺失时，结算行提示暂无原版计数。回看时可显示「末次采样」，即最后一对均为非负数的 `CountersAfter.Early` 和 `Late`。真实的零会保留，缺失的计数不会补零。
+- 偏差只统计原方法已返回、有音符身份、类型为 `MeasuredTimeDifference`、单位为 `Seconds` 的有限值。按绝对值比较单精度秒，30、60、90 ms 边界各归入右侧一档。当前 Steam 27110683 返回 `RawGameUnits`，因此即使有原版 Fast / Late，也可能只看到「暂无可换算为毫秒的偏差」。单位未确认、非计时和无效的次数分开列出。
 
 ### 让玩家控制是否显示统计
 
@@ -498,7 +503,7 @@ $r.plugin.required | Format-Table id,state,verification,reason
 | 想实现的功能 | 先看哪个示例 | 注意事项 |
 | --- | --- | --- |
 | 显示局内信息 | [LiveInfo](samples/LiveInfo/Plugin.cs) | 用 `ctx.UI.AddHudSection` 和 `AddPauseSection` 显示原版统计，结算只记录匹配当前局次的最终成绩 |
-| 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | 按绝对偏差分成四档，边界 30、60、90 ms 均归入右侧一档。未知单位和缺失值不计入分布 |
+| 统计判定和偏差 | [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) | [回看上局判定](#回看上局判定)，区分原版结算和末次采样。有可换算为毫秒的偏差时才显示四档 |
 | 观察原版方法 | [HookMonitor](samples/HookMonitor/Plugin.cs) | 按局次和调用标识配对。中途启用时只统计启用后的回调，旧局的迟到结算不会清空本局计数 |
 | 查看会话、回调和耗时 | [DeveloperPanel](samples/DeveloperPanel/Plugin.cs) | 仅由 Creator 在开发模式安装，使用公开的只读诊断接口 |
 | 在本地谱失误后暂停 | [Practice](samples/Practice/Plugin.cs) | 只对原版返回后确实增加的计数做反应。通过保护中的局次和控制权请求原版暂停 |
@@ -777,29 +782,53 @@ static string BestScore(ModContext ctx, LocalSongChartSnapshot chart)
 
 ## 从游戏日志读取一局结果
 
-在 Steam 27110683 的 0.4.0 主机上保持 Info 或 Debug 日志，在开局前启用 LiveInfo、HookMonitor 和 JudgementAnalysis。正常游玩至结算。以下命令只读取本地日志，不向游戏发送指令。保存过完整日志时可用 `-LogPath ./toolbox.log` 替代 `-GameDirectory`。
+在 Steam 27110683 的 0.4.0 主机上保持 Info 或 Debug 日志，在开局前启用 LiveInfo、HookMonitor 和 JudgementAnalysis，打开「记录偏差分布到日志」。正常游玩至结算。以下命令只读取本地日志，不向游戏发送指令。保存过完整日志时可用 `-LogPath ./toolbox.log` 替代 `-GameDirectory`。
 
 ```powershell
-./Get-RizRunReport.ps1 -GameDirectory $game
+$r = ./Get-RizRunReport.ps1 -GameDirectory $game
+$r.completed       # 原版是否判定通关
+($r.timed -gt 0)   # 是否有可换算为毫秒的样本
 ./Get-RizRunReport.ps1 -GameDirectory $game -RunId $run -Json
 ```
 
 默认检查最近一次启动中最后开局的官方谱。尚未结算或中途退出时会报错，可传入同一会话中已结束的局次 ID。需要保留从启动到结算的日志。工具会同时查看当前文件和三份轮转文件。
 
-使用 LOCAL 试玩包时，可以读取最近一次启动以来已确认显示的所有本地结算。保留 Info 日志即可，无需启用上述三个模组。
+使用 LOCAL 试玩包时，可以读取本次启动以来已显示在原版结算页的本地成绩。保留 Info 日志即可，无需启用上述三个模组。
 
 ```powershell
 ./Get-RizRunReport.ps1 -GameDirectory $game -Local |
     Format-Table RunGeneration, @{n='Song';e={$_.Song.Id}}, ChartId, Score, Perfect, Bad, Miss, endReason
 ```
 
-每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算页的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
+每次显示结算页各占一行。用 `localSessionId` 和 `RunGeneration` 一起定位。暂停后重试会跳过未结算的那一局，因此第 1 行和第 2 行可能对应第 1 局和第 3 局。工具会核对 `surface` 为 `LevelOverControl.SetDetails`，并确认 `windowId` 中的局次和场景句柄有效。`-Local -Json` 始终输出数组。尚未显示结算页的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
 
 官方谱报告中的字段含义如下。
 
-- `completed` 取自原版结算，`paired` 是配对的 GetJudge 调用次数，`timed` 是可用的时间差数量。Miss 不会补成 0 ms。
-- `absoluteMilliseconds` 按绝对值划为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。原版 Early 和 Late 计数缺失时输出空值。
-- `-RequireClear` 同时要求原版通关和有效时间差。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。
+- `chartIdSource` 标明谱面编号的来源。`Both` 表示两端一致，`RunStarted` 或 `RunFinished` 表示只有该端记录了编号。两端都缺少编号、编号冲突或局次无法对应时会报错，不会自动改查上一局。
+- `completed`、`finalFast` 和 `finalLate` 取自原版结算。`sampledEarly` 和 `sampledLate` 取自末次有效采样。两组计数各自缺失时输出空值。
+- `paired` 是配对的 GetJudge 调用次数。`associated` 是已关联音符的正常返回次数，等于可计时的 `timed`、单位未确认的 `uncalibrated`、非计时的 `nonTiming` 和无效的 `invalid` 之和。
+- `absoluteMilliseconds` 按绝对值分为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。`timed` 为 0 时该字段为 `null`，日志显示 `Absolute ms unavailable.`。Miss 不会补成 0 ms。
+- `-RequireClear` 同时要求原版通关和至少一个可换算为毫秒的样本。只有 `RawGameUnits` 时请省略该参数，用 `completed` 查看通关状态。`-RequireKeys` 另外核对开局前的 PlayKeys 快捷键注册。注册日志不代表玩家按过该键。
+
+### 排查 F6 和 F7
+
+在 Info 或 Debug 日志下启用「游玩快捷键」，按一次 F6 或 F7。无需等到结算。回到 Creator 目录运行下列命令，可用于本地谱或官方谱。
+
+```powershell
+./Get-RizRunReport.ps1 -GameDirectory $game -PlayKeys
+./Get-RizRunReport.ps1 -LogPath ./toolbox.log -PlayKeys -Json
+```
+
+每条已记录的按键事件占一行。先看 `stage` 和 `reason`，再看执行状态。短时间内相同的忽略或拒绝记录可能被合并，不能据此统计按键次数。
+
+| stage | 含义 |
+| --- | --- |
+| `ignored` | 模组未发出请求。`Pending` 表示上一条操作还没处理完，`Focus` 表示弹窗或文字输入占用了焦点，`NoRun` 表示尚未识别局次，`StateUnavailable` 表示暂时读不到游玩状态。 |
+| `rejected` | 请求未被受理，查看 `error`。 |
+| `accepted` | 已受理，当前日志没有匹配的回执。 |
+| `completed` | 已收到同一请求的回执。用 `state` 区分执行成功、拒绝、取消和结果未知。 |
+
+重试回执来自发起请求的那一局。`Succeeded` 仍需结合后续开局事件或画面核对。如果输入系统在回调前拦截了按键，这里不会出现动作。只有注册记录时无法判断按键是否到达模组。
 
 ## 预览两次结算
 

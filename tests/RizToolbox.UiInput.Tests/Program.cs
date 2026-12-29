@@ -105,6 +105,10 @@ if (args.Length == 2 && args[0] == "--creator-result-packages")
     owner.Service.Tick();
     Equal("Fast 7    Late 3", owner.Backend.Label);
     owner.Result = null; owner.Service.Tick();
+    owner.Result = new(null, "song", 1000000, 1, 48, 0, 0, 0, false, false);
+    owner.Service.Tick();
+    Equal("暂无原版 Fast / Late 计数", owner.Backend.Label);
+    owner.Result = null; owner.Service.Tick();
     var noLog = settings.RequestToggleAsync(after.Single(x => x.Id == "logDistribution"));
     owner.Backend.Choice!.Submitted = UiChoiceAnswer.Confirm;
     owner.Service.Tick(); manager.Pump();
@@ -2283,17 +2287,17 @@ static void VerifyAnalysisPopup(Fixture owner, OptionJudgements events, string i
 {
     long sequence = 0;
     void Note(string run, float delta, GameplayClockUnit unit = GameplayClockUnit.Seconds,
-        JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference, string session = "session")
+        JudgementDeltaKind kind = JudgementDeltaKind.MeasuredTimeDifference, string session = "session", int early = 3)
         => events.Observe!(new(++sequence, 1, delta, null, "sample", unit, "sample")
         {
             OriginalReturned = true, RuntimeNote = new(session, run, sequence), DeltaKind = kind,
-            CountersAfter = new(0, 0, 3, 3, 2, 1, 0)
+            CountersAfter = new(0, 0, 3, early, 2, 1, 0)
         });
     void Start(string run) => owner.Events.Publish(new RunStarted(run, "song") { SessionId = "session" });
-    void Finish(string run, int fast, bool associated = true)
+    void Finish(string run, int? fast, bool associated = true)
     {
         var result = new RunFinished(run, "song", 980000, .98, 51, 13, 2, 1, false, false)
-            { SessionId = "session", AssociatedWithObservedStart = associated, Timing = new(fast, 5) };
+            { SessionId = "session", AssociatedWithObservedStart = associated, Timing = fast is int n ? new(n, 5) : null };
         owner.Events.Publish(new GameLifecycleChange(GameLifecycleChangeKind.RunEnded, RunLifecyclePhase.Playing,
             new("session", 10, 3, "Level", run, "song", RunLifecyclePhase.Finished, null, true, true, true,
                 Array.Empty<OperationError>()),
@@ -2339,22 +2343,36 @@ static void VerifyAnalysisPopup(Fixture owner, OptionJudgements events, string i
     Note("retry", .22f);
     Finish("retry", 99);
     string report = Read();
-    Check(report.Contains("Fast 11    Late 5") && report.Contains("Perfect 51    MaxPerfect 13    Bad 2    Miss 1"));
+    Check(report.Contains("原版结算    Fast 11    Late 5") && !report.Contains("末次采样") &&
+        report.Contains("Perfect 51    MaxPerfect 13    Bad 2    Miss 1") && report.Contains("非计时 1 次    无效 1 次"));
     Check(report.Contains("共 4 次") && report.Contains("[0,30)  1") && report.Contains("[30,60)  1") &&
         report.Contains("[60,90)  1") && report.Contains("90 及以上  1") && report.Contains("1 次偏差单位未确认"));
     Equal(report, Read());
     Start("empty");
     Finish("empty", 31, associated: false);
     Check(Read().Contains("没有采集到判定数据"));
+    Start("no-counters");
+    Note("no-counters", 0, kind: JudgementDeltaKind.Sentinel, early: -1);
+    Finish("no-counters", null);
+    string missing = Read();
+    Check(missing.Contains("暂无 Fast / Late 数据") && missing.Contains("原版结算    Perfect 51") &&
+        missing.Contains("非计时 1 次    无效 0 次") && !missing.Contains("[0,30)"));
+    Start("sample-only");
+    Note("sample-only", .012f);
+    Finish("sample-only", null);
+    string sampled = Read();
+    Check(sampled.Contains("末次采样    Fast 3    Late 2") && sampled.Contains("原版结算    Perfect 51") &&
+        !sampled.Contains("原版结算    Fast"));
     Start("raw");
     Note("raw", .01f, GameplayClockUnit.RawGameUnits);
     owner.Backend.SceneIdentity = "4:MainMenu";
     owner.Events.Publish(new GameSceneChanged("Level", "MainMenu"));
     string raw = Read();
-    Check(raw.Contains("采样") && raw.Contains("Fast 3    Late 2") && !raw.Contains("[0,30)") &&
+    Check(raw.Contains("末次采样    Fast 3    Late 2") && !raw.Contains("[0,30)") && !raw.Contains("非计时") &&
         raw.Contains("暂无可换算为毫秒") && raw.Contains("1 次偏差单位未确认"));
     Finish("raw", 7);
-    Check(Read(keep: true).Contains("Fast 7    Late 5"));
+    string final = Read(keep: true);
+    Check(final.Contains("原版结算    Fast 7    Late 5") && !final.Contains("末次采样") && !final.Contains("[0,30)"));
     Check(!owner.Log.Messages.Any(m => m.Contains("Judgement analysis ")));
     var active = owner.Backend.Choice!;
     Check(owner.Host.Disable(id).Success && events.Active == 0 && events.Observe is null);

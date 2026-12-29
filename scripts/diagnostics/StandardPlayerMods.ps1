@@ -66,10 +66,14 @@ function Confirm-PlayerReports($Events,[string[]]$RunIds,[string]$InterruptedRun
         throw 'Expected one background-play activation and one judgement report per run. Check the distribution log setting.'
     }
     for ($i=0; $i -lt $RunIds.Count; $i++) {
-        if (!$reports[$i].Message.StartsWith("$prefix$($RunIds[$i]): ", [StringComparison]::Ordinal) -or
+        $header="$prefix$($RunIds[$i]): "
+        if (!$reports[$i].Message.StartsWith($header, [StringComparison]::Ordinal) -or
             $reports[$i].Sequence -le $armed[0].Sequence) {
             throw 'Judgement report came from a different run or preceded background-play activation.'
         }
+        $summary=& "$PSScriptRoot/Measure-Judgement.ps1" -Summary $reports[$i].Message.Substring($header.Length)
+        # This Player's Steam 27110683 judgement source publishes RawGameUnits only.
+        if ($summary.timed -ne 0) {throw 'Steam 27110683 cannot supply calibrated millisecond judgements.'}
     }
     # Preserve unknown timing as logged. A missed note has no measured offset.
     @($armed[0].Line) + @($reports.Line)

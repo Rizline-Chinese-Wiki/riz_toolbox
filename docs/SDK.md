@@ -224,6 +224,7 @@ if (!saved.Success) throw new InvalidOperationException(saved.Error?.Message);
 | `IDataSnapshotService` | `riz.data.read` | 修订、分页和取消；[数据实际证据](validation/foundation-runtime-20261019/README.md) |
 | `IGameLifecycleService` | `riz.lifecycle.observe` | [统一会话、局和场景修订](Lifecycle.md)，不补造历史开始或取消 |
 | `IHookService` | `riz.hooks.observe` | [精确只读方法观察](Exact-hooks.md)，按需连接判定、暂停、继续、重试、暂停菜单返回和跳过 |
+| `IGameplayJudgementService` | `riz.gameplay.judgements` | [逐音符判定](Judgement-observation.md#在-mod-中使用)，用 `ctx.Judgements` 读取音符身份、判定前后计数和偏差单位。原版结算的 Fast / Late 另见 `RunFinished.Timing` |
 | `IGameplayClockService` / `IGameplayControlService` | `riz.gameplay.clock` / `riz.gameplay.controls` | [独立时间源和实验控制](Gameplay-primitives.md)，未验证时间映射不冒充秒 |
 | `IRunModificationService` | `riz.gameplay.modifications` | [有界只读修改记录](Run-modifications.md)，未知关联保留 null |
 | `IVisualResourceService` | `riz.visual.sprites` / `.fonts` / `.materials` | [独立视觉模块](Visual-resources.md)，材质参数仍未开放 |
