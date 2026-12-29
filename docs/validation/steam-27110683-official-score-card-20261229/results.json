@@ -1,0 +1,236 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "revision": "74fb45f4b398992ea942c0c6f8a0e17561148541",
+  "buildRevision": "b20e0371ff76c6e904d4403a3620a87308542d99",
+  "verification": "isolated CLI",
+  "source": {
+    "archiveSha256": "25323aa6914a36dd30d199095a72a708ffb454df791e0d90da88e00022d5c16a",
+    "count": 1524,
+    "unchanged": true
+  },
+  "checks": {
+    "audioContent": 1173,
+    "transport": 8,
+    "coordinator": 28,
+    "receiver": 10,
+    "game": 103,
+    "uiInput": 177,
+    "diagnosticPython": 61,
+    "basicPlugins": 22,
+    "standaloneSdkProbe": true,
+    "buildInputs": 2285,
+    "supportInputs": 4,
+    "githubRun": 52436884734
+  },
+  "packaging": {
+    "managedComponents": 6,
+    "mappedProcesses": 2,
+    "variant": "LOCAL",
+    "playerExecutableSha256": "6ce587e490010a51e2ea5a86c3aacd4e6d4527dddfd3df0e870756f707f9f6b3",
+    "rejectedMismatches": 7,
+    "adapterSha256": "87382ebd379e2a1a2670a8e086741dd8e61585a2cdb2b9b16b7b18a48099f8c2",
+    "localArchiveSha256": "12cb07a1f303317b17b2e40ddf94622dabcb9a1dc2ff7eeb480789af74abbe16",
+    "files": 226,
+    "standaloneSamples": 13,
+    "mods": 9,
+    "creatorSha256": "7cec629032408ad3f78cd24b8ba4d2f833a2f853d17415f92a670ffeacace0ca",
+    "bundleSha256": "58a5ecba436c5a88defcf22bd035c0d59504ff67a30de734bab198ccf917b8f3",
+    "updatedFiles": 9,
+    "retainedProfileChoices": 9,
+    "keptTrackFiles": 4,
+    "repairFiles": 0
+  },
+  "officialCatalog": {
+    "count": 471,
+    "recorded": 40,
+    "positive": 39,
+    "unplayed": 431,
+    "recordedZero": 1
+  },
+  "live": {
+    "observedOn": "2026-12-29",
+    "launchToSelectionMs": 122630.8,
+    "latencyMs": {
+      "requestToAccepted": 6244.88,
+      "acceptedToWindow": 15541.08,
+      "returnToVerifiedList": 11857.41,
+      "returnToListScene": 3513.21,
+      "retryToRunning": 10118.33,
+      "pauseRetryToRunning": 9717.51
+    },
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "activationRestored": true,
+    "normalExitCode": 0,
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        312,
+        328
+      ],
+      "loopSeconds": [
+        7.927982,
+        7.8426533
+      ]
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ],
+      "observations": [
+        {
+          "generation": 1,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        },
+        {
+          "generation": 3,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        }
+      ]
+    },
+    "missingBlurSources": 0,
+    "completedRuns": 2,
+    "song": "Tide Signal",
+    "chart": "easy",
+    "pauseRetry": "passed",
+    "resultPage": "passed",
+    "resultView": "LevelOverControl.SetDetails",
+    "resultViews": 2,
+    "resultViewsRetired": 2,
+    "pausedRunGeneration": 2,
+    "started": 3,
+    "entry": "NormalModeInLevelController.Retry",
+    "stage": "StartCoroutine_Auto",
+    "resumeSample": {
+      "windowMs": 3605.9061,
+      "maxGapMs": 37.8879,
+      "ticks": 455,
+      "gapsOver50Ms": 0
+    },
+    "controllerRetry": {
+      "Boundary": 0,
+      "NativeCalls": 2,
+      "OriginalCalls": 1,
+      "Claimed": 1,
+      "Faults": 0
+    },
+    "resultRetry": "stock button and LOCAL loader"
+  },
+  "practice": {
+    "observedOn": "2026-12-29",
+    "launchToSelectionMs": 45154.7,
+    "latencyMs": {
+      "requestToAccepted": 5850.23,
+      "acceptedToWindow": 16770.99,
+      "returnToVerifiedList": 11622.78,
+      "returnToListScene": 3407.64,
+      "retryToRunning": 9986.78
+    },
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "activationRestored": true,
+    "normalExitCode": 0,
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        328,
+        328
+      ],
+      "loopSeconds": [
+        8.034649,
+        7.6933107
+      ]
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ],
+      "observations": [
+        {
+          "generation": 1,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        },
+        {
+          "generation": 2,
+          "leadSeconds": 0.2,
+          "durationSeconds": 1.6,
+          "volumeMatched": true,
+          "sourceActive": true,
+          "bothStopped": true
+        }
+      ]
+    },
+    "missingBlurSources": 0,
+    "completedRuns": 2,
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "sectionLocations": [
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      "GameplayHud",
+      "PauseMenu",
+      "GameplayHud",
+      "LocalResult",
+      null
+    ]
+  },
+  "unverified": [
+    "positive or recorded zero as active stock labels",
+    "physical keys and controller",
+    "manual hits and audio sync",
+    "visual layout"
+  ]
+}
