@@ -24,6 +24,7 @@ var checks = new (string Name, Action Run)[]
     ("same-priority setting layers use stable last-registration order", EqualPriority),
     ("external game user change is adopted and reapplied then restored as latest baseline", UserBaseline),
     ("external game write immediately before release is never replaced by stale baseline", ExternalBeforeRelease),
+    ("disabling volume mods applies only the surviving layer and respects a later edit", ExternalBeforeDisable),
     ("invalid value leaves game and previously active layer unchanged", RejectedInputs),
     ("nonfinite or contradictory native UI ranges disable writes while getters stay readable", InvalidRanges),
     ("missing getter/setter remains explicitly unsupported without blocking verified neighbor", UnsupportedBindings),
@@ -286,7 +287,28 @@ static void DeveloperVolumeReleaseFailures()
 static void ExternalBeforeRelease()
 {
     using var f = new Fixture(); var a = f.Start("mod"); var lease = Lease(a, "music", .2f);
-    f.Backend.Values["music"] = .57f; lease.Dispose(); Equal(.57f, f.Backend.Values["music"]);
+    int writes = f.Backend.Writes;
+    f.Backend.Values["music"] = .57f;
+    lease.Dispose();
+    Equal(.57f, f.Backend.Values["music"]);
+    Check(f.Backend.Writes == writes, "Release transiently replayed the retired music value.");
+}
+
+static void ExternalBeforeDisable()
+{
+    using var f = new Fixture();
+    var low = Lease(f.Start("low"), "music", .2f, 10);
+    var high = Lease(f.Start("high"), "music", .4f, 20);
+    var writes = f.Backend.Writes;
+    f.Backend.Values["music"] = .57f;
+    Check(f.Host.Disable("high").Success && !high.IsActive && low.IsActive, "Failed to release the higher priority mod.");
+    Check(f.Backend.Writes == writes + 1 && VolumeReport(f).Value!.Single(x => x.Id == "music") is
+        { Current: .2f, Baseline: .57f, Effective: .2f, Holders.Count: 1 } row && row.Holders[0] is { Owner: "low", Winner: true },
+        "Disable wrote an outgoing value or lost the new music baseline.");
+    f.Backend.Values["music"] = .63f;
+    Check(f.Host.Disable("low").Success && !low.IsActive && f.Backend.Writes == writes + 1,
+        "Final mod shutdown overwrote the latest player input.");
+    Equal(.63f, f.Backend.Values["music"]);
 }
 
 static void RejectedInputs()

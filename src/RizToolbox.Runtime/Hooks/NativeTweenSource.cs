@@ -103,8 +103,7 @@ internal sealed partial class NativeTweenSource
     {
         ArgumentNullException.ThrowIfNull(runtime); ArgumentNullException.ThrowIfNull(verify); verify();
         var ready = NativeFirstInstall.RequireReadyWithTweenSource(out var source);
-        var metadata = runtime.InspectTweenSourcesMetadata(source.Module);
-        var admission = runtime.InspectTweenAdmissionMetadata(source.Module);
+        var metadata = runtime.InspectTweenSourcesMetadata(source.Module, out var admission);
         source.BindMetadata(metadata, admission.CachedPointerField.Field);
         var reader = new NativeTweenSource(new LoadedTransport(ready), verify, runtime.Root,
             () => new(runtime, metadata, source), source);

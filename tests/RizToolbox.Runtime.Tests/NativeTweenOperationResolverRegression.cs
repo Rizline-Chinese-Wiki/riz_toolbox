@@ -19,6 +19,7 @@ internal static partial class ListenerMetadataRegression
         ("Tween admission rejects changed official class ancestry image field ownership type and offset", TweenAdmissionMetadataRejection),
         ("Tween admission metadata rejects worker access before runtime queries", TweenAdmissionMetadataThread),
         ("Tween source metadata validates actual rooted manager queue array and event roles without journal pointer adoption", TweenSourceMetadata),
+        ("Tween source and admission metadata share one method pass per inspection and reject subsequent changes", TweenSourceAdmissionPass),
         ("Tween source metadata rejects wrong role changed official fields and worker access", TweenSourceMetadataRejection),
         ("Tween rooted group checks declarations once and every independent role on each read", TweenRootGroup),
         ("Single event resolver binds only the actual closed UnityEvent<float>.Invoke at 0xBC0FF0", SingleEventAdmission),
@@ -179,6 +180,25 @@ internal static partial class ListenerMetadataRegression
         Check(f.AdmissionApi.ValidateRootedTweenSourceObject(root, NativeTweenSourceObjectKind.Manager, expected, f.Module) == value);
         Check(f.Base.NewRoots == attempts && f.Base.ActiveRoots == 1 && f.Base.Invocations == 0 && f.FieldReads == 0);
     }
+    private static void TweenSourceAdmissionPass()
+    {
+        using var f = new Fixture(tween: true); f.InitializeSourceMetadata();
+        var before = f.MethodExports;
+        var expected = f.AdmissionApi.InspectTweenAdmissionMetadata(f.Module);
+        var onePass = f.MethodExports - before;
+        Check(onePass > 0);
+        before = f.MethodExports;
+        var source = f.AdmissionApi.InspectTweenSourcesMetadata(f.Module, out var admission);
+        Equal(onePass, f.MethodExports - before);
+        Equal(expected, admission);
+        Equal(source.TweenClass, admission.TweenClass);
+        before = f.MethodExports;
+        Equal(source, f.AdmissionApi.InspectTweenSourcesMetadata(f.Module));
+        Equal(onePass, f.MethodExports - before);
+        f.ChangeAdmissionMetadata("offset");
+        Throws<UnsupportedSignatureException>(() => f.AdmissionApi.InspectTweenSourcesMetadata(f.Module, out _));
+        NoTweenInvocation(f);
+    }
     private static void TweenRootGroup()
     {
         using var f = new Fixture(tween: true); f.InitializeSourceMetadata();
@@ -270,7 +290,24 @@ internal static partial class ListenerMetadataRegression
     }
     private static void SingleEventFrames()
     {
-        using var f = new Fixture(tween: true); f.InitializeSingleEventMetadata();
+        // Observe an existing fixture write in the zero-filled tail. The peer
+        // and a fresh view after both are released must still see all zeros.
+        const int site = 0x395c02;
+        static bool Pristine(IntPtr module) =>
+            Marshal.ReadByte(module, site) == 0 && Marshal.ReadInt32(module, site + 1) == 0;
+        using (var f = new Fixture(tween: true))
+        using (var peer = new Image())
+        {
+            Check(f.Module != peer.Address && Pristine(f.Module) && Pristine(peer.Address));
+            f.InitializeSingleEventMetadata();
+            Check(Marshal.ReadByte(f.Module, site) == 0xe8 && Pristine(peer.Address));
+            VerifySingleEventFrames(f);
+        }
+        using var fresh = new Image();
+        Check(Pristine(fresh.Address));
+    }
+    private static void VerifySingleEventFrames(Fixture f)
+    {
         var value = f.Allocate(0x80); Marshal.WriteIntPtr(value, f.SingleEventClass);
         using var root = f.AdmissionApi.Root(value);
         var target = f.AdmissionApi.ResolveObservedInstanceSingle1(f.Module, f.SingleEventClass, 0xbc0ff0);

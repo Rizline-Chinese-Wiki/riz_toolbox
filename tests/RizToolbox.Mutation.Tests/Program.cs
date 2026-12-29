@@ -15,6 +15,14 @@ var tests = new (string Name, Action Run)[]
     ("invalid hidden overrides rejected without affecting winner", CandidateValidation),
     ("exclusive conflict lists owner and reopens after release", ExclusiveLeases),
     ("external writes adopt current game baseline and untouched targets remain untouched", ExternalBaseline),
+    ("last release preserves a new game input without a transient setter call", ExternalLastRelease),
+    ("release after a game edit applies only the surviving layer and restores the edit", ExternalLayerRelease),
+    ("failed replacement rolls back to the game edit and retries only the survivor", ExternalReleaseRollback),
+    ("release skips the outgoing transform and recomputes surviving transforms once", RetiringTransform),
+    ("release respects preserve and reject policies without replaying the outgoing override", ExternalReleasePolicies),
+    ("reject policy retains its original baseline when the survivor matches an edit", RejectMatchingSurvivor),
+    ("reject policy retains its original baseline after a rolled-back replacement", RejectRolledBackSurvivor),
+    ("a setter retiring the final survivor retains only its confirmed write for recovery", ReleaseInsideReplacement),
     ("preserve external policy ends leases including initially equal value", PreserveExternal),
     ("explicit ownership policy reasserts and restores only owned writes", RejectExternal),
     ("write callback mutating then throwing rolls back and preserves older holders", WriteRollback),
@@ -240,6 +248,164 @@ static void ExternalBaseline()
     var writes = f.Writes; f.Value = 17; Good(channel.Refresh());
     Check(f.Value == 17 && f.Writes == writes && channel.Describe().Baseline == 17, "Idle channel overwrote a game write after its final lease ended.");
     channel.Dispose(); Check(f.Value == 17, "Dispose modified untouched external value.");
+}
+
+static void ExternalLastRelease()
+{
+    foreach (var requested in new[] { 10, 60 }) // Initially equal, then a real owned write.
+    {
+        using var f = new Fixture(); var channel = Channel(f, Target(f));
+        var last = Need(channel.Override("last", requested));
+        var writes = f.Writes;
+        f.Value = 42;
+        last.Dispose();
+        Check(f.Writes == writes && f.Value == 42 && channel.IsCoordinated &&
+            channel.Describe() is { Baseline: 42, Effective: 42, Holders.Count: 0 },
+            "Final release replayed a retired value or lost the game edit.");
+    }
+}
+
+static void ExternalLayerRelease()
+{
+    foreach (var (dropHigh, external) in new[] { (true, 42), (true, 30), (false, 42) })
+    {
+        using var f = new Fixture();
+        var writes = new List<int>();
+        var channel = Channel(f, Target(f), write: v => { writes.Add(v); f.Write(v); });
+        var low = Need(channel.Override("low", 30, 1));
+        var high = Need(channel.Override("high", 60, 2));
+        var (removed, survivor, expected) = dropHigh ? (high, low, 30) : (low, high, 60);
+        writes.Clear();
+        f.Value = external;
+        removed.Dispose();
+        var state = channel.Describe();
+        Check(channel.IsCoordinated && state.Baseline == external && state.Effective == expected && f.Value == expected &&
+            state.Holders.Single() is { Winner: true } winner && winner.LeaseId == survivor.LeaseId &&
+            writes.SequenceEqual(external == expected ? Array.Empty<int>() : new[] { expected }),
+            "Release wrote an intermediate layer or missed the remaining owner.");
+        writes.Clear();
+        survivor.Dispose();
+        Check(channel.IsCoordinated && f.Value == external && channel.Describe().Holders.Count == 0 &&
+            writes.SequenceEqual(external == expected ? Array.Empty<int>() : new[] { external }),
+            "The last layer failed to restore the new game input exactly once when needed.");
+    }
+}
+
+static void ExternalReleaseRollback()
+{
+    using var f = new Fixture();
+    var writes = new List<int>();
+    var channel = Channel(f, Target(f), write: v => { writes.Add(v); f.Write(v); });
+    var low = Need(channel.Override("low", 30, 1));
+    var high = Need(channel.Override("high", 60, 2));
+    writes.Clear();
+    f.Value = 42;
+    f.FailNextWrite = true;
+    high.Dispose();
+    Check(writes.SequenceEqual(new[] { 30, 42 }) && f.Value == 42 && !channel.IsCoordinated &&
+        channel.Describe().Holders.Single() is { Owner: "low", Winner: false },
+        "Failed replacement replayed the retired winner or lost the game edit during rollback.");
+    Good(channel.Refresh());
+    low.Dispose();
+    Check(channel.IsCoordinated && f.Value == 42 && writes.SequenceEqual(new[] { 30, 42, 30, 42 }),
+        "Retry failed to apply only the survivor and restore the edited baseline.");
+}
+
+static void RetiringTransform()
+{
+    using var f = new Fixture();
+    var channel = Channel(f, Target(f), MutationStrategy.OrderedTransform);
+    int retired = 0, remaining = 0;
+    var first = Need(channel.Transform("first", x => { retired++; return x + 2; }));
+    var second = Need(channel.Transform("second", x => { remaining++; return x * 2; }));
+    retired = remaining = 0;
+    var before = f.Writes;
+    f.Value = 14;
+    first.Dispose();
+    Check(retired == 0 && remaining == 1 && f.Value == 28 && f.Writes == before + 1,
+        "Release ran a retiring transform or evaluated the remaining stack multiple times.");
+    second.Dispose();
+    Check(remaining == 1 && f.Value == 14 && f.Writes == before + 2,
+        "Release lost the latest game input or ran the last outgoing transform.");
+}
+
+static void ExternalReleasePolicies()
+{
+    foreach (var policy in new[] { ExternalWritePolicy.PreserveExternalAndInvalidate, ExternalWritePolicy.RejectExternalWhileHeld })
+    {
+        using var f = new Fixture();
+        var channel = Channel(f, Target(f), policy: policy);
+        var low = Need(channel.Override("low", 30, 1));
+        var high = Need(channel.Override("high", 60, 2));
+        int before = f.Writes;
+        f.Value = 42;
+        high.Dispose();
+        bool preserve = policy == ExternalWritePolicy.PreserveExternalAndInvalidate;
+        Check(!high.IsActive && low.IsActive == !preserve && channel.IsCoordinated &&
+            f.Value == (preserve ? 42 : 30) && f.Writes == before + (preserve ? 0 : 1),
+            "External policy did not respect remaining ownership at release.");
+        before = f.Writes;
+        f.Value = 47;
+        low.Dispose();
+        Check(f.Value == 47 && f.Writes == before && !low.IsActive, "Final disposal overwrote a foreign value.");
+    }
+}
+
+static void RejectMatchingSurvivor()
+{
+    using var f = new Fixture(); var channel = Channel(f, Target(f), policy: ExternalWritePolicy.RejectExternalWhileHeld);
+    var low = Need(channel.Override("low", 30, 1));
+    var high = Need(channel.Override("high", 60, 2));
+    int before = f.Writes;
+    f.Value = 30;
+    high.Dispose();
+    Good(channel.Refresh());
+    Check(f.Writes == before && f.Value == 30 && channel.Describe().Baseline == 10,
+        "An edit matching the surviving layer became the rejected policy's baseline.");
+    Good(low.SetValue(25));
+    low.Dispose();
+    Check(f.Value == 10 && f.Writes == before + 2, "A later owned write restored the rejected edit.");
+}
+
+static void RejectRolledBackSurvivor()
+{
+    using var f = new Fixture();
+    var channel = Channel(f, Target(f), policy: ExternalWritePolicy.RejectExternalWhileHeld, write: f.Write);
+    var low = Need(channel.Override("low", 30, 1));
+    var high = Need(channel.Override("high", 60, 2));
+    f.Value = 42;
+    f.FailNextWrite = true;
+    high.Dispose();
+    Check(!channel.IsCoordinated && low.IsActive && f.Value == 42, "Replacement did not roll back to the game value.");
+    Good(channel.Refresh());
+    Check(channel.IsCoordinated && f.Value == 30 && channel.Describe().Baseline == 10, "Retry adopted a rejected game edit.");
+    low.Dispose();
+    Check(f.Value == 10, "The recovered layer lost the original baseline.");
+}
+
+static void ReleaseInsideReplacement()
+{
+    foreach (var editedAgain in new[] { false, true })
+    {
+        using var f = new Fixture();
+        Action? duringWrite = null;
+        var channel = Channel(f, Target(f), write: value => { f.Write(value); duringWrite?.Invoke(); });
+        var low = Need(channel.Override("low", 30, 1));
+        var high = Need(channel.Override("high", 60, 2));
+        int before = f.Writes;
+        f.Value = 42;
+        duringWrite = low.Dispose;
+        high.Dispose();
+        duringWrite = null;
+        Check(!channel.IsCoordinated && !low.IsActive && !high.IsActive && f.Value == 30 && f.Writes == before + 1,
+            "Setter reentry did not leave the last confirmed layer pending.");
+        if (editedAgain) f.Value = 47;
+        low.Dispose(); high.Dispose();
+        Good(channel.Refresh());
+        int expected = editedAgain ? 47 : 42;
+        Check(channel.IsCoordinated && f.Value == expected && channel.Describe().Baseline == expected &&
+            f.Writes == before + (editedAgain ? 1 : 2), "Recovery leaked a retired layer or overwrote a newer edit.");
+    }
 }
 
 static void PreserveExternal()

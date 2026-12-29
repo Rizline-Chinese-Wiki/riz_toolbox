@@ -477,12 +477,39 @@ internal static partial class ListenerMetadataRegression
         private bool Inflated(IntPtr method) => Method(method).Inflated;
         public void Dispose() { _image.Dispose(); foreach (var p in _allocations) Marshal.FreeHGlobal(p); Base.Dispose(); GC.KeepAlive(_exports); }
     }
-    private sealed class Image : IDisposable
+    // The sequential test runner owns the template. Only its read-only file
+    // handle is shared, never a mapping or a view modified by a test.
+    private static ImageScope? _imageScope;
+    internal static IDisposable BeginImageScope()
     {
-        private readonly string _path = Path.Combine(Path.GetTempPath(), "RizToolbox.ListenerMetadata." + Guid.NewGuid().ToString("N") + ".dll");
-        private readonly FileStream _file; private readonly IntPtr _mapping;
-        internal readonly IntPtr Address;
-        internal Image()
+        if (_imageScope is not null) throw new InvalidOperationException("Metadata image scope already active.");
+        return _imageScope = new ImageScope();
+    }
+
+    private sealed class ImageScope : IDisposable
+    {
+        internal readonly Lazy<FileStream> Template = new(CreateTemplate);
+        internal readonly HashSet<Image> Live = new();
+        public void Dispose()
+        {
+            if (_imageScope != this) return;
+            _imageScope = null;
+            if (!Template.IsValueCreated) return;
+            var file = Template.Value;
+            var path = file.Name;
+            try
+            {
+                // A surrounding Fixture constructor can fail after acquiring its view.
+                foreach (var image in Live.ToArray()) image.Dispose();
+            }
+            finally
+            {
+                try { file.Dispose(); }
+                finally { File.Delete(path); }
+            }
+        }
+
+        private static FileStream CreateTemplate()
         {
             var bytes = new byte[0x400]; using (var writer = new BinaryWriter(new MemoryStream(bytes)))
             {
@@ -499,14 +526,46 @@ internal static partial class ListenerMetadataRegression
                 writer.Write(new byte[] { 46, 116, 101, 120, 116, 0, 0, 0 }); writer.Write(0x156E000); writer.Write(0x1000); writer.Write(0x200); writer.Write(0x200);
                 writer.Write(0); writer.Write(0); writer.Write((ushort)0); writer.Write((ushort)0); writer.Write(0x60000020);
             }
-            File.WriteAllBytes(_path, bytes); _file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            _mapping = CreateFileMapping(_file.SafeFileHandle.DangerousGetHandle(), IntPtr.Zero, 0x1000002, 0, 0, null);
-            if (_mapping == IntPtr.Zero) throw new InvalidOperationException("Synthetic metadata SEC_IMAGE mapping failed: " + Marshal.GetLastWin32Error());
-            Address = MapViewOfFile(_mapping, 4, 0, 0, 0);
-            if (Address == IntPtr.Zero) throw new InvalidOperationException("Synthetic metadata image view failed: " + Marshal.GetLastWin32Error());
+            var path = Path.Combine(Path.GetTempPath(), "RizToolbox.ListenerMetadata." + Guid.NewGuid().ToString("N") + ".dll");
+            var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            try
+            {
+                using (output) output.Write(bytes);
+                return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            catch { File.Delete(path); throw; }
         }
-        public void Dispose() { UnmapViewOfFile(Address); CloseHandle(_mapping); _file.Dispose(); File.Delete(_path); }
-        [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateFileMapping(IntPtr file, IntPtr attributes, uint protect, uint high, uint low, string? name);
+    }
+
+    private sealed class Image : IDisposable
+    {
+        private readonly ImageScope _owner = _imageScope ?? throw new InvalidOperationException("Missing metadata image scope.");
+        private readonly IntPtr _mapping;
+        internal readonly IntPtr Address;
+        internal Image()
+        {
+            _mapping = CreateFileMapping(_owner.Template.Value.SafeFileHandle, IntPtr.Zero, 0x1000002, 0, 0, null);
+            if (_mapping == IntPtr.Zero) throw new InvalidOperationException("Synthetic metadata SEC_IMAGE mapping failed: " + Marshal.GetLastWin32Error());
+            try
+            {
+                Address = MapViewOfFile(_mapping, 4, 0, 0, 0);
+                if (Address == IntPtr.Zero) throw new InvalidOperationException("Synthetic metadata image view failed: " + Marshal.GetLastWin32Error());
+                _owner.Live.Add(this);
+            }
+            catch
+            {
+                if (Address != IntPtr.Zero) UnmapViewOfFile(Address);
+                CloseHandle(_mapping);
+                throw;
+            }
+        }
+        public void Dispose()
+        {
+            if (!_owner.Live.Remove(this)) return;
+            var unmapped = UnmapViewOfFile(Address);
+            if (!CloseHandle(_mapping) || !unmapped) throw new InvalidOperationException("Synthetic metadata image cleanup failed.");
+        }
+        [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateFileMapping(Microsoft.Win32.SafeHandles.SafeFileHandle file, IntPtr attributes, uint protect, uint high, uint low, string? name);
         [DllImport("kernel32", SetLastError = true)] private static extern IntPtr MapViewOfFile(IntPtr mapping, uint access, uint high, uint low, nuint size);
         [DllImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool UnmapViewOfFile(IntPtr view);
         [DllImport("kernel32")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);

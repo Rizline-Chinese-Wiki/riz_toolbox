@@ -102,11 +102,12 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
         finally { _busy = false; }
     }
 
-    private OperationResult RefreshInternal()
+    private OperationResult RefreshInternal(bool releasing = false)
     {
         var actual = _target.Read();
         if (!actual.Success) { InvalidateInternal(); return Fail(actual.Error!); }
-        if (_holders.Count == 0)
+        // A final release may still own the last write and need to restore its baseline.
+        if (_holders.Count == 0 && !releasing)
         {
             // Retry a failed final restore only while the exact last owned write remains.
             // A subsequent game edit takes precedence and becomes the new idle baseline.
@@ -117,7 +118,7 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
             _baseline = actual.Value!; _effective = actual.Value!; _owned = false;
             return OperationResult.Ok();
         }
-        if (_holders.Count > 0 && !_comparer.Equals(actual.Value!, _owned ? _lastWritten : _effective))
+        if (!_comparer.Equals(actual.Value!, _owned ? _lastWritten : _effective))
         {
             _owned = false;
             if (_policy == ExternalWritePolicy.PreserveExternalAndInvalidate)
@@ -130,7 +131,8 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
             }
             if (_policy == ExternalWritePolicy.AdoptAndReapply) _baseline = actual.Value!;
         }
-        else if (!_owned) _baseline = actual.Value!;
+        // A rejected edit can match the survivor or a rollback. Neither changes its baseline.
+        else if (!_owned && _policy != ExternalWritePolicy.RejectExternalWhileHeld) _baseline = actual.Value!;
         return ApplyInternal(actual.Value!);
     }
 
@@ -194,6 +196,8 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     private OperationResult Commit(T before, T desired)
     {
         var priorOwned = _owned; var priorLast = _lastWritten; OperationError? sourceFailure = null;
+        // A setter may release the final lease before its own write is confirmed.
+        var writingLayer = _holders.Count != 0;
         try
         {
             _write(desired);
@@ -201,7 +205,7 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
             var after = _target.Read();
             if (!after.Success) { sourceFailure = after.Error!; throw new InvalidOperationException(sourceFailure.Message); }
             if (!_comparer.Equals(after.Value!, desired)) throw new InvalidOperationException("MutationReadbackMismatch: adapter did not apply the requested value.");
-            _lastWritten = desired; _effective = desired; _owned = _holders.Count > 0;
+            _lastWritten = desired; _effective = desired; _owned = writingLayer;
             return OperationResult.Ok();
         }
         catch (Exception ex)
@@ -268,15 +272,13 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     {
         _main.VerifyAccess();
         if (!holder.Active) return;
-        if (_busy) { holder.Active = false; _holders.Remove(holder); _dirty = true; _coordinated = false; return; }
+        // Reconcile only the surviving leases. Reapplying the outgoing value here
+        // would briefly undo a game edit and could run a departing provider again.
+        holder.Active = false;
+        _holders.Remove(holder);
+        if (_busy) { _dirty = true; _coordinated = false; return; }
         _busy = true;
-        try
-        {
-            // Refresh before removal so an intervening game write is adopted or preserved according to policy.
-            var result = _valid ? RefreshInternal() : OperationResult.Fail(Error(ErrorCode.TargetExpired, "Mutation target expired."));
-            holder.Active = false; _holders.Remove(holder);
-            if (result.Success && _valid) ApplyInternal();
-        }
+        try { if (_valid) RefreshInternal(releasing: true); }
         finally { _busy = false; }
     }
 
