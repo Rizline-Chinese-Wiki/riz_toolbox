@@ -143,8 +143,54 @@ function Assert-BatchReceipt($Result, $Command) {
     ) "The result for $($Command.pluginId) does not contain its matching receipt."
 }
 
+function Test-MailboxProcessStatus {
+    # Use a real, finished child rather than guessing which PID is unused.
+    $child = Start-Process -FilePath "$PSHOME/pwsh.exe" -WindowStyle Hidden -Wait -PassThru -ArgumentList '-NoProfile','-NonInteractive','-Command','exit 0'
+    try { $exitedId = $child.Id } finally { $child.Dispose() }
+    $refusal = 'The host process has exited. No command was sent.'
+    foreach ($case in 'exited','active','missing','copied') {
+        $mailbox = New-Mailbox "process-$case" $null
+        $status = New-Status 1 $session
+        $status.diagnostics.DirectoryPath = [IO.Path]::GetFullPath((Join-Path $mailbox.Game "BepInEx/RizToolbox/diagnostics/$session"))
+        if ($case -eq 'copied') { $status.diagnostics.DirectoryPath = $previousDirectory }
+        $status.processResources = @{}
+        if ($case -ne 'missing') { $status.processResources.processId = if ($case -eq 'active') { $PID } else { $exitedId } }
+        Write-Snapshot $mailbox.Status $status
+        if ($case -eq 'exited') {
+            $previousDirectory = $status.diagnostics.DirectoryPath
+            Assert-Refusal { & $sender -GameDirectory $mailbox.Game -Action status -ExpectedSessionId $session -WaitSeconds 1 } $refusal
+            Assert-Check (-not [IO.File]::Exists($mailbox.Command)) 'A waited command was published for an exited process.'
+            Pass-Scenario 'refused a matching but exited host before publication'
+
+            $saved = & $sender -GameDirectory $mailbox.Game -Action status
+            $original = [IO.File]::ReadAllText($mailbox.Command)
+            $command = $original | ConvertFrom-Json -AsHashtable
+            Assert-Check (-not $saved.Dispatched -and $command.id -ceq $saved.Id -and $command.action -ceq 'status' -and
+                -not $command.ContainsKey('expectedSessionId')) 'An exited host changed no-wait publication.'
+            Pass-Scenario 'kept legacy no-wait publication for an exited host'
+
+            $ids = @('fixture.chart','fixture.theme')
+            $job = Start-Sender $mailbox @{ Action='enable'; PluginIds=$ids; WaitSeconds=1 }
+            $results = Receive-Batch $job $ids @('not-sent','not-sent') 1
+            Assert-Check ($results[0].Message -ceq $refusal -and [IO.File]::ReadAllText($mailbox.Command) -ceq $original
+            ) 'A batch for an exited host overwrote an existing command or failed for another reason.'
+            Pass-Scenario 'stopped a batch for an exited host without replacing a pending command'
+            continue
+        }
+        $job = Start-Sender $mailbox @{ Action='status'; WaitSeconds=5 }
+        $command = Wait-Command $mailbox $job
+        Assert-Check ($command.expectedSessionId -ceq $session) "Lost session binding for process-$case."
+        Write-Snapshot $mailbox.Receipt (New-Receipt $command 'succeeded')
+        $run = Receive-Sender $job
+        Assert-Check ($null -eq $run.Error -and $run.Result.Succeeded -and $run.Result.Id -ceq $command.id
+        ) "Did not accept a matching receipt for process-$case. $($run.Error)"
+        Pass-Scenario "matched a receipt with process-$case status"
+    }
+}
+
 $active = New-Status 1 $session
 try {
+    if ($IsWindows) { Test-MailboxProcessStatus }
     $mailbox = New-Mailbox 'snapshot-replace' $active
     $existing = [IO.File]::Open($mailbox.Status, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
     $reader = [IO.StreamReader]::new($existing)

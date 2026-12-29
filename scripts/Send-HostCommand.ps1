@@ -89,6 +89,39 @@ function Get-ActiveMailboxStatus {
     return $status
 }
 
+function Assert-MailboxHostNotExited([Collections.IDictionary]$Status) {
+    # A normal game exit can leave the last periodic snapshot with stopped=false.
+    # Only a missing local PID rules out dispatch. A live PID never proves ownership.
+    $resources = $Status['processResources']
+    if (!$IsWindows -or $resources -isnot [Collections.IDictionary]) { return }
+    $hostProcessId = $resources['processId']
+    if ($hostProcessId -isnot [long] -or $hostProcessId -le 0 -or $hostProcessId -gt [int]::MaxValue) { return }
+
+    # Never interpret a remote mailbox or a copied report in this machine's PID space.
+    $directory = $Status['diagnostics']['DirectoryPath']
+    $sessionId = $Status['diagnostics']['SessionId']
+    if ($directory -isnot [string] -or $sessionId -notmatch '^[A-Za-z0-9_-]{1,80}$' -or
+        $statusPath -notmatch '^[A-Za-z]:[\\/]') { return }
+    try {
+        $expected = [IO.Path]::GetFullPath([IO.Path]::Combine($dataRoot, 'diagnostics', $sessionId))
+        if (![string]::Equals($directory, $expected, [StringComparison]::OrdinalIgnoreCase)) { return }
+        $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($statusPath))
+        if ($drive.DriveType -notin [IO.DriveType]::Fixed, [IO.DriveType]::Removable) { return }
+        for ($path = $statusPath; $path; $path = [IO.Path]::GetDirectoryName($path)) {
+            if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { return }
+        }
+    } catch { return }
+
+    try { $process = [Diagnostics.Process]::GetProcessById([int]$hostProcessId) }
+    catch {
+        if ($_.Exception.GetBaseException() -is [ArgumentException]) {
+            throw 'The host process has exited. No command was sent.'
+        }
+        return
+    }
+    $process.Dispose()
+}
+
 function New-MailboxCommand([string]$RequestedPlugin, [string]$SessionId) {
     $command = [ordered]@{ id = [Guid]::NewGuid().ToString('N'); action = $Action }
     if ($Action -in @('enable', 'disable', 'reload')) { $command.pluginId = $RequestedPlugin }
@@ -189,6 +222,7 @@ try {
             if ($ExpectedSessionId -and $session -cne $ExpectedSessionId) {
                 throw 'Developer session changed. No command was sent.'
             }
+            Assert-MailboxHostNotExited $status
             $before = $status['revision']
         }
         $elapsed = [Diagnostics.Stopwatch]::StartNew()
@@ -223,6 +257,7 @@ try {
                 } elseif ($currentSession -cne $session) {
                     throw "The host session changed before sending a command for '$requestedPlugin'. No command was sent."
                 }
+                Assert-MailboxHostNotExited $status
                 $before = $status['revision']
                 $elapsed = [Diagnostics.Stopwatch]::StartNew()
                 $command = New-MailboxCommand $requestedPlugin $session

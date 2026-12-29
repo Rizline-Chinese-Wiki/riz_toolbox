@@ -1,6 +1,7 @@
 #requires -Version 7.2
 # Offline parser fixtures only. No game process or user files are required.
 param([string]$ReportPath=(Join-Path $PSScriptRoot '../Get-RizRunReport.ps1'))
+Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $measure=Join-Path $PSScriptRoot 'Measure-SampleResult.ps1'
 $run='a'*32
@@ -10,16 +11,29 @@ $lines=@(
     "[Info] [sample.play-keys] Bound retry to F7."
     "[Info] [sample.live-info] Final score 4321, raw completion 0.56, run $run."
     "[Info] [sample.hook-monitor] GetJudge $($run): 6 before, 6 after, 6 paired. Last invocation 10."
-    "[Info] [sample.judgement-analysis] Judgement analysis $($run): 5 associated returns, early 1, late 2, 4 timed, 0 uncalibrated. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 1 / 1 / 0 / 2"
-    "[Info] Observed game event game.run.finished: RunFinished { RunId = $run, ChartId = $chart, Score = 4321, RawCompletion = 0.56, Perfect = 4, MaxPerfect = 2, Bad = 0, Miss = 1, Crashed = False, Skipped = False, SessionId = $('b'*32), Revision = 30, SceneGeneration = 8, AssociatedWithObservedStart = True, EndReason = Completed }"
+    "[Info] [sample.judgement-analysis] Judgement analysis $($run): 5 associated returns, sampled early 1, late 2, 4 timed, 0 uncalibrated. Final Fast 3, Late 0. 1 non-timing, 0 invalid. Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 1 / 1 / 0 / 2"
+    "[Info] Observed game event game.run.finished: RunFinished { RunId = $run, ChartId = $chart, Score = 4321, RawCompletion = 0.56, Perfect = 4, MaxPerfect = 2, Bad = 0, Miss = 1, Crashed = False, Skipped = False, SessionId = $('b'*32), Revision = 30, SceneGeneration = 8, Timing = ResultTiming { Fast = 3, Late = 0 }, AssociatedWithObservedStart = True, EndReason = Completed }"
 )
 $report=& $measure -Lines $lines -RunId $run -ChartId $chart
-if (!$report.completed -or $report.score -ne 4321 -or $report.timed -ne 4 -or $report.paired -ne 6) {throw 'Missed the valid fixture.'}
+if (!$report.completed -or $report.score -ne 4321 -or $report.timed -ne 4 -or $report.paired -ne 6 -or
+    $report.associated -ne 5 -or $report.nonTiming -ne 1 -or $report.invalid -ne 0) {throw 'Missed the valid fixture.'}
 $failed=$lines -creplace 'Crashed = False','Crashed = True' -creplace 'EndReason = Completed','EndReason = Failed'
 if ((& $measure -Lines $failed -RunId $run -ChartId $chart).completed) { throw 'Classified a failure as a clear.' }
-function Reject([string[]]$Rows) {
+$lateFinal=$lines -creplace 'Final Fast 3, Late 0','Final Fast/Late unavailable'
+$late=& $measure -Lines $lateFinal -RunId $run -ChartId $chart
+if ($late.finalFast -ne 3 -or $late.finalLate -ne 0) {throw 'Lost the later stock result.'}
+$noFinal=$lateFinal -creplace 'ResultTiming \{ Fast = 3, Late = 0 \}','' -creplace 'early 1, late 2','early 0, late 0'
+$sampled=& $measure -Lines $noFinal -RunId $run -ChartId $chart
+if ($null -ne $sampled.finalFast -or $null -ne $sampled.finalLate -or $sampled.sampledEarly -ne 0 -or
+    $sampled.sampledLate -ne 0) {throw 'Substituted sampled counters for missing final counts.'}
+$noTime=$lines -creplace 'early 1, late 2','early/late unavailable' -creplace '4 timed, 0 uncalibrated','0 timed, 2 uncalibrated' -creplace
+    '1 non-timing, 0 invalid','2 non-timing, 1 invalid' -creplace 'Absolute ms .*','Absolute ms unavailable.'
+function Reject([string[]]$Rows,[string]$Expected='') {
     try { $null=& $measure -Lines $Rows -RunId $run -ChartId $chart }
-    catch { return }
+    catch {
+        if ($_.Exception.Message -notlike "*$Expected*") {throw}
+        return
+    }
     throw 'Accepted a contradictory result fixture.'
 }
 Reject ($lines+$lines[-1])
@@ -27,11 +41,24 @@ Reject ($lines -creplace 'Final score 4321','Final score 100')
 Reject ($lines -creplace '6 after','7 after')
 Reject ($lines -creplace '4 timed','3 timed')
 Reject ($lines -creplace '0 uncalibrated','2 uncalibrated')
+Reject ($lines -creplace '1 non-timing','0 non-timing') 'contradictory judgement counts'
+Reject ($lines -creplace '0 invalid','1 invalid') 'contradictory judgement counts'
+Reject ($lines -creplace 'Final Fast 3','Final Fast 4') 'Final Fast/Late'
+Reject ($lines -creplace 'ResultTiming \{ Fast = 3, Late = 0 \}','') 'Final Fast/Late'
+Reject ($lines -creplace 'Final Fast 3, Late 0','Final Fast 3') 'Malformed judgement'
+Reject ($lines -creplace 'early 1, late 2','early 1, late -2') 'Malformed judgement'
+Reject ($lines -creplace '0 invalid\. ','') 'Malformed judgement'
+Reject ($lines -creplace '1 / 1 / 0 / 2','1 / 1 / 0') 'Malformed judgement'
+Reject ($lines -creplace '1 / 1 / 0 / 2','0 / 0 / 0 / 0') 'bins do not sum'
+Reject ($lines -creplace 'Absolute ms .*','Absolute ms unavailable.') 'distribution contradicts'
+Reject ($noTime -creplace 'Absolute ms unavailable\.','Absolute ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0') 'distribution contradicts'
+Reject ($lines+($lines[4] -creplace 'Absolute ms .*','')) 'Expected one judgement report'
+Reject ($lines -creplace '0\.56','1E9999') 'raw completion'
 Reject ($lines -creplace "run $run","run $('c'*32)")
 Reject ($lines -creplace 'Crashed = False','Crashed = True')
 Reject ($lines -creplace 'AssociatedWithObservedStart = True','AssociatedWithObservedStart = False')
 Reject ($lines -creplace 'F7','F5')
-'11 offline sample-result cases passed.'
+'PASS sample-result timing evidence, stock and sampled counters, hook pairs and malformed reports'
 
 # The author-facing reader uses real log prefixes and requires both lifecycle
 # boundaries. It must not borrow keys or results from a previous chart or game.
@@ -57,7 +84,8 @@ try {
         throw "Accepted invalid run report, expected $Expected."
     }
     $result=Read-Report ($record -creplace 'chart.sample.EZ','chart.sample.IN') @{RequireKeys=$true;RequireClear=$true;Json=$true} | ConvertFrom-Json
-    if ($result.chartId -cne 'chart.sample.IN' -or $result.early -ne 1 -or $result.late -ne 2 -or
+    if ($result.chartId -cne 'chart.sample.IN' -or $result.sampledEarly -ne 1 -or $result.sampledLate -ne 2 -or
+        $result.finalFast -ne 3 -or $result.finalLate -ne 0 -or
         $result.perfect -ne 4 -or !$result.completed -or !$result.playKeysBound -or ($result.absoluteMilliseconds -join ',') -cne '1,1,0,2') {throw 'Invalid report.'}
     $noKeys=@($record | Where-Object {$_ -notlike '*sample.play-keys*'})
     if ((Read-Report $noKeys).playKeysBound) {throw 'Invented key bindings.'}
@@ -69,12 +97,95 @@ try {
     Deny-Report ($record -creplace 'revision=30;', 'revision=29;') 'identities disagree'
     Deny-Report ($record -creplace 'sceneGeneration=8;', 'sceneGeneration=7;') 'identities disagree'
     Deny-Report ($record -creplace "session=$session;", "session=$('d'*32);") 'duplicate RunEnded'
-    Deny-Report ($record -creplace 'Crashed = False','Crashed = True' -creplace 'EndReason = Completed','EndReason = Failed') 'stock clear' @{RequireClear=$true}
-    Deny-Report ($record -creplace '4 timed','0 timed' -creplace '1 / 1 / 0 / 2','0 / 0 / 0 / 0') 'stock clear' @{RequireClear=$true}
+    $timedFailure=$record -creplace 'Crashed = False','Crashed = True' -creplace 'EndReason = Completed','EndReason = Failed'
+    $withSamples=Read-Report $timedFailure @{}
+    if ($withSamples.completed -or $withSamples.timed -ne 4 -or $withSamples.absoluteMilliseconds.Count -ne 4) {
+        throw 'A failed run lost its measured samples.'
+    }
+    Deny-Report $timedFailure 'stock clear' @{RequireClear=$true}
+    $withoutMs=$record.Clone()
+    $withoutMs[4]="$stamp $($noTime[4])"
+    $missing=Read-Report $withoutMs @{Json=$true} | ConvertFrom-Json
+    if (!$missing.completed -or $missing.timed -ne 0 -or $missing.uncalibrated -ne 2 -or $missing.nonTiming -ne 2 -or
+        $missing.invalid -ne 1 -or $null -ne $missing.absoluteMilliseconds -or $null -ne $missing.sampledEarly -or
+        $null -ne $missing.sampledLate -or $missing.finalFast -ne 3 -or $missing.finalLate -ne 0) {throw 'Invalid unmeasured report.'}
+    Deny-Report $withoutMs 'stock clear' @{RequireClear=$true}
+    $failedWithoutMs=$timedFailure.Clone()
+    $failedWithoutMs[4]=$withoutMs[4]
+    $neither=Read-Report $failedWithoutMs @{Json=$true} | ConvertFrom-Json
+    if ($neither.completed -or $neither.timed -ne 0 -or $null -ne $neither.absoluteMilliseconds -or $neither.finalLate -ne 0) {
+        throw 'Missing measurement and a recorded zero must remain distinct after a failed run.'
+    }
+    Deny-Report $failedWithoutMs 'stock clear' @{RequireClear=$true}
     $newer=$record+($begin.Replace($run,'e'*32))
     Deny-Report $newer 'duplicate RunEnded'
     if ((Read-Report $newer @{RunId=$run}).runId -cne $run) {throw 'Explicit run selection failed.'}
     'PASS independent kit run selection, key bindings, lifecycle identity, timing and clear requirements'
+
+    # PlayKeys can be queried mid-song, with neither a start nor a final result.
+    $keys=@{PlayKeys=$true}
+    $starting="$stamp [Info] Runtime mode Standard; full tick audit=False; proof plugins=False; optional writes=True; fixed at startup. Full installation validation at startup. "
+    $prefix="$stamp [Info] [sample.play-keys] PlayKeys"
+    $request='1'*32
+    $pause="$prefix key=F6 action=Pause run=$run request=$request stage=accepted"
+    $done=$pause.Replace('accepted','completed state=Succeeded dispatched=True immediate=False error=-')
+    $retryKey="$prefix key=F7 action=Retry run=$run request=$('2'*32) stage=accepted"
+    $retryDone=$retryKey.Replace('accepted','completed state=Succeeded dispatched=True immediate=- error=-')
+    $refused="$prefix key=F6 action=Resume run=$run request=- stage=rejected error=Conflict"
+    $pending="$prefix key=F7 action=Retry run=- request=- stage=ignored reason=Pending error=-"
+    $focus="$prefix key=F6 action=Toggle run=- request=- stage=ignored reason=Focus error=-"
+    $noRun=$focus.Replace('Focus','NoRun')
+    $unavailable=$focus.Replace('Focus error=-','StateUnavailable error=NotReady')
+    $presses=@(Read-Report @("$header ",$pause,$pending,"$done ",$focus,$noRun,$unavailable,$refused,$retryKey) $keys)
+    if ($presses.Count -ne 7 -or $presses[0].stage -cne 'completed' -or $presses[0].action -cne 'Pause' -or
+        $presses[0].state -cne 'Succeeded' -or !$presses[0].dispatched -or $presses[0].immediate -ne $false -or
+        $presses[0].requestId -cne $request -or $presses[0].runId -cne $run -or
+        ($presses[1..4].reason -join ',') -cne 'Pending,Focus,NoRun,StateUnavailable' -or
+        $presses[1].stage -cne 'ignored' -or $null -ne $presses[1].requestId -or $null -ne $presses[2].runId -or
+        $presses[4].error -cne 'NotReady' -or $presses[5].stage -cne 'rejected' -or $presses[5].error -cne 'Conflict' -or
+        $presses[6].stage -cne 'accepted' -or $null -ne $presses[6].state -or $null -ne $presses[6].dispatched) {
+        throw 'PlayKeys confused ignored, rejected, pending and completed commands.'
+    }
+    $singleKey=Read-Report @($header,$pause,$starting,$header,$retryKey,$retryDone) @{PlayKeys=$true;Json=$true} | ConvertFrom-Json -NoEnumerate
+    if ($singleKey -isnot [array] -or $singleKey.Count -ne 1 -or $singleKey[0].key -cne 'F7' -or
+        $singleKey[0].action -cne 'Retry' -or $singleKey[0].dispatched -ne $true -or $null -ne $singleKey[0].immediate) {
+        throw 'Invalid PlayKeys JSON or mixed sessions.'
+    }
+    foreach ($terminal in 'Cancelled','Rejected','Unknown') {
+        $outcome=$pause.Replace('accepted',"completed state=$terminal dispatched=- immediate=- error=TargetExpired")
+        $attempt=Read-Report @($header,$pause,$outcome) $keys
+        if ($attempt.state -cne $terminal -or $attempt.error -cne 'TargetExpired' -or
+            $null -ne $attempt.dispatched -or $null -ne $attempt.immediate) {throw 'Invented a PlayKeys dispatch.'}
+    }
+    Deny-Report $record 'No PlayKeys' $keys
+    Deny-Report @($header,$pause,$done,$starting) 'session header' $keys
+    Deny-Report @($header,$pause,$starting.Replace('Standard','Developer'),$done) 'session header' $keys
+    Deny-Report @($header,$pause,$starting,$header.Replace('0.4.0','0.3.9'),$retryKey) 'session header' $keys
+    Deny-Report ($record+@($starting)) 'session header'
+    $pluginLine=$starting.Replace('[Info]','[Info] [other]')
+    if ((Read-Report @($header,$pause,$pluginLine,$done) $keys).state -cne 'Succeeded') {
+        throw 'A plugin message incorrectly invalidated the session.'
+    }
+    Deny-Report @($header,$pause.Replace('[Info]','[Info] [other]'),$pause.Replace('[Info]','[Warning]'),
+        $done.Replace($stamp,'fake')) 'No PlayKeys' $keys
+    Deny-Report @($header,$pause,$header,$done) 'Unmatched' $keys
+    Deny-Report @($header,$pause,$header.Replace('27110683','other'),$done) 'session header' $keys
+    Deny-Report @($header,$pause,$pause) 'duplicate PlayKeys acceptance' $keys
+    Deny-Report @($header,$pause,$done,$done) 'duplicate PlayKeys completion' $keys
+    foreach ($wrong in $done.Replace($run,'e'*32),$done.Replace($request,'3'*32),$done.Replace('Pause','Resume')) {
+        Deny-Report @($header,$pause,$wrong) 'Unmatched' $keys
+    }
+    Deny-Report @($header,$retryKey.Replace('F7','F6')) 'action or identity' $keys
+    Deny-Report @($header,$focus.Replace('Toggle','Pause')) 'action or identity' $keys
+    Deny-Report @($header,$refused.Replace('request=-',"request=$request")) 'action or identity' $keys
+    Deny-Report @($header,$focus.Replace('Focus','StateUnavailable')) 'ignore reason' $keys
+    Deny-Report @($header,$pause,$done.Replace('dispatched=True','dispatched=-')) 'Invalid PlayKeys receipt' $keys
+    Deny-Report @($header,$pause,$done.Replace('error=-','error=Conflict')) 'Invalid PlayKeys receipt' $keys
+    Deny-Report @($header,$pause) 'cannot be combined' @{PlayKeys=$true;Local=$true}
+    Deny-Report @($header,$pause) 'cannot be combined' @{PlayKeys=$true;RequireKeys=$true}
+    Deny-Report ($noKeys+@($pause,$done)) 'Missing binding' @{RequireKeys=$true}
+    'PASS PlayKeys requests, ignored keys, completion evidence, identity and session boundaries'
+
     $localRow="$stamp [Info] LocalResultDisplayed "+(@{
         localSessionId=$session;windowId='framework.local-result/local-result-1';RunGeneration=1
         Song=@{Namespace='sample.local-library';Id='tide-signal'};SongRevision=3;ChartId='easy'
@@ -82,6 +193,7 @@ try {
     }|ConvertTo-Json -Depth 3 -Compress)
     $retry=$localRow.Replace('local-result-1','local-result-2').Replace('"RunGeneration":1','"RunGeneration":2').Replace('"RawCompletion":0','"RawCompletion":0.75')
     $mixed=$record+@($localRow,$retry)
+    Deny-Report ($mixed+@($starting)) 'session header' @{Local=$true}
     $both=@(Read-Report $mixed @{Local=$true})
     if ($both.Count -ne 2 -or $both[0].Miss -ne 1 -or $both[1].Song.Id -cne 'tide-signal' -or
         $both[1].RunGeneration -ne 2 -or $both[1].RawCompletion -ne 0.75) {throw 'LOCAL retries were not preserved.'}

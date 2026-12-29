@@ -5,10 +5,13 @@ param(
     [Parameter(Mandatory,ParameterSetName='Game')][string]$GameDirectory,
     [Parameter(Mandatory,ParameterSetName='File')][string]$LogPath,
     [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId,
-    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$Json
+    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$PlayKeys, [switch]$Json
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+if ($PlayKeys -and ($Local -or $RunId -or $RequireClear -or $RequireKeys)) {
+    throw 'PlayKeys cannot be combined with Local, RunId, RequireClear or RequireKeys.'
+}
 if ($Local -and ($RunId -or $RequireClear -or $RequireKeys)) {
     throw 'RunId, RequireClear and RequireKeys apply only to official charts.'
 }
@@ -25,6 +28,9 @@ if ($fromGame) {
 # Share deletion so rotating logs never wait for this reader.
 $rows=[Collections.Generic.List[string]]::new()
 $session=$false
+$info='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 \[Info\] '
+$runtimeStart=$info+'Runtime mode (?:Standard|Developer); full tick audit='
+$keyPrefix=$info+'\[sample\.play-keys\] PlayKeys (.*)$'
 foreach ($file in $files) {
     $path=(Resolve-Path -LiteralPath $file).ProviderPath
     $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
@@ -32,9 +38,18 @@ foreach ($file in $files) {
         $reader=[IO.StreamReader]::new($stream)
         try {
             while ($null -ne ($text=$reader.ReadLine())) {
-                if ($text -cmatch '^\S+ \[Info\] RizToolbox .* starting;') {
-                    $session=$text -cmatch 'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session \S+\.'
+                # Bootstrap logs the mode before profile selection. A slow or failed start
+                # invalidates the previous session even if the new header never arrives.
+                if ($text -cmatch $runtimeStart) {
+                    $session=$false
                     $rows.Clear()
+                } elseif ($text -cmatch '^\S+ \[Info\] RizToolbox .* starting;') {
+                    $session=if ($PlayKeys) {
+                        $text -cmatch ($info+'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session [0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}\. ?$')
+                    } else { $text -cmatch 'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session \S+\.' }
+                    $rows.Clear()
+                } elseif ($PlayKeys) {
+                    if ($text -cmatch $keyPrefix) { $rows.Add($Matches[1].TrimEnd(' ')) }
                 } elseif ($Local) {
                     if ($text -cmatch '^\S+ \[Info\] LocalResultDisplayed (.*)$') { $rows.Add($Matches[1]) }
                 } elseif ($text -cmatch '^\S+ \[Info\] (Observed game event game\.run\.(started|finished):|Observed lifecycle RunEnded:|\[sample\.(live-info|judgement-analysis|hook-monitor|play-keys)\])') {
@@ -45,6 +60,58 @@ foreach ($file in $files) {
     } finally { $stream.Dispose() }
 }
 if (!$session) {throw 'No complete 0.4.0 session header for Steam 27110683. Provide a log including startup.'}
+if ($PlayKeys) {
+    if (!$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
+    $press='^key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
+        'stage=(?<stage>ignored|rejected|accepted|completed)(?<detail>.*)$'
+    $ignored='^ reason=(?:(?<reason>Pending|Focus|NoRun) error=-|(?<reason>StateUnavailable) error=(?<error>[A-Z][A-Za-z0-9]*))$'
+    # A successful dispatch does not establish a later change of scene or run.
+    $receipt='^ state=(?:(?<state>Succeeded) dispatched=True immediate=(?<immediate>True|False|-) error=-|'+
+        '(?<state>Rejected|Cancelled|Unknown) dispatched=- immediate=- error=(?<error>[A-Z][A-Za-z0-9]*))$'
+    $commands=@{}
+    $events=@(foreach ($line in $rows) {
+        if ($line -cnotmatch $press) {throw 'Malformed PlayKeys event.'}
+        $e=$Matches
+        $skipped=$e.stage -ceq 'ignored'
+        $issued=$e.stage -cin 'accepted','completed'
+        $actions=if ($e.key -ceq 'F7') {'Retry'} elseif ($skipped) {'Toggle'} else {'Pause','Resume'}
+        if ($e.action -cnotin $actions -or ($e.run -ceq '-') -ne $skipped -or ($e.id -cne '-') -ne $issued) {
+            throw 'Invalid PlayKeys action or identity.'
+        }
+        if ($e.stage -ceq 'completed') {
+            $item=$commands[$e.id]
+            if (!$item -or $item.stage -cne 'accepted' -or $item.runId -cne $e.run -or
+                $item.key -cne $e.key -or $item.action -cne $e.action) {throw 'Unmatched or duplicate PlayKeys completion.'}
+            if ($e.detail -cnotmatch $receipt) {throw 'Invalid PlayKeys receipt.'}
+            $item.stage='completed'
+            $item.state=$Matches.state
+            $item.error=$Matches['error']
+            if ($item.state -ceq 'Succeeded') {
+                $item.dispatched=$true
+                if ($Matches.immediate -cne '-') { $item.immediate=[bool]::Parse($Matches.immediate) }
+            }
+            continue
+        }
+        $item=[pscustomobject][ordered]@{
+            key=$e.key;action=$e.action;runId=if (!$skipped) {$e.run};requestId=if ($issued) {$e.id}
+            stage=$e.stage;reason=$null;state=$null;dispatched=$null;immediate=$null;error=$null
+        }
+        if ($skipped) {
+            if ($e.detail -cnotmatch $ignored) {throw 'Invalid PlayKeys ignore reason.'}
+            $item.reason=$Matches.reason
+            $item.error=$Matches['error']
+        } elseif ($issued) {
+            if ($e.detail -or $commands.ContainsKey($e.id)) {throw 'Invalid or duplicate PlayKeys acceptance.'}
+            $commands[$e.id]=$item
+        } else {
+            if ($e.detail -cnotmatch '^ error=([A-Z][A-Za-z0-9]*)$') {throw 'Invalid PlayKeys rejection.'}
+            $item.error=$Matches[1]
+        }
+        $item
+    })
+    if ($Json) { ConvertTo-Json -InputObject $events } else { $events }
+    return
+}
 if ($Local) {
     # RunGeneration belongs to the LOCAL registry. It can skip generations and
     # does not identify an official lifecycle event or imply that a retry ran.

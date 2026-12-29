@@ -9,15 +9,42 @@ Set-StrictMode -Version Latest
     $runs=@(('1'*32),('2'*32))
     $armed=[pscustomobject]@{Owner='riz.background-play';Sequence=1;Line='armed'
         Message='[riz.background-play] Background play armed for the next focus loss during a chart.'}
+    $miss='1 associated returns, sampled early 0, late 0, 0 timed, 0 uncalibrated. Final Fast/Late unavailable. 1 non-timing, 0 invalid. Absolute ms unavailable.'
     $reports=@(foreach ($i in 0,1) {
         [pscustomobject]@{Owner='sample.judgement-analysis';Sequence=2+$i;Line=$runs[$i]
-            Message="[sample.judgement-analysis] Judgement analysis $($runs[$i]): 1 associated returns, 0 timed"}
+            Message="[sample.judgement-analysis] Judgement analysis $($runs[$i]): $miss"}
     })
     $foreign=$reports[1].PSObject.Copy()
     $foreign.Owner='unrelated'
     $rows=@($armed,$reports[0],$foreign,$reports[1])
     if (((Confirm-PlayerReports $rows $runs) -join ',') -cne "armed,$($runs -join ',')") {
         throw 'Player report attribution failed.'
+    }
+    foreach ($body in @(
+        '1 associated returns, 0 timed'
+        $miss.Replace('1 non-timing','0 non-timing')
+        $miss.Replace('ms unavailable.','ms [0,30) / [30,60) / [60,90) / [90,+inf): 0 / 0 / 0 / 0')
+    )) {
+        $bad=$reports[1].PSObject.Copy()
+        $bad.Message=$bad.Message.Replace($miss,$body)
+        try {
+            $null=Confirm-PlayerReports @($armed,$reports[0],$bad) $runs
+            throw 'Accepted invalid LOCAL judgement evidence.'
+        } catch {
+            if ($_.Exception.Message -cnotmatch '^(Malformed judgement report|Report contains contradictory judgement counts|Millisecond distribution contradicts)') {throw}
+        }
+    }
+    # A self-consistent distribution can be valid for Creator but impossible on this Player.
+    $raw=$reports[1].PSObject.Copy()
+    $raw.Message=$raw.Message.Replace('0 uncalibrated','1 uncalibrated').Replace('1 non-timing','0 non-timing')
+    $null=Confirm-PlayerReports @($armed,$reports[0],$raw) $runs
+    $raw.Message=$raw.Message.Replace('0 timed, 1 uncalibrated','1 timed, 0 uncalibrated')
+    $raw.Message=$raw.Message.Replace('ms unavailable.','ms [0,30) / [30,60) / [60,90) / [90,+inf): 1 / 0 / 0 / 0')
+    try {
+        $null=Confirm-PlayerReports @($armed,$reports[0],$raw) $runs
+        throw 'Accepted a millisecond distribution from a raw-only source.'
+    } catch {
+        if ($_.Exception.Message -cnotlike 'Steam 27110683 cannot supply calibrated*') {throw}
     }
     foreach ($invalid in @(@(0,1,2),@(0,1,1),@(0,3,1),@(0,0,1,3),@(0,1,3,3),@(1,3))) {
         try {
@@ -46,7 +73,7 @@ Set-StrictMode -Version Latest
             if ($_.Exception.Message -cnotmatch '^(Expected one background-play|Judgement report came)') { throw }
         }
     }
-    'PASS Player report attribution and optional interrupted judgement report'
+    'PASS Player report attribution, timing evidence and optional interrupted judgement report'
 }
 
 & {

@@ -17,9 +17,10 @@ internal static class PlayKeysPackageChecks
         var plugin = loaded.Plugins.Single();
         var id = plugin.Manifest.Id;
         Check(id == "sample.play-keys", "Unexpected mod ID.");
-        using var f = new Fixture(values:true);
+        bool associated = true;
+        using var f = new Fixture(values:true, matchesCurrentGameplayRun: (_, _, _, _) => associated);
         var registry = new CapabilityRegistry(new("test","test","test","test"));
-        var log = new Logger();
+        var log = new KeyLog();
         var events = new EventHub(log);
         using var broker = new InputActionBroker(f.Main,log);
         using var host = new PluginHost(registry,f.Main,events,log);
@@ -33,14 +34,35 @@ internal static class PlayKeysPackageChecks
             events.Publish(new FrameUpdate(++time));
         }
         void Key(string name) => broker.Dispatch(new[] { new InputBinding(InputDeviceKind.Keyboard,name) },InputActionContext.Gameplay);
-        void Press(string key, GameplayControlAction action)
+        var requests = new HashSet<Guid>();
+        string Accept(string key, GameplayControlAction action)
+        {
+            string expected = $"key={key} action={action} run={f.Lifecycle!.RunId} request=";
+            const string suffix = " stage=accepted";
+            Key(key);
+            string line = log.Take();
+            Check(line.StartsWith(expected, StringComparison.Ordinal) && line.EndsWith(suffix, StringComparison.Ordinal) &&
+                line.Length == expected.Length + 32 + suffix.Length &&
+                Guid.TryParseExact(line[expected.Length..^suffix.Length], "N", out var request) &&
+                request != Guid.Empty && requests.Add(request), $"Invalid or repeated request: {line}");
+            Check(log.Empty, "Acceptance was reported as completion inside the input callback.");
+            return line[..^suffix.Length];
+        }
+        void Press(string key, GameplayControlAction action, string immediate = "True", Action? beforeFrame = null)
         {
             int before=f.Backend.Dispatches.Count;
-            Key(key); Key(key);
+            string accepted = Accept(key, action);
+            Key(key);
+            string repeated = key == "F6" ? "Toggle" : "Retry";
+            log.Expect($"key={key} action={repeated} run=- request=- stage=ignored reason=Pending error=-");
             Check(f.Backend.Dispatches.Count == before,"Action ran inside the key callback.");
             f.Service.PumpControlCommand();
             f.Service.PumpControlCommand();
+            Check(log.Empty, "A receipt was emitted outside FrameUpdate.");
+            beforeFrame?.Invoke();
             Frame();
+            log.Expect($"{accepted} stage=completed state=Succeeded dispatched=True immediate={immediate} error=-");
+            Check(log.Empty, "The command produced duplicate receipts.");
             Check(f.Backend.Dispatches.Count == before + 1 && f.Backend.Dispatches.Last() == action,
                 $"Expected exactly one {action} dispatch.");
             Check(f.Controls.GetState().Value?.CurrentOwner is null,"A completed hotkey retained control.");
@@ -51,28 +73,93 @@ internal static class PlayKeysPackageChecks
             Check(host.Enable(id).Success,"Cannot enable PlayKeys.");
             Frame();
             Check(broker.GetBindings().Count==2,"Expected one binding per key.");
+            Check(log.Empty, "A previous activation delivered a stale receipt.");
             int before=f.Backend.Dispatches.Count;
             using (broker.PushFocus("tester","modal",true,()=>true)) Key("F6");
+            Check(log.Empty, "Modal focus did not intercept the key.");
             Key("F7"); // Original retry is available only in the pause menu.
+            log.Expect($"key=F7 action=Retry run={f.Lifecycle!.RunId} request=- stage=rejected error=InvalidGameState");
             f.Service.PumpControlCommand();
             Check(before==f.Backend.Dispatches.Count,"Modal input or playing retry reached the game.");
+            if (i == 0)
+            {
+                string stale = Accept("F6", GameplayControlAction.Pause);
+                f.Backend.ControllerIdentity++;
+                f.Lifecycle = f.Lifecycle! with { RunId = "replacement" };
+                f.Service.PumpControlCommand();
+                Frame();
+                log.Expect($"{stale} stage=completed state=Rejected dispatched=- immediate=- error=TargetExpired");
+                Check(before == f.Backend.Dispatches.Count, "A stale pause reached the replacement controller.");
+
+                // Lose the original run inside Retry, before a run-bound receipt can be issued.
+                Press("F6", GameplayControlAction.Pause);
+                string retry = Accept("F7", GameplayControlAction.Retry);
+                f.Backend.OnDispatch = () => associated = false;
+                f.Service.PumpControlCommand();
+                f.Backend.OnDispatch = null;
+                f.Service.PumpControlCommand();
+                Check(log.Empty, "The unassociated retry was reported before FrameUpdate.");
+                Frame();
+                log.Expect($"{retry} stage=completed state=Unknown dispatched=- immediate=- error=TargetExpired");
+                Key("F6");
+                log.Expect("key=F6 action=Toggle run=- request=- stage=ignored reason=StateUnavailable error=TargetExpired");
+                associated = true;
+                f.Backend.Paused = false;
+                f.Backend.Playing = true;
+                f.Lifecycle = f.Lifecycle! with { RunId = "after-unassociated-retry" };
+                Frame();
+                Check(log.Empty && f.Backend.Dispatches.Count == before + 2 &&
+                    f.Backend.Dispatches.Last() == GameplayControlAction.Retry,
+                    "The unassociated retry was missing, repeated or reported against the next run.");
+                before = f.Backend.Dispatches.Count;
+            }
             Press("F6",GameplayControlAction.Pause);
-            Press("F6",GameplayControlAction.Resume);
+            // During a stock countdown Resume has returned but playback has not started.
+            f.Backend.ResumeDeferred = i == 0;
+            Press("F6", GameplayControlAction.Resume, f.Backend.ResumeDeferred ? "False" : "True");
+            if (f.Backend.ResumeDeferred)
+            {
+                f.Backend.Playing = true;
+                Frame();
+                Check(log.Empty, "Playback starting later duplicated the resume receipt.");
+            }
             Press("F6",GameplayControlAction.Pause);
-            Press("F7",GameplayControlAction.Retry);
-            // The original controller would start a new run. Use a fresh observed identity
-            // before testing that disabling the owner withdraws a queued key.
-            f.Backend.Paused = false;
-            f.Backend.Playing = true;
-            f.Lifecycle = f.Lifecycle! with { RunId = "next-" + i };
-            Frame();
-            Key("F6");
+            // The new run may already be visible when the old Retry receipt is read.
+            Press("F7", GameplayControlAction.Retry, "-", () =>
+            {
+                f.Backend.Paused = false;
+                f.Backend.Playing = true;
+                f.Lifecycle = f.Lifecycle! with { RunId = "next-" + i };
+            });
+            Accept("F6", GameplayControlAction.Pause);
             Check(host.Disable(id).Success,"Disable failed.");
             f.Service.PumpControlCommand();
+            Frame();
+            Check(log.Empty, "A disabled mod delivered a queued command receipt.");
             Check(f.Backend.Dispatches.Count==before+4 && broker.GetBindings().Count==0,"Unloaded mod left work behind.");
         }
-        Console.WriteLine("PASS Creator PlayKeys: 20 scopes, 80 queued dispatches, modal focus, repeat and shutdown.");
+        Check(f.Backend.Dispatches.Count == 82 && requests.Count == 103, "Unexpected PlayKeys request or dispatch count.");
+        Console.WriteLine("PASS Creator PlayKeys: 20 scopes, 82 queued dispatches (81 succeeded, 1 unknown), request IDs, rejection, countdown, focus and shutdown.");
         return 0;
+    }
+
+    private sealed class KeyLog : ILogger
+    {
+        private const string Prefix = "[sample.play-keys] PlayKeys ";
+        private readonly Queue<string> _events = new();
+        internal bool Empty => _events.Count == 0;
+        public void Log(LogLevel level, string message, Exception? exception = null)
+        {
+            if (level == LogLevel.Info && message.StartsWith(Prefix, StringComparison.Ordinal))
+                _events.Enqueue(message[Prefix.Length..]);
+        }
+        internal string Take() => _events.TryDequeue(out var line) ? line :
+            throw new InvalidOperationException("Missing PlayKeys event.");
+        internal void Expect(string expected)
+        {
+            string actual = Take();
+            if (actual != expected) throw new InvalidOperationException($"Expected '{expected}', received '{actual}'.");
+        }
     }
 
     private sealed class Keys : IInputActionService
