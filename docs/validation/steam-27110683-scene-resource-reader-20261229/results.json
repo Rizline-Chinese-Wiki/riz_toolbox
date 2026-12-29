@@ -1,0 +1,282 @@
+{
+  "asOf": "2026-12-29",
+  "kind": "offline readback of historical SceneCycles data",
+  "readerSha256": "d3fdd9892152c42212ffa2b25be05be3e58a9da8c99641604889f0412d7d9c46",
+  "testsSha256": "21ffda672ad5b3d15def5aebe172be116eafa514a97d2e584f8236214bc5ab5d",
+  "inputHashOrder": [
+    "scenes.ndjson",
+    "menu-samples.ndjson"
+  ],
+  "fixtureRejections": 23,
+  "checkedScalars": 120,
+  "rounds": 64,
+  "data": [
+    {
+      "name": "scene-long-r9",
+      "rounds": 40,
+      "checks": 40,
+      "owned": "2/9/3,2/7/4,2/5/2",
+      "sampledPlugins": [
+        "basic.quick-panel",
+        "basic.song-scores",
+        "basic.theme"
+      ],
+      "inputs": [
+        "8679218A9DE8BCAF7BB40E18F8997C4C09975596ACE720FA6FDBB8ED45222FFB",
+        "AB74DAC2F8BAF79BC49295D0C5BF26EE00068326E9E2DF1DD79974BC9A199DB6"
+      ],
+      "charts": [
+        {
+          "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+          "rounds": 20,
+          "firstRound": 1,
+          "lastRound": 39,
+          "managedBytes": {
+            "first": 18668648,
+            "last": 20435656,
+            "delta": 1767008,
+            "peak": 30185184
+          },
+          "privateBytes": {
+            "first": 932196352,
+            "last": 972189696,
+            "delta": 39993344,
+            "peak": 975130624
+          },
+          "workingSetBytes": {
+            "first": 691777536,
+            "last": 731418624,
+            "delta": 39641088,
+            "peak": 734613504
+          },
+          "handleCount": {
+            "first": 2438,
+            "last": 2469,
+            "delta": 31,
+            "peak": 2483
+          },
+          "allocatedBytesDelta": 46682174832,
+          "gcCollections": {
+            "gen0": 2839,
+            "gen1": 165,
+            "gen2": 61
+          }
+        },
+        {
+          "chart": "chart.Gleam.Uske.0.EZ",
+          "rounds": 20,
+          "firstRound": 2,
+          "lastRound": 40,
+          "managedBytes": {
+            "first": 14113744,
+            "last": 16493736,
+            "delta": 2379992,
+            "peak": 29123864
+          },
+          "privateBytes": {
+            "first": 954863616,
+            "last": 971325440,
+            "delta": 16461824,
+            "peak": 977260544
+          },
+          "workingSetBytes": {
+            "first": 712585216,
+            "last": 730705920,
+            "delta": 18120704,
+            "peak": 739188736
+          },
+          "handleCount": {
+            "first": 2475,
+            "last": 2473,
+            "delta": -2,
+            "peak": 2488
+          },
+          "allocatedBytesDelta": 46660795912,
+          "gcCollections": {
+            "gen0": 2837,
+            "gen1": 164,
+            "gen2": 60
+          }
+        }
+      ]
+    },
+    {
+      "name": "scenes-r5c",
+      "rounds": 20,
+      "checks": 40,
+      "owned": "2/9/3,2/7/4,2/5/2",
+      "sampledPlugins": [
+        "basic.quick-panel",
+        "basic.song-scores",
+        "basic.theme"
+      ],
+      "inputs": [
+        "8EEDC907591FB13EFFF415C3D19363733D4B94E2412C5B6448802709A2585091",
+        "D415075CE43AC7F8C98F4276943E8A91EDBDD879A4E4DCE6B9145D95A4E02342"
+      ],
+      "charts": [
+        {
+          "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+          "rounds": 10,
+          "firstRound": 1,
+          "lastRound": 19,
+          "managedBytes": {
+            "first": 22741096,
+            "last": 24575928,
+            "delta": 1834832,
+            "peak": 25427216
+          },
+          "privateBytes": {
+            "first": 1122476032,
+            "last": 1144266752,
+            "delta": 21790720,
+            "peak": 1145561088
+          },
+          "workingSetBytes": {
+            "first": 686325760,
+            "last": 725319680,
+            "delta": 38993920,
+            "peak": 725319680
+          },
+          "handleCount": {
+            "first": 2442,
+            "last": 2460,
+            "delta": 18,
+            "peak": 2471
+          },
+          "allocatedBytesDelta": 26897775656,
+          "gcCollections": {
+            "gen0": 1633,
+            "gen1": 91,
+            "gen2": 32
+          }
+        },
+        {
+          "chart": "chart.Gleam.Uske.0.EZ",
+          "rounds": 10,
+          "firstRound": 2,
+          "lastRound": 20,
+          "managedBytes": {
+            "first": 16956144,
+            "last": 13064800,
+            "delta": -3891344,
+            "peak": 30139624
+          },
+          "privateBytes": {
+            "first": 1137983488,
+            "last": 1146880000,
+            "delta": 8896512,
+            "peak": 1148436480
+          },
+          "workingSetBytes": {
+            "first": 718475264,
+            "last": 726740992,
+            "delta": 8265728,
+            "peak": 726740992
+          },
+          "handleCount": {
+            "first": 2486,
+            "last": 2509,
+            "delta": 23,
+            "peak": 2509
+          },
+          "allocatedBytesDelta": 27129501472,
+          "gcCollections": {
+            "gen0": 1647,
+            "gen1": 92,
+            "gen2": 32
+          }
+        }
+      ]
+    },
+    {
+      "name": "scenes-test-r12",
+      "rounds": 4,
+      "checks": 40,
+      "owned": "2/9/3,2/7/4,2/5/2",
+      "sampledPlugins": [
+        "basic.quick-panel",
+        "basic.song-scores",
+        "basic.theme"
+      ],
+      "inputs": [
+        "E3E05B2F9E16AAA9F510001A0C0CC3136AF7B2A11BD915D67538EA5922717BDC",
+        "2C74C497F329D89B80F8E23B529243F4AC661B85B89DD3278253BDF2CDEDDA7A"
+      ],
+      "charts": [
+        {
+          "chart": "chart.PastelLines.RekuMochizuki.0.EZ",
+          "rounds": 2,
+          "firstRound": 1,
+          "lastRound": 3,
+          "managedBytes": {
+            "first": 23207232,
+            "last": 20322208,
+            "delta": -2885024,
+            "peak": 23207232
+          },
+          "privateBytes": {
+            "first": 942977024,
+            "last": 953241600,
+            "delta": 10264576,
+            "peak": 953241600
+          },
+          "workingSetBytes": {
+            "first": 684965888,
+            "last": 713834496,
+            "delta": 28868608,
+            "peak": 713834496
+          },
+          "handleCount": {
+            "first": 2438,
+            "last": 2452,
+            "delta": 14,
+            "peak": 2452
+          },
+          "allocatedBytesDelta": 961670384,
+          "gcCollections": {
+            "gen0": 60,
+            "gen1": 8,
+            "gen2": 3
+          }
+        },
+        {
+          "chart": "chart.Gleam.Uske.0.EZ",
+          "rounds": 2,
+          "firstRound": 2,
+          "lastRound": 4,
+          "managedBytes": {
+            "first": 18040088,
+            "last": 27614008,
+            "delta": 9573920,
+            "peak": 27614008
+          },
+          "privateBytes": {
+            "first": 963952640,
+            "last": 948277248,
+            "delta": -15675392,
+            "peak": 963952640
+          },
+          "workingSetBytes": {
+            "first": 716054528,
+            "last": 709505024,
+            "delta": -6549504,
+            "peak": 716054528
+          },
+          "handleCount": {
+            "first": 2448,
+            "last": 2446,
+            "delta": -2,
+            "peak": 2448
+          },
+          "allocatedBytesDelta": 976882040,
+          "gcCollections": {
+            "gen0": 61,
+            "gen1": 9,
+            "gen2": 4
+          }
+        }
+      ]
+    }
+  ]
+}

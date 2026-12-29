@@ -136,6 +136,23 @@ $thresholdFile = Read-Host '已经由真实四条件证据校准的阈值 JSON �
 
 把逐轮时间记录与导出的曲线对齐，在每轮相同恢复检查点读取 scopes、RetainedOwnedResources、服务缓存、OS 句柄和内存；再检查端点差、趋势及最终恢复。活动中的锯齿增长、GC 波动和资源缓存要结合真实动作解释，不能只看线性斜率。另核对原生 root/Unity 对象的专门统计。本工具不控制场景，也不从时间曲线推断实际发生过 20 轮；发布 Pass 仅表示已列指标通过阈值，不自动完成 B18 的场景压力验收。
 
+## 按谱面对比换曲后的资源
+
+对已经完成的 `Test-FrameworkSoak.ps1 -Scenario SceneCycles` 记录，传入同时包含 `scenes.ndjson` 和 `menu-samples.ndjson` 的目录。此命令只读文件，不启动游戏，也不会重新发出暂停或返回请求。
+
+```powershell
+$dir = Read-Host 'SceneCycles 的输出目录'
+./scripts/diagnostics/Get-SceneResourceReport.ps1 -Directory $dir
+./scripts/diagnostics/Get-SceneResourceReport.ps1 -Directory $dir -Json |
+    ConvertFrom-Json | Select-Object -ExpandProperty charts
+```
+
+两张 EASY 谱面交替游玩，每张至少两个样本。工具按轮次和选曲页代次对齐，核对开局、暂停、原版返回、进程、采集器、模组和回调进度。失焦也可能触发暂停，因此使用实际事件确认。遇到缺失、重复、跨进程、资源持有量未稳定或累计计数回退会报告对应错误。
+
+只比较重新启用模组并返回选曲页后第二次独立更新的数值。每张谱面单列托管内存、进程私有内存、工作集和句柄数的首值、末值、差值及采样峰值。`owned` 按 `plugins` 的顺序列出作用域、持有资源和服务视图数量。这里只有采样的 Basic 模组。
+
+累计分配量和 GC 次数覆盖两次采样之间的整个进程，区间彼此重叠，不能相加或归因于某首曲目。首末值上升也不能单独证明泄漏。发布验收仍需结合逐轮趋势、场景行为和原生对象统计。见[历史记录复算](validation/steam-27110683-scene-resource-reader-20261229/)。
+
 ## 工具自检与证据边界
 
 ```powershell
