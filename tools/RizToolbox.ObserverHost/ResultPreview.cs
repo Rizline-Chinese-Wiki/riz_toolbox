@@ -166,7 +166,7 @@ internal static partial class Program
             public string SceneIdentity => state.Current.Scene;
             public bool SupportsHudSections => true;
             internal HudLabel? Hud { get; private set; }
-            public IStockHudLabel MountHudText(string text, bool paused)
+            public IStockHudLabel? TryMountHudText(string text, bool paused)
             {
                 if (Hud is not null) throw new InvalidOperationException("A preview HUD is still mounted.");
                 return Hud = new(this, text, paused);

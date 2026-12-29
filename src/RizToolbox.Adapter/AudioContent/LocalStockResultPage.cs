@@ -11,8 +11,10 @@ internal interface ILocalStockResultBackend
     IDisposable RetainController(long receiver);
     void Load();
     bool Loaded { get; }
-    void Show(long receiver, LocalRunCapturedResult result, long metadata, LocalRunDisplay display, string summary);
+    void Show(long receiver, LocalRunCapturedResult result, LocalRunSessionSnapshot run, LocalRunDisplay display, string summary);
     bool TryPress(LocalRunHostResultAction action);
+    void BeginExit(int scene, LocalRunSessionIdentity run, LocalRunHostResultAction? action);
+    bool ExitComplete { get; }
     void Unload(int scene);
     bool Unloaded { get; }
     void Release();
@@ -23,7 +25,7 @@ internal interface ILocalStockResultBackend
 /// Leave the original Level active until the result scene and its controls leave.</summary>
 internal sealed class LocalStockResultPage
 {
-    private enum Phase { Initial, Loading, Binding, Bound, Drawing, Visible, Unloading, Closed, Unknown }
+    private enum Phase { Initial, Loading, Binding, Bound, Drawing, Visible, StartingExit, Exiting, Unloading, Closed, Unknown }
     private readonly IMainThreadDispatcher _main;
     private readonly LocalRunProtectionHost _host;
     private readonly LocalRunSessionRegistry.SessionHandle _session;
@@ -35,6 +37,7 @@ internal sealed class LocalStockResultPage
     private long _deadline;
     private LocalRunHostResultAction? _pressing;
     private bool _sent;
+    internal Func<LocalRunHostResultAction?>? AcceptedAction { get; init; }
     internal bool Ready => _phase == Phase.Visible;
     internal long Receiver { get; private set; }
     internal int Scene { get; private set; }
@@ -123,7 +126,7 @@ internal sealed class LocalStockResultPage
             var run = Current();
             RequireScene();
             _phase = Phase.Drawing;
-            _backend.Show(Receiver, _result, run.MetadataIdentity, _session.Display!, summary);
+            _backend.Show(Receiver, _result, run, _session.Display!, summary);
             RequireScene(); Current();
             _phase = Phase.Visible;
             return true;
@@ -166,8 +169,8 @@ internal sealed class LocalStockResultPage
     {
         _main.VerifyAccess();
         if (_phase == Phase.Closed) return true;
-        if (_pressing is not null) return false;
-        if (_phase is not (Phase.Visible or Phase.Unloading))
+        if (_pressing is not null || _phase == Phase.StartingExit) return false;
+        if (_phase is not (Phase.Visible or Phase.Exiting or Phase.Unloading))
             throw new InvalidOperationException("The LOCAL result page is unavailable for retirement.");
         try
         {
@@ -175,6 +178,14 @@ internal sealed class LocalStockResultPage
             if (_phase == Phase.Visible)
             {
                 RequireScene();
+                _phase = Phase.StartingExit;
+                _backend.BeginExit(Scene, _result.Session, AcceptedAction?.Invoke());
+                _phase = Phase.Exiting;
+            }
+            if (_phase == Phase.Exiting)
+            {
+                RequireScene();
+                if (!_backend.ExitComplete) return false;
                 _phase = Phase.Unloading;
                 _deadline = Environment.TickCount64 + 60_000;
                 _backend.Unload(Scene);

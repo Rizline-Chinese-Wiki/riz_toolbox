@@ -13,7 +13,9 @@ internal readonly record struct HudRun(string SessionId, long SceneGeneration, s
 internal interface IStockHudBackend
 {
     bool SupportsHudSections { get; }
-    IStockHudLabel MountHudText(string text, bool paused);
+    // A null result means only that PauseUIControl has already switched
+    // surfaces ahead of the observed lifecycle. Real mount failures throw.
+    IStockHudLabel? TryMountHudText(string text, bool paused);
 }
 
 internal interface IStockHudLabel : IDisposable
@@ -33,7 +35,7 @@ internal sealed partial class UiInputService
     private HudRun? _hudRun;
     private IStockHudLabel? _hudLabel;
     private double _nextHud;
-    private bool _readingHud, _reportedHud;
+    private bool _readingHud, _reportedHud, _awaitingHudPhase;
     private long _hudRevision;
 
     internal sealed partial class View
@@ -173,9 +175,20 @@ internal sealed partial class UiInputService
             var text = string.Join("\n", visible);
             if (_hudLabel is not null && !_hudLabel.Present(text)) ReleaseHudLabel();
             if (!Valid()) { ClearHud(); return; }
-            _hudLabel ??= ((IStockHudBackend)_backend).MountHudText(text, run.Paused)
-                ?? throw new InvalidOperationException("The original HUD returned no label.");
+            _hudLabel ??= ((IStockHudBackend)_backend).TryMountHudText(text, run.Paused);
             if (!Valid()) { ClearHud(); return; }
+            if (_hudLabel is null)
+            {
+                // The pause command can take effect during the same host tick.
+                // Withdraw provisional attachments without formatting against
+                // the other surface. A new HudRun resets the sample deadline.
+                if (_awaitingHudPhase)
+                    throw new InvalidOperationException("The controller pause state still differs from the observed HUD.");
+                _awaitingHudPhase = true;
+                foreach (var (item, _) in sections) item.Display = default;
+                return;
+            }
+            _awaitingHudPhase = false;
             _reportedHud = false;
         }
         catch (Exception error)
@@ -197,6 +210,7 @@ internal sealed partial class UiInputService
     private void ClearHud()
     {
         _hudRun = null;
+        _awaitingHudPhase = false;
         _nextHud = 0;
         foreach (var item in _hudSections.Values) item.Display = default;
         foreach (var item in _pauseSections.Values) item.Display = default;
