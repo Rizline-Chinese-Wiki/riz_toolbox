@@ -71,8 +71,9 @@ SDK 1.6.0 可在玩家确认后提交插件刚显示的官方谱面。宿主会�
 
 SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可核实的原版 Play 按钮状态单独返回。 [读取条件和返回字段](Ui-input-navigation.md#读取选曲页的当前官方谱面)
 
-SDK 1.3.0 新增了三处可直接用于插件界面的信息：
+以下接口和预览命令可用于排查模组在游戏中的实际表现。
 
+- 用 `ctx.Developer.ReadVolumes()` [查看四项原版音量的当前值、基线和覆盖来源](../templates/author-kit/README.md#查看原版音量和覆盖来源)。仅限开发模式的主线程。读取不会重新应用覆盖。
 - 用 `ctx.Menu.ReadButtons()` [查看原版菜单按钮状态](Ui-input-navigation.md#查看原版菜单按钮状态)。注册被受理后仍可能在等待选曲页加载。开发模式下可在 F10 的「界面」页按模组查看。
 - 两个模组共用 HUD、暂停或结算区域时，使用 [`riz dev --offline --preview --with`](../templates/author-kit/README.md#一起预览两个模组) 同时加载两个 SDK 项目，按模组 ID 检查每段文字的显示状态和行数。
 - 通过 [`--setting wiki.timing/showTiming=false`](../templates/author-kit/README.md#离线预览模组设置) 测试玩家切换选项后的文字。预览只使用临时配置。普通 SDK 与 be.789 项目按 SDK 包指纹[共用还原缓存](../templates/author-kit/README.md#构建缓存放在哪里)。

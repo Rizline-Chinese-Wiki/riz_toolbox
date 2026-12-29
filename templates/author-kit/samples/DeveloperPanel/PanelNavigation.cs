@@ -30,11 +30,16 @@ public sealed partial class Plugin
         OperationResult<ServiceData> Status()
         {
             var state = !_open ? "closed" : _window?.IsAlive == true && _presentedTab == _tab ? "ready" : "pending";
-            return OperationResult<ServiceData>.Ok(new(state, new Dictionary<string, string> { ["page"] = PageIds[_tab] }));
+            var fields = new Dictionary<string, string> { ["page"] = VolumePage ? "volumes" : PageIds[_tab] };
+            if (VolumePage && state == "ready")
+                fields["volumeCount"] = _volumeCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return OperationResult<ServiceData>.Ok(new(state, fields));
         }
 
-        int tab = request is { Operation: "show", Arguments: { Count: 1 } args } &&
-            args.TryGetValue("page", out var page) ? Array.IndexOf(PageIds, page) : -1;
+        var target = request is { Operation: "show", Arguments: { Count: 1 } args } &&
+            args.TryGetValue("page", out var page) ? page : null;
+        var volumes = target == "volumes";
+        int tab = volumes ? ModificationTab : Array.IndexOf(PageIds, target);
         if (tab < 0 && request is not { Operation: "status" or "close", Arguments: null or { Count: 0 } })
             return OperationResult<ServiceData>.Fail(ErrorCode.InvalidArgument, "Unknown panel command, page or arguments.");
         if (request.Operation == "status") return Status();
@@ -49,7 +54,15 @@ public sealed partial class Plugin
         else
         {
             if (!_open) Toggle();
-            if (_tab != tab || Exploring || _detail != null) SelectTab(tab);
+            if (_tab != tab || Exploring || _detail != null || VolumePage != volumes)
+            {
+                SelectTab(tab);
+                if (volumes)
+                {
+                    _volumePending = true;
+                    _presentedTab = -1;
+                }
+            }
         }
         return Status();
     }

@@ -15,6 +15,7 @@ internal static class NativeVolumeUnitsRegression
             yield return ($"native {property} maps percent slider to scalar setter units and restores exact original", () => ScalarUnits(captured));
         }
         yield return ("native volume ranges remain distinct across four sliders and withdraw with the UI", IndependentRanges);
+        yield return ("developer reads sample four native volumes without resolving sliders or writing", DeveloperReadOnly);
     }
 
     private static void Require(bool success, string message) { if (!success) throw new InvalidOperationException(message); }
@@ -62,6 +63,47 @@ internal static class NativeVolumeUnitsRegression
             && host.Enable("native.reader").Success, "Restoration reader failed.");
         Exact(original, reader!.Read(id).Value!.Value);
         Require(native.Writes.Count == 5 && native.ActiveRoots == 0, "Expected two applies, one update, two releases and no surviving native roots.");
+    }
+
+    private static void DeveloperReadOnly()
+    {
+        using var main = new MainThreadDispatcher();
+        using var native = new SettingsNativeFixture { UiActive = false };
+        var read = new SettingsModule(() => native.Backend(main), main, new TestLogger());
+        var expected = new[]
+        {
+            ("rizline.audio.master-volume", "MasterVolume"), ("rizline.audio.music-volume", "MusicVolume"),
+            ("rizline.audio.hitfx-volume", "HitFXVolume"), ("rizline.audio.uise-volume", "UISEVolume")
+        };
+        try
+        {
+            Require(read.Probe().Ready, "The settings reader needed an open UI.");
+            foreach (bool visible in new[] { false, true })
+            {
+                native.UiActive = visible;
+                Require(read.Tick().Ready, "Passive settings tick failed.");
+                // A change after the last tick must be visible without updating the shared data snapshot.
+                native.Values["MusicVolume"] = MathF.BitDecrement(native.Values["MusicVolume"]);
+                var service = read.Service!;
+                var stamp = service.DataStamp;
+                int before = native.SettingReads;
+                var result = service.ReadVolumes();
+                Require(result.Success && result.Value?.Count == expected.Length &&
+                    native.SettingReads - before == expected.Length && service.DataStamp == stamp,
+                    "Expected one fresh getter pass and no data revision change.");
+                foreach (var (id, property) in expected)
+                {
+                    var row = result.Value!.Single(x => x.Id == id);
+                    Exact(native.Values[property], row.Current);
+                    Exact(row.Current, row.Baseline ?? float.NaN);
+                    Exact(row.Current, row.Effective ?? float.NaN);
+                    Require(row.Holders.Count == 0, $"Unexpected owner for {id}.");
+                }
+                Require(native.PageClassLookups == 0 && native.SliderSearches == 0 &&
+                    native.ActiveRoots == 0 && native.Writes.Count == 0, "Inspection touched the UI, retained a root or wrote a volume.");
+            }
+        }
+        finally { read.Release(); }
     }
 
     private static void IndependentRanges()

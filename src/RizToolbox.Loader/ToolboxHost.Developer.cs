@@ -1,3 +1,4 @@
+using RizToolbox.Adapter;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Loader;
@@ -10,10 +11,22 @@ internal sealed partial class ToolboxHost
     {
         if (_configuration.Mode != RuntimeMode.Developer || !_configuration.IsValid || _configuration.EnableProofPlugins)
             return;
-        _developer = new(_plugins);
+        _developer = new(_plugins, ReadDeveloperVolumes);
         _capabilities.Register<IDeveloperDiagnosticsService>(DeveloperCapabilityIds.Inspect, _developer);
         DeclareHostCapability(DeveloperCapabilityIds.Inspect, "read-published-snapshot",
-            "Developer only. Detached status snapshots and on-demand dependency and conflict inspection.");
+            "Developer only. Detached status, dependencies, conflicts and on-demand volume inspection.");
+    }
+
+    private OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadDeveloperVolumes()
+    {
+        if (!_main.IsMainThread)
+            return OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.WrongThread, "Use the game thread.");
+        if (_stopped || _adapter is not RizlineAdapter game)
+            return OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.NotReady,
+                "No active settings reader.", retryable: true);
+        var result = game.ReadDeveloperVolumes();
+        return result.Success ? OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Ok(result.Value!)
+            : OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(result.Error!);
     }
 
     // Keep one reference to the copy the host is already publishing. Build the
@@ -21,7 +34,9 @@ internal sealed partial class ToolboxHost
     private sealed class DeveloperView : IDeveloperDiagnosticsService
     {
         private readonly Core.PluginHost _plugins;
-        internal DeveloperView(Core.PluginHost plugins) => _plugins = plugins;
+        private Func<OperationResult<IReadOnlyList<DeveloperVolumeInfo>>>? _readVolumes;
+        internal DeveloperView(Core.PluginHost plugins, Func<OperationResult<IReadOnlyList<DeveloperVolumeInfo>>> readVolumes)
+            => (_plugins, _readVolumes) = (plugins, readVolumes);
         private HostStatusCopy? _source;
         private DeveloperSnapshot? _snapshot;
         internal string? ObserverStatus { get; set; }
@@ -29,6 +44,7 @@ internal sealed partial class ToolboxHost
         internal void Publish(HostStatusCopy value)
         {
             _source = value.Stopped ? null : value;
+            if (value.Stopped) _readVolumes = null;
             _snapshot = null;
         }
 
@@ -42,6 +58,11 @@ internal sealed partial class ToolboxHost
         public OperationResult<DeveloperModRelations> ReadRelations(string modId) =>
             _source is null ? OperationResult<DeveloperModRelations>.Fail(
                 ErrorCode.NotReady, "Waiting for host status.", retryable:true) : _plugins.ReadRelations(modId);
+
+        public OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes() =>
+            _source is not null && _readVolumes is { } read ? read()
+                : OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.NotReady,
+                    "Waiting for host status.", retryable: true);
 
         private static DeveloperSnapshot Project(HostStatusCopy copy)
         {

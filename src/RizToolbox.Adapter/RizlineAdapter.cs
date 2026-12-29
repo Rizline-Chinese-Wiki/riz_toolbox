@@ -55,6 +55,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
     private readonly ExactBackCancellationModule _backCancellation;
     private readonly ExactSkipTerminationModule _skipTermination;
     private readonly GameplayModule _gameplay;
+    private readonly SettingsModule _settings;
     private readonly NativePlaybackStockRateHost _playback;
     private readonly AudioContentModules _audioContent;
     private bool _disposed;
@@ -121,9 +122,9 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         RegisterModule(new ExactResultOriginModule(api, main, log, profile, _state,
             Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll")));
         RegisterModule(new RunModificationModule(_modifications));
-        var settings = new SettingsModule(api, main, log);
-        RegisterModule(settings);
-        RegisterModule(new SettingsOverrideModule(settings));
+        _settings = new SettingsModule(api, main, log);
+        RegisterModule(_settings);
+        RegisterModule(new SettingsOverrideModule(_settings));
         _playback = new NativePlaybackStockRateHost(api, main, log, _state, profile,
             Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
         _gameplay = new GameplayModule(api, main, _state.LifecycleSnapshot, _modifications.Record,
@@ -135,9 +136,9 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             gameAssemblyFingerprint: profile.GameAssemblySha256,
             localAttempt: (controller, information) => _state.ObservedLocalRun?.ReadAttempt(controller, information));
         RegisterModule(_gameplay);
-        RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, settings.CaptureDataSettings, () =>
+        RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, _settings.CaptureDataSettings, () =>
         {
-            var stamp = settings.Service?.DataStamp ?? default;
+            var stamp = _settings.Service?.DataStamp ?? default;
             return (_state.SceneGeneration, stamp.Session, stamp.Revision);
         }));
         RegisterModule(new UiModule(api, main, log));
@@ -322,6 +323,15 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
     }
 
     SceneStatus ISceneStatusSource.CaptureSceneStatus(bool developer) => _disposed ? default : _state.CaptureSceneStatus(developer);
+
+    internal Result<IReadOnlyList<DeveloperVolumeInfo>> ReadDeveloperVolumes()
+    {
+        if (_disposed || !_capabilities.GetCapability(GameSettingsCapabilityIds.Read).Available ||
+            _settings.Service is not { } service)
+            return Result<IReadOnlyList<DeveloperVolumeInfo>>.Fail(new(ErrorCode.NotReady,
+                "The settings reader is not active.", Retryable: true));
+        return service.ReadVolumes();
+    }
 
     public IReadOnlyList<AdapterModuleStatus> GetModules() => _modules.GetModules();
     public void SetCapabilityDemand(IReadOnlyCollection<string>? capabilityIds) => _modules.SetCapabilityDemand(

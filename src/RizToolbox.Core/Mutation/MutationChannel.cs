@@ -19,10 +19,17 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     private readonly ExternalWritePolicy _policy;
     private T _baseline, _effective, _lastWritten;
     private bool _valid = true, _owned, _busy, _dirty;
+    // A setter can roll back successfully after its lease was already removed.
+    // The channel is still valid, but the remaining leases do not explain that value.
+    private bool _coordinated = true;
     private long _sequence;
     private OperationError? _lastError;
     public MutationKey<T> Key { get; }
     public bool Valid => _valid;
+    public bool IsCoordinated
+    {
+        get { _main.VerifyAccess(); return _valid && !_busy && _coordinated; }
+    }
     public bool HasHolders
     {
         get { _main.VerifyAccess(); return _holders.Count != 0; }
@@ -101,6 +108,11 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
         if (!actual.Success) { InvalidateInternal(); return Fail(actual.Error!); }
         if (_holders.Count == 0)
         {
+            // Retry a failed final restore only while the exact last owned write remains.
+            // A subsequent game edit takes precedence and becomes the new idle baseline.
+            if (!_coordinated && _owned && _comparer.Equals(actual.Value!, _lastWritten))
+                return ApplyInternal(actual.Value!);
+            _coordinated = true;
             // Restoring a baseline ends write ownership. Later game writes on an idle channel are never reasserted.
             _baseline = actual.Value!; _effective = actual.Value!; _owned = false;
             return OperationResult.Ok();
@@ -112,6 +124,7 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
             {
                 _baseline = actual.Value!; _effective = actual.Value!;
                 foreach (var holder in _holders) holder.Active = false;
+                _coordinated = true;
                 _holders.Clear(); _lastError = Error(ErrorCode.Conflict, "ExternalWrite: all leases ended; game value was preserved.");
                 return OperationResult.Ok();
             }
@@ -129,6 +142,14 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     }
 
     private OperationResult ApplyInternal(T actual)
+    {
+        _coordinated = false;
+        var result = ApplyDesired(actual);
+        _coordinated = result.Success && !_dirty;
+        return result;
+    }
+
+    private OperationResult ApplyDesired(T actual)
     {
         if (!_valid) return Fail(ErrorCode.TargetExpired, "Mutation channel is invalid.");
         T desired;
@@ -247,7 +268,7 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     {
         _main.VerifyAccess();
         if (!holder.Active) return;
-        if (_busy) { holder.Active = false; _holders.Remove(holder); _dirty = true; return; }
+        if (_busy) { holder.Active = false; _holders.Remove(holder); _dirty = true; _coordinated = false; return; }
         _busy = true;
         try
         {
@@ -262,13 +283,15 @@ public sealed class MutationChannel<T> : MutationCoordinator.IChannel
     public MutationSnapshot<T> Describe()
     {
         _main.VerifyAccess();
-        var winner = _strategy == MutationStrategy.OrderedTransform ? null : _holders.OrderByDescending(x => x.Priority).ThenByDescending(x => x.Order).FirstOrDefault();
+        var coordinated = IsCoordinated;
+        var winner = !coordinated || _strategy == MutationStrategy.OrderedTransform ? null : _holders.OrderByDescending(x => x.Priority).ThenByDescending(x => x.Order).FirstOrDefault();
         var holders = (_strategy == MutationStrategy.OrderedTransform
             ? _holders.OrderBy(x => x.Priority).ThenBy(x => x.Order)
             : _holders.OrderByDescending(x => x.Priority).ThenByDescending(x => x.Order))
             .Select(x => new MutationHolder<T>(x.LeaseId, x.Owner, _strategy, x.Priority, x.Order,
-                x.Transform is null ? x.Value : x.Candidate, _strategy == MutationStrategy.OrderedTransform || ReferenceEquals(x, winner),
-                _strategy == MutationStrategy.OrderedTransform ? "Transform applied in ascending order, then registration order."
+                x.Transform is null ? x.Value : x.Candidate, coordinated && (_strategy == MutationStrategy.OrderedTransform || ReferenceEquals(x, winner)),
+                !coordinated ? "Pending reconciliation. No applied winner is confirmed."
+                : _strategy == MutationStrategy.OrderedTransform ? "Transform applied in ascending order, then registration order."
                 : ReferenceEquals(x, winner) ? "Highest priority; latest registration wins equal priority." : "Shadowed by a higher priority or later equal-priority lease.")).ToArray();
         return new(Key, _valid, _strategy, _policy, _baseline, _effective, holders, _lastError?.Message);
     }

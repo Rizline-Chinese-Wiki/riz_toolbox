@@ -364,7 +364,21 @@ try {
     }
     Send-Checked disable
     if ($ShowLocalChart) { Disable-CheckedScope $browser }
-    if ($DeveloperPages) { Disable-CheckedScope $panelId }
+    if ($DeveloperPages) {
+        # The panel independently requests the reader. Disabling only the probe must
+        # leave that shared service active, without keeping the probe's scopes.
+        Wait-Observation 20 {
+            $status=Read-Status "$data/status.json"
+            $status -and !$status.stopped -and $status.processResources.processId -eq $child.Id -and
+                $status.diagnostics.SessionId -ceq $session -and
+                @($status.plugins | Where-Object { $_.Id -ceq $id -and $_.State -eq 0 }).Count -eq 1 -and
+                @($status.pluginResources | Where-Object { $_.PluginId -ceq $id -and !$_.Scopes -and
+                    !$_.RetainedOwnedResources -and !$_.CachedServiceViews }).Count -eq 1 -and
+                @($status.plugins | Where-Object { $_.Id -ceq $panelId -and $_.State -eq 2 }).Count -eq 1 -and
+                @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 1 }).Count -eq 1
+        } 'settings reader still active for the panel'
+        Disable-CheckedScope $panelId
+    }
     if ($WithSettings) { Wait-SettingsWithdrawal 'second' }
     if ($WithBackgroundPlay) {
         # Renew the exclusive window owner after it has been withdrawn.
@@ -421,7 +435,7 @@ try {
             $Matches[1]
         })
         if ($generations[0] -ceq $generations[1]) { throw 'Stale service generation after panel restart.' }
-        $pages=@('session','mods','capabilities','modules','ui','events','performance','dependencies','modifications')
+        $pages=@('session','mods','capabilities','modules','ui','events','performance','dependencies','modifications','volumes')
         $actual=@(Read-LocalSessionLog $data $session 'PanelProbe ready' | Where-Object Owner -ceq $id | ForEach-Object Message)
         $expected=@(foreach ($gen in $generations) { foreach ($page in $pages) { "[$id] PanelProbe ready $gen $page" } })
         if (($actual -join '|') -cne ($expected -join '|')) { throw 'Duplicate, missing or out-of-order panel readback.' }
@@ -439,7 +453,11 @@ try {
             }
             $Matches[1]
         })
-        if ($providers[0] -ceq $providers[1]) {throw 'Stale settings provider after withdrawal.'}
+        if ($DeveloperPages) {
+            # One or the other consumer remained active throughout the reload.
+            if ($providers[0] -cne $providers[1]) {throw 'Shared settings reader restarted while still in use.'}
+            $result.panel.sharedSettingsReader=$true
+        } elseif ($providers[0] -ceq $providers[1]) {throw 'Stale settings provider after withdrawal.'}
         $result.providers=$providers
         if ($AtLevelList) {
             $samples=@(foreach ($line in $lines) {
