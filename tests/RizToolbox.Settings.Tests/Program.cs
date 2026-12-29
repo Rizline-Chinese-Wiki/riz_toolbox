@@ -16,6 +16,7 @@ var checks = new (string Name, Action Run)[]
     ("raw game slider ranges are used without assuming normalized volume", ActualRanges),
     ("periodic refresh skips idle slider discovery and still checks ranges before held values", PeriodicRangeReads),
     ("developer volume reads distinguish live values, baselines and priority layers without replay", DeveloperVolumeLayers),
+    ("same-value SFX layers change volume ownership without setter calls", SameValueVolumeLayers),
     ("developer volume reads isolate missing channels and failed getters from active leases", DeveloperVolumeFailures),
     ("failed volume releases leave ownership unknown until reconciliation or a fresh write", DeveloperVolumeReleaseFailures),
     ("read and override modules declare and publish separate operation capabilities", SeparateModules),
@@ -185,6 +186,37 @@ static void DeveloperVolumeLayers()
     low.Dispose();
     Check(Music() is { Current: .57f, Baseline: .57f, Effective: .57f, Holders.Count: 0 } && held.Holders.Count == 2,
         "Release lost the external baseline or changed a prior snapshot.");
+}
+
+static void SameValueVolumeLayers()
+{
+    using var f = new Fixture();
+    var original = VolumeReport(f).Value!.Single(x => x.Id == "sfx").Current;
+    IReadOnlyList<MutationHolder<float>> Holders()
+    {
+        var rows = VolumeReport(f).Value!;
+        Check(f.Backend.Writes == 0 && rows.Count == 2 && rows.Single(x => x.Id == "music") is
+            { Current: .8f, Baseline: .8f, Effective: .8f, Holders.Count: 0 }, "Same-value SFX layers wrote a setting or changed music.");
+        var sfx = rows.Single(x => x.Id == "sfx");
+        Check(sfx.Current == original && sfx.Baseline == original && sfx.Effective == original &&
+            sfx.Holders.All(x => x.Candidate == original), "SFX lost its original scalar value.");
+        return sfx.Holders;
+    }
+
+    var low = Lease(f.Start("low"), "sfx", original, 10);
+    var first = Holders().Single();
+    var high = Lease(f.Start("high"), "sfx", original, 20);
+    var both = Holders();
+    Check(first is { Owner: "low", Priority: 10, Winner: true } && both.Count == 2 &&
+        both[0] is { Owner: "high", Priority: 20, Winner: true } &&
+        both[1] is { Owner: "low", Priority: 10, Winner: false } &&
+        both[0].LeaseId != first.LeaseId && both[1].LeaseId == first.LeaseId,
+        "Equal candidates lost priority order or shadowed ownership.");
+    var saved = both.ToArray();
+    high.Dispose();
+    Check(Holders().Single() == first, "The original SFX lease did not regain priority.");
+    low.Dispose();
+    Check(Holders().Count == 0 && both.SequenceEqual(saved), "SFX stayed held or a previous snapshot changed.");
 }
 
 static void DeveloperVolumeFailures()

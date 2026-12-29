@@ -3,11 +3,16 @@
 param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory)][string]$Out,
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$WithSettings, [switch]$AtLevelList, [switch]$OpenSettings,
       [switch]$TestSettingRestore, [switch]$WithBackgroundPlay, [switch]$UseCreator, [switch]$ShowLocalChart,
-      [switch]$ContinuousSaves, [switch]$DeveloperPages, [string]$BuildRoot)
+      [switch]$ContinuousSaves, [switch]$DeveloperPages, [string]$BuildRoot, [switch]$TestSharedVolume)
 
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'IsolatedGame.Common.ps1')
 . (Join-Path $PSScriptRoot 'LocalCatalogEvents.ps1')
+if ($TestSharedVolume -and (!$UseCreator -or $TestSettingRestore -or $DeveloperPages -or
+    $WithBackgroundPlay -or $ShowLocalChart -or $ContinuousSaves)) {
+    throw 'Use -TestSharedVolume with -UseCreator and no other test scenario.'
+}
+$volumeFixture=$TestSettingRestore -or $TestSharedVolume
 if ($ContinuousSaves) {
     if (!$UseCreator) { throw 'Use -ContinuousSaves with -UseCreator.' }
     . (Join-Path $PSScriptRoot 'CreatorWatch.Common.ps1')
@@ -16,7 +21,7 @@ $game=(Resolve-Path -LiteralPath $IsolatedGameDirectory).Path
 if ($game -match '[\\/]steamapps[\\/]common[\\/]' -or (Get-Process -Name Rizline -ErrorAction SilentlyContinue)) {
     throw 'Use an idle, isolated test copy outside Steam.'
 }
-if ($TestSettingRestore) { $OpenSettings=$true }
+if ($volumeFixture) { $OpenSettings=$true }
 if ($DeveloperPages) {
     if (!$UseCreator -or $OpenSettings -or $ShowLocalChart) { throw 'Use -DeveloperPages with -UseCreator and an unoccupied selection page.' }
     $AtLevelList=$true
@@ -89,7 +94,7 @@ if ($ShowLocalChart) {
             [ordered]@{id=$plugin;desiredEnabled=$true;explicitlyDisabled=$false})
     }
 }
-$restoreId='fixture.settings-restore'
+$restoreId=if ($TestSharedVolume) { 'fixture.shared-volume' } else { 'fixture.settings-restore' }
 $restoreTarget=Join-Path $data "mods/$restoreId"
 $restoreDeployed=$false
 $backgroundId='riz.background-play'
@@ -101,7 +106,7 @@ if ($WithBackgroundPlay) {
     }
     $settings.data+=@([ordered]@{id=$backgroundId;desiredEnabled=$false;explicitlyDisabled=$true})
 }
-if ($TestSettingRestore) {
+if ($volumeFixture) {
     if (($settings.data.id -contains $restoreId) -or (Test-Path -LiteralPath $restoreTarget)) {throw 'Use an unoccupied restore fixture ID.'}
     $settings.data+=@([ordered]@{id=$restoreId;desiredEnabled=$false;explicitlyDisabled=$true})
 }
@@ -202,7 +207,10 @@ function Wait-SettingsWithdrawal([string]$phase) {
         $status=Read-Status "$data/status.json"
         $status -and !$status.stopped -and $status.processResources.processId -eq $child.Id -and
             $status.diagnostics.SessionId -ceq $session -and
-            @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 5 }).Count -eq 1
+            @($status.adapterModules | Where-Object { $_.Manifest.Id -ceq 'rizline.settings.read' -and $_.State -eq 5 }).Count -eq 1 -and
+            (!$TestSharedVolume -or @($status.adapterModules | Where-Object {
+                $_.Manifest.Id -ceq 'rizline.settings.override' -and $_.State -eq 5
+            }).Count -eq 1)
     } "$phase settings provider withdrawal"
 }
 function Disable-CheckedScope([string]$ownerId) {
@@ -230,12 +238,23 @@ try {
         if ($AtLevelList) { $manifest.requiredCapabilities+=@('riz.lifecycle.observe','riz.navigation.menu') }
         if ($ShowLocalChart) { $manifest.requiredCapabilities+=@('riz.content.local.catalog','riz.services') }
         if ($DeveloperPages) { $manifest.requiredCapabilities+=@('riz.input.actions','riz.services','riz.ui.windows','riz.developer.inspect') }
+        if ($TestSharedVolume) {
+            # The first activation must be able to open the stock sliders before override is ready.
+            $manifest.requiredCapabilities+=@('riz.services','riz.developer.inspect')
+            $manifest | Add-Member -NotePropertyName optionalCapabilities -NotePropertyValue @('riz.settings.read','riz.settings.override') -Force
+        }
         $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$project/plugin.json"
         $source=Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Plugin.cs" -Raw
         if ($AtLevelList) {
             $source="#define AT_LEVEL_LIST" + [char]10 + $source.Replace('__TEST_SESSION__',$tag)
         }
         if ($ShowLocalChart) { $source="#define SHOW_LOCAL_CHART" + [char]10 + $source }
+        if ($TestSharedVolume) {
+            $sharedSource=(Get-Content -LiteralPath "$PSScriptRoot/settings-probe/SharedVolume.cs" -Raw).Replace('__TEST_SESSION__',$tag)
+            $define="#define SHARED_VOLUME_HOST" + [char]10
+            $source=$define + $source
+            ($define + $sharedSource) | Set-Content -LiteralPath "$project/SharedVolume.cs" -Encoding utf8
+        }
         if ($DeveloperPages) {
             $source="#define DEVELOPER_PAGES" + [char]10 + $source
             Copy-Item -LiteralPath "$PSScriptRoot/settings-probe/PanelProbe.cs" -Destination "$project/PanelProbe.cs"
@@ -267,14 +286,21 @@ try {
     $before=(Get-FileHash -LiteralPath "$target/ReloadCheck.dll").Hash
     $after=(Get-FileHash -LiteralPath "$next/ReloadCheck.dll").Hash
     if ($before -eq $after -or (Get-FileHash -LiteralPath "$next/plugin.json").Hash -ne (Get-FileHash -LiteralPath "$target/plugin.json").Hash) { throw 'Expected different code under the same manifest.' }
-    if ($TestSettingRestore) {
-        $restoreProject="$Out/SettingsRestore"
-        $null=& $make -Project $restoreProject -Id $restoreId
+    if ($volumeFixture) {
+        $restoreProject=if ($TestSharedVolume) { Join-Path (Split-Path -Parent $project) 'SharedVolume' } else { "$Out/SettingsRestore" }
+        if (Test-Path -LiteralPath $restoreProject) { throw 'Use a fresh build directory for the volume fixture.' }
+        $null=& $make -Project $restoreProject -Id $restoreId -CreateOnly
         $restoreManifest=Read-Status "$restoreProject/plugin.json"
         $restoreManifest.requiredCapabilities=@('riz.settings.read','riz.settings.override','riz.lifecycle.observe')
+        if ($TestSharedVolume) {
+            if ($restoreManifest.entryType -cne 'SharedVolume.Plugin') { throw 'Unexpected shared volume template.' }
+            $restoreManifest.requiredCapabilities+=@('riz.services','riz.developer.inspect')
+            $restoreSource=$sharedSource
+        } else {
+            $restoreSource=(Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Restore.cs" -Raw).Replace('__TEST_SESSION__',$tag)
+        }
         $restoreManifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$restoreProject/plugin.json"
-        (Get-Content -LiteralPath "$PSScriptRoot/settings-probe/Restore.cs" -Raw).Replace('__TEST_SESSION__',$tag) |
-            Set-Content -LiteralPath "$restoreProject/Plugin.cs"
+        $restoreSource | Set-Content -LiteralPath "$restoreProject/Plugin.cs"
         $restorePackage=& $make -Project $restoreProject -GameDirectory $game
         $restoreDeployed=$true
         if ($restorePackage.PluginId -cne $restoreId) {throw 'Unexpected restore project.'}
@@ -316,17 +342,25 @@ try {
     $s=$observed.first
     $session=$s.diagnostics.SessionId
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
-    if ($TestSettingRestore) {
+    if ($volumeFixture) {
         if ($s.scene -cne 'LevelList' -or !(Read-ReloadMessages $session $id "$tag first opened-once LevelList generation=$($s.sceneGeneration) writable=4 ")) {
             throw 'The real settings page must be ready before the override probe.'
         }
+        $restoreMarker=if ($TestSharedVolume) {
+            "shared-volume-$tag generation=$($s.sceneGeneration) checked=4 layers=2 holders=0"
+        } else { "restored-$tag generation=$($s.sceneGeneration) checked=4 writes=2 holders=0" }
         Send-Checked enable -PluginId $restoreId
-        $restoreMarker="restored-$tag generation=$($s.sceneGeneration) checked=4 writes=2 holders=0"
-        Wait-Observation 10 {Read-ReloadMessages $session $restoreId $restoreMarker} 'four-setting readback'
-        Send-Checked disable -PluginId $restoreId
-        $restoreLogs=@(Read-ReloadMessages $session $restoreId $restoreMarker)
-        if ($restoreLogs.Count -ne 1) { throw 'Expected a single restore observation.' }
-        $restoreLogs[0] | Set-Content -LiteralPath "$Out/restoration.log"
+        try {
+            Wait-Observation 10 {Read-ReloadMessages $session $restoreId $restoreMarker} 'four-setting readback'
+        } finally {
+            if ($TestSharedVolume) { Disable-CheckedScope $restoreId }
+            else { Send-Checked disable -PluginId $restoreId }
+        }
+        if ($TestSettingRestore) {
+            $restoreLogs=@(Read-ReloadMessages $session $restoreId $restoreMarker)
+            if ($restoreLogs.Count -ne 1) { throw 'Expected a single restore observation.' }
+            $restoreLogs[0] | Set-Content -LiteralPath "$Out/restoration.log"
+        }
     }
     Send-Checked reload rejected
     if ($ShowLocalChart) {
@@ -362,7 +396,8 @@ try {
             throw 'Unchanged code was not skipped.'
         }
     }
-    Send-Checked disable
+    if ($TestSharedVolume) { Disable-CheckedScope $id }
+    else { Send-Checked disable }
     if ($ShowLocalChart) { Disable-CheckedScope $browser }
     if ($DeveloperPages) {
         # The panel independently requests the reader. Disabling only the probe must
@@ -470,6 +505,19 @@ try {
             $result.levelList=$samples
             $result.openedOnce=[bool]$OpenSettings
             $result.overrideRestored=[bool]$TestSettingRestore
+            if ($TestSharedVolume) {
+                # Require a single independent observation between the two reload revisions.
+                $events=@(Read-LocalSessionLog $data $session @("$tag ", 'shared-volume-') | Where-Object {
+                    $_.Owner -ceq $restoreId -or ($_.Owner -ceq $id -and $_.Message.Contains("$tag "))
+                })
+                if ($events.Count -ne 3 -or $events[0].Line -cne $lines[0] -or $events[2].Line -cne $lines[1] -or
+                    $events[1].Owner -cne $restoreId -or $events[1].Message -cne "[$restoreId] $restoreMarker" -or
+                    !$lines[1].Contains("$tag second LevelList ")) {
+                    throw 'Expected one shared-volume observation after opening settings and before reload.'
+                }
+                $events[1].Line | Set-Content -LiteralPath "$Out/shared-volume.log"
+                $result.sharedVolume=[ordered]@{generation=$samples[0].generation;checked=4;layers=2;holders=0}
+            }
         }
     }
 } finally {
@@ -485,7 +533,7 @@ try {
         }
         if ($restoreDeployed) {
             $actual=Get-Item -LiteralPath $restoreTarget
-            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/fixture.settings-restore") -or
+            if ($actual.FullName -ine [IO.Path]::GetFullPath("$game/BepInEx/RizToolbox/mods/$restoreId") -or
                 ($actual.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unexpected restore fixture path.'}
             [IO.Directory]::Move($actual.FullName,"$Out/installed-restore")
         }
@@ -504,6 +552,7 @@ try {
     }
 }
 if (!$child.HasExited -or $child.ExitCode -ne 0 -or (Test-Path -LiteralPath $target) -or
+    ($restoreDeployed -and (Test-Path -LiteralPath $restoreTarget)) -or
     (Get-FileHash -LiteralPath $activation).Hash -cne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash) {
     throw 'A clean exit and complete fixture restoration are required.'
 }
