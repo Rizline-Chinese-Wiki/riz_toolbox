@@ -37,6 +37,7 @@ function Reject([string[]]$Rows,[string]$Expected='') {
     throw 'Accepted a contradictory result fixture.'
 }
 Reject ($lines+$lines[-1])
+Reject ($lines -creplace "ChartId = $chart,", 'ChartId = ,') 'observed start'
 Reject ($lines -creplace 'Final score 4321','Final score 100')
 Reject ($lines -creplace '6 after','7 after')
 Reject ($lines -creplace '4 timed','3 timed')
@@ -87,6 +88,30 @@ try {
     if ($result.chartId -cne 'chart.sample.IN' -or $result.sampledEarly -ne 1 -or $result.sampledLate -ne 2 -or
         $result.finalFast -ne 3 -or $result.finalLate -ne 0 -or
         $result.perfect -ne 4 -or !$result.completed -or !$result.playKeysBound -or ($result.absoluteMilliseconds -join ',') -cne '1,1,0,2') {throw 'Invalid report.'}
+    if ($result.chartIdSource -cne 'Both') {throw 'Lost matching chart metadata.'}
+    $missingEnd=$record.Clone()
+    $missingEnd[-1]=$missingEnd[-1].Replace($chart,'')
+    $missingStart=$record.Clone()
+    $missingStart[3]=$begin.Replace($chart,'')
+    $fromStart=Read-Report $missingEnd
+    $fromEnd=Read-Report $missingStart
+    if ($fromStart.chartId -cne $chart -or $fromEnd.chartId -cne $chart -or
+        $fromStart.chartIdSource -cne 'RunStarted' -or $fromEnd.chartIdSource -cne 'RunFinished') {
+        throw 'Lost the only observed chart ID.'
+    }
+    $noId=$record -creplace [regex]::Escape($chart),''
+    Deny-Report $noId 'Missing chart ID'
+    $otherId=$record.Clone()
+    $otherId[-1]=$otherId[-1].Replace($chart,'chart.other.IN')
+    Deny-Report $otherId 'chart IDs disagree'
+    Deny-Report ($record+@($otherId[-1])) 'Expected one result'
+    Deny-Report ($missingEnd -creplace 'Revision = 15','Revision = 31') 'identities disagree'
+    Deny-Report ($missingStart -creplace 'SceneGeneration = 7','SceneGeneration = 9') 'identities disagree'
+    Deny-Report ($missingEnd -creplace 'AssociatedWithObservedStart = True','AssociatedWithObservedStart = False') 'associated stock result'
+    $newUnknown=$record+@($begin.Replace($chart,'').Replace($run,'d'*32))
+    Deny-Report $newUnknown 'duplicate RunEnded'
+    if ((Read-Report $newUnknown @{RunId=$run}).runId -cne $run) {throw 'Lost explicit run selection.'}
+    Deny-Report ($record+@($begin.Replace($chart,'local.test').Replace($run,'d'*32))) 'Unrecognized chart ID'
     $noKeys=@($record | Where-Object {$_ -notlike '*sample.play-keys*'})
     if ((Read-Report $noKeys).playKeysBound) {throw 'Invented key bindings.'}
     Deny-Report ($record+$noKeys) 'Missing binding' @{RequireKeys=$true}
@@ -186,26 +211,54 @@ try {
     Deny-Report ($noKeys+@($pause,$done)) 'Missing binding' @{RequireKeys=$true}
     'PASS PlayKeys requests, ignored keys, completion evidence, identity and session boundaries'
 
-    $localRow="$stamp [Info] LocalResultDisplayed "+(@{
-        localSessionId=$session;windowId='framework.local-result/local-result-1';RunGeneration=1
-        Song=@{Namespace='sample.local-library';Id='tide-signal'};SongRevision=3;ChartId='easy'
+    # NativeLocalRunResultSink reports a verified stock page. A pause retry can
+    # skip generation 2 because no result page was displayed for that attempt.
+    $localPrefix="$stamp [Info] LocalResultDisplayed "
+    $body=@{
+        windowId='LevelOver/1/-14320';surface='LevelOverControl.SetDetails';localSessionId=$session
+        Song=@{Namespace='sample.local-library';Id='tide-signal'};SongRevision=3;ChartId='easy';RunGeneration=1
         Score=0;RawCompletion=0;Perfect=0;MaxPerfect=0;Bad=0;Miss=1;Crashed=$false;Skipped=$false;endReason='Completed'
-    }|ConvertTo-Json -Depth 3 -Compress)
-    $retry=$localRow.Replace('local-result-1','local-result-2').Replace('"RunGeneration":1','"RunGeneration":2').Replace('"RawCompletion":0','"RawCompletion":0.75')
+    }
+    $localRow=$localPrefix+($body|ConvertTo-Json -Depth 3 -Compress)+' '
+    $retry=$localRow.Replace($body.windowId,'LevelOver/3/42186').Replace('"RunGeneration":1','"RunGeneration":3').Replace('"RawCompletion":0','"RawCompletion":0.75')
     $mixed=$record+@($localRow,$retry)
     Deny-Report ($mixed+@($starting)) 'session header' @{Local=$true}
     $both=@(Read-Report $mixed @{Local=$true})
     if ($both.Count -ne 2 -or $both[0].Miss -ne 1 -or $both[1].Song.Id -cne 'tide-signal' -or
-        $both[1].RunGeneration -ne 2 -or $both[1].RawCompletion -ne 0.75) {throw 'LOCAL retries were not preserved.'}
+        $both[0].windowId -cne $body.windowId -or $both[0].surface -cne $body.surface -or
+        $both[1].RunGeneration -ne 3 -or $both[1].RawCompletion -ne 0.75) {throw 'LOCAL retries were not preserved.'}
     $single=Read-Report ($mixed+@($header,$retry)) @{Local=$true;Json=$true}|ConvertFrom-Json -NoEnumerate
-    if ($single -isnot [array] -or $single.Length -ne 1 -or $single[0].RunGeneration -ne 2 -or
+    if ($single -isnot [array] -or $single.Length -ne 1 -or $single[0].RunGeneration -ne 3 -or
+        $single[0].windowId -cne 'LevelOver/3/42186' -or $single[0].surface -cne $body.surface -or
         (Read-Report $mixed).runId -cne $run) {throw 'Official and LOCAL sessions were mixed.'}
     Deny-Report ($mixed+@($header,$localRow.Replace('[Info]','[Info] [sample.local-library]'))) 'No confirmed LOCAL' @{Local=$true}
     Deny-Report ($mixed+@($retry)) 'Duplicate LOCAL' @{Local=$true}
-    Deny-Report @($header,$retry.Replace('local-result-2','local-result-3')) 'window identity' @{Local=$true}
+    Deny-Report ($mixed+@($retry.Replace('42186','2020'))) 'Duplicate LOCAL' @{Local=$true}
+    if (@(Read-Report @($header,$localRow,$retry.Replace('42186','-14320')) @{Local=$true}).Count -ne 2) {
+        throw 'Different generations in one scene were merged.'
+    }
+    foreach ($scene in '-2147483648','2147483647') {
+        $edge=Read-Report @($header,$localRow.Replace('-14320',$scene)) @{Local=$true}
+        if ($edge.windowId -cne "LevelOver/1/$scene") {throw 'Lost a signed scene ID.'}
+    }
+    foreach ($scene in '0','-0','+42','042','-042','2147483648','-2147483649','1/2','1\n','') {
+        Deny-Report @($header,$localRow.Replace('-14320',$scene)) 'window identity' @{Local=$true}
+    }
+    foreach ($window in 'LevelOver/2/-14320','LevelOver/01/-14320','framework.local-result/local-result-1') {
+        Deny-Report @($header,$localRow.Replace($body.windowId,$window)) 'window identity' @{Local=$true}
+    }
+    Deny-Report @($header,$localRow.Replace('LevelOver/1/','LevelOver/0/').Replace('"RunGeneration":1','"RunGeneration":0')) 'window identity' @{Local=$true}
+    foreach ($surface in 'WindowCanvasControl.PopupWindow','LevelOverControl.setDetails') {
+        Deny-Report @($header,$localRow.Replace($body.surface,$surface)) 'window identity' @{Local=$true}
+    }
+    foreach ($field in 'windowId','surface','RunGeneration','localSessionId','SongRevision') {
+        $incomplete=$body.Clone()
+        $incomplete.Remove($field)
+        Deny-Report @($header,($localPrefix+($incomplete|ConvertTo-Json -Depth 3 -Compress))) 'window identity' @{Local=$true}
+    }
     Deny-Report @($header,$localRow.Replace('tide-signal','../demo')) 'chart identity' @{Local=$true}
     Deny-Report @($header,$localRow.Replace('"Miss":1','"Miss":-1')) 'judgement count' @{Local=$true}
     Deny-Report @($header,$localRow.Replace('"Crashed":false','"Crashed":"false"')) 'result fields' @{Local=$true}
     Deny-Report $mixed 'only to official' @{Local=$true;RequireClear=$true}
-    'PASS LOCAL window reports, retries, session separation, JSON and invalid records'
+    'PASS LOCAL stock result pages, signed scene IDs, pause retries, session separation, JSON and invalid records'
 } finally {Remove-Item -LiteralPath $file -Force}

@@ -119,10 +119,23 @@ if ($Local) {
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $results=@(foreach ($line in $rows) {
         $r=ConvertFrom-Json -InputObject $line -NoEnumerate
-        if ($r -isnot [pscustomobject] -or $r.localSessionId -isnot [string] -or
-            $r.localSessionId -cnotmatch '^[0-9a-f]{32}$' -or $r.RunGeneration -isnot [long] -or $r.RunGeneration -lt 1 -or
-            $r.windowId -isnot [string] -or $r.windowId -cne "framework.local-result/local-result-$($r.RunGeneration)" -or
-            $r.SongRevision -isnot [long] -or $r.SongRevision -lt 1) {throw 'Invalid LOCAL window identity.'}
+        if ($r -isnot [pscustomobject]) {throw 'Invalid LOCAL window identity.'}
+        foreach ($key in 'localSessionId','RunGeneration','SongRevision','windowId','surface') {
+            if ($null -eq $r.PSObject.Properties[$key]) {throw 'Invalid LOCAL window identity.'}
+        }
+        if ($r.localSessionId -isnot [string] -or $r.localSessionId -cnotmatch '^[0-9a-f]{32}\z' -or
+            $r.RunGeneration -isnot [long] -or $r.RunGeneration -lt 1 -or
+            $r.SongRevision -isnot [long] -or $r.SongRevision -lt 1 -or
+            $r.surface -isnot [string] -or $r.surface -cne 'LevelOverControl.SetDetails' -or
+            $r.windowId -isnot [string]) {throw 'Invalid LOCAL window identity.'}
+
+        # NativeLocalRunResultSink stamps the displayed page with its generation
+        # and the signed, nonzero Unity scene handle. A retry can reuse a scene.
+        $page=[regex]::Match($r.windowId,'\ALevelOver/([1-9][0-9]{0,18})/(-?[1-9][0-9]{0,9})\z')
+        [int]$scene=0
+        if (!$page.Success -or $page.Groups[1].Value -cne $r.RunGeneration.ToString([cultureinfo]::InvariantCulture) -or
+            ![int]::TryParse($page.Groups[2].Value,[Globalization.NumberStyles]::AllowLeadingSign,
+                [cultureinfo]::InvariantCulture,[ref]$scene)) {throw 'Invalid LOCAL window identity.'}
         foreach ($key in @($r.Song.Namespace,$r.Song.Id,$r.ChartId)) {
             if ($key -isnot [string] -or $key -cnotmatch '^[A-Za-z0-9._-]{1,128}\z') {throw 'Invalid LOCAL chart identity.'}
         }
@@ -140,7 +153,7 @@ if ($Local) {
     if ($Json) { ConvertTo-Json -InputObject $results -Depth 5 } else { $results }
     return
 }
-$startPattern='game\.run\.started: RunStarted \{ RunId = (?<run>[a-f0-9]{32}), ChartId = (?<chart>chart\.[A-Za-z0-9_.-]+), SessionId = (?<session>[a-f0-9]{32}), Revision = (?<revision>\d+), SceneGeneration = (?<scene>\d+) \}\s*$'
+$startPattern='game\.run\.started: RunStarted \{ RunId = (?<run>[a-f0-9]{32}), ChartId = (?<chart>.*?), SessionId = (?<session>[a-f0-9]{32}), Revision = (?<revision>\d+), SceneGeneration = (?<scene>\d+) \}\s*$'
 $starts=@(for ($index=0;$index -lt $rows.Count;$index++) {
     if ($rows[$index] -cmatch $startPattern -and (!$RunId -or $RunId -ceq $Matches.run)) {
         [pscustomobject]@{index=$index;match=$Matches}
@@ -150,6 +163,8 @@ if (!$starts.Count) {throw 'No matching official RunStarted in the latest sessio
 $selected=$starts[-1]
 $start=$selected.match
 $id=$start.run
+# Missing metadata is still a new run. Never fall back to a previous chart.
+if ($start.chart -and $start.chart -cnotmatch '\Achart\.[A-Za-z0-9_.-]+\z') {throw 'Unrecognized chart ID on the selected run.'}
 if (@($starts | Where-Object {$_.match.run -ceq $id}).Count -ne 1) {throw 'Duplicate start for the selected run.'}
 # Only the same session's registrations observed before this chart may count.
 $lines=@(for ($i=0;$i -lt $rows.Count;$i++) {

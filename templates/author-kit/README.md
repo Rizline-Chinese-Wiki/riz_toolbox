@@ -793,17 +793,18 @@ $r.completed       # 原版是否判定通关
 
 默认检查最近一次启动中最后开局的官方谱。尚未结算或中途退出时会报错，可传入同一会话中已结束的局次 ID。需要保留从启动到结算的日志。工具会同时查看当前文件和三份轮转文件。
 
-使用 LOCAL 试玩包时，可以读取最近一次启动以来已确认显示的所有本地结算。保留 Info 日志即可，无需启用上述三个模组。
+使用 LOCAL 试玩包时，可以读取本次启动以来已显示在原版结算页的本地成绩。保留 Info 日志即可，无需启用上述三个模组。
 
 ```powershell
 ./Get-RizRunReport.ps1 -GameDirectory $game -Local |
     Format-Table RunGeneration, @{n='Song';e={$_.Song.Id}}, ChartId, Score, Perfect, Bad, Miss, endReason
 ```
 
-每次结算各占一行，包括重试后产生的新结算。用 `localSessionId` 和 `RunGeneration` 一起定位，局次可以跳号。`-Local -Json` 始终输出数组。尚未显示结算页的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
+每次显示结算页各占一行。用 `localSessionId` 和 `RunGeneration` 一起定位。暂停后重试会跳过未结算的那一局，因此第 1 行和第 2 行可能对应第 1 局和第 3 局。工具会核对 `surface` 为 `LevelOverControl.SetDetails`，并确认 `windowId` 中的局次和场景句柄有效。`-Local -Json` 始终输出数组。尚未显示结算页的游玩不会出现在列表中。`-RunId`、`-RequireClear` 和 `-RequireKeys` 仅适用于官方谱。
 
 官方谱报告中的字段含义如下。
 
+- `chartIdSource` 标明谱面编号的来源。`Both` 表示两端一致，`RunStarted` 或 `RunFinished` 表示只有该端记录了编号。两端都缺少编号、编号冲突或局次无法对应时会报错，不会自动改查上一局。
 - `completed`、`finalFast` 和 `finalLate` 取自原版结算。`sampledEarly` 和 `sampledLate` 取自末次有效采样。两组计数各自缺失时输出空值。
 - `paired` 是配对的 GetJudge 调用次数。`associated` 是已关联音符的正常返回次数，等于可计时的 `timed`、单位未确认的 `uncalibrated`、非计时的 `nonTiming` 和无效的 `invalid` 之和。
 - `absoluteMilliseconds` 按绝对值分为小于 30、30 到不足 60、60 到不足 90、90 及以上四组。`timed` 为 0 时该字段为 `null`，日志显示 `Absolute ms unavailable.`。Miss 不会补成 0 ms。
@@ -818,7 +819,7 @@ $r.completed       # 原版是否判定通关
 ./Get-RizRunReport.ps1 -LogPath ./toolbox.log -PlayKeys -Json
 ```
 
-每次收到快捷键动作占一行。先看 `stage` 和 `reason`，再看执行状态。
+每条已记录的按键事件占一行。先看 `stage` 和 `reason`，再看执行状态。短时间内相同的忽略或拒绝记录可能被合并，不能据此统计按键次数。
 
 | stage | 含义 |
 | --- | --- |

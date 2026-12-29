@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)][AllowEmptyString()][string[]]$Lines,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$RunId,
-    [Parameter(Mandatory)][ValidatePattern('^chart\.[A-Za-z0-9_.-]+$')][string]$ChartId,
+    [Parameter(Mandatory)][AllowEmptyString()][ValidatePattern('\A(?:chart\.[A-Za-z0-9_.-]+)?\z')][string]$ChartId,
     [switch]$WithoutKeys
 )
 Set-StrictMode -Version Latest
@@ -15,12 +15,29 @@ function Match-One([string]$Pattern,[string]$Name) {
     if ($matching.Count -ne 1) { throw "Expected one $Name for $RunId, observed $($matching.Count)." }
     return ,([regex]::Match($matching[0],$Pattern).Groups)
 }
-$chart=[regex]::Escape($ChartId)
-$finish=Match-One ("Observed game event game\.run\.finished: RunFinished \{ RunId = $RunId, ChartId = $chart, " +
+$finishPrefix="Observed game event game\.run\.finished: RunFinished \{ RunId = $RunId, "
+if (@($Lines -cmatch $finishPrefix).Count -ne 1) {throw "Expected one result for $RunId."}
+$finish=Match-One ($finishPrefix+'ChartId = (?<chart>chart\.[A-Za-z0-9_.-]+)?, ' +
     'Score = (?<score>-?\d+), RawCompletion = (?<raw>[-+0-9.Ee,]+), Perfect = (?<perfect>\d+), MaxPerfect = (?<maxPerfect>\d+), Bad = (?<bad>\d+), Miss = (?<miss>\d+), ' +
     'Crashed = (?<crash>True|False), Skipped = False, SessionId = (?<session>[a-f0-9]{32}), Revision = (?<revision>\d+), SceneGeneration = (?<scene>\d+), ' +
     'Timing = (?:ResultTiming \{ Fast = (?<fast>\d+), Late = (?<late>\d+) \})?, ' +
     'AssociatedWithObservedStart = True, EndReason = (?<reason>Completed|Failed) \}\s*$') 'associated stock result'
+
+# Metadata can disappear at either boundary. Use the other chart ID only
+# when the start and the associated result belong to this same run.
+$endChart=$finish['chart'].Value
+if (!$ChartId -and !$endChart) {throw 'Missing chart ID at both ends of the selected run.'}
+if ($ChartId -and $endChart -and $ChartId -cne $endChart) {throw 'Start and result chart IDs disagree.'}
+if (!$ChartId -or !$endChart) {
+    $begin=Match-One ("Observed game event game\.run\.started: RunStarted \{ RunId = $RunId, " +
+        'ChartId = (?<chart>chart\.[A-Za-z0-9_.-]+)?, SessionId = (?<session>[a-f0-9]{32}), ' +
+        'Revision = (?<revision>\d+), SceneGeneration = (?<scene>\d+) \}\s*$') 'observed start'
+    if ($begin['chart'].Value -cne $ChartId -or $begin['session'].Value -cne $finish['session'].Value -or
+        [long]$begin['revision'].Value -ge [long]$finish['revision'].Value -or
+        [long]$begin['scene'].Value -gt [long]$finish['scene'].Value) {
+        throw 'Start and result identities disagree.'
+    }
+}
 $live=Match-One ("\[sample\.live-info\] Final score (?<score>-?\d+), raw completion (?<raw>.+?), run $RunId\.\s*$") 'live display report'
 $hooks=Match-One ("\[sample\.hook-monitor\] GetJudge "+$RunId+
     ': (?<before>\d+) before, (?<after>\d+) after, (?<pairs>\d+) paired\. Last invocation \d+\.\s*$') 'hook report'
@@ -50,7 +67,10 @@ foreach ($binding in 'toggle to F6','retry to F7') {
     }
 }
 [pscustomobject][ordered]@{
-    runId=$RunId;chartId=$ChartId;endReason=$finish['reason'].Value;completed=$completed
+    runId=$RunId
+    chartId=if ($ChartId) {$ChartId} else {$endChart}
+    chartIdSource=if (!$ChartId) {'RunFinished'} elseif (!$endChart) {'RunStarted'} else {'Both'}
+    endReason=$finish['reason'].Value;completed=$completed
     score=[long]$finish['score'].Value;rawCompletion=$finish['raw'].Value;miss=[int]$finish['miss'].Value
     perfect=[int]$finish['perfect'].Value;maxPerfect=[int]$finish['maxPerfect'].Value;bad=[int]$finish['bad'].Value
     finalFast=if ($finish['fast'].Success) {[int]$finish['fast'].Value}
