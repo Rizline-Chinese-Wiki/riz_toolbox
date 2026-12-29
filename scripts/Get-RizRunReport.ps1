@@ -1,25 +1,34 @@
 #requires -Version 7.2
 # Read SDK sample reports or confirmed LOCAL windows without sending any commands.
+# ./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary [-Json]
 [CmdletBinding(DefaultParameterSetName='Game')]
 param(
     [Parameter(Mandatory,ParameterSetName='Game')][string]$GameDirectory,
     [Parameter(Mandatory,ParameterSetName='File')][string]$LogPath,
+    [Parameter(Mandatory,ParameterSetName='Directory')][string]$LogDirectory,
     [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId,
-    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$PlayKeys, [switch]$Json
+    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$PlayKeys, [switch]$RetrySummary, [switch]$Json
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-if ($PlayKeys -and ($Local -or $RunId -or $RequireClear -or $RequireKeys)) {
-    throw 'PlayKeys cannot be combined with Local, RunId, RequireClear or RequireKeys.'
+$keyReport=$PlayKeys -or $RetrySummary
+if (($PlayKeys -and $RetrySummary) -or ($keyReport -and ($Local -or $RunId -or $RequireClear -or $RequireKeys))) {
+    throw 'PlayKeys and RetrySummary cannot be combined with each other, Local, RunId, RequireClear or RequireKeys.'
 }
 if ($Local -and ($RunId -or $RequireClear -or $RequireKeys)) {
     throw 'RunId, RequireClear and RequireKeys apply only to official charts.'
 }
-$fromGame=$PSCmdlet.ParameterSetName -eq 'Game'
-if ($fromGame) {
-    $log=Join-Path $GameDirectory 'BepInEx/RizToolbox/toolbox.log'
-    $files=@("$log.3","$log.2","$log.1",$log) | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}
-    if (!(Test-Path -LiteralPath $log -PathType Leaf)) {throw "Missing toolbox.log under $GameDirectory."}
+if ($GameDirectory) { $LogDirectory=[IO.Path]::Combine($GameDirectory,'BepInEx','RizToolbox') }
+elseif ($LogPath -and (Test-Path -LiteralPath $LogPath -PathType Container)) { $LogDirectory=$LogPath }
+if ($LogDirectory) {
+    $log=[IO.Path]::Combine($LogDirectory,'toolbox.log')
+    if (!(Test-Path -LiteralPath $log -PathType Leaf)) {throw 'Missing toolbox.log in the selected directory.'}
+    # Never join an older session header to events across a missing rotation.
+    $files=@($log)
+    foreach ($part in 1..3) {
+        if (!(Test-Path -LiteralPath "$log.$part" -PathType Leaf)) {break}
+        $files=@("$log.$part")+$files
+    }
 } else {
     $files=@($LogPath)
 }
@@ -28,12 +37,18 @@ if ($fromGame) {
 # Share deletion so rotating logs never wait for this reader.
 $rows=[Collections.Generic.List[string]]::new()
 $session=$false
-$info='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 \[Info\] '
+$stamp='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 '
+$info=$stamp+'\[Info\] '
 $runtimeStart=$info+'Runtime mode (?:Standard|Developer); full tick audit='
 $keyPrefix=$info+'\[sample\.play-keys\] (PlayKeys(?:Retry)? .*)$'
+$registered=$info+'\[sample\.play-keys\] Bound retry to F7\. ?$'
+$unavailable=$stamp+'\[Warning\] \[sample\.play-keys\] F7 unavailable: '
+$registration='NotObserved'
 foreach ($file in $files) {
-    $path=(Resolve-Path -LiteralPath $file).ProviderPath
-    $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    try {
+        $path=(Resolve-Path -LiteralPath $file).ProviderPath
+        $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    } catch { throw 'Could not open the selected log file.' }
     try {
         $reader=[IO.StreamReader]::new($stream)
         try {
@@ -42,14 +57,18 @@ foreach ($file in $files) {
                 # invalidates the previous session even if the new header never arrives.
                 if ($text -cmatch $runtimeStart) {
                     $session=$false
+                    $registration='NotObserved'
                     $rows.Clear()
                 } elseif ($text -cmatch '^\S+ \[Info\] RizToolbox .* starting;') {
-                    $session=if ($PlayKeys) {
+                    $session=if ($keyReport) {
                         $text -cmatch ($info+'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session [0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}\. ?$')
                     } else { $text -cmatch 'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session \S+\.' }
+                    $registration='NotObserved'
                     $rows.Clear()
-                } elseif ($PlayKeys) {
+                } elseif ($keyReport) {
                     if ($text -cmatch $keyPrefix) { $rows.Add($Matches[1].TrimEnd(' ')) }
+                    elseif ($RetrySummary -and $text -cmatch $registered) { $registration='Bound' }
+                    elseif ($RetrySummary -and $text -cmatch $unavailable) { $registration='Unavailable' }
                 } elseif ($Local) {
                     if ($text -cmatch '^\S+ \[Info\] LocalResultDisplayed (.*)$') { $rows.Add($Matches[1]) }
                 } elseif ($text -cmatch '^\S+ \[Info\] (Observed game event game\.run\.(started|finished):|Observed lifecycle RunEnded:|\[sample\.(live-info|judgement-analysis|hook-monitor|play-keys)\])') {
@@ -57,11 +76,12 @@ foreach ($file in $files) {
                 }
             }
         } finally { $reader.Dispose() }
-    } finally { $stream.Dispose() }
+    } catch { throw 'Could not read the selected log file.' }
+    finally { $stream.Dispose() }
 }
 if (!$session) {throw 'No complete 0.4.0 session header for Steam 27110683. Provide a log including startup.'}
-if ($PlayKeys) {
-    if (!$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
+if ($keyReport) {
+    if ($PlayKeys -and !$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
     $press='^PlayKeys key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
         'stage=(?<stage>ignored|rejected|accepted|completed)(?<detail>.*)$'
     $ignored='^ reason=(?:(?<reason>Pending|Focus|NoRun) error=-|(?<reason>StateUnavailable) error=(?<error>[A-Z][A-Za-z0-9]*))$'
@@ -160,6 +180,47 @@ if ($PlayKeys) {
         }
         $item
     })
+    if ($RetrySummary) {
+        # Summarize only after validating the whole stream, including F6 supersession.
+        # The logger may coalesce repeated presses. Observations can precede a failure.
+        $attempts=@($events.Where({$_.key -ceq 'F7'}))
+        $observations=@($attempts.Where({$null -ne $_.nextRunId}))
+        $last=if ($attempts.Count) { $attempts[-1] }
+        $seen=if ($observations.Count) { $observations[-1] }
+        # Match the SDK ErrorCode names. An arbitrary token in a shared log is not a diagnostic code.
+        if ($last -and $last.error -and $last.error -cnotin @(
+            'InvalidArgument','SdkIncompatible','CapabilityUnavailable','UnsupportedBuild','UnsupportedSignature',
+            'TargetExpired','ScopeExpired','WrongThread','QueueFull','Cancelled','TimedOut','DependencyUnsatisfied',
+            'MigrationFailed','MutationNotSupported','Conflict','ObservationUnavailable','NotReady','OperationUnsupported',
+            'InvalidGameState','TargetMissing','AmbiguousTarget','ResourceLoadFailed','NavigationUnavailable','ContentInvalid',
+            'ConfigInvalid','QuotaExceeded','ServiceUnavailable','InternalError','ContractIdentityMismatch','UnsupportedContract',
+            'ServiceCallCycle','ServiceCallDepthExceeded','ServicePayloadTooLarge','ServiceRequestRejected','ServiceProviderFailed',
+            'TargetTypeMismatch','TargetGenerationExhausted','MutationReentrancy','MutationWriteFailed','DependencyCycle'
+        )) { $last.error='Unknown' }
+        $summary=[ordered]@{
+            registration=$registration
+            pressRecords=$attempts.Count
+            acceptedRequests=$attempts.Where({$_.stage -cin 'accepted','completed'}).Count
+            dispatchedRequests=$attempts.Where({$_.dispatched -eq $true}).Count
+            observedRuns=$observations.Count
+            lastObservedMs=if ($seen) { $seen.nextRunMs }
+            lastObservedSameChart=if ($seen) { $seen.sameChart }
+            last=$last
+        }
+        if ($Json) { ConvertTo-Json -InputObject $summary -Depth 3; return }
+        $binding=@{Bound='注册成功';Unavailable='注册失败';NotObserved='未见注册记录'}[$registration]
+        "F7 最近注册记录    $binding"
+        "本次会话    按键记录 $($summary.pressRecords)    已受理 $($summary.acceptedRequests)    确认派发 $($summary.dispatchedRequests)    观察到新局 $($summary.observedRuns)"
+        if ($last) {
+            $details=@($last.stage,$last.reason,$last.state,$last.error) | Where-Object {$_}
+            "最近一次 F7    $($details -join '    ')"
+        } else { '没有 F7 回调记录，无法确认按键是否到达模组。' }
+        if ($seen) {
+            $chart=if ($null -eq $seen.sameChart) {'谱面未知'} elseif ($seen.sameChart) {'同谱'} else {'异谱'}
+            "最近一次新局观察    请求后 $($seen.nextRunMs) 毫秒    $chart"
+        }
+        return
+    }
     if ($Json) { ConvertTo-Json -InputObject $events } else { $events }
     return
 }

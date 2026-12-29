@@ -146,11 +146,18 @@ internal static partial class Program
         }
         if (setting != null)
         {
-            var parts = setting.Split(['/', '=']);
-            Require(parts is [_, { Length: > 0 and <= 40 }, { Length: > 0 and <= 40 }] &&
-                setting == $"{parts[0]}/{parts[1]}={parts[2]}" && projects.Any(item => item.Info.Manifest.Id == parts[0]) &&
-                parts.Skip(1).All(part => part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')),
-                "Expected --setting mod.id/key=value for a preview project.");
+            var entries = setting.Split(',', 17);
+            Require(entries.Length <= 16, "Preview accepts at most 16 settings.");
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
+            {
+                var parts = entry.Split(['/', '=']);
+                Require(parts is [_, { Length: > 0 and <= 40 }, { Length: > 0 and <= 40 }] &&
+                    entry == $"{parts[0]}/{parts[1]}={parts[2]}" && projects.Any(item => item.Info.Manifest.Id == parts[0]) &&
+                    parts.Skip(1).All(part => part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')),
+                    "Expected --setting mod.id/key=value for each comma-separated preview setting.");
+                Require(keys.Add($"{parts[0]}/{parts[1]}"), "Duplicate preview setting.");
+            }
         }
         string[]? previous = null;
         Console.WriteLine(follow ? "Following Player events. Only run trusted projects. No sandbox or installation." : preview

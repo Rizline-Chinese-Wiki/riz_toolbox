@@ -420,19 +420,26 @@ class LocalCatalogTests(unittest.TestCase):
                 check(rows, "sample", action="RetryAndReturn")
 
     @staticmethod
-    def menu_rows():
+    def menu_rows(queued=False):
         rows = with_return(True)
         run = "b" * 32
         interrupted = dict(rows[12], message=f"[{OWNER}] sample interrupted {run}")
         trace = [interrupted]
         for i, (action, phase) in enumerate(zip(("Pause", "Resume", "Pause", "Retry"),
                                                   ("Paused", "Resumed", "Paused", "RunEnded"))):
-            payload = json.dumps(dict(step=i, action=action, run=run, prepareMs=3, dispatchMs=5, maxGapMs=17,
-                                      gapAtMs=365, windowMs=3610, ticks=220, gapsOver50Ms=0))
-            trace.append(dict(interrupted, message=f"[{OWNER}] sample menu {payload}"))
+            payload = dict(step=i, action=action, run=run, prepareMs=3, dispatchMs=5, maxGapMs=17,
+                           gapAtMs=365, windowMs=3610, ticks=220, gapsOver50Ms=0)
+            if queued:
+                payload.update(enqueueMs=payload.pop("dispatchMs"), request=f"{i + 10:032x}")
+            trace.append(dict(interrupted, message=f"[{OWNER}] sample menu {json.dumps(payload)}"))
             reason = "LOCAL pause Retry stopped the retained controller" if i == 3 else "sample"
             trace.append(dict(eventCode="game.lifecycle", context={},
                               message=f"Observed lifecycle {phase}: sceneGeneration=6; run={run}; evidence={reason}"))
+            if queued:
+                receipt = dict(step=i, action=action, run=run, request=payload["request"], controller=7,
+                               localSessionId="test", runGeneration=3, state="Succeeded", dispatched=True, observedMs=5 + i)
+                # A frame receipt can precede or follow the independently sampled lifecycle event.
+                trace.insert(len(trace) - i % 2, dict(interrupted, message=f"[{OWNER}] sample menu-receipt {json.dumps(receipt)}"))
         handoff = dict(localSessionId="test", RunGeneration=3, SongRevision=1, ChartId="easy",
                        entry="NormalModeInLevelController.Retry", stage="StartCoroutine_Auto")
         trace += [scene("Level", "ToLevel", 7),
@@ -447,6 +454,48 @@ class LocalCatalogTests(unittest.TestCase):
                 row["message"] = "LocalRunProtection " + json.dumps(state)
         rows[12:12] = trace
         return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    def test_queued_retry_preserves_commands_and_requires_separate_native_evidence(self):
+        options = dict(action="RetryAndReturn", pause_retry=True, queued_retry=True)
+        rows = self.menu_rows(queued=True)
+        menu = check(rows, "sample", **options)["pauseRetry"]
+        self.assertEqual([r["observedMs"] for r in menu["receipts"]], [5, 6, 7, 8])
+        self.assertEqual([r["request"] for r in menu["receipts"]], [c["request"] for c in menu["commands"]])
+        self.assertNotIn("receipts", check(self.menu_rows(), "sample", action="RetryAndReturn", pause_retry=True)["pauseRetry"])
+        with self.assertRaises(MissingEvidence):
+            check(with_return(True), "sample", action="RetryAndReturn", queued_retry=True)
+        with self.assertRaises(MissingEvidence):
+            check(self.menu_rows(), "sample", **options)
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", action="RetryAndReturn", pause_retry=True)
+        for i in (14, 15, 17, 21, 23, 24, 26):  # Native pause, each receipt, verified abort, original handoff.
+            with self.subTest(missing=i), self.assertRaises(MissingEvidence):
+                check(rows[:i] + rows[i + 1:], "sample", **options)
+        with self.assertRaises(MissingEvidence):
+            check(rows[:16] + rows[15:], "sample", **options)
+        for i, boundary in ((15, 13), (15, 16), (23, 28)):
+            late = self.menu_rows(queued=True)
+            late[i]["sequence"] = late[boundary]["sequence"]
+            with self.subTest(boundary=boundary), self.assertRaises(MissingEvidence):
+                check(late, "sample", **options)
+
+    def test_queued_retry_rejects_mismatched_or_malformed_receipts(self):
+        for field, value in (("run", "a"*32), ("action", "Retry"), ("request", "f"*32), ("controller", 8),
+                             ("localSessionId", "other"), ("runGeneration", 4), ("step", True), ("state", "Rejected"),
+                             ("dispatched", 1), ("observedMs", 4), ("observedMs", float("nan")), ("extra", 0)):
+            rows = self.menu_rows(queued=True)
+            prefix, raw = rows[17]["message"].split("menu-receipt ")
+            rows[17]["message"] = prefix + "menu-receipt " + json.dumps(dict(json.loads(raw), **{field: value}))
+            with self.subTest(field=field, value=value), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", pause_retry=True, queued_retry=True)
+        for before, after in ((f"{11:032x}", "0"*32), (f"{11:032x}", "F"*32), (f"{11:032x}", f"{10:032x}"),
+                              ('"controller": 7', '"controller": 0'), ('"enqueueMs": 5', '"enqueueMs": -1'),
+                              ('"enqueueMs": 5', '"dispatchMs": 5, "enqueueMs": 5')):
+            rows = self.menu_rows(queued=True)
+            for row in rows:
+                row["message"] = row["message"].replace(before, after)
+            with self.subTest(after=after), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="RetryAndReturn", pause_retry=True, queued_retry=True)
 
     def test_pause_retry_needs_exact_cancelled_attempt_and_two_real_results(self):
         rows = self.menu_rows()

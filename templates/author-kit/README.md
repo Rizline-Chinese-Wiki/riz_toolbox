@@ -733,7 +733,7 @@ ZIP 从 `BepInEx/` 开始，只含这一首歌的清单、曲绘、音频和引�
 
 同名曲目在 LOCAL 列表中会带上方括号标记，例如 `[my-song]` 和 `[my-song-2]`。收藏按曲目分别保存，筛选后仍能看到标记，开局提示和独立结算也会标明选中的是哪一份。
 
-支持本工具生成的单曲 ZIP、只有一个曲目文件夹的 ZIP，以及直接把 `song.json` 和资源放在压缩包根目录的 ZIP。后两种分别用文件夹名和 ZIP 文件名（不含扩展名）作为默认 ID。根目录形式的 ZIP 如果文件名含中文，可加 `-Id` 指定英文或数字开头的 ID。曲名和作者仍可用中文。
+支持本工具生成的单曲 ZIP、只有一个曲目文件夹的 ZIP，以及直接把 `song.json` 和资源放在压缩包根目录的 ZIP。后两种分别用文件夹名和 ZIP 文件名（不含扩展名）作为默认 ID。如果 `song.json` 在根目录，`my-song (1).zip` 会按 `my-song` 导入。下载时附加的括号数字与本地曲库的重名编号分开计算。要使用其他 ID，或文件名含中文时，可加 `-Id` 指定英文或数字开头的 ID。曲名和作者仍可用中文。
 
 单个 ZIP 最大 64 MiB。只接受曲目清单、曲绘、WAV 和清单引用的谱面。曲库模组安装包、多首歌、额外文件、重复文件名、链接和损坏的内容会被拒绝。需要改动曲包时，先用 `-Folder ./my-remix` 生成一份独立副本，再对该目录使用 `-Audio` 等选项。
 
@@ -833,9 +833,12 @@ $r.completed       # 原版是否判定通关
 ```powershell
 ./Get-RizRunReport.ps1 -GameDirectory $game -PlayKeys
 ./Get-RizRunReport.ps1 -LogPath ./toolbox.log -PlayKeys -Json
+./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary
 ```
 
-每条已记录的按键事件占一行。先看 `stage` 和 `reason`，再看执行状态。短时间内相同的忽略或拒绝记录可能被合并，不能据此统计按键次数。
+只想知道 F7 卡在哪一步时，把本次启动的 `toolbox.log` 和已有的连续分卷 `toolbox.log.1` 至 `toolbox.log.3` 放到 `logs` 目录，执行第三条命令。也可以用 `-GameDirectory $game -RetrySummary` 直接读本机日志。摘要分别列出快捷键注册、按键记录、受理、派发和新局观察。注册成功且按键记录为 0 时，只能确认绑定成功。摘要保留最近一次按键和最近一次新局观察，两者可能来自不同的请求。加 `-Json` 可读取字段 `last`、`lastObservedMs` 和 `lastObservedSameChart`。
+
+`-PlayKeys` 的每条已记录按键事件占一行。先看 `stage` 和 `reason`，再看执行状态。短时间内相同的忽略或拒绝记录可能被合并，不能据此统计按键次数。
 
 | stage | 含义 |
 | --- | --- |
@@ -910,7 +913,13 @@ F7 的 `runId` 始终指按键时的局次。即使新局在回执之前开始�
 
 终端会列出模组注册的开关、列表和当前值。关闭后应看到 `[settings] wiki.timing/showTiming=false`，原版结算和本地谱结算的对应行都会隐藏。重新执行第一条命令，确认统计恢复。
 
-每次可指定一个 `模组ID/设置ID=值`。开关填 `true` 或 `false`，列表填输出中区分大小写的选项 ID。配合 `--with` 可以指定任一模组，同名设置各自独立。去掉 `--once` 后，每轮重编译都会在新的临时目录里重新应用这项设置。模组启用时注册设置，显示文字时再读当前值，才能看到变化。
+用一个 `--setting` 传入最多 16 个设置，格式为 `模组ID/设置ID=值`。开关填 `true` 或 `false`，列表填区分大小写的选项 ID。不同设置之间用英文逗号分隔，不加空格，同一个设置只能写一次。配合 `--with` 可以同时预览两个模组。例如，两个项目分别注册了开关 `studio.options/showTiming` 和列表 `studio.other/format`，可以一起试用以下组合。
+
+```powershell
+.\riz.cmd dev Options --with Other --offline --preview --setting "studio.options/showTiming=false,studio.other/format=brief" --once
+```
+
+工具会先核对所有设置及其可选值，再逐项确认并读回。发现无效值或保存冲突会停止本轮预览。去掉 `--once` 后，每轮重编译都会在新的临时目录里重新应用这些设置。模组启用时注册设置，显示文字时再读当前值，才能看到变化。
 
 预览复用 Player 的设置登记、确认请求和配置保存流程，确认动作由离线宿主模拟。临时配置随预览进程结束清理。命令不会读取或改写玩家设置。只运行可信代码，模组仍有当前用户的权限。原版控件的布局和实际操作需进游戏核对。
 

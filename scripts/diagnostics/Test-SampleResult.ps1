@@ -300,6 +300,65 @@ try {
     Deny-Report @($header,$pause,$bound.Replace($retryId,$request)) 'PlayKeys' $keys
     'PASS F7 receipt ordering, lifecycle identity, unknown charts and stale or forged observations'
 
+    $summaryOptions=@{RetrySummary=$true;Json=$true}
+    $binding="$stamp [Info] [sample.play-keys] Bound retry to F7. "
+    $warning="$stamp [Warning] [sample.play-keys] F7 unavailable: C:\private\secret.txt "
+    $only=Read-Report @($header,$binding) $summaryOptions | ConvertFrom-Json
+    if ($only.registration -cne 'Bound' -or $only.pressRecords -ne 0 -or $null -ne $only.last) {
+        throw 'F7 registration was counted as a key press.'
+    }
+    $hidden=Read-Report @($header,$binding,$warning) $summaryOptions
+    if (($hidden | ConvertFrom-Json).registration -cne 'Unavailable' -or $hidden -match 'private|secret' -or
+        ((Read-Report @($header,$warning) @{RetrySummary=$true}) -join ' ') -match 'private|secret') {
+        throw 'F7 registration failure was lost or exposed private text.'
+    }
+    $noEvidence=Read-Report @($header,$binding.Replace('[Info]','[Info] [other]'),$warning.Replace($stamp,'fake'),
+        $binding.Replace('F7','F6'),$pause,$done) $summaryOptions | ConvertFrom-Json
+    if ($noEvidence.registration -cne 'NotObserved' -or $noEvidence.pressRecords -ne 0) {throw 'Invented F7 evidence.'}
+    $rejected="$prefix key=F7 action=Retry run=$run request=- stage=rejected error=Conflict"
+    $denied=Read-Report @($header,$rejected) $summaryOptions | ConvertFrom-Json
+    if ($denied.acceptedRequests -or $denied.last.error -cne 'Conflict' -or
+        (Read-Report @($header,$rejected.Replace('Conflict','ConfidentialName')) $summaryOptions) -match 'ConfidentialName') {
+        throw 'Lost a known rejection or exposed an arbitrary log token.'
+    }
+    $dispatch=Read-Report ($boundRows+@($retryDone)) $summaryOptions | ConvertFrom-Json
+    if ($dispatch.dispatchedRequests -ne 1 -or $dispatch.observedRuns -or $null -ne $dispatch.lastObservedMs) {
+        throw 'An F7 receipt was counted as a new run.'
+    }
+    $failed=Read-Report ($boundRows+@($observed,$retryKey.Replace('accepted','completed state=Rejected dispatched=- immediate=- error=Conflict'))) $summaryOptions | ConvertFrom-Json
+    if ($failed.dispatchedRequests -or $failed.observedRuns -ne 1 -or $failed.last.state -cne 'Rejected') {
+        throw 'A new run was counted as a dispatched F7 command.'
+    }
+    Deny-Report @($header,$binding,$done) 'Unmatched' $summaryOptions
+    Deny-Report ($boundRows+@($retryDone,$pause,$done,$observed)) 'PlayKeys' $summaryOptions
+    Deny-Report @($header,$binding,$starting) 'session header' $summaryOptions
+    Deny-Report @($header,$binding) 'cannot be combined' @{RetrySummary=$true;PlayKeys=$true}
+
+    $folder=Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    $log=Join-Path $folder 'toolbox.log'
+    $null=New-Item -ItemType Directory -Path $folder
+    try {
+        Set-Content -LiteralPath "$log.3" -Value @($header,$warning,$retryKey,$retryDone)
+        Set-Content -LiteralPath "$log.2" -Value @($starting,$header,$binding,$retryKey,$localBind)
+        Set-Content -LiteralPath $log -Value @($observed.Replace($chart,$tide),$pause,$done)
+        try { $null=& $ReportPath -LogDirectory $folder -RetrySummary; throw 'Bridged a missing rotation.' }
+        catch { if ($_.Exception.Message -notlike '*session header*') { throw } }
+        Set-Content -LiteralPath "$log.1" -Value @($pending,$retryDone)
+        $summary=& $ReportPath -LogDirectory $folder -RetrySummary -Json | ConvertFrom-Json
+        if ($summary.registration -cne 'Bound' -or $summary.pressRecords -ne 2 -or $summary.acceptedRequests -ne 1 -or
+            $summary.dispatchedRequests -ne 1 -or $summary.observedRuns -ne 1 -or $summary.lastObservedMs -ne 9299 -or
+            !$summary.lastObservedSameChart -or $summary.last.reason -cne 'Pending') {throw 'Lost F7 evidence across rotation.'}
+        if (((& $ReportPath -LogPath $folder -RetrySummary) -join ' ') -notmatch '9299' -or
+            @(& $ReportPath -LogDirectory $folder -PlayKeys).Count -ne 3) {throw 'Invalid offline text or PlayKeys report.'}
+        Set-Content -LiteralPath $log -Value @($starting,$header,$pause,$done)
+        $fresh=& $ReportPath -LogDirectory $folder -RetrySummary -Json | ConvertFrom-Json
+        if ($fresh.registration -cne 'NotObserved' -or $fresh.pressRecords) {throw 'Reused an older F7 session.'}
+    } finally {
+        foreach ($part in $log,"$log.1","$log.2","$log.3") { [IO.File]::Delete($part) }
+        [IO.Directory]::Delete($folder)
+    }
+    'PASS offline F7 summary, redaction, registration, dispatch, new runs and contiguous rotation'
+
     # NativeLocalRunResultSink reports a verified stock page. A pause retry can
     # skip generation 2 because no result page was displayed for that attempt.
     $localPrefix="$stamp [Info] LocalResultDisplayed "

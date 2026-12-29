@@ -30,11 +30,11 @@ internal static partial class Program
         {
             if (service is null) yield break;
             var installed = service.Read();
-            if (!installed.Success) throw new InvalidOperationException(installed.Error!.Message);
+            if (!installed.Success) throw new InvalidOperationException($"Cannot read preview mods. {installed.Error!.KnownCode}");
             foreach (var mod in installed.Value!)
             {
                 var rows = service.ReadSettings(mod);
-                if (!rows.Success) throw new InvalidOperationException(rows.Error!.Message);
+                if (!rows.Success) throw new InvalidOperationException($"Cannot read preview settings. {rows.Error!.KnownCode}");
                 foreach (var row in rows.Value!) yield return row;
             }
         }
@@ -42,39 +42,68 @@ internal static partial class Program
         internal void ShowSettings(string? requested)
         {
             var service = _modViews.FirstOrDefault(item => !item.Lifetime.IsCancellationRequested).View;
-            if (requested != null)
+            var rows = requested is null ? Rows(service) : ApplySettings(service, requested);
+            foreach (var row in rows)
             {
-                if (requested.Split('=') is not [var key, var value])
+                var display = SettingValue(row);
+                if (row is ModChoiceSnapshot choice)
+                    display += " [" + string.Join(", ", choice.Items.Select(x => $"{x.Id} ({x.Label})")) + "]";
+                Console.WriteLine($"[settings] {row.PluginId}/{row.Id}={display} | {row.Label}");
+            }
+        }
+
+        private static string SettingValue(ModSettingSnapshot row) => row switch
+        {
+            ModToggleSnapshot toggle => toggle.Value ? "true" : "false",
+            ModChoiceSnapshot choice => choice.Value,
+            _ => throw new NotSupportedException("Unknown setting type.")
+        };
+
+        private ModSettingSnapshot[] ApplySettings(IInstalledModService? service, string requested)
+        {
+            var entries = requested.Split(',', 17);
+            if (entries.Length > 16) throw new ArgumentException("Preview accepts at most 16 settings.");
+            var rows = Rows(service).ToArray();
+            var changes = new List<(ModSettingSnapshot Row, string Value)>();
+            // Resolve every option before allowing the first confirmation.
+            foreach (var entry in entries)
+            {
+                if (entry.Split('=') is not [var key, var value])
                     throw new ArgumentException("Expected --setting mod.id/key=value.");
-                var row = Rows(service).SingleOrDefault(r => $"{r.PluginId}/{r.Id}".Equals(key, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new ArgumentException($"Unknown preview setting {key}. Check the ID and riz.mods.installed.");
+                var row = rows.SingleOrDefault(r => $"{r.PluginId}/{r.Id}".Equals(key, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new ArgumentException($"Unknown preview setting at position {changes.Count + 1}. Check the ID and riz.mods.installed.");
+                if (changes.Any(item => item.Row.RegistrationId == row.RegistrationId))
+                    throw new ArgumentException("Duplicate preview setting.");
+                if (row is ModToggleSnapshot && value is not ("true" or "false"))
+                    throw new ArgumentException($"Use true or false for {key}.");
+                if (row is ModChoiceSnapshot choice && !choice.Items.Any(option => option.Id == value))
+                    throw new ArgumentException($"Use an exact option ID for {key}: {string.Join(", ", choice.Items.Select(o => o.Id))}.");
+                changes.Add((row, value));
+            }
+
+            // A callback may withdraw and re-register a key. Never transfer a confirmation to its replacement.
+            ModSettingSnapshot Current(ModSettingSnapshot original) =>
+                rows.SingleOrDefault(row => row.RegistrationId == original.RegistrationId)
+                ?? throw new InvalidOperationException($"Preview setting changed: {original.PluginId}/{original.Id}.");
+            foreach (var (original, value) in changes)
+            {
+                var row = Current(original);
+                if (SettingValue(row) == value) continue;
                 switch (row)
                 {
                     case ModToggleSnapshot toggle:
-                        if (value is not ("true" or "false"))
-                            throw new ArgumentException($"Use true or false for {key}.");
-                        if (toggle.Value != (value == "true")) Change(() => service!.RequestToggleAsync(toggle));
+                        Change(() => service!.RequestToggleAsync(toggle));
                         break;
                     case ModChoiceSnapshot choice:
-                        if (!choice.Items.Any(option => option.Id == value))
-                            throw new ArgumentException($"Use an exact option ID for {key}: {string.Join(", ", choice.Items.Select(o => o.Id))}.");
-                        if (choice.Value != value) Change(() => service!.RequestChoiceAsync(choice, value));
+                        Change(() => service!.RequestChoiceAsync(choice, value));
                         break;
-                    default: throw new NotSupportedException("Unknown setting type.");
                 }
+                rows = Rows(service).ToArray();
             }
-
-            foreach (var row in Rows(service))
-            {
-                var display = row switch
-                {
-                    ModToggleSnapshot toggle => toggle.Value ? "true" : "false",
-                    ModChoiceSnapshot choice => choice.Value + " [" +
-                        string.Join(", ", choice.Items.Select(x => $"{x.Id} ({x.Label})")) + "]",
-                    _ => throw new NotSupportedException("Unknown setting type.")
-                };
-                Console.WriteLine($"[settings] {row.PluginId}/{row.Id}={display} | {row.Label}");
-            }
+            foreach (var (original, value) in changes)
+                if (SettingValue(Current(original)) != value)
+                    throw new InvalidOperationException($"Preview setting did not persist: {original.PluginId}/{original.Id}.");
+            return rows;
         }
 
         // Run the same version check, configuration save and receipt as Player.
@@ -90,7 +119,7 @@ internal static partial class Program
             if (!pending.IsCompletedSuccessfully || _backend.Choice != null)
                 throw new InvalidOperationException("Preview setting did not finish.");
             if (!pending.Result.Success)
-                throw new InvalidOperationException($"Cannot preview setting. {pending.Result.Error!.Message}");
+                throw new InvalidOperationException($"Cannot preview setting. {pending.Result.Error!.KnownCode}");
         }
 
         private sealed partial class TextBackend

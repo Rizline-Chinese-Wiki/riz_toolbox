@@ -11,16 +11,21 @@ $sentinel=Join-Path $root 'do not touch game'
 $oldGame=$env:RIZ_GAME
 $oldCache=$env:RIZ_CREATOR_CACHE
 
-function Invoke-SettingPreview([string[]]$Options, [string[]]$Expect, [switch]$Reject) {
+function Invoke-SettingPreview([string[]]$Options, [string[]]$Expect, [switch]$Reject, [string[]]$Absent=@()) {
     $PSNativeCommandUseErrorActionPreference=$false
     $output=(& dotnet $Cli dev $first @Options 2>&1) -join [char]10
     $code=$LASTEXITCODE
-    if (($Reject -and ($code -ne 1 -or $output.Contains('Completed 2 synthetic runs.'))) -or
+    if ($output.Contains($sentinel)) { throw 'Preview exposed the supplied absolute path.' }
+    if (($Reject -and ($code -ne 1 -or $output.Contains('Completed 2 synthetic runs.') -or
+            $output -cmatch '(?m)^\[(settings|offline-\d+)\]')) -or
         (!$Reject -and ($code -ne 0 -or !$output.Contains('Completed 2 synthetic runs.')))) {
-        throw "Unexpected settings preview exit $code for $Options. $output"
+        throw "Unexpected settings preview exit $code or partial preview for $Expect."
     }
     foreach ($line in $Expect) {
-        if (!$output.Contains($line)) { throw "Missing $line in $output" }
+        if (!$output.Contains($line)) { throw "Missing preview output $line." }
+    }
+    foreach ($line in $Absent) {
+        if ($output.Contains($line)) { throw "Unexpected preview output $line." }
     }
     if (!$Reject) { $output.Split([char]10) | Where-Object {$_ -match '^\[settings\]|^\[offline-\d\] (result|LOCAL):'} }
 }
@@ -43,6 +48,12 @@ try {
 var show = ctx.Settings.AddToggle("showTiming", "Show timing", true).Value!;
         var style = ctx.Settings.AddChoice("format", "Format", "long",
             new("long", "Long"), new("brief", "Brief")).Value!;
+        if (ctx.Id == "studio.other")
+        {
+            // A saved value changed after registration. The second confirmation must fail.
+            _ = ctx.Settings.AddToggle("stale", "Stale switch", true).Value!;
+            ctx.Configuration.Save("toggle-stale", false);
+        }
         var registration = ctx.Results.AddSection("timing", _ =>
             show.Value ? ctx.Id + "-" + style.Value : null);
 '@
@@ -52,12 +63,30 @@ var show = ctx.Settings.AddToggle("showTiming", "Show timing", true).Value!;
     Invoke-SettingPreview @('--offline','--setting','studio.options/format=brief') 'Use --setting only' -Reject
     Invoke-SettingPreview ($preview+@('--setting','studio.missing/format=brief')) 'Expected --setting' -Reject
     Invoke-SettingPreview ($preview+@('--setting','studio.options/format=../../file')) 'Expected --setting' -Reject
+    $prefix='studio.options/showTiming=false,'
+    foreach ($invalid in @('',',studio.options/format=brief','studio.missing/format=brief',"studio.options/format=$sentinel")) {
+        Invoke-SettingPreview ($preview+@('--setting',($prefix+$invalid))) 'Expected --setting' -Reject
+    }
+    Invoke-SettingPreview ($preview+@('--setting',($prefix+'studio.options/SHOWTIMING=true'))) 'Duplicate preview setting' -Reject
+    $tooMany=(1..17 | ForEach-Object { "studio.options/key$_=true" }) -join ','
+    Invoke-SettingPreview ($preview+@('--setting',$tooMany)) 'at most 16 settings' -Reject
     if ((Test-Path "$first/obj") -or (Test-Path $env:RIZ_CREATOR_CACHE)) { throw 'Invalid requests reached restore.' }
     Invoke-SettingPreview ($preview+@('--setting','studio.options/showTiming=false')) @(
         '[settings] studio.options/showTiming=false','[offline-1] result: (empty)','[offline-2] LOCAL: (empty)')
     Invoke-SettingPreview ($preview+@('--with',$second,'--setting','studio.other/format=brief')) @(
         '[settings] studio.options/format=long [long (Long), brief (Brief)]','[settings] studio.other/format=brief',
         '[settings] studio.options/showTiming=true','[offline-1] result: studio.options-long','studio.other-brief')
+    Invoke-SettingPreview ($preview+@('--setting',($prefix+'studio.options/format=brief'))) @(
+        '[settings] studio.options/showTiming=false','[settings] studio.options/format=brief',
+        '[offline-1] result: (empty)','[offline-2] LOCAL: (empty)')
+    $pairSettings=$prefix+'studio.other/showTiming=true,studio.other/format=brief'
+    Invoke-SettingPreview ($preview+@('--with',$second,'--setting',$pairSettings)) @(
+        '[settings] studio.options/showTiming=false','[settings] studio.other/showTiming=true',
+        '[settings] studio.options/format=long','[settings] studio.other/format=brief',
+        '[offline-1] result: studio.other-brief','[offline-2] LOCAL: studio.other-brief') -Absent 'studio.options-long'
+    Invoke-SettingPreview ($preview+@('--setting',($prefix+'studio.options/format=Brief'))) 'Use an exact option ID' -Reject
+    Invoke-SettingPreview ($preview+@('--setting',($prefix+'studio.options/absent=true'))) 'Unknown preview setting' -Reject
+    Invoke-SettingPreview ($preview+@('--with',$second,'--setting',($prefix+'studio.other/stale=false'))) 'Cannot preview setting. Conflict' -Reject
     Invoke-SettingPreview $preview @('[settings] studio.options/showTiming=true',
         '[settings] studio.options/format=long','[offline-2] LOCAL: studio.options-long')
     Invoke-SettingPreview ($preview+@('--setting','studio.options/format=Brief')) 'Use an exact option ID' -Reject
@@ -74,7 +103,7 @@ var show = ctx.Settings.AddToggle("showTiming", "Show timing", true).Value!;
             (Get-ChildItem -LiteralPath "$folder/obj/riz-stage" -Force)) { throw "Unexpected restore or stage in $folder" }
     }
     if (Test-Path -LiteralPath $sentinel) { throw 'Offline settings accessed the game directory.' }
-    Write-Output 'PASS Creator settings, owner isolation, fresh defaults, six rejections and one shared SDK restore.'
+    Write-Output 'PASS Creator single and combined settings, owner isolation, fresh defaults, rejected batches and one shared SDK restore.'
 } finally {
     $env:RIZ_GAME=$oldGame
     $env:RIZ_CREATOR_CACHE=$oldCache

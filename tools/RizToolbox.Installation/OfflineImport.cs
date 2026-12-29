@@ -66,6 +66,8 @@ public sealed partial class PlayerInstaller
         if (!zip.Entries.Any(e => e.Name.Equals("plugin.json", StringComparison.OrdinalIgnoreCase)))
         {
             var song = SongArchive.Read(archive, out string songId);
+            Require(LocalLibrary.SongManifest.ValidName(songId),
+                "song.json 位于 ZIP 根目录，当前文件名无法用作曲目 ID。请将压缩包改名为 my-song.zip 这样的名称后重试。");
             return new(archive, hash, songId, $"{song.Manifest.Title} · {song.Manifest.Artist}", false, []);
         }
         var temp = Directory.CreateTempSubdirectory("riz-mod-check-");

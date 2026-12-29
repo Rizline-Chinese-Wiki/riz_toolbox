@@ -45,7 +45,7 @@
 
 先确认「游玩快捷键」已启用。进入游玩后按 F6 暂停，等暂停菜单出现后按一次 F7。重试还在处理时请勿连按。若没有回到游玩画面，记下时间和当时所处的界面。
 
-请在下次启动前保留 `BepInEx/RizToolbox/toolbox.log`。本次启动记录已经轮转时，一同保留旁边的 `toolbox.log.1` 至 `toolbox.log.3` 中已有的分卷。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/README.md#排查-f6-和-f7)。单凭快捷键注册记录无法判断是否按过键。F7 报告中的 `nextRunId` 表示后来观察到新的一局。即使请求成功，也请确认画面里出现了新一局的 HUD 和音符。
+请在下次启动前保留 `BepInEx/RizToolbox/toolbox.log`。本次启动记录已经轮转时，一同保留旁边的 `toolbox.log.1` 至 `toolbox.log.3` 中已有的分卷。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/README.md#排查-f6-和-f7)。在 Creator 目录用 `./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary` 可以查看放在 `logs` 文件夹中的日志。单凭快捷键注册记录无法判断是否按过键。F7 报告中的 `nextRunId` 表示后来观察到新的一局。即使请求成功，也请确认画面里出现了新一局的 HUD 和音符。
 
 ## 查看上局判定
 
@@ -92,7 +92,7 @@
 
 - 托管模组按 `plugin.json` 标识。导入后默认启用。同 ID、缺少必需依赖、版本不匹配或声明冲突时停止。导入前只读取程序集信息。运行时模组能执行本机代码，请确认来源。
 - 主题使用 `theme.json` 和清单列出的 PNG。确认导入后会启用「自定义主题」并选中新主题。同名不同 ID 可以共存，同 ID 不会被覆盖。要恢复原版外观，可在「模组 → 已安装」中停用「自定义主题」。卸载框架后仍保留主题文件。
-- 本地谱使用 `song.json`、PCM WAV、PNG 和谱面 JSON。重复导入时自动使用 `-2`、`-3` 等后缀。原文件保留。
+- 本地谱使用 `song.json`、PCM WAV、PNG 和谱面 JSON。如果 `song.json` 在 ZIP 根目录，浏览器保存的 `my-song (1).zip` 仍按 `my-song` 导入。遇到文件名提示时可将压缩包改名为 `my-song.zip` 后重试。重复导入自动使用 `-2`、`-3` 等空闲后缀，原文件保留。
 - 模组安装在 `BepInEx/RizToolbox/mods`，曲目位于 `BepInEx/RizToolbox/plugin-storage/storage/plugin-sample.local-library/data/Charts`。单个 ZIP 最多 64 MiB，曲库仍受资源配额限制。
 
 ## 在游戏里安排导入、更新或卸载

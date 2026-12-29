@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 using LocalLibrary;
 using RizToolbox.Adapter;
 using RizToolbox.Adapter.AudioContent;
@@ -55,7 +56,13 @@ internal static class SongArchive
             directories.Any(d => !prefix.StartsWith(d, StringComparison.Ordinal)))
             throw new InvalidDataException("Expected one song.json and its assets in the same ZIP folder.");
         if (prefix.Length == 0)
-            id = Path.GetFileNameWithoutExtension(source);
+        {
+            // Browsers append copy numbers to downloads. Only a flat ZIP takes
+            // its ID from this name. Authors can still override it with -Id.
+            var stem = Path.GetFileNameWithoutExtension(source);
+            var original = Regex.Replace(stem, @" \([0-9]+\)\z", "");
+            id = SongManifest.ValidName(original) ? original : stem;
+        }
         else
         {
             var folder = prefix.StartsWith(root, StringComparison.Ordinal) ? prefix[root.Length..] : prefix;
