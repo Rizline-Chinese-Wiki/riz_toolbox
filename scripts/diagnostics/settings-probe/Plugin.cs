@@ -3,8 +3,9 @@ using RizToolbox.Sdk;
 namespace ReloadCheck;
 
 // Built inside an extracted author kit by Test-ManagedReload -WithSettings.
-// Only read the settings. Never log the user's values. The optional chart
-// check uses the same public service as the mod manager, without requesting play.
+// Settings are read-only unless the shared-volume test adds a same-value lease.
+// Never log the user's values. The optional chart check uses the same public
+// service as the mod manager, without requesting play.
 public sealed class Plugin : RizMod
 {
     // Test-ManagedReload writes plugin.json for the chosen probe. Use the same
@@ -33,6 +34,9 @@ public sealed class Plugin : RizMod
 #if AT_LEVEL_LIST
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-settings-fixture=__TEST_SESSION__"))
             throw new InvalidOperationException("Requires the matching isolated session.");
+#if SHARED_VOLUME_HOST
+        SharedVolumeHost.Publish(context);
+#endif
 #if SHOW_LOCAL_CHART
         var catalog = context.LocalCatalog;
         var peers = context.Mods;
@@ -123,6 +127,9 @@ public sealed class Plugin : RizMod
                 return;
             }
             location = " opened-once";
+#elif SHARED_VOLUME_HOST
+            // The second activation gets fresh descriptors for the still-open page.
+            if (writable != 4) return;
 #endif
             location += $" LevelList generation={observedScene} writable={writable}";
 #endif
