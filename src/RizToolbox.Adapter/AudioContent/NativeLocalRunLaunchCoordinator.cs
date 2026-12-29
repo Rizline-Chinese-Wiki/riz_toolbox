@@ -185,13 +185,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     /// <summary>Borrowed inputs are used only synchronously; each native owner
     /// retains its independent roots. A coordinator accepts exactly one run,
     /// including failed attempts. Retry requires a new complete run transaction.</summary>
-    internal LocalRunSessionRegistry.SessionHandle Begin(LocalPlayRequest request,
-        LocalNativeMetadataDescriptor descriptor, NativeRuntime.RootHandle judgeSource,
+    internal LocalRunSessionRegistry.SessionHandle Begin(LocalPlayBundleInputs inputs, NativeRuntime.RootHandle judgeSource,
         NativeRuntime.RootHandle gameManager, NativeRuntime.RootHandle inLevelControl,
         LocalRunResultObservation? resultObservation)
     {
         _main.VerifyAccess();
-        ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentNullException.ThrowIfNull(inputs);
+        var descriptor = inputs.Descriptor;
         ArgumentNullException.ThrowIfNull(judgeSource); ArgumentNullException.ThrowIfNull(gameManager);
         ArgumentNullException.ThrowIfNull(inLevelControl);
         if (_busy || _begun || _prefab is null && _prefabRoot is null || _engineRuntime is null || _phase != NativeLocalRunLaunchPhase.Preparing)
@@ -209,7 +209,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             // root even after the Begin caller's borrowed root has gone away.
             _activeReturnManager = _api.Root(gameManager.Target);
             // The factory forks CPU leases and independently roots actual resources.
-            try { _bundle = new NativeLocalPlayBundleFactory(_api, _main, _profile, _module).CreateBorrowing(request, descriptor, judgeSource); }
+            try { _bundle = new NativeLocalPlayBundleFactory(_api, _main, _profile, _module).CreateBorrowing(inputs, judgeSource); }
             catch (NativeLocalPlayBundleCreationException error) { _bundle = error.Responsibility; throw; }
             traceSteps?.Step("bundle");
             var bundle = _bundle.Read();
@@ -475,6 +475,31 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         return true;
     }
 
+    private bool _engineCallsLogged;
+    private void LogEngineCalls(string stage)
+    {
+        if (!AdapterSlowDiagnostics.LocalTimingsEnabled || _engineCallsLogged || _reservation is null) return;
+        _engineCallsLogged = true;
+        try
+        {
+            if (_engineCoroutines?.ReadCallCounts() is not { } tracker) return;
+            var nodes = tracker.Nodes;
+            var id = _reservation.State.Identity;
+            _log.Log(LogLevel.Info, "LocalRunEngineCalls " + System.Text.Json.JsonSerializer.Serialize(new
+            {
+                localSessionId = id.SessionId, runGeneration = id.RunGeneration, stage,
+                trackerCalls = tracker.Calls, nodeCalls = nodes.Calls,
+                execute = nodes.Nodes.Sum(n => n.ExecuteCalls),
+                release = nodes.Nodes.Sum(n => n.ReleaseCalls),
+                detach = nodes.Nodes.Sum(n => n.DetachCalls),
+                trackerOutstanding = tracker.Outstanding, nodeOutstanding = nodes.Outstanding,
+                trackerUntracked = tracker.Untracked, nodeUntracked = nodes.Untracked,
+                trackerUnknown = tracker.Unknown, nodeUnknown = nodes.Unknown
+            }));
+        }
+        catch { /* Optional telemetry must never change launch ownership or retirement. */ }
+    }
+
     private void Fail(Exception error)
     {
         _phase = NativeLocalRunLaunchPhase.Unknown;
@@ -483,6 +508,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (_session is { } session)
             _host.Sessions.FailResultObservation(session, "The LOCAL launch could not continue to an exact result.");
         _reservation?.State.MarkUnknown(_failure);
+        LogEngineCalls("unknown");
         // Active consumers, partial publication and exceptional native ownership
         // must remain protected. This is not an inactive destroy/close shortcut.
     }

@@ -45,7 +45,7 @@
 
 先确认「游玩快捷键」已启用。进入游玩后按 F6 暂停，等暂停菜单出现后按一次 F7。重试还在处理时请勿连按。若没有回到游玩画面，记下时间和当时所处的界面。
 
-将本次启动的 `BepInEx/RizToolbox/toolbox.log` 留给测试人员即可。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/README.md#排查-f6-和-f7)。单凭快捷键注册记录无法判断是否按过键。收到成功回执后，仍要确认新一局的 HUD 和音符出现。
+请在下次启动前保留 `BepInEx/RizToolbox/toolbox.log`。本次启动记录已经轮转时，一同保留旁边的 `toolbox.log.1` 至 `toolbox.log.3` 中已有的分卷。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/README.md#排查-f6-和-f7)。单凭快捷键注册记录无法判断是否按过键。F7 报告中的 `nextRunId` 表示后来观察到新的一局。即使请求成功，也请确认画面里出现了新一局的 HUD 和音符。
 
 ## 查看上局判定
 

@@ -49,6 +49,23 @@ function Get-ModFiles([string]$Root) {
         }
     }
 }
+function Assert-CompiledEntryType([string]$AssemblyPath,[string]$EntryType) {
+    # The template requires a top-level type. Read its definition without loading the mod.
+    $stream=[IO.File]::OpenRead($AssemblyPath)
+    try {
+        $pe=[System.Reflection.PortableExecutable.PEReader]::new($stream)
+        try {
+            $metadata=[System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+            foreach ($handle in $metadata.TypeDefinitions) {
+                $type=$metadata.GetTypeDefinition($handle)
+                if (!$type.GetDeclaringType().IsNil) { continue }
+                $fullName=$metadata.GetString($type.Namespace)+'.'+$metadata.GetString($type.Name)
+                if ($fullName.Equals($EntryType,[StringComparison]::Ordinal)) { return }
+            }
+        } finally { $pe.Dispose() }
+    } finally { $stream.Dispose() }
+    throw "Missing entry type '$EntryType' in $([IO.Path]::GetFileName($AssemblyPath)). Check the namespace and class name in Plugin.cs against plugin.json, including case."
+}
 
 $projectDir=[IO.Path]::TrimEndingDirectorySeparator($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Project))
 $name=Split-Path -Leaf $projectDir
@@ -121,6 +138,7 @@ foreach ($file in $files) {
         throw "Unexpected payload: $relative. Host and SDK binaries must stay out of a mod."
     }
 }
+Assert-CompiledEntryType "$payload/$name.dll" $built.entryType
 if ($BuildOnly) {Write-BuildReceipt $payload $null;return}
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $projectDir 'bin/packages' }
 $folder=[IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory))

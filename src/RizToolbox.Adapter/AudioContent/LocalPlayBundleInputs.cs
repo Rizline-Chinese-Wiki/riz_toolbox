@@ -20,7 +20,8 @@ internal sealed class LocalPlayBundleInputs : IDisposable
     private PcmAudio? _audio;
     private IndexedWave.Playback? _wave; // Borrowed from the retained request, including retry forks.
     private PngDecoder.Image? _cover;
-    private ValidatedChartJson? _chart;
+    private IParsedLocalChart? _template;
+    private ValidatedChartJson? _source, _chart;
     private long _estimated;
     private bool _ready, _disposeStarted, _cleanupUnknown;
     private Exception? _cleanupFailure;
@@ -51,7 +52,17 @@ internal sealed class LocalPlayBundleInputs : IDisposable
     internal long EstimatedNativeUploadBytes { get { Guard(); return _estimated; } }
 
     internal static LocalPlayBundleInputs CaptureBorrowing(IMainThreadDispatcher main, LocalPlayRequest request,
-        LocalNativeMetadataDescriptor descriptor)
+        LocalNativeMetadataDescriptor descriptor) => Capture(main, request, descriptor, null);
+
+    // Each upload owns its own request. Only immutable chart validation can cross attempts.
+    internal LocalPlayBundleInputs Fork()
+    {
+        Guard();
+        return Capture(_main, _request!, _descriptor!, this);
+    }
+
+    private static LocalPlayBundleInputs Capture(IMainThreadDispatcher main, LocalPlayRequest request,
+        LocalNativeMetadataDescriptor descriptor, LocalPlayBundleInputs? prepared)
     {
         // Even request.Selection/root-free metadata access must not precede admission.
         main.VerifyAccess(); ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(descriptor);
@@ -113,14 +124,28 @@ internal sealed class LocalPlayBundleInputs : IDisposable
                 ?? throw new InvalidDataException("Selected chart is not a parsed chart template.");
             ValidateCover(owner._cover);
             var source = template.Source ?? throw new InvalidDataException("Selected chart template has no source.");
-            if (source.Json is null || source.Json.Length > ChartJsonValidator.MaximumBytes)
-                throw new InvalidDataException("Chart source exceeds its bounded JSON input.");
-            var encoding = new UTF8Encoding(false, true);
-            if (encoding.GetByteCount(source.Json) > ChartJsonValidator.MaximumBytes)
-                throw new InvalidDataException("Chart source exceeds its UTF-8 byte budget.");
-            owner._chart = ChartJsonValidator.Validate(encoding.GetBytes(source.Json));
-            if (owner._chart != source)
-                throw new InvalidDataException("Chart source JSON differs from the retained validated line/note/BPM summary.");
+            if (prepared is null)
+            {
+                if (source.Json is null || source.Json.Length > ChartJsonValidator.MaximumBytes)
+                    throw new InvalidDataException("Chart source exceeds its bounded JSON input.");
+                var encoding = new UTF8Encoding(false, true);
+                if (encoding.GetByteCount(source.Json) > ChartJsonValidator.MaximumBytes)
+                    throw new InvalidDataException("Chart source exceeds its UTF-8 byte budget.");
+                owner._chart = ChartJsonValidator.Validate(encoding.GetBytes(source.Json));
+                if (owner._chart != source)
+                    throw new InvalidDataException("Chart source JSON differs from the retained validated line/note/BPM summary.");
+            }
+            else
+            {
+                prepared.Guard();
+                if (!ReferenceEquals(selection, prepared._selection) || !ReferenceEquals(template, prepared._template)
+                    || !ReferenceEquals(source, prepared._source) || !ReferenceEquals(owner._audio, prepared._audio)
+                    || !ReferenceEquals(owner._wave, prepared._wave) || !ReferenceEquals(owner._cover, prepared._cover))
+                    throw new InvalidDataException("LOCAL input fork must retain the exact prepared selection and resources.");
+                owner._chart = prepared._chart;
+            }
+            owner._source = source;
+            owner._template = template;
             owner._estimated = LocalContentFormat.UploadBytes(
                 owner._wave?.Source.Layout.DecodedBytes ?? owner._audio!.EstimatedBytes, owner._cover);
             if (owner._estimated > MaximumNativeUploadBytes)
@@ -166,7 +191,8 @@ internal sealed class LocalPlayBundleInputs : IDisposable
         try { _request?.Dispose(); }
         catch (Exception error)
         { _cleanupUnknown = true; _cleanupFailure = error; throw; } // Keep this owner, payloads and process slot.
-        _request = null; _selection = null; _descriptor = null; _audio = null; _wave = null; _cover = null; _chart = null;
+        _request = null; _selection = null; _descriptor = null; _audio = null; _wave = null; _cover = null;
+        _template = null; _source = null; _chart = null;
         lock (ProcessGate) ProcessInputs.Remove(this);
     }
 }

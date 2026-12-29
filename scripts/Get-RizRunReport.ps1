@@ -30,7 +30,7 @@ $rows=[Collections.Generic.List[string]]::new()
 $session=$false
 $info='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 \[Info\] '
 $runtimeStart=$info+'Runtime mode (?:Standard|Developer); full tick audit='
-$keyPrefix=$info+'\[sample\.play-keys\] PlayKeys (.*)$'
+$keyPrefix=$info+'\[sample\.play-keys\] (PlayKeys(?:Retry)? .*)$'
 foreach ($file in $files) {
     $path=(Resolve-Path -LiteralPath $file).ProviderPath
     $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
@@ -62,14 +62,57 @@ foreach ($file in $files) {
 if (!$session) {throw 'No complete 0.4.0 session header for Steam 27110683. Provide a log including startup.'}
 if ($PlayKeys) {
     if (!$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
-    $press='^key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
+    $press='^PlayKeys key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
         'stage=(?<stage>ignored|rejected|accepted|completed)(?<detail>.*)$'
     $ignored='^ reason=(?:(?<reason>Pending|Focus|NoRun) error=-|(?<reason>StateUnavailable) error=(?<error>[A-Z][A-Za-z0-9]*))$'
     # A successful dispatch does not establish a later change of scene or run.
     $receipt='^ state=(?:(?<state>Succeeded) dispatched=True immediate=(?<immediate>True|False|-) error=-|'+
         '(?<state>Rejected|Cancelled|Unknown) dispatched=- immediate=- error=(?<error>[A-Z][A-Za-z0-9]*))$'
+    # The first new run is an observation, independent of the command's receipt.
+    $part='(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]{1,128}'
+    $localChart="riztoolbox\.local/$part/$part/chart/$part"
+    $retry='^PlayKeysRetry request=(?<id>[0-9a-f]{32}) run=(?<run>[0-9a-f]{32}) stage='+
+        '(?:bound paused=(?<paused>True|False) levelOver=(?<over>True|False)|observed) '+
+        'session=(?<session>[0-9a-f]{32}|-) revision=(?<revision>[1-9][0-9]{0,18}|-)'+
+        '(?: nextRun=(?<next>[0-9a-f]{32}) nextRunMs=(?<ms>0|[1-9][0-9]{0,4}))? chart=(?<chart>chart\.[A-Za-z0-9_.-]{1,122}|'+$localChart+'|-)$'
+    $latestRetry=$null
+    $origin=$null
     $commands=@{}
     $events=@(foreach ($line in $rows) {
+        if ($line.StartsWith('PlayKeysRetry ',[StringComparison]::Ordinal)) {
+            if ($line -cnotmatch $retry) {throw 'Malformed PlayKeys retry observation.'}
+            $e=$Matches
+            $item=$latestRetry
+            if (!$item -or $item.requestId -cne $e.id -or $item.runId -cne $e.run) {
+                throw 'Unmatched or superseded PlayKeys retry observation.'
+            }
+            [long]$revision=0
+            if ($e.revision -cne '-' -and ![long]::TryParse($e.revision,[ref]$revision)) {
+                throw 'Invalid PlayKeys lifecycle revision.'
+            }
+            if ($e.ContainsKey('paused')) {
+                if ($item.stage -cne 'accepted' -or $null -ne $item.paused -or $e.ContainsKey('next') -or
+                    ($e.session -ceq '-') -ne ($revision -eq 0) -or ($revision -eq 0 -and $e.chart -cne '-')) {
+                    throw 'Invalid or duplicate PlayKeys retry context.'
+                }
+                $item.paused=[bool]::Parse($e.paused)
+                $item.levelOver=[bool]::Parse($e.over)
+                if ($revision -gt 0) { $origin=$e }
+            } else {
+                if (!$origin -or !$e.ContainsKey('next') -or $origin.session -cne $e.session -or
+                    $revision -le [long]$origin.revision -or $e.next -ceq $e.run -or [int]$e.ms -gt 60000) {
+                    throw 'Invalid PlayKeys retry run or session.'
+                }
+                $item.nextRunId=$e.next
+                $item.nextRunMs=[int]$e.ms
+                if ($origin.chart -cne '-' -and $e.chart -cne '-') {
+                    $item.sameChart=[string]::Equals($origin.chart,$e.chart,[StringComparison]::Ordinal)
+                }
+                $latestRetry=$null
+                $origin=$null
+            }
+            continue
+        }
         if ($line -cnotmatch $press) {throw 'Malformed PlayKeys event.'}
         $e=$Matches
         $skipped=$e.stage -ceq 'ignored'
@@ -89,12 +132,17 @@ if ($PlayKeys) {
             if ($item.state -ceq 'Succeeded') {
                 $item.dispatched=$true
                 if ($Matches.immediate -cne '-') { $item.immediate=[bool]::Parse($Matches.immediate) }
+            } elseif ($latestRetry -and $latestRetry.requestId -ceq $e.id) {
+                # Keep prior observations, but do not attribute a later manual start to a failed request.
+                $latestRetry=$null
+                $origin=$null
             }
             continue
         }
         $item=[pscustomobject][ordered]@{
             key=$e.key;action=$e.action;runId=if (!$skipped) {$e.run};requestId=if ($issued) {$e.id}
             stage=$e.stage;reason=$null;state=$null;dispatched=$null;immediate=$null;error=$null
+            paused=$null;levelOver=$null;nextRunId=$null;nextRunMs=$null;sameChart=$null
         }
         if ($skipped) {
             if ($e.detail -cnotmatch $ignored) {throw 'Invalid PlayKeys ignore reason.'}
@@ -103,6 +151,9 @@ if ($PlayKeys) {
         } elseif ($issued) {
             if ($e.detail -or $commands.ContainsKey($e.id)) {throw 'Invalid or duplicate PlayKeys acceptance.'}
             $commands[$e.id]=$item
+            # A newly accepted F6 or F7 supersedes the last observation. A refusal does not.
+            $latestRetry=if ($e.key -ceq 'F7') { $item }
+            $origin=$null
         } else {
             if ($e.detail -cnotmatch '^ error=([A-Z][A-Za-z0-9]*)$') {throw 'Invalid PlayKeys rejection.'}
             $item.error=$Matches[1]

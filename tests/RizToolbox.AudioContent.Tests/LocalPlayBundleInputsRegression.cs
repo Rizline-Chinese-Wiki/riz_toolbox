@@ -22,6 +22,8 @@ internal static partial class LocalPlayBundleInputsRegression
         ("LOCAL CPU bundle input chart JSON is revalidated against its retained source summary", ChartValidation),
         ("LOCAL CPU bundle input wrong-thread capture read and disposal preserve main-thread responsibility", WrongThread),
         ("LOCAL CPU bundle inputs dispose only their own fork and never shared leases or chart templates", Ownership),
+        ("LOCAL retry inputs independently retain PCM and reuse the exact validated chart and selection", ForkLifetime),
+        ("LOCAL retry inputs reject replaced source or selection and revalidate mutable samples and pixels without leaking", ForkValidation),
         ("LOCAL CPU bundle input process reservations reject overflow before retaining another request", ProcessQuota),
         ("LOCAL indexed audio pins one file across withdrawal and retries then releases the last fork", IndexedLifetime),
         ("LOCAL indexed audio rejects an equal-size edit or removal before creating a request", IndexedReplacement),
@@ -140,12 +142,13 @@ internal static partial class LocalPlayBundleInputsRegression
         }).GetAwaiter().GetResult(); Equal(0, f.Forks);
         using var inputs = LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor);
         Task.Run(() => {
+            Throws<InvalidOperationException>(() => inputs.Fork());
             Throws<InvalidOperationException>(() => inputs.Dispose());
             Throws<InvalidOperationException>(() => { _ = inputs.Audio; });
             Throws<InvalidOperationException>(() => { _ = inputs.Selection; });
             Throws<InvalidOperationException>(() => { _ = inputs.EstimatedNativeUploadBytes; });
         }).GetAwaiter().GetResult();
-        Equal(0, f.ForkFrees); Check(!inputs.IsDisposed); Equal(2, inputs.Audio.SampleFrames);
+        Equal(1, f.Forks); Equal(0, f.ForkFrees); Check(!inputs.IsDisposed); Equal(2, inputs.Audio.SampleFrames);
         inputs.Dispose(); Equal(1, f.ForkFrees);
     }
     private static void Ownership()
@@ -158,6 +161,54 @@ internal static partial class LocalPlayBundleInputsRegression
         using var again = LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor);
         Equal(f.Template.Source, again.Chart);
     }
+    private static void ForkLifetime()
+    {
+        using var f = new Synthetic();
+        var before = LocalPlayBundleInputs.RetainedProcessInputCount;
+        using var parent = LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor);
+        f.Request.Dispose();
+        using var child = parent.Fork();
+        Check(!ReferenceEquals(child.Request, parent.Request) && !ReferenceEquals(child.Request, f.Request));
+        Check(ReferenceEquals(child.Audio, f.Audio) && ReferenceEquals(child.Cover, f.Cover));
+        Check(ReferenceEquals(child.Chart, parent.Chart) && ReferenceEquals(child.Selection, f.Selection));
+        Check(ReferenceEquals(child.Selection, parent.Selection) && ReferenceEquals(child.Request.Selection, parent.Selection));
+        Equal(parent.Descriptor, child.Descriptor); Equal(parent.EstimatedNativeUploadBytes, child.EstimatedNativeUploadBytes);
+        Equal(2, f.Forks); Equal(before + 2, LocalPlayBundleInputs.RetainedProcessInputCount);
+
+        child.Dispose(); Throws<ObjectDisposedException>(() => child.Fork());
+        Equal(1, f.ForkFrees); Equal(before + 1, LocalPlayBundleInputs.RetainedProcessInputCount);
+        Check(!parent.Request.IsDisposed); Equal(.25f, parent.Audio.Samples[1]);
+        parent.Dispose(); Throws<ObjectDisposedException>(() => parent.Fork());
+        Equal(2, f.Forks); Equal(2, f.ForkFrees); Equal(1, f.ParentFrees);
+        Equal(0, f.SharedLeaseFrees); Equal(0, f.Template.Frees); Equal(before, LocalPlayBundleInputs.RetainedProcessInputCount);
+    }
+    private static void ForkValidation()
+    {
+        using var f = new Synthetic();
+        var before = LocalPlayBundleInputs.RetainedProcessInputCount;
+        using var parent = LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor);
+        void RejectFork()
+        {
+            Throws<InvalidDataException>(() => { using var unexpected = parent.Fork(); });
+            Equal(1, f.Forks - f.ForkFrees); Equal(before + 1, LocalPlayBundleInputs.RetainedProcessInputCount);
+            Check(!parent.Request.IsDisposed && !f.Request.IsDisposed);
+            Equal(0, f.SharedLeaseFrees); Equal(0, f.Template.Frees);
+        }
+        var source = f.Template.Source;
+        f.Template.Value = source with { }; RejectFork(); f.Template.Value = source;
+        f.ForkSelection = f.Selection with { }; RejectFork(); f.ForkSelection = null;
+        foreach (var invalid in new[] { float.NaN, 2f })
+        {
+            f.Audio.Samples[1] = invalid; RejectFork(); f.Audio.Samples[1] = .25f;
+            f.Cover.Pixels[0] = new(1, 1, 1, invalid); RejectFork(); f.Cover.Pixels[0] = new(1, 1, 1, 1);
+        }
+
+        using var child = parent.Fork();
+        Check(ReferenceEquals(parent.Chart, child.Chart) && ReferenceEquals(source, f.Template.Source));
+        parent.Dispose(); Check(!child.Request.IsDisposed); Equal(.25f, child.Audio.Samples[1]);
+        child.Dispose(); Equal(f.Forks, f.ForkFrees); Equal(before, LocalPlayBundleInputs.RetainedProcessInputCount);
+        Check(!f.Request.IsDisposed); Equal(0, f.SharedLeaseFrees); Equal(0, f.Template.Frees);
+    }
     private static void ProcessQuota()
     {
         using var f = new Synthetic(); var inputs = new List<LocalPlayBundleInputs>();
@@ -167,6 +218,7 @@ internal static partial class LocalPlayBundleInputsRegression
             for (var i = before; i < 32; i++) inputs.Add(LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor));
             var forks = f.Forks;
             Throws<InvalidOperationException>(() => LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor));
+            Throws<InvalidOperationException>(() => inputs[0].Fork());
             Equal(forks, f.Forks); inputs[0].Dispose();
             inputs.Add(LocalPlayBundleInputs.CaptureBorrowing(f.Main, f.Request, f.Descriptor));
         }
@@ -202,6 +254,7 @@ internal static partial class LocalPlayBundleInputsRegression
         internal readonly LocalContentSnapshot AudioSnapshot, CoverSnapshot, ChartSnapshot;
         internal readonly ValidatedContentLease[] Resources;
         internal readonly LocalSongSelectionSnapshot Selection;
+        internal LocalSongSelectionSnapshot? ForkSelection;
         internal readonly LocalNativeMetadataDescriptor Descriptor;
         internal readonly LocalPlayRequest Request;
         internal int Forks, ForkFrees, ParentFrees, SharedLeaseFrees;
@@ -221,7 +274,7 @@ internal static partial class LocalPlayBundleInputsRegression
         }
         internal ValidatedContentLease Lease(LocalContentSnapshot snapshot, object payload)
             => new(snapshot, payload, "bundle-input-test", new ActionLease(() => SharedLeaseFrees++), Main.VerifyAccess);
-        private LocalPlayRequest Make(bool fork) => new(Selection, Resources,
+        private LocalPlayRequest Make(bool fork) => new(ForkSelection ?? Selection, Resources,
             () => { Forks++; return Make(true); },
             () => { if (!fork) { ParentFrees++; return; } ForkFrees++; if (FailForkFree) throw new IOException("Unknown request-fork release."); }, Main.VerifyAccess);
         internal void Reject()

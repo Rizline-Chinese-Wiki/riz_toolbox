@@ -18,6 +18,8 @@ internal static class NativeEngineCoroutineIdentityTests
         ("Engine identity permits only monotonic same-record handle upgrade and rejects retired changed or reused tracker identities", HandleUpgrade),
         ("Engine identity abnormal wrong-frame parent and duplicate completions cannot erase exact context duties", Completion),
         ("Engine identity workers only inspect immutable scalars and provider reentry preserves Unknown responsibility", WorkersAndReentry),
+        ("Engine identity reuses completed execution slots without losing the retained Start or cumulative calls", CompletedExecutions),
+        ("Engine identity keeps nested Start evidence and rejects actual concurrent record overflow", NestedExecutions),
         ("Engine identity bounded records preserve overflow and unknown state never resumes provider reads", Bounds),
         ("Engine identity bounds active foreign masks and overflow cannot borrow retained outer scopes after unwind", PhysicalBounds),
         ("Engine identity registration rejects aliased unpaired duplicate owners and invalid receiver mappings", Registration)
@@ -215,6 +217,66 @@ internal static class NativeEngineCoroutineIdentityTests
             var entered=false;f.Provider.DuringRead=()=> {if(entered)return;entered=true;var nested=f.Ledger.Capture(f.Start());f.Return(nested);};
             var c=f.Ledger.Capture(f.Start());f.Return(c);Check(f.Ledger.Unknown&&f.Ledger.Read().Outstanding==0&&f.Provider.Reads==1);
         }
+    }
+    private static void CompletedExecutions()
+    {
+        using var f = new Harness();
+        var start = f.Begin();
+        f.Provider.Rows[0] = f.Provider.Rows[0] with { StartReturned = true, ObservedHandle = 5001, HandleConfirmed = true };
+        f.Ledger.RefreshTrackedIdentities();
+        var before = f.Ledger.Read();
+        const int limit = NativeEngineCoroutineIdentityLedger.MaximumCalls;
+        for (var i = 2; i < limit; ++i) f.Return(f.Ledger.Capture(f.Node()));
+        var full = f.Ledger.Read();
+        Check(!full.Unknown && full.Calls == limit && full.Nodes.Calls == limit && full.Outstanding == 0);
+        f.Return(f.Ledger.Capture(f.Node()));
+        Check(!f.Ledger.Unknown, f.Ledger.FirstFailure ?? "Lost a healthy engine execution at the old record bound.");
+        for (var i = limit + 1; i < 4 * limit; ++i) f.Return(f.Ledger.Capture(f.Node()));
+        var after = f.Ledger.Read();
+        Check(after is { Unknown: false, Pending: true, EngineCancelled: false, Outstanding: 0, Untracked: 0 }
+            && after.Nodes is { Unknown: false, Pending: true, EngineCancelled: false, Outstanding: 0, Untracked: 0 }
+            && after.Calls == 4 * limit && after.Nodes.Calls == after.Calls
+            && after.Nodes.Nodes.Single() is { OpenCalls: 0, ActiveExecutions: 0, FinalCleanupObserved: false } node
+            && node.ExecuteCalls == after.Calls - 1 && before.Calls == 2 && before.Nodes.Nodes.Single().ExecuteCalls == 1);
+        Check(f.Ledger.TryGetSchedulerNode(301, out var identity, out var bound)
+            && ReferenceEquals(identity, start.Identity) && ReferenceEquals(bound, start.Identity!.Node));
+        var detach = f.Ledger.Capture(f.Node(NativeEngineNodeKind.Detach));
+        Check(f.Ledger.IsCurrentDetachCall(detach));
+        f.Ledger.Complete(detach, detach.Frame, Done(detach.Frame.Kind));
+        Check(!f.Ledger.IsCurrentDetachCall(detach)
+            && f.Ledger.Read() is { Outstanding: 1, Nodes.Outstanding: 1 });
+        detach.Dispose();
+        Check(!f.Ledger.IsCurrentDetachCall(detach)
+            && f.Ledger.Read() is { Outstanding: 0, Nodes.Outstanding: 0 });
+        f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release, owner: 0)), raw: 0);
+        Check(!f.Ledger.Unknown && !f.Ledger.TryGetSchedulerNode(301, out _, out _)
+            && f.Ledger.Read().Nodes.Nodes.Single() is { DetachReturned: true, FinalCleanupObserved: true });
+    }
+    private static void NestedExecutions()
+    {
+        using var f = new Harness();
+        var first = f.Begin();
+        var outer = f.Ledger.Capture(f.Node());
+        f.Provider.Add(enumerator: 1002, slot: 1);
+        var second = f.Ledger.Capture(f.Start(enumerator: 1002));
+        f.Return(f.Ledger.Capture(f.Node(node: 302, enumerator: 1002, handle: 402)));
+        f.Return(second, output: 302);
+        Check(f.Ledger.Read() is { Outstanding: 1, Nodes.Outstanding: 1 });
+        f.Return(outer);
+        Check(f.Ledger.TryGetSchedulerNode(301, out var a, out _) && ReferenceEquals(a, first.Identity)
+            && f.Ledger.TryGetSchedulerNode(302, out var b, out _) && ReferenceEquals(b, second.Identity));
+
+        // Both Starts still occupy slots. Open calls cannot borrow those slots or
+        // be dropped to admit an extra frame, even below the separate depth cap.
+        var calls = new List<NativeEngineCoroutineIdentityLedger.Call>();
+        for (var i = 2; i < NativeEngineCoroutineIdentityLedger.MaximumCalls; ++i)
+            calls.Add(f.Ledger.Capture(f.Node()));
+        Check(f.Ledger.Read() is { Unknown: false, Untracked: 0 } active
+            && active.Outstanding == calls.Count && active.Nodes.Outstanding == calls.Count);
+        f.Return(f.Ledger.Capture(f.Node()));
+        for (var i = calls.Count - 1; i >= 0; --i) f.Return(calls[i]);
+        Check(f.Ledger.Read() is { Unknown: true, Pending: true, EngineCancelled: false, Outstanding: 1, Untracked: 1 }
+            && !f.Ledger.TryGetSchedulerNode(301, out _, out _));
     }
     private static void Bounds()
     {

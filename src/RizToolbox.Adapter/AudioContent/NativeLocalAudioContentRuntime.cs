@@ -254,7 +254,7 @@ internal sealed class NativeLocalAudioContentRuntime : ILocalRunBoundaryHandler,
 
     private LocalRunSessionRegistry.SessionHandle BeginOwned(Run run)
     {
-        try { return run.Session = run.Coordinator.Begin(run.Inputs!.Request, run.Inputs.Descriptor,
+        try { return run.Session = run.Coordinator.Begin(run.Inputs!,
             run.Roots[0]!, run.Roots[1]!, run.Roots[2]!, run.Observation); }
         catch (NativeLocalRunLaunchException error)
         { run.Coordinator = error.Responsibility; throw; }
