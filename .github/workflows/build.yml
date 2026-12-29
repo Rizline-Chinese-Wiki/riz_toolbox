@@ -396,6 +396,21 @@ jobs:
           $report = Get-Content "$folder/smoke/verification.json" -Raw | ConvertFrom-Json
           if ($report.Count -ne $player.Files -or $report.PreviewMod -cne 'sample.timing-report' -or
               $report.TargetSteamBuildId -ne 27110683 -or $report.Variant -cne 'Runtime' -or $report.Layout.Count -ne 2) { throw 'Player verification mismatch.' }
+          # Compare the embedded Player with the ZIP used for installation checks and the
+          # exact manager package exercised by --creator-manager-package above.
+          [void][Reflection.Assembly]::LoadFrom("$env:RUNNER_TEMP/unpacked-author-kit/tools/creator/RizToolbox.Installation.dll")
+          $verified = [RizToolbox.Installation.PlayerBundle]::new([IO.File]::OpenRead($player.BundlePath))
+          try {
+            $verified.Verify()
+            if ($report.Fingerprint -cne $verified.Fingerprint) { throw 'Embedded Player manifest differs from the tested ZIP.' }
+            $manager = @($verified.Manifest.Mods | Where-Object Id -CEQ 'riz.mod-manager')
+            if ($manager.Count -ne 1 -or !$manager[0].Enabled) { throw 'Mod Manager must be enabled on first install.' }
+            foreach ($name in 'plugin.json','ModManager.dll') {
+              $file = @($verified.Manifest.Files | Where-Object Path -CEQ "BepInEx/RizToolbox/mods/riz.mod-manager/$name")
+              $tested = Get-FileHash -LiteralPath "$samples/manager-package/riz.mod-manager/$name" -Algorithm SHA256
+              if ($file.Count -ne 1 -or $tested.Hash -ine $file[0].Sha256) { throw "Installed Mod Manager differs from the tested sample: $name" }
+            }
+          } finally { $verified.Dispose() }
           if (($report.Community | ConvertTo-Json -Depth 8 -Compress) -cne ($catalog | ConvertTo-Json -Depth 8 -Compress)) {
             throw 'Player and Creator produced different BepInEx diagnostics.'
           }

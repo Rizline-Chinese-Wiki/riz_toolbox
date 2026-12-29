@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using RizToolbox.Adapter;
 using RizToolbox.Core.Diagnostics;
 using RizToolbox.Runtime;
@@ -9,13 +10,20 @@ public static class Bootstrap
 {
     private static RuntimeBridge? _bridge;
     private static ToolboxHost? _host;
+    private static RuntimeStartupStatus? _startup;
     private static int _started;
     internal static string GameRoot => Path.GetDirectoryName(Environment.ProcessPath!)!;
     internal static string DataRoot => Path.Combine(GameRoot, "BepInEx", "RizToolbox");
 
+    // Explicit diagnostic checks can wait for a receipt. Bootstrap and Unity never do.
+    internal static LatestDiagnosticWaitResult WaitForStartupStatus(TimeSpan timeout) =>
+        (_startup ?? throw new InvalidOperationException("Startup status is not initialized.")).WaitForLatest(timeout);
+
     public static void Start()
     {
         if (Interlocked.CompareExchange(ref _started, 1, 0) != 0) return;
+        var elapsed = Stopwatch.StartNew();
+        var managedStartedAtUtc = DateTimeOffset.UtcNow;
         Directory.CreateDirectory(DataRoot);
         var configuration = RuntimeConfiguration.Load(Path.Combine(DataRoot, "runtime.json"));
         var log = new StructuredDiagnosticLogger(new DiagnosticOptions(Path.Combine(DataRoot, "diagnostics"))
@@ -23,8 +31,13 @@ public static class Bootstrap
             TextLogPath = Path.Combine(DataRoot, "toolbox.log"),
             MinimumLevel = configuration.MinimumLogLevel
         });
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => log.Dispose();
-        var startup = new RuntimeStartupStatus(DataRoot, configuration, log);
+        var startup = _startup = new RuntimeStartupStatus(DataRoot, configuration, log, elapsed, managedStartedAtUtc);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            // The status writer has a 250 ms drain budget and may still log a write failure.
+            try { startup.Dispose(); }
+            finally { log.Dispose(); }
+        };
         try
         {
             if (configuration.ConfigurationError is { } error)

@@ -8,6 +8,10 @@ Creator 为 Steam 27110683 的 Player 0.4.0 提供 SDK、模板、源码和开�
 
 普通 Player 会与 `sdk/player-build.json` 中的运行时逐项比对。LOCAL 版使用单独验证的引擎，按自己的安装记录检查文件，并与 Creator 比对 SDK 和游戏配置。文件缺失或被修改时先用原版型安装器修复。遇到构建不一致时，请下载同一批次的 Player 和 Creator。已安装的观察插件仍需在游戏中确认回调。
 
+若有 `BepInEx/RizToolbox/runtime-startup.json`，`doctor --game` 还会显示最近一次启动记录的进程 ID 和记录时间（UTC）。这条记录可能来自更新前的版本。进程启动到托管入口的耗时由系统时间估算。托管入口到宿主首回调、宿主初始化、首个 Tick 分别使用单调计时。传输附着也从托管入口计时，可能早于或晚于首回调，不能和其他分段相加。
+
+启动中断时只显示已测得的耗时。记录缺失或损坏不影响安装核对。启动记录不能用来判断游戏窗口何时出现，也不能确认当前操作权限。
+
 ---
 
 ## 第一个模组 · 在原版结算页显示 Fast / Late
@@ -329,6 +333,19 @@ $bep = 'D:\Tools\be.789\BepInEx'
 - 配置保存在 `Signal\obj\riz-be789\config\studio.signal.cfg`。将 `ShowRunId` 改成 `false` 再运行，开局消息将隐藏局次编号。只有成功的会话才会保存配置。
 - `check` 核对项目声明，加 `--from` 时校验 be.789 文件。`build` 会编译并检查组件。`pack` 收录插件 DLL、清单和明确声明的私有库。同名归档会被保留。请更换版本号或输出目录后重试。
 - 若插件回调抛错，其他观察者仍可收到事件。命令最终返回失败，控制台会标出异常。
+
+### 读取另一个观察插件的设置
+
+在 `Signal/plugin.json` 的 `dependencies` 数组里加入 `"riz.observer.settings"`。在 `Plugin.Load()` 里就能读取 be.789 已经加载的同一个设置实例。
+
+```csharp
+var settings = RizObservers.Settings;
+RizEvents.Report($"Typed ShowScore={settings.ShowScore}");
+```
+
+再运行 `.\riz.cmd dev .\Signal --offline --from $bep`。首次使用默认配置时，输出应包含一次 `Typed ShowScore=False`。示例读取设置开关，不会修改它。
+
+Creator 在编译时按清单生成 `RizObservers`。可以直接依赖的三个插件为 `riz.observer.settings`、`riz.observer.sessions`、`riz.observer.summary`，对应属性为 `Settings`、`Sessions`、`Summary`。只声明 Summary 时不会生成 `RizObservers.Settings`。请在 `Load()` 或之后的回调中使用这些属性。随包观察插件的 DLL 由离线宿主提供，不打入作者的 ZIP。此功能仅适用于 Creator 的 be.789 离线会话。旧预览工程请使用新版 `riz new` 生成的 `.csproj`，其中包含按依赖启用的程序集引用。
 
 ### 同时验证一个 SDK 模组
 

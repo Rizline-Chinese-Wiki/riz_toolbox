@@ -15,6 +15,8 @@ function Get-PlayerCreatorBuild([string]$Kit, $Distribution) {
     $tools = [ordered]@{}
     foreach ($path in 'creator/riz.dll','creator/RizToolbox.Installation.dll','creator/RizToolbox.Community.dll',
         'observer-host/RizToolbox.Creator.ObserverHost.dll','song-pack/RizToolbox.SongPack.dll',
+        'observer-host/RizToolbox.Be789.Settings.dll','observer-host/RizToolbox.Be789.Sessions.dll',
+        'observer-host/RizToolbox.Be789.Summary.dll',
         'tools.local-catalog/plugin.json','tools.local-catalog/RizToolbox.Examples.dll') {
         Assert-DistributionPathWithoutLinks "$Kit/tools/$path"
         $tools[$path] = Get-DistributionHash "$Kit/tools/$path"

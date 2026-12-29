@@ -277,9 +277,12 @@ public sealed class Plugin : RizMod
                 _context.InstalledMods.ReadSettings(item).Value is { Count: > 0 };
             if (configurable) actions.Add("模组设置");
             else if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
+            int impactIndex = item.State == InstalledModState.Enabled ? actions.Count : -1;
+            if (impactIndex >= 0) actions.Add("停用影响");
             Menu(Short(Name(item.Id), 32) + " · " + Status(item), actions.ToArray(), selected =>
             {
                 if (selected is null) { Installed(_page); return; }
+                if (selected == impactIndex) { DisableImpact(item, 0); return; }
                 if (selected == 2 && configurable) { Options(item, 0); return; }
                 if (selected == 1)
                 {
@@ -298,6 +301,69 @@ public sealed class Plugin : RizMod
                 });
             });
         });
+    }
+
+    private sealed record Dependent(string Id, Guid InstanceId, Version Version, string Via);
+
+    private Dependent[]? ReadDependents(InstalledMod target, Dependent[]? expected)
+    {
+        var result = _context.InstalledMods.Read();
+        if (!result.Success) { Error(result.Error!); return null; }
+        var active = result.Value!.Where(mod => mod.State == InstalledModState.Enabled).ToArray();
+        if (active.Any(mod => mod.Id == target.Id && mod.InstanceId == target.InstanceId))
+        {
+            // Requires contains only mandatory dependencies. Breadth-first traversal
+            // gives direct links priority even when a longer path reaches the same mod.
+            var dependents = active.SelectMany(mod => mod.Requires.Select(id => (id, mod)))
+                .ToLookup(edge => edge.id, edge => edge.mod, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal) { target.Id };
+            var queue = new Queue<string>();
+            queue.Enqueue(target.Id);
+            var rows = new List<Dependent>();
+            while (queue.TryDequeue(out var via))
+            {
+                foreach (var mod in dependents[via])
+                {
+                    if (!seen.Add(mod.Id)) continue;
+                    rows.Add(new(mod.Id, mod.InstanceId, mod.Version, via));
+                    queue.Enqueue(mod.Id);
+                }
+            }
+            var ordered = rows.OrderByDescending(row => row.Via == target.Id)
+                .ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
+            if (expected is null || ordered.SequenceEqual(expected)) return ordered;
+        }
+        Info("停用影响", "模组状态或依赖关系已变化，请重新选择模组。", () => Installed(_page));
+        return null;
+    }
+
+    private void DisableImpact(InstalledMod target, int page, Dependent[]? expected = null)
+    {
+        var rows = ReadDependents(target, expected);
+        if (rows is null) return;
+        void Back() => Installed(_page);
+        if (rows.Length == 0)
+        {
+            Info("停用影响", $"当前没有运行中的模组直接或间接依赖「{Name(target.Id)}」。", Back);
+            return;
+        }
+        int direct = rows.Count(row => row.Via == target.Id);
+        string Label(Dependent row)
+        {
+            var group = row.Via == target.Id ? "直接" : "间接";
+            var name = Name(row.Id);
+            // Long package IDs can share a prefix. Keep their suffix and a stable list number.
+            return name.Length <= 32 ? $"{group}    {name}" :
+                $"{group} #{Array.IndexOf(rows, row) + 1}  {Short(name, 14)}{name[^9..]}";
+        }
+        Page($"停用影响 · 运行中  直接 {direct}  间接 {rows.Length - direct}", rows, page, Label,
+            next => DisableImpact(target, next, rows), row =>
+            {
+                if (ReadDependents(target, rows) is null) return;
+                string relation = row.Via == target.Id ? "直接依赖" : $"通过 {row.Via} 间接依赖";
+                Info("依赖详情", $"{row.Id}    v{row.Version}\n正在运行，{relation} {target.Id}。\n仅列出必需依赖。",
+                    () => DisableImpact(target, page, rows));
+            }, Back);
     }
 
     private void Options(InstalledMod item, int page)

@@ -38,7 +38,9 @@ var checks = new (string Name, Action Run)[]
     ("invalid startup keeps host diagnostics without adapter or plugin execution and preserves user files", InvalidStartup),
     ("bundled proof package policy does not classify arbitrary example IDs as validation", BundledProofPolicy),
     ("unsupported installation publishes startup failure and leaves optional writes disabled", UnsupportedInstallation),
-    ("startup receipt distinguishes attachment, host construction and the first returned tick", StartupMilestones)
+    ("startup receipt distinguishes attachment, host construction and the first returned tick", StartupMilestones),
+    ("startup proceeds through concurrent transport attachment while persistence is blocked", RuntimeStartupChecks.BlockedWriter),
+    ("startup reports a failed file replacement and persists the next terminal receipt", RuntimeStartupChecks.FailedWrite)
 }.Concat(CommandMailboxChecks.All).Concat(LatestDiagnosticWriterChecks.All).Concat(HostStatusDiagnosticChecks.All)
     .Concat(DiagnosticSelectionChecks.All).ToArray();
 var failures = 0;
@@ -395,8 +397,7 @@ static void UnsupportedInstallation()
     Check(!File.Exists(Path.Combine(executableDirectory, "GameAssembly.dll")), "The standalone test directory must have no game assembly.");
     var root = Path.Combine(executableDirectory, "BepInEx", "RizToolbox");
     Bootstrap.Start();
-    using var startup = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "runtime-startup.json")));
-    var status = startup.RootElement;
+    var status = RuntimeStartupChecks.ReadBootstrap(root);
     Check(status.GetProperty("processId").GetInt32() == Environment.ProcessId &&
         status.GetProperty("installationState").GetString() == "Unavailable" &&
         status.GetProperty("adapterProfile").ValueKind == JsonValueKind.Null &&
@@ -411,8 +412,7 @@ static int CheckStartupProfile(string expected)
 {
     var root = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "RizToolbox");
     Bootstrap.Start();
-    using var startup = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "runtime-startup.json")));
-    var status = startup.RootElement;
+    var status = RuntimeStartupChecks.ReadBootstrap(root);
     var profile = status.GetProperty("adapterProfile");
     Check(profile.GetProperty("Id").GetString() == expected &&
         profile.GetProperty("TickAssembly").GetString() == "Assembly-CSharp.dll" &&
@@ -430,28 +430,15 @@ static int CheckStartupProfile(string expected)
 
 static void StartupMilestones()
 {
-    var type = typeof(Bootstrap).Assembly.GetType("RizToolbox.Loader.RuntimeStartupStatus", throwOnError: true)!;
-    const BindingFlags members = BindingFlags.Instance | BindingFlags.NonPublic;
     foreach (var mode in new[] { "success", "early-tick", "admission-fault", "host-fault", "tick-fault", "invalid-config" })
     {
-        var root = Path.Combine(AppContext.BaseDirectory, "case-data", "startup-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        using var log = new StructuredDiagnosticLogger(new DiagnosticOptions(Path.Combine(root, "diagnostics")));
-        var configuration = Reflect.Configuration(mode == "invalid-config" ? "{\"mode\":\"invalid\"}" : "{\"mode\":\"Standard\"}");
-        var reporter = Activator.CreateInstance(type, members, binder: null, args: new[] { root, configuration, log }, culture: null)!;
-        var path = Path.Combine(root, "runtime-startup.json");
+        using var reporter = new RuntimeStartupChecks.Reporter(
+            mode == "invalid-config" ? "{\"mode\":\"invalid\"}" : "{\"mode\":\"Standard\"}");
         var failure = new InvalidOperationException("startup verification sentinel");
 
-        void Call(string method, params object[] values)
-        {
-            try { type.GetMethod(method, members)!.Invoke(reporter, values); }
-            catch (TargetInvocationException error) when (error.InnerException is not null)
-            { ExceptionDispatchInfo.Capture(error.InnerException).Throw(); }
-        }
         void CheckStatus(string installation, string host, long? sequence, bool writes = false, bool failed = false)
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
-            var status = document.RootElement;
+            var status = reporter.Read();
             var actualSequence = status.GetProperty("firstHostTickSequence");
             Check(status.GetProperty("installationState").GetString() == installation && status.GetProperty("hostState").GetString() == host
                 && (sequence is null ? actualSequence.ValueKind == JsonValueKind.Null : actualSequence.GetInt64() == sequence)
@@ -459,15 +446,17 @@ static void StartupMilestones()
                 && !status.GetProperty("grantsOperationPermission").GetBoolean(), "Wrong startup state for " + mode + " / " + host);
             Check(failed ? status.GetProperty("detail").GetString() == failure.Message : status.GetProperty("error").ValueKind == JsonValueKind.Null,
                 "Unexpected startup error detail for " + mode);
+            Check(reporter.Snapshot.Closed == (installation == "Ready" && (failed || host == "FirstTickReturned")),
+                "Startup writer sealed at the wrong milestone for " + mode + " / " + host);
         }
 
         CheckStatus("Pending", "AwaitingTransport", null);
         if (mode == "admission-fault")
         {
-            Call("AdmissionFailed", failure);
-            Call("TransportAttached");
+            reporter.Call("AdmissionFailed", failure);
+            reporter.Call("TransportAttached");
             var unexpected = (Action)(() => throw new InvalidOperationException("Rejected admission reached managed host work."));
-            Call("RunFirstTick", 1L, unexpected, unexpected);
+            reporter.Call("RunFirstTick", 1L, unexpected, unexpected);
             CheckStatus("Ready", "AdmissionFailed", null, failed: true);
             continue;
         }
@@ -475,7 +464,7 @@ static void StartupMilestones()
         var installation = mode == "early-tick" ? "Pending" : "Ready";
         if (installation == "Ready")
         {
-            Call("TransportAttached");
+            reporter.Call("TransportAttached");
             CheckStatus("Ready", "AwaitingUnity", null);
         }
         var steps = new List<string>();
@@ -493,7 +482,7 @@ static void StartupMilestones()
         };
         var expectedFailure = mode is "host-fault" or "tick-fault";
         var failed = false;
-        try { Call("RunFirstTick", 1L, initialize, tick); }
+        try { reporter.Call("RunFirstTick", 1L, initialize, tick); }
         catch (InvalidOperationException error) when (ReferenceEquals(error, failure)) { failed = true; }
         Check(failed == expectedFailure && steps.SequenceEqual(mode == "host-fault" ? new[] { "initialize" } : new[] { "initialize", "tick" }),
             "The startup reporter changed the host invocation or hid its exception.");
@@ -502,13 +491,14 @@ static void StartupMilestones()
         CheckStatus(installation, host, 1, writes, expectedFailure);
         if (mode == "early-tick")
         {
-            Call("TransportAttached");
+            reporter.Call("TransportAttached");
             CheckStatus("Ready", "FirstTickReturned", 1, writes: true);
         }
-        var receipt = File.ReadAllBytes(path);
-        Call("RunFirstTick", 2L, initialize, tick);
-        Call("AdmissionFailed", failure);
-        Check(File.ReadAllBytes(path).SequenceEqual(receipt), "Later callbacks rewrote the first-tick receipt.");
+        var receipt = reporter.Read().GetRawText();
+        reporter.Call("RunFirstTick", 2L, initialize, tick);
+        reporter.Call("AdmissionFailed", failure);
+        reporter.Call("TransportUnavailable", "late failure");
+        Check(reporter.Read().GetRawText() == receipt, "Later callbacks rewrote the first-tick receipt.");
     }
 }
 

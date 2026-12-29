@@ -98,8 +98,84 @@ internal static partial class Program
         Console.WriteLine(local ? "LOCAL 安装记录、SDK 和游戏配置已核对。独立引擎使用 LOCAL 的构建指纹。" :
             "Player 运行时与 Creator 构建记录一致。");
         Console.WriteLine(installed.ObserversInstalled ? "be.789 观察插件已安装，归属与当前 Loader 一致。" : "be.789 观察插件未安装。");
-        var env = Data(game, "status.json");
-        if (File.Exists(env)) Script("Get-RizCapabilities", "-GameDirectory", game, "-Overview");
-        else Console.WriteLine("No host snapshot yet. Start Rizline from Steam to collect one.");
+        Console.WriteLine(StartupSummary(game));
+        if (HostOverviewNotice(game) is { } notice) Console.WriteLine(notice);
+        else Script("Get-RizCapabilities", "-GameDirectory", game, "-Overview");
+    }
+
+    internal static string? HostOverviewNotice(string game)
+    {
+        var path = Data(game, "status.json");
+        if (!File.Exists(path)) return "No host snapshot yet. Start Rizline from Steam to collect one.";
+        // A normal shutdown leaves a final receipt. The live overview rejects that format.
+        // Match Get-RizCapabilities' 32 MiB limit and allow the host to replace its snapshot.
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException("宿主快照过大，无法读取概览。");
+        using var status = JsonDocument.Parse(file);
+        return status.RootElement.TryGetProperty("stopped", out var stopped) && stopped.ValueKind == JsonValueKind.True
+            ? "最近的快照显示宿主已停止，暂无实时概览。" : null;
+    }
+
+    internal static string StartupSummary(string game)
+    {
+        const string unavailable = "无法读取最近一次启动计时。";
+        try
+        {
+            var path = Data(game, "runtime-startup.json");
+            if (!File.Exists(path)) return "暂无启动记录。";
+            var snapshot = Document(path);
+            if (snapshot.GetProperty("schemaVersion").GetInt32() != 1) return unavailable;
+            static DateTimeOffset? Utc(JsonElement source, string name)
+            {
+                if (!source.TryGetProperty(name, out var field) || field.ValueKind != JsonValueKind.String ||
+                    !field.TryGetDateTimeOffset(out var value) || value <= DateTimeOffset.UnixEpoch) return null;
+                // A timestamp without a zone would silently use the reader's local time.
+                var text = field.GetString()!;
+                return text.EndsWith('Z') || text.EndsWith("+00:00", StringComparison.Ordinal) ? value : null;
+            }
+            var pid = snapshot.GetProperty("processId").GetInt32();
+            if (pid <= 0 || Utc(snapshot, "observedAtUtc") is not { } observed) return unavailable;
+            var header = FormattableString.Invariant(
+                $"最近一次启动记录（未确认是否来自当前版本） | PID {pid} | {observed.UtcDateTime:yyyy-MM-dd HH:mm:ss.fff} UTC");
+            if (snapshot.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                header += " | 启动出现错误";
+            // Invalid configuration can still produce a successful first Tick without a host error.
+            if (snapshot.TryGetProperty("runtime", out var runtime) && runtime.ValueKind == JsonValueKind.Object &&
+                runtime.TryGetProperty("IsValid", out var valid) && valid.ValueKind == JsonValueKind.False)
+                header += " | 运行配置无效，已关闭可选写入";
+            if (!snapshot.TryGetProperty("timings", out var t) || t.ValueKind == JsonValueKind.Null)
+                return header + " | 无分段计时";
+
+            var observedMs = t.GetProperty("observedMs").GetInt64();
+            if (observedMs < 0) return unavailable;
+            long? Stamp(string key, long? earliest = 0)
+            {
+                if (!t.TryGetProperty(key, out var field) || field.ValueKind == JsonValueKind.Null) return null;
+                var ms = field.GetInt64();
+                if (earliest is null || ms < earliest || ms > observedMs) throw new FormatException();
+                return ms;
+            }
+            var entered = Stamp("firstTickEnteredMs");
+            var start = Stamp("hostInitializationStartedMs", entered);
+            var end = Stamp("hostInitializationCompletedMs", start);
+            var returned = Stamp("firstTickReturnedMs", end);
+            // The transport may report attachment after the callback has already returned.
+            var attached = Stamp("transportAttachedMs");
+            long? estimate = null;
+            if (Utc(t, "processStartedAtUtc") is { } origin && Utc(t, "managedStartedAtUtc") is { } entry &&
+                entry >= origin && entry <= observed)
+                estimate = (entry - origin).Ticks / TimeSpan.TicksPerMillisecond;
+
+            static string Ms(long? value) => value.HasValue ? $"{value} ms" : "暂无数据";
+            return header + Environment.NewLine +
+                $"  系统时间估算  进程启动 → 托管入口 {Ms(estimate)}" + Environment.NewLine +
+                $"  单调计时  托管入口 → 宿主首回调 {Ms(entered)} | 宿主初始化 {Ms(end - start)} | 首个 Tick {Ms(returned - end)}" +
+                (attached is null ? "" : Environment.NewLine + $"  独立计时  托管入口 → 传输附着 {Ms(attached)}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return unavailable;
+        }
     }
 }

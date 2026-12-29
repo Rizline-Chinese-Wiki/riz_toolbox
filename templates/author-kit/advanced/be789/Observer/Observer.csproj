@@ -15,6 +15,9 @@
     <Reference Include="$(CreatorRoot)/advanced/be789/ref/RizToolbox.Compatibility.BepInEx.dll" Private="false" />
     <Reference Include="$(BepCore)/BepInEx.Core.dll" Private="false" />
     <Reference Include="$(BepCore)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(CreatorRoot)/tools/observer-host/RizToolbox.Be789.Settings.dll" Private="false" Condition="'$(RizObserverSettings)' == 'true'" />
+    <Reference Include="$(CreatorRoot)/tools/observer-host/RizToolbox.Be789.Sessions.dll" Private="false" Condition="'$(RizObserverSessions)' == 'true'" />
+    <Reference Include="$(CreatorRoot)/tools/observer-host/RizToolbox.Be789.Summary.dll" Private="false" Condition="'$(RizObserverSummary)' == 'true'" />
     <PackageReference Include="RizToolbox.Sdk" Version="1.8.0" IncludeAssets="compile" PrivateAssets="all" />
   </ItemGroup>
   <Target Name="RequireCreator" BeforeTargets="ResolveAssemblyReferences">
