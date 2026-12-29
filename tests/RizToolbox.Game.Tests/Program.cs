@@ -14,6 +14,9 @@ var checks = new (string Name, Action Run)[]
     ("SDK controller hooks attach per method, share lifecycle originals and release by owner", ControllerHookChecks.Run),
     ("An interrupted hook attachment does not orphan a source or revive an old declaration", ControllerHookChecks.Interrupted),
     ("Stable data ticks skip traversal and invalidate at scene, result, settings and source changes", StableCatalogTicks),
+    ("A blank per-chart BestScore is not a play and the chart stays in the catalog", EmptyBestScore),
+    ("Zero points retain original identities and evidence of play", RecordedZeroScore),
+    ("A first zero-point play advances the score page without dropping the chart", FirstZeroPointPage),
     ("Best-score snapshots reject a manager replaced while GetAllLevel returns", ScoreCaptureManagerChange),
     ("A loading catalog waits for LevelControl even when assets are ready", () => ScoreSourceLoading(false)),
     ("A loading catalog waits for the first level list without publishing empty scores", () => ScoreSourceLoading(true)),
@@ -698,6 +701,97 @@ static void ScoreSourceLoading(bool hasController)
     Check(recovered.Success, recovered.Error?.Message ?? "Expected loaded scores.");
     Equal(100, recovered.Value!.Single().Score);
     Equal(0, native.ActiveRoots);
+}
+
+static void ResetPoints(FakeNative native, IntPtr best)
+{
+    foreach (var field in new[] { "score", "hit", "bad", "miss" }) native.SetScoreField(best, field, 0);
+    native.SetScoreField(best, "completeRate", 0f);
+}
+
+static void EmptyBestScore()
+{
+    using var main = new MainThreadDispatcher();
+    using var native = new FakeNative();
+    native.ConfigureScoreCapture();
+    var service = new GameDataService(native.ScoreCaptureApi, main, native.ScoreManagerClass);
+    var best = native.InitialScoreSource.BestScore;
+    ResetPoints(native, best);
+    native.SetScoreField(best, "trackAssetId", IntPtr.Zero);
+    native.SetScoreField(best, "difficultyClassName", IntPtr.Zero);
+    var snapshot = service.CaptureSnapshot();
+    Check(snapshot.Success);
+    Equal("initial.chart", snapshot.Value!.Charts.Single().Id);
+    Equal(0, snapshot.Value.BestScores.Count);
+    Equal(0, service.GetBestScoresSnapshot().Value!.Count);
+    Check(GameDataService.CopyScore(native.ScoreCaptureApi, "initial.chart", best) is null);
+    Equal(0, native.ActiveRoots);
+}
+
+static void FirstZeroPointPage()
+{
+    using var main = new MainThreadDispatcher();
+    using var native = new FakeNative();
+    native.ConfigureScoreCapture();
+    var source = new GameDataService(native.ScoreCaptureApi, main, native.ScoreManagerClass);
+    using var cache = new DataSnapshotService(main, source.CaptureSnapshot);
+    var best = native.InitialScoreSource.BestScore;
+    ResetPoints(native, best);
+    native.SetScoreField(best, "trackAssetId", IntPtr.Zero);
+    native.SetScoreField(best, "difficultyClassName", IntPtr.Zero);
+    var empty = cache.Refresh().Value!;
+    Equal(1, empty.ChartCount);
+    Equal(0, empty.BestScoreCount);
+    var untouched = cache.GetBestScores(new(empty.Token)).Value!;
+    Equal(0, untouched.TotalCount);
+    Check(untouched.NextOffset is null);
+
+    native.SetScoreField(best, "miss", 1);
+    var played = cache.Refresh().Value!;
+    Check(played.Token.Revision > empty.Token.Revision);
+    Equal(1, played.ChartCount);
+    Equal(1, played.BestScoreCount);
+    var chart = cache.GetCharts(new(played.Token)).Value!.Items.Single();
+    var score = cache.GetBestScores(new(played.Token)).Value!.Items.Single();
+    Check(score.ChartId == chart.Id && score is { Score: 0, MissCount: 1 });
+    Check(!cache.GetBestScores(new(empty.Token)).Success);
+    var prior = cache.GetBestScores(new(empty.Token, AllowStale: true)).Value!;
+    Check(prior.Header.IsStale && prior.Items.Count == 0);
+    Equal(0, native.ActiveRoots);
+}
+
+static void RecordedZeroScore()
+{
+    using var main = new MainThreadDispatcher();
+    using var native = new FakeNative();
+    native.ConfigureScoreCapture();
+    var service = new GameDataService(native.ScoreCaptureApi, main, native.ScoreManagerClass);
+    var best = native.InitialScoreSource.BestScore;
+    ResetPoints(native, best);
+    ScoreRecord Read()
+    {
+        var copy = GameDataService.CopyScore(native.ScoreCaptureApi, "initial.chart", best);
+        var captured = service.GetBestScoresSnapshot().Value!.Single();
+        Check(copy == captured);
+        Equal(0, native.ActiveRoots);
+        return captured;
+    }
+
+    Equal(0L, Read().Score);
+    native.SetScoreField(best, "trackAssetId", IntPtr.Zero);
+    Equal(0L, Read().Score);
+    native.SetScoreField(best, "difficultyClassName", IntPtr.Zero);
+    native.SetScoreField(best, "miss", 1);
+    Check(Read() is { Score: 0, MissCount: 1 });
+    native.SetScoreField(best, "miss", 0);
+    native.SetScoreField(best, "completeRate", 0.5f);
+    Equal(0.5d, Read().RawCompletion);
+    native.SetScoreField(best, "completeRate", 0f);
+    native.SetScoreField(best, "isClear", true);
+    Check(Read().IsClear);
+    native.SetScoreField(best, "isClear", false);
+    native.SetScoreField(best, "score", 975800);
+    Equal(975800L, Read().Score);
 }
 
 static void ScoreCaptureManagerChange()

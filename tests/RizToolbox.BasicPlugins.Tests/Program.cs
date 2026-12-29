@@ -14,6 +14,7 @@ internal static class Program
             ("External judgement example preserves float boundaries, unknown units and sentinel observations", AuthorSampleChecks.Timing),
             ("Actual plugins wait, activate, withdraw and recover through the host", WaitingAndProviderRecovery),
             ("Song pages and filters persist while copied scores avoid frame recapture", SongPaginationAndSavedFilter),
+            ("An empty score snapshot keeps every chart across all song pages", SongPagesWithoutScores),
             ("Song query combines credits, difficulty, result filters and stable sorting", SongFiltersAndSorting),
             ("Official selection and Play are explicit, checked and single-use", SongSelectionAndPlay),
             ("Invalid song configuration is preserved until an explicit valid reload", InvalidSongConfigurationAndReload),
@@ -166,12 +167,31 @@ internal static class Program
         Check.Equal(2, f.Catalog.Reads, "New activation captures one fresh catalog snapshot");
     }
 
+    private static void SongPagesWithoutScores()
+    {
+        using var f = new HostFixture();
+        f.Scores.Records.Clear();
+        f.SeedConfiguration(BasicIds.Songs, "song-scores", new SongScoresSettings { RowsPerPage = 2 });
+        f.Start(new SongScoresPlugin());
+        var pages = new[] { new[] { "Alpha", "Bravo" }, new[] { "Charlie", "Delta" }, new[] { "Echo" } };
+        for (var page = 0; page < pages.Length; page++)
+        {
+            if (page > 0) { f.SongWindow.Click("next"); f.Tick(f.Elapsed + 1); }
+            Check.Contains(f.SongWindow.Text("status"), $"Page {page + 1}/3 · 5 matching charts", "Page by catalog size");
+            var rows = f.SongWindow.Text("rows");
+            foreach (var title in pages[page]) Check.Contains(rows, title, "Missing chart on an unplayed profile");
+            Check.Equal(pages[page].Length, rows.Split('\n').Count(line => line == "No best-score record."),
+                "Each chart without a best needs its own absence message");
+            Check.Excludes(rows, "Best 0", "A missing record cannot become a zero-point score");
+        }
+    }
+
     private static void SongFiltersAndSorting()
     {
         using var f = new HostFixture();
         var i = f.Catalog.Charts.FindIndex(chart => chart.Id == "chart-c");
         f.Catalog.Charts[i] = f.Catalog.Charts[i] with { Artist = "雪山", Designer = "Guest", IsFavorite = true };
-        f.Scores.Records.Add(new("chart-d", 450, .321, 1, 2, 3));
+        f.Scores.Records.Add(new("chart-d", 0, 0, 0, 0, 0));
         f.Start(new SongScoresPlugin());
         var time = f.Elapsed;
         string Search(string terms)
@@ -187,10 +207,15 @@ internal static class Program
         Check.Contains(Search("is:fc is:clear"), "Alpha", "FC implies clear for the query");
         Check.Contains(Search("is:uncleared"), "Delta", "A non-cleared best score is a recorded result");
         Check.Excludes(Search("is:uncleared"), "Charlie", "Missing data is not a failed score");
-        Check.Contains(Search("is:recorded sort:score"), "1. Echo", "Largest best score first");
+        var recorded = Search("is:recorded sort:score");
+        Check.Contains(recorded, "1. Echo", "Largest best score first");
+        Check.Contains(recorded, "3. Delta", "A zero-point record survives the recorded filter");
+        Check.Contains(recorded, "Best 0  raw completion 0", "A recorded zero remains visible");
+        Check.Excludes(Search("is:unrecorded"), "Delta", "A zero-point record is not missing");
         Check.Contains(Search("is:recorded sort:completion"), "1. Alpha", "Sort by raw completion separately");
         Check.Contains(Search("diff:in sort:rating"), "1. Echo", "Difficulty rating sorts descending");
         Check.Contains(Search("sort:score"), "4. Bravo", "Missing scores trail actual records with stable ties");
+        Check.Contains(Search("sort:completion"), "3. Delta", "Zero completion sorts before missing records");
         Check.Contains(Search("is:anything"), "No songs", "Unknown query tokens are literal");
         Check.Equal(1, f.Catalog.Reads, "Filtering and sorting reuse the copied snapshot");
         Check.Equal(1, f.Scores.Reads, "Sorting never rereads the original scores");

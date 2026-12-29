@@ -9,16 +9,22 @@ internal sealed partial class NativeUiInputBackend
 {
     private SongScoreMetadata? _songScores;
 
-    public Result<OfficialSongScores> ReadOfficialSongScores()
+    private sealed class SongScoreRequest
+    {
+        internal bool IncludeDisplay { get; init; }
+        internal OfficialSongScores? Song { get; set; }
+    }
+
+    public Result<OfficialSongScores> ReadOfficialSongScores(bool includeDisplay)
     {
         _main.VerifyAccess();
         if (!SupportsSongButtons)
             return Result<OfficialSongScores>.Fail(new(ErrorCode.UnsupportedBuild,
                 "Current-song scores require Steam 27110683.", UiInputCapabilityIds.OfficialChartSelection));
-        OfficialSongScores? copy = null;
-        var observed = UseOfficialChart(OfficialChartUse.Observe, copyScores: value => copy = value);
+        var request = new SongScoreRequest { IncludeDisplay = includeDisplay };
+        var observed = UseOfficialChart(OfficialChartUse.Observe, copyScores: request);
         if (!observed.Success) return Result<OfficialSongScores>.Fail(observed.Error!);
-        return copy is not null ? Result<OfficialSongScores>.Ok(copy) :
+        return request.Song is { } copy ? Result<OfficialSongScores>.Ok(copy) :
             Result<OfficialSongScores>.Fail(new(ErrorCode.ObservationUnavailable, "No song scores were captured."));
     }
 
@@ -45,6 +51,8 @@ internal sealed partial class NativeUiInputBackend
             Field(card.Chart, "maxHit", "System.Int32", 0x30);
             Field(card.Chart, "maxScore", "System.Int32", 0x34);
             Field(card.Difference, "bestScore", "BestScore", 0x18);
+            Field(Best, "trackAssetId", "System.String", 0x10);
+            Field(Best, "difficultyClassName", "System.String", 0x18);
             Field(Best, "score", "System.Int32", 0x20);
             Field(Best, "completeRate", "System.Single", 0x24);
             Field(Best, "isFullCombo", "System.Boolean", 0x28);
@@ -54,6 +62,43 @@ internal sealed partial class NativeUiInputBackend
             Field(Best, "miss", "System.Int32", 0x34);
             owner.RequireMethod(Best, "get_Empty", true, "BestScore");
         }
+    }
+
+    private IntPtr _scoreTextClass;
+
+    private OfficialScoreDisplay CaptureScoreDisplay(OfficialChartMetadata metadata, Root card, int scene)
+    {
+        if (_scoreTextClass == IntPtr.Zero)
+        {
+            var text = C("UnityEngine.UI.dll", "UnityEngine.UI", "Text");
+            RequireMethod(text, "get_text", false, "System.String");
+            RequireMethod(C("UnityEngine.CoreModule.dll", "UnityEngine", "Transform"),
+                "IsChildOf", false, "System.Boolean", "UnityEngine.Transform");
+            void Label(string field, int offset) =>
+                _api.RequireInstanceFieldLayout(metadata.Card, field, "UnityEngine.UI.Text", offset);
+            Label("acc", 0x40);
+            Label("hitText", 0x48);
+            Label("badText", 0x50);
+            Label("missText", 0x58);
+            Label("scoreText", 0x60);
+            _scoreTextClass = text;
+        }
+
+        using var parent = HoldOfficialObject(_api.Call(card.Target, "get_transform"), "score card transform", unity: true);
+        string Copy(string field)
+        {
+            using var label = HoldOfficialObject(_api.Read<IntPtr>(card.Target, field), field, _scoreTextClass, unity: true);
+            using var owner = HoldOfficialOwner(label, scene);
+            using var child = HoldOfficialObject(_api.Call(label.Target, "get_transform"), field + " transform", unity: true);
+            if (!_api.Unbox<bool>(_api.CallTyped(child.Target, "IsChildOf", new[] { "UnityEngine.Transform" }, A.Ref(parent.Target))))
+                throw UnavailableOfficialChart("The score label does not belong to the selected card.");
+            var value = _api.Text(_api.Call(label.Target, "get_text"));
+            if (value.Length > 256 || _api.Read<IntPtr>(card.Target, field) != label.Target ||
+                !IsCurrentOfficialOwner(label, owner, scene))
+                throw new TargetExpiredException("The selected card's score label is no longer available.");
+            return value;
+        }
+        return new(Copy("scoreText"), Copy("hitText"), Copy("badText"), Copy("missText"), Copy("acc"));
     }
 
     private OfficialSongScores CaptureSongScores(OfficialChartMetadata card, OfficialChartSelectionSnapshot selection,

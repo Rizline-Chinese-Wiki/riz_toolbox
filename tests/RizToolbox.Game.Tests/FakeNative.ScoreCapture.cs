@@ -98,6 +98,8 @@ sealed partial class FakeNative
             AddScoreField(chart, "designer", String, MakeString("Example Designer"));
             AddScoreField(chart, "maxHit", Int32, 600);
             AddScoreField(chart, "maxScore", Int32, 1000000);
+            AddScoreField(score, "trackAssetId", String, MakeString(id));
+            AddScoreField(score, "difficultyClassName", String, MakeString("IN"));
             AddScoreField(score, "score", Int32, points);
             AddScoreField(score, "completeRate", Single, .5f);
             foreach (var field in new[] { "hit", "bad", "miss" }) AddScoreField(score, field, Int32, 1);

@@ -85,16 +85,28 @@ internal sealed class GameDataService:ICatalogService,IScoreService
                     HarderDifficultyUnlocked = unlocked, IsFavorite = favorite
                 });
                 var best=_api.Read<IntPtr>(difference,"bestScore");
-                if(best!=IntPtr.Zero)scores.Add(CopyScore(_api, id, best));
+                if (best != IntPtr.Zero && CopyScore(_api, id, best) is { } record) scores.Add(record);
                 if(charts.Count+scores.Count>20000)throw new DataCaptureQuotaException("Raw game capture exceeds 20000 combined chart/score entries.");
             }
         }
         return new(Array.AsReadOnly(charts.ToArray()),Array.AsReadOnly(scores.ToArray()));
     }
-    internal static ScoreRecord CopyScore(NativeRuntime api, string id, IntPtr best)
-        => new(id, api.Read<int>(best,"score"), api.Read<float>(best,"completeRate"),
+    internal static ScoreRecord? CopyScore(NativeRuntime api, string id, IntPtr best)
+    {
+        var record = new ScoreRecord(id, api.Read<int>(best,"score"), api.Read<float>(best,"completeRate"),
             api.Read<int>(best,"hit"), api.Read<int>(best,"bad"), api.Read<int>(best,"miss"),
             api.Read<bool>(best,"isFullCombo"), api.Read<bool>(best,"isClear"));
+
+        // LevelDifference creates a distinct blank BestScore for each chart.
+        // BestScore.Update copies both identities even for a zero-point play.
+        // A miss, a completion flag or either identity is evidence of a record.
+        if (record is { Score: 0, RawCompletion: 0, HitCount: 0, BadCount: 0, MissCount: 0,
+                IsFullCombo: false, IsClear: false } &&
+            api.Read<IntPtr>(best, "trackAssetId") == IntPtr.Zero &&
+            api.Read<IntPtr>(best, "difficultyClassName") == IntPtr.Zero)
+            return null;
+        return record;
+    }
 
     private IEnumerable<IntPtr> Items(IntPtr list,CancellationToken cancellationToken) {
         if(list==IntPtr.Zero)yield break;

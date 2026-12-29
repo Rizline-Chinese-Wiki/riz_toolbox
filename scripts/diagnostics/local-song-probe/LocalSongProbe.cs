@@ -13,7 +13,8 @@ internal sealed class LocalSongProbe
     private readonly string _chartId, _song, _difficulty;
     private readonly IGameLifecycleService _lifecycle;
     private readonly IGameNavigationService _navigation;
-    private readonly IScoreService _scores;
+    private readonly IDataSnapshotService _data;
+    private readonly IOfficialChartSelectionService? _officialCard;
     private readonly string _tag;
     private ILocalRunResultHandle? _result;
     private readonly string _action;
@@ -65,7 +66,10 @@ internal sealed class LocalSongProbe
         _chartId = $"riztoolbox.local/{provider}/{_song}/chart/{_difficulty}";
         _lifecycle = context.GetService<IGameLifecycleService>(GameLifecycleCapabilityIds.Lifecycle).Service!;
         _navigation = context.GetService<IGameNavigationService>(UiInputCapabilityIds.Navigation).Service!;
-        _scores = context.GetService<IScoreService>(CapabilityIds.Scores).Service!;
+        _data = context.GetService<IDataSnapshotService>(DataCapabilityIds.Read).Service!;
+        if (Environment.GetCommandLineArgs().Contains("--riztoolbox-test-score-card"))
+            _officialCard = context.GetService<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection).Service
+                ?? throw new InvalidOperationException("Official chart selection is unavailable.");
         var supported = context.GetService<ILocalCatalogSelectionService>(
             AudioContentCapabilityIds.LocalCatalogSelection).Service!.CheckPlaySupport();
         if (!supported.Success)
@@ -155,12 +159,104 @@ internal sealed class LocalSongProbe
         Report("finished " + message);
     }
 
-    private string? ScoreDigest()
+    private double _cardDeadline;
+
+    // Read both the original labels and the catalog on each visit. A successful
+    // score digest alone cannot tell us whether the UI was restored after LOCAL.
+    private string? ListScores(double now, out string? comparison)
     {
-        var scores = _scores.GetBestScoresSnapshot();
-        if (!scores.Success || scores.Value is null) return null;
-        var ordered = scores.Value.OrderBy(x => x.ChartId, StringComparer.Ordinal).ToArray();
-        return ordered.Length + "/" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(ordered)));
+        comparison = null;
+        if (_officialCard is null) return ScoreDigest(out _);
+        var read = _officialCard.ReadSongScores(includeDisplay: true);
+        if (read.Success && read.Value is { } card)
+        {
+            var scores = ScoreDigest(out comparison, card);
+            if (scores is not null)
+            {
+                _cardDeadline = 0;
+                return scores;
+            }
+        }
+        if (_cardDeadline == 0) _cardDeadline = now + 12;
+        if (now >= _cardDeadline)
+            Finish((_returning ? "restored" : "initial") + " official score card unavailable " +
+                (read.Error?.Message ?? "fresh score catalog unavailable"));
+        return null;
+    }
+
+    private string? ScoreDigest(out string? comparison, OfficialSongScores? card = null)
+    {
+        comparison = null;
+        // Refresh on both sides of the LOCAL run. Count all official charts,
+        // including an account's untouched slots, in the comparison.
+        var fresh = _data.Refresh();
+        if (!fresh.Success || fresh.Value is not { IsStale: false, ChartCount: > 0 } header) return null;
+        var charts = Copy<ChartInfo>(header.ChartCount, request => _data.GetCharts(request));
+        var records = Copy<ScoreRecord>(header.BestScoreCount, request => _data.GetBestScores(request));
+        if (charts is null || records is null) return null;
+        var byId = records.ToDictionary(s => s.ChartId, StringComparer.Ordinal);
+        var slots = charts.OrderBy(c => c.Id, StringComparer.Ordinal)
+            .Select(c => new { c.Id, Best = byId.GetValueOrDefault(c.Id) }).ToArray();
+        if (slots.Count(x => x.Best is not null) != byId.Count) return null;
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(slots)));
+        if (card is not null) comparison = VerifyCard(card, charts, byId);
+        return $"{slots.Length}/{records.Count}/{records.Count(x => x.Score > 0)}/{hash}";
+
+        List<T>? Copy<T>(int total, Func<DataPageRequest, Result<DataPage<T>>> read)
+        {
+            var rows = new List<T>(total);
+            do
+            {
+                var result = read(new(header.Token, Offset: rows.Count));
+                if (!result.Success || result.Value is not { } page || page.Header.Token != header.Token ||
+                    page.Header.IsStale || page.TotalCount != total || page.Offset != rows.Count ||
+                    page.Items.Count > total - rows.Count || total != 0 && page.Items.Count == 0) return null;
+                rows.AddRange(page.Items);
+            } while (rows.Count < total);
+            return rows;
+        }
+    }
+
+    private static string VerifyCard(OfficialSongScores card, List<ChartInfo> charts, Dictionary<string, ScoreRecord> records)
+    {
+        var active = card.Charts.Single(r => r.Chart.Id == card.Selection.ChartId);
+        var expected = charts.Where(c => c.SongId == active.Chart.SongId)
+            .ToDictionary(c => c.Id, StringComparer.Ordinal);
+        foreach (var row in card.Charts)
+            if (!expected.Remove(row.Chart.Id, out var chart) || chart.SongId != row.Chart.SongId ||
+                chart.MaxScore != row.Chart.MaxScore || chart.MaxHit != row.Chart.MaxHit ||
+                records.GetValueOrDefault(row.Chart.Id) != row.Best)
+                throw new InvalidOperationException("The score card and the fresh catalog disagree.");
+        if (expected.Count != 0) throw new InvalidOperationException("Missing difficulty on original card.");
+
+        var display = card.Display ?? throw new InvalidOperationException("Missing original card text.");
+        if (string.IsNullOrWhiteSpace(display.Completion)) throw new InvalidOperationException("Empty completion label.");
+        CheckLabel("score", display.Score, active.Best?.Score ?? 0, active.Chart.MaxScore);
+        CheckLabel("hit", display.Hit, active.Best?.HitCount ?? 0, active.Chart.MaxHit);
+        CheckLabel("bad", display.Bad, active.Best?.BadCount ?? 0, null);
+        CheckLabel("miss", display.Miss, active.Best?.MissCount ?? 0, null);
+        // Only aggregate counts and record presence leave this comparison.
+        return JsonSerializer.Serialize(new {
+            charts = card.Charts.Count, recorded = card.Charts.Count(c => c.Best is not null),
+            selected = active.Best is null ? "unplayed" : active.Best.Score > 0 ? "positive" : "zero",
+            labels = 4
+        });
+    }
+
+    private static void CheckLabel(string role, string label, long expected, long? maximum)
+    {
+        var digits = System.Text.RegularExpressions.Regex.Replace(label, "<[^>]+>", "").Split('/');
+        static bool Match(string text, long value) => long.TryParse(text.Trim(),
+            System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+            && n == value;
+        if (digits.Length != (maximum.HasValue ? 2 : 1) || !Match(digits[0], expected) ||
+            (maximum.HasValue && !Match(digits[1], maximum.Value)))
+        {
+            // Expose formatting only, never the player's score or rich text.
+            var shape = new string(string.Join("/", digits).Take(48).Select(c =>
+                char.IsDigit(c) ? '#' : "/., %".Contains(c) ? c : '?').ToArray());
+            throw new InvalidOperationException($"Original {role} label differs from the current chart ({shape}).");
+        }
     }
 
     private void Update(FrameUpdate frame)
@@ -206,10 +302,11 @@ internal sealed class LocalSongProbe
                     // Leave a full second for the periodic retirement snapshot after
                     // the last slow cleanup frame. The verifier still requires it.
                     if (++_returnSamples < 17 || now - _returned < 4000) return;
-                    var scores = ScoreDigest();
+                    var scores = ListScores(frame.ElapsedSeconds, out var restored);
                     if (scores is null) return;
                     if (_testPractice) ObserveText(_runId!, "list");
                     Report("returned LevelList " + state.SceneGeneration);
+                    if (restored is not null) Report("restored-card " + restored);
                     Finish((scores == _before ? "matched" : "changed") + " after=" + scores);
                     return;
                 }
@@ -273,11 +370,12 @@ internal sealed class LocalSongProbe
             }
             if (_ready == 0) _ready = frame.ElapsedSeconds + 3;
             if (frame.ElapsedSeconds < _ready) return;
-            _before = ScoreDigest();
-            if (_before is null) { Report("waiting for score read"); return; }
+            _before = ListScores(frame.ElapsedSeconds, out var initial);
+            if (_before is null) return;
             if (_lifecycle.GetSnapshot().Value is not { } current || current.SceneGeneration != state.SceneGeneration
                 || current.SessionId != _session || current.RunId is not null || !_selection.IsCurrent) return;
             _sent = true;
+            if (initial is not null) Report("official-card " + initial);
             Report("dispatch before=" + _before);
             var response = _selection.RequestPlayWithResult();
             if (!response.Success || response.Value is null)
@@ -454,7 +552,7 @@ internal sealed class LocalSongProbe
         // Give the LevelOver overlay time to load and play its 1.6 s intro.
         // This is only the isolated diagnostic fixture, never a player delay.
         if (seconds - _received < (_testLoop ? 9 : 2)) return;
-        var after = ScoreDigest();
+        var after = ScoreDigest(out _);
         if (after is null) return;
         if (after != _before) { Finish("changed after=" + after); return; }
         if (_action == "Observe") { Finish("matched after=" + after); return; }

@@ -961,11 +961,30 @@ var checks = new (string Name, Action Run)[]
         Reject(0,a,b with { Best=b.Best! with { RawCompletion=double.NaN } });
         Reject(0,Enumerable.Repeat(a,33).ToArray());
     }),
+    ("Original score label reads are opt-in and leave the numeric path available", () => {
+        using var f = new Fixture();
+        f.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, c=>f.Service.ForPlugin(c));
+        var read = new ModContext(f.Contexts["a"]).Selection;
+        var display = new OfficialScoreDisplay("0000000/1000000", "0/48", "0", "0", "0.00%");
+        var scores = new OfficialSongScores(new("a", 5, 7, 9, null),
+            new[] { new OfficialChartScore(new("a", "S", "Title", "EZ"), null) });
+        f.Backend.SongScores = () => Result<OfficialSongScores>.Ok(
+            f.Backend.ScoreDisplayRequested ? scores with { Display = display } : scores);
+        Check(read.ReadSongScores().Value!.Display is null);
+        Check(read.ReadSongScores(includeDisplay: true).Value!.Display == display);
+        f.Backend.SongScores = () => f.Backend.ScoreDisplayRequested
+            ? Result<OfficialSongScores>.Fail(new(ErrorCode.TargetExpired, "label moved"))
+            : Result<OfficialSongScores>.Ok(scores);
+        Equal(ErrorCode.TargetExpired, read.ReadSongScores(includeDisplay: true).Error!.Code);
+        Check(read.ReadSongScores().Value!.Charts.Single().Best is null);
+        Equal(4, f.Backend.SongScoreReads);
+    }),
     ("Score reads require the correct thread and a live scope on both sides of the read", () => {
         using var f = new Fixture();
         f.Registry.RegisterScoped<IOfficialChartSelectionService>(UiInputCapabilityIds.OfficialChartSelection, c=>f.Service.ForPlugin(c));
         var read = new ModContext(f.Contexts["a"]).Selection;
         Equal(ErrorCode.WrongThread,Task.Run(()=>read.ReadSongScores()).Result.Error!.Code);
+        Equal(ErrorCode.WrongThread,Task.Run(()=>read.ReadSongScores(includeDisplay: true)).Result.Error!.Code);
         Equal(0,f.Backend.SongScoreReads);
         f.Backend.SongScores=()=> {
             f.Host.Disable("a");
@@ -2216,7 +2235,8 @@ checks = checks.Concat(new (string Name, Action Run)[]
         Check(nav.GetTargets().All(target => !target.Available) &&
             nav.Navigate(NativeUiInputBackend.ActivateSelected).Error?.Code == ErrorCode.NavigationUnavailable &&
             official.ReadCurrent().Error?.Code == ErrorCode.NavigationUnavailable &&
-            official.ReadSongScores().Error?.Code == ErrorCode.NavigationUnavailable && f.Backend.SongScoreReads==0 &&
+            official.ReadSongScores().Error?.Code == ErrorCode.NavigationUnavailable &&
+            official.ReadSongScores(includeDisplay: true).Error?.Code == ErrorCode.NavigationUnavailable && f.Backend.SongScoreReads==0 &&
             f.Backend.NavigationCalls == 0 && f.Backend.OfficialSelectionReads == 0);
         Check(a.CheckSongListAccess().Success && b.CheckSongListAccess().Error?.Code == ErrorCode.Conflict);
         Check(b.ShowSongList(empty, _ => { }).Error?.Code == ErrorCode.Conflict);
@@ -2531,8 +2551,10 @@ sealed partial class Backend : IUiInputBackend, IStockResultBackend
     public bool SupportsSongButtons { get; set; } = true;
     public Func<Result<OfficialSongScores>>? SongScores;
     public int SongScoreReads;
-    public Result<OfficialSongScores> ReadOfficialSongScores()
+    public bool ScoreDisplayRequested;
+    public Result<OfficialSongScores> ReadOfficialSongScores(bool includeDisplay)
     {
+        ScoreDisplayRequested = includeDisplay;
         SongScoreReads++;
         return SongScores?.Invoke() ?? Result<OfficialSongScores>.Fail(new(ErrorCode.NotReady, "No scores."));
     }

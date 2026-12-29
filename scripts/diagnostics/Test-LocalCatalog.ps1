@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
-      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit,
+      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -27,6 +27,9 @@ if ($TestLatePlayback -and (!$IsolatedDesktop -or !$UseInstalledFolderDemo -or $
 }
 if ($ResultAction -ceq 'PauseBack' -and !$IsolatedDesktop) {
     throw 'PauseBack requires an isolated desktop.'
+}
+if ($TestScoreCard -and (!$IsolatedDesktop -or !$RunSong -or $ResultAction -ceq 'Observe')) {
+    throw 'Check both stock score cards on an isolated LOCAL run with a return to LevelList.'
 }
 if (($TestResultPage -or $TestResultMusic -or $TestResultExit) -and (!$RunSong -or !$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
     throw 'Verify the original results on an isolated desktop with Return or RetryAndReturn.'
@@ -242,8 +245,12 @@ try {
     $manifest.requiredCapabilities += 'riz.content.local.selection'
     $extra='AudioContentCapabilityIds.LocalCatalogSelection'
     if ($RunSong) {
-        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.scores','riz.window.background-play')
-        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, CapabilityIds.Scores, BackgroundPlayCapability.Id'
+        $manifest.requiredCapabilities += @('riz.lifecycle.observe','riz.navigation.menu','riz.data.read','riz.window.background-play')
+        $extra+=', GameLifecycleCapabilityIds.Lifecycle, UiInputCapabilityIds.Navigation, DataCapabilityIds.Read, BackgroundPlayCapability.Id'
+        if ($TestScoreCard) {
+            $manifest.requiredCapabilities += 'riz.navigation.official-chart-selection'
+            $extra += ', UiInputCapabilityIds.OfficialChartSelection'
+        }
         if ($TestPracticePause) {
             $manifest.requiredCapabilities+=@('riz.runs.read','riz.ui.windows')
             $extra+=', AdapterOperationCapabilityIds.RunRead, UiInputCapabilityIds.Windows'
@@ -317,6 +324,7 @@ try {
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($TestResultExit) { $launch += '--riztoolbox-local-result-loop' }
+    if ($TestScoreCard) { $launch += '--riztoolbox-test-score-card' }
     if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
     # Cold Steam/Unity startup is separate from the in-song timing budget.
     $startupWatch=[Diagnostics.Stopwatch]::StartNew()
@@ -565,6 +573,7 @@ try {
         }
         if ($TestResultMusic) { $timing+='--test-result-music' }
         if ($TestResultExit) { $timing+='--test-result-exit' }
+        if ($TestScoreCard) { $timing+='--test-score-card' }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
         if ($TestPracticePause) { $timing+='--check-text-sections' }
         if ($ObserverScore) { $timing+=@('--observer-score',$ObserverScore.ToLowerInvariant()) }

@@ -11,7 +11,7 @@ from local_soak import extend, summarize, validate_tail
 
 
 def example():
-    scores = "78/" + "A" * 64
+    scores = "78/32/29/" + "A" * 64
     result = dict(Song=SONG, SongRevision=1, ChartId="easy", localSessionId="test", RunGeneration=2,
                   Score=0, RawCompletion=0.0, Perfect=0, MaxPerfect=0, Miss=3, Bad=0, Crashed=True,
                   Skipped=False, endReason="Failed")
@@ -715,8 +715,101 @@ class LocalCatalogTests(unittest.TestCase):
     def test_exact_readback_with_zero_score(self):
         report = check(example(), "sample")
         self.assertEqual(report["officialScores"]["count"], 78)
+        self.assertEqual(report["officialScores"]["recorded"], 32)
+        self.assertEqual(report["officialScores"]["positive"], 29)
+        self.assertEqual(report["officialScores"]["unplayed"], 46)
         self.assertEqual(report["result"]["Miss"], 3)
         self.assertEqual(report["localLevelOverClaims"], 1)
+
+    def test_unplayed_catalog_still_compares_all_official_chart_slots(self):
+        rows = example()
+        for row in rows:
+            row["message"] = row["message"].replace("78/32/29/", "78/0/0/")
+        scores = check(rows, "sample")["officialScores"]
+        self.assertEqual(scores["unplayed"], scores["count"])
+        self.assertEqual(scores["recorded"], 0)
+
+    @staticmethod
+    def score_cards(rows=None, initial=None, restored=None):
+        rows = with_return() if rows is None else rows
+        initial = dict(charts=3, recorded=1, selected="zero", labels=4) | (initial or {})
+        restored = dict(charts=5, recorded=2, selected="positive", labels=4) | (restored or {})
+        for index, name, card in ((2, "official-card", initial), (-1, "restored-card", restored)):
+            rows.insert(index, dict(rows[0], message=f"[{OWNER}] sample {name} " + json.dumps(card)))
+        return [dict(row, sequence=i, sessionId="host") for i, row in enumerate(rows, 1)]
+
+    def test_empty_song_is_valid_on_both_new_and_active_profiles(self):
+        empty = dict(recorded=0, selected="unplayed")
+        for prefix in ("78/0/0/", "78/32/29/"):
+            rows = self.score_cards(initial=empty, restored=empty)
+            for row in rows:
+                row["message"] = row["message"].replace("78/32/29/", prefix)
+            with self.subTest(prefix=prefix):
+                result = check(rows, "sample", action="Return", score_card=True)
+                for key in ("scoreCard", "restoredCard"):
+                    self.assertEqual(result[key]["recorded"], 0)
+                    self.assertEqual(result[key]["selected"], "unplayed")
+
+    def test_bad_official_score_counts_even_with_matching_digests(self):
+        for prefix in ("0/0/0/", "78/79/29/", "78/0/1/", "78/32/33/", "78/", "78/32/"):
+            rows = example()
+            for row in rows:
+                row["message"] = row["message"].replace("78/32/29/", prefix)
+            with self.subTest(prefix=prefix), self.assertRaises(MissingEvidence):
+                check(rows, "sample")
+
+    def test_score_cards_allow_a_different_song_after_each_return_path(self):
+        for action, rows in (("Return", with_return()), ("RetryAndReturn", with_return(True)),
+                             ("PauseBack", self.pause_back())):
+            with self.subTest(action=action):
+                report = check(self.score_cards(rows), "sample", action=action, score_card=True)
+                self.assertEqual(report["scoreCard"], dict(charts=3, recorded=1, selected="zero", labels=4))
+                self.assertEqual(report["restoredCard"], dict(charts=5, recorded=2, selected="positive", labels=4))
+        with self.assertRaisesRegex(MissingEvidence, "requires a return"):
+            check(self.score_cards(example()), "sample", action="Observe", score_card=True)
+
+    def test_score_cards_are_unique_and_tied_to_their_selection(self):
+        for index, name in ((2, "official-card"), (-2, "restored-card")):
+            rows = self.score_cards()
+            for copies in (0, 2):
+                changed = rows.copy()
+                changed[index:index + 1] = [rows[index]] * copies
+                with self.subTest(name=name, copies=copies), self.assertRaisesRegex(MissingEvidence, name):
+                    check([dict(row, sequence=i) for i, row in enumerate(changed, 1)], "sample", action="Return", score_card=True)
+            for other in ((0, 3) if index == 2 else (-3, -1)):
+                changed = self.score_cards()
+                changed[index]["message"], changed[other]["message"] = changed[other]["message"], changed[index]["message"]
+                with self.subTest(name=name, other=other), self.assertRaisesRegex(MissingEvidence, name):
+                    check(changed, "sample", action="Return", score_card=True)
+
+    def test_restored_card_must_come_from_the_same_plugin_activation_and_host(self):
+        for change in (dict(context={"pluginId": "other"}), dict(sessionId="other"), dict(eventCode="game.lifecycle"),
+                       dict(message=f"[{OWNER}] sample restored-card {{")):
+            rows = self.score_cards()
+            rows[-2].update(change)
+            with self.subTest(change=change), self.assertRaises(MissingEvidence):
+                check(rows, "sample", action="Return", score_card=True)
+        rows = self.score_cards()
+        rows[-2]["message"] = rows[-2]["message"].replace("sample ", "other ")
+        with self.assertRaises(MissingEvidence):
+            check(rows, "sample", action="Return", score_card=True)
+
+    def test_each_score_card_must_agree_with_the_official_catalog(self):
+        for which in ("initial", "restored"):
+            for invalid in (dict(charts=0), dict(charts=33), dict(recorded=6), dict(recorded=True), dict(recorded=0),
+                            dict(selected="unplayed", recorded=-1), dict(selected="unplayed", recorded=3, charts=3),
+                            dict(selected="other"), dict(labels=3), dict(labels=4.0)):
+                with self.subTest(which=which, invalid=invalid), self.assertRaises(MissingEvidence):
+                    check(self.score_cards(**{which: invalid}), "sample", action="Return", score_card=True)
+            for prefix, kind in (("78/32/32/", "zero"), ("78/32/0/", "positive"), ("78/78/29/", "unplayed")):
+                valid = dict(charts=2, recorded=2, selected="zero" if kind == "positive" else "positive")
+                cards = dict(initial=valid, restored=valid)
+                cards[which] = dict(selected=kind)
+                rows = self.score_cards(**cards)
+                for row in rows:
+                    row["message"] = row["message"].replace("78/32/29/", prefix)
+                with self.subTest(which=which, kind=kind), self.assertRaises(MissingEvidence):
+                    check(rows, "sample", action="Return", score_card=True)
 
     def test_requires_actual_terminal_claim_and_no_original_result(self):
         for index, key, value in [(1, "OriginalCalls", 1), (4, "OriginalCalls", 1),
@@ -808,7 +901,7 @@ class LocalCatalogTests(unittest.TestCase):
             check(rows, "sample", action="Return")
 
     def test_host_fault_published_after_plugin_callback(self):
-        for finished in ("finished unobserved", "finished matched after=78/" + "A" * 64):
+        for finished in ("finished unobserved", "finished matched after=78/32/29/" + "A" * 64):
             rows = example()
             rows[-1]["message"] = f"[{OWNER}] sample {finished}"
             rows.append(dict(sequence=10, eventCode="log", context={},
