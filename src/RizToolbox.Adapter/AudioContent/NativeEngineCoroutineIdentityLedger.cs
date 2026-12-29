@@ -36,7 +36,7 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     private long[] _knownNodes = Array.Empty<long>();
     private Call? _top;
     private int _unknown;
-    private long _untracked, _nextIdentity;
+    private long _untracked, _nextIdentity, _capturedCalls;
     private int _physicalDepth;
     private bool _physicalOverflow;
     private bool _reading;
@@ -78,7 +78,7 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     internal void BindWaitUntilYieldSource(NativeEngineWaitLedger wait, NativeLocalInitializationCoroutineTracker tracker)
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(wait); ArgumentNullException.ThrowIfNull(tracker);
-        if (_yieldWait is not null || _calls.Count != 0 || _top is not null || Unknown || !wait.IsForIdentityLedger(this)
+        if (_yieldWait is not null || _capturedCalls != 0 || _top is not null || Unknown || !wait.IsForIdentityLedger(this)
             || !_providers.Any(provider => ReferenceEquals(provider.Owner, tracker) && provider.Receiver == tracker.ControllerIdentity))
             throw new InvalidOperationException("WaitUntil yield authorization requires this fresh ledger's exact initialization tracker and Wait dispatcher.");
         (_yieldWait, _yieldTracker) = (wait, tracker);
@@ -254,6 +254,7 @@ internal sealed class NativeEngineCoroutineIdentityLedger
         if (_calls.Count == MaximumCalls)
         { ++_untracked; Fault("Engine/tracker physical record capacity exhausted."); return call; }
         _calls.Add(call); // Before node/provider callbacks, including their partial failure.
+        ++_capturedCalls;
         try
         {
             if (!frame.IsValid) throw new InvalidOperationException("Engine/tracker frame differs from its transport shape.");
@@ -356,7 +357,15 @@ internal sealed class NativeEngineCoroutineIdentityLedger
             if (!call.NodeCall.Disposed || _nodes.Unknown) Fault("Native node scope cleanup is unconfirmed.");
         }
         call.Disposed = true; _top = call.Parent; --_physicalDepth;
-        if (call.Relevant) PublishKnownNodes();
+        if (!call.Relevant) return;
+        // Scheduler lookups still need the exact Start for each generation.
+        // A healthy, fully unwound child only contributes to cumulative counts.
+        // It may have opened another Start, so remove this exact frame by reference.
+        if (!Unknown && call.Frame.Kind != NativeEngineNodeKind.Start
+            && call.Identity is not null && call.NodeCall is { Disposed: true, Node: not null }
+            && !_calls.Remove(call))
+            Fault("Engine/tracker cleanup lost its physical record.");
+        PublishKnownNodes();
     }
     private void PublishKnownNodes()
         => Volatile.Write(ref _knownNodes, _bindings.Where(value => value.Value.Node is { CanObserveNewGeneration: false })
@@ -436,8 +445,8 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     internal NativeEngineCoroutineIdentityLedgerSnapshot Read()
     {
         _main.VerifyAccess(); var nodes = _nodes.Read();
-        return new(_calls.Count, _untracked + _calls.LongCount(call => !call.Disposed), _untracked,
-            Unknown || nodes.Unknown, Unknown || nodes.Unknown || _calls.Count != 0, false, Volatile.Read(ref _failure),
+        return new(_capturedCalls, _untracked + _calls.LongCount(call => !call.Disposed), _untracked,
+            Unknown || nodes.Unknown, Unknown || nodes.Unknown || _capturedCalls != 0, false, Volatile.Read(ref _failure),
             Array.AsReadOnly(_identities.Select(value => value.Read()).ToArray()), nodes);
     }
 }

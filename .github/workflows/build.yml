@@ -150,6 +150,12 @@ jobs:
           dotnet run --project tests/RizToolbox.UiInput.Tests -c Release
           dotnet run --project tests/RizToolbox.AudioContent.Tests -c Release -- --isolated-case 'LOCAL selection module retirement closes old play requests and preserves accepted result observations'
           foreach ($case in @(
+            'Engine identity reuses completed execution slots without losing the retained Start or cumulative calls',
+            'Engine identity keeps nested Start evidence and rejects actual concurrent record overflow',
+            'Engine node ledger reuses returned nonfinal releases while preserving exact cleanup and stale frame checks',
+            'LOCAL retry inputs independently retain PCM and reuse the exact validated chart and selection',
+            'LOCAL retry inputs reject replaced source or selection and revalidate mutable samples and pixels without leaking',
+            'LOCAL indexed audio pins one file across withdrawal and retries then releases the last fork',
             'LOCAL result Retry gets a fresh observation and Return cannot act on another run',
             'LOCAL result actions refuse reentry and release retry slots on rejection',
             'LOCAL result actions enforce the observer budget before dispatch',

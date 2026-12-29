@@ -413,7 +413,9 @@ internal sealed class MainWindow : Form
             _busyBar.Visible = true;
             var applied = await Task.Run(() => packages.ApplyConfirmed(state.Directory, review));
             theme = archive?.IsTheme == true;
-            SetStatus(await Task.Run(() => _installer.InspectForMaintenance(state.Directory)));
+            var updated = await Task.Run(() => _installer.InspectForMaintenance(state.Directory));
+            SetStatus(updated);
+            if (archive is { IsMod:false, IsTheme:false }) return SongNotice(applied, updated);
             return "已" + PackageWindow.Verb(selected) + " " +
                 (theme ? archive!.Title : Path.GetFileName(applied)) + "，下次启动游戏时生效。";
         },keepSelection:true);
@@ -438,8 +440,22 @@ internal sealed class MainWindow : Form
                 return "已取消导入。";
             var installed=await Task.Run(()=>_installer.Import(state.Directory,item));
             if (item.IsTheme) return "已导入主题「" + item.Title + "」，下次启动游戏时生效。";
+            if (!item.IsMod) return SongNotice(installed, state);
             return "已导入 " + Path.GetFileName(installed) + "，下次从 Steam 启动时生效。";
         },keepSelection:true);
+    }
+
+    private static string SongNotice(string installed, InstallStatus state)
+    {
+        // Import preserves saved choices. Unsaved checkboxes may differ.
+        var next = (state.Choices["sample.local-library"], state.Choices["tools.local-catalog"]) switch
+        {
+            (true, true) => "请在「开始」的选曲页切换到「本地谱」",
+            (false, true) => "请勾选「本地曲库」并保存",
+            (true, false) => "请勾选「本地谱入口」并保存",
+            _ => "请勾选「本地曲库」和「本地谱入口」并保存"
+        };
+        return $"已导入 {Path.GetFileName(installed)}。{next}。";
     }
 
     internal object CheckLayout(string output)
@@ -482,6 +498,18 @@ internal sealed class MainWindow : Form
         if (!_review.Enabled || _install.Enabled) throw new InvalidOperationException("Unsafe migration action.");
         var installed = fresh with { Installed=true, Fingerprint=_bundle.Fingerprint };
         SetStatus(installed);
+        foreach (var library in new[] { true, false })
+        foreach (var catalog in new[] { true, false })
+        {
+            var choices = installed.Choices.ToDictionary(pair => pair.Key, pair => pair.Value);
+            choices["sample.local-library"] = library;
+            choices["tools.local-catalog"] = catalog;
+            var note = SongNotice(Path.Combine(output, "my-song-2"), installed with { Choices = choices });
+            if (!note.StartsWith("已导入 my-song-2。", StringComparison.Ordinal) ||
+                note.Contains("「本地曲库」") != !library || note.Contains("「本地谱入口」") != !catalog ||
+                note.Contains("「开始」") != (library && catalog))
+                throw new InvalidOperationException("Song import guidance differs from the installed choices.");
+        }
         if (!_install.Enabled || !_remove.Enabled || !_import.Enabled || !_requests.Enabled || !_repair.Enabled)
             throw new InvalidOperationException("Maintenance controls unavailable.");
         var damaged = installed with { RepairFiles = [new("missing.dll", true), new("edited.dll", false)] };

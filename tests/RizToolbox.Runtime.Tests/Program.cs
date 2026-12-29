@@ -12,6 +12,7 @@ if (args.Length == 2 && args[0] == "--startup-profile-metadata")
 
 if (args.Length == 1 && args[0] == "--line-setpositions-checks")
 {
+    using var lineImages = ListenerMetadataRegression.BeginImageScope();
     var cases = ListenerMetadataRegression.LineSetPositionsCases;
     if (cases.Length != 9) return 2;
     foreach (var item in cases)
@@ -525,6 +526,7 @@ checks = checks.Concat(ImageRegionChecks.Cases).Concat(PlaybackRangeComparisonCh
     .Concat(NativeEngineRuntimeSubscriptionLifetimeTests.Cases)
     .Concat(UnityCoroutineOwnerRegression.Cases)
     .Concat(UnityObjectBackingRegression.Cases).Concat(NativeFirstInstallMappedRegression.TickAdmissionCases).ToArray();
+using var metadataImages = ListenerMetadataRegression.BeginImageScope();
 var failed = 0;
 foreach (var check in checks)
 {

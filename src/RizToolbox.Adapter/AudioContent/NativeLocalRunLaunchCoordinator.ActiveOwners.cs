@@ -97,6 +97,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         // callback owners and their registered code/unwind remain retained.
         lock (Gate) ProcessOwners.Remove(this);
         _modification?.ReleaseAfterReturn();
+        LogEngineCalls("retired");
     }
 
     private IReadOnlyList<(string Name, bool Completed)> ReadFinalActiveOwnerTable()

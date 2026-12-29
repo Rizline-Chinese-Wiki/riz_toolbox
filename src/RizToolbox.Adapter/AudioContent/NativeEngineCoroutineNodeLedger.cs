@@ -24,7 +24,7 @@ internal sealed class NativeEngineCoroutineNodeLedger
     private readonly List<NodeRecord> _nodes = new();
     private readonly Dictionary<long, NodeRecord> _latest = new();
     private Call? _top;
-    private long _sequence, _generation, _untracked;
+    private long _sequence, _generation, _untracked, _capturedCalls;
     private int _unknown;
     private string? _failure;
     internal bool Unknown => Volatile.Read(ref _unknown) != 0;
@@ -83,7 +83,7 @@ internal sealed class NativeEngineCoroutineNodeLedger
         // the transport has already reported a failed node snapshot.
         if (_calls.Count == MaximumCalls)
         { ++_untracked; Fault("Engine node physical record capacity exhausted."); return call; }
-        _calls.Add(call); _top = call;
+        _calls.Add(call); ++_capturedCalls; _top = call;
         try
         {
             if (!frame.IsValid || frame.Sequence <= unchecked((ulong)_sequence))
@@ -171,7 +171,14 @@ internal sealed class NativeEngineCoroutineNodeLedger
             || !ReferenceEquals(_top,call))
         { Fault("Engine node cleanup has no completed exact physical scope."); return; }
         call.Disposed = true; _top = call.Parent;
-        if (call.Node is not null) --call.Node.OpenCalls;
+        if (call.Node is not null)
+        {
+            --call.Node.OpenCalls;
+            // Per-generation counters and cleanup flags outlive this call.
+            // Keep Starts, in-flight scopes and unconfirmed records intact.
+            if (!Unknown && call.Frame.Kind != NativeEngineNodeKind.Start && !_calls.Remove(call))
+                Fault("Engine node cleanup lost its physical record.");
+        }
         if (call.Frame.Kind == NativeEngineNodeKind.Start && !Unknown)
             foreach (var node in call.StartedNodes)
                 if (node.Inline?.MayConfirm(node) == true)
@@ -191,7 +198,7 @@ internal sealed class NativeEngineCoroutineNodeLedger
     internal NativeEngineCoroutineLedgerSnapshot Read()
     {
         _main.VerifyAccess();
-        return new(_calls.Count, _untracked + _calls.LongCount(call => !call.Disposed), _untracked,
+        return new(_capturedCalls, _untracked + _calls.LongCount(call => !call.Disposed), _untracked,
             Unknown, Unknown || _nodes.Count != 0 || _calls.Any(call => call.Frame.Kind == NativeEngineNodeKind.Start),
             false, FirstFailure, Array.AsReadOnly(_nodes.Select(node => node.Read()).ToArray()));
     }

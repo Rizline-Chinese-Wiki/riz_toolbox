@@ -369,6 +369,10 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         }
         catch (Exception error) { Fault(error.Message); return false; }
     }
+    // Terminal diagnostics use only retained managed evidence, even after
+    // observation has stopped. Do not query the native runtime again here.
+    internal NativeEngineCoroutineIdentityLedgerSnapshot? ReadCallCounts() => _identities?.Read();
+
     internal NativeEngineCoroutineRuntimeSnapshot Read()
     {
         _main.VerifyAccess(); var activity = _runtime.ReadActivity();

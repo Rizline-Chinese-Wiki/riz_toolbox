@@ -4,7 +4,8 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [Parameter(Mandatory)][string]$KitDirectory, [switch]$ProbeProtection, [switch]$RunSong,
       [switch]$IsolatedDesktop, [switch]$UseInstalledFolderDemo, [switch]$TestFolderActivation,
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
-      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
+      [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestQueuedRetry,
+      [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -33,6 +34,9 @@ if ($TestScoreCard -and (!$IsolatedDesktop -or !$RunSong -or $ResultAction -ceq 
 }
 if (($TestResultPage -or $TestResultMusic -or $TestResultExit) -and (!$RunSong -or !$IsolatedDesktop -or $ResultAction -cnotin 'Return','RetryAndReturn')) {
     throw 'Verify the original results on an isolated desktop with Return or RetryAndReturn.'
+}
+if ($TestQueuedRetry -and (!$TestPauseRetry -or !$StandardPlayerZip)) {
+    throw 'Use -TestQueuedRetry with -TestPauseRetry and -StandardPlayerZip. Tests SDK requests only, not physical keys.'
 }
 if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $TestLatePlayback -or
     $ResultAction -cne 'RetryAndReturn')) {
@@ -323,6 +327,7 @@ try {
     if ($LongChart -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
+    if ($TestQueuedRetry) { $launch += '--riztoolbox-local-queued-retry' }
     if ($TestResultExit) { $launch += '--riztoolbox-local-result-loop' }
     if ($TestScoreCard) { $launch += '--riztoolbox-test-score-card' }
     if ($TestPracticePause) { $launch += '--riztoolbox-practice-pause' }
@@ -575,6 +580,7 @@ try {
         if ($TestResultExit) { $timing+='--test-result-exit' }
         if ($TestScoreCard) { $timing+='--test-score-card' }
         if ($TestPauseRetry) { $timing+='--test-pause-retry' }
+        if ($TestQueuedRetry) { $timing+='--test-queued-retry' }
         if ($TestPracticePause) { $timing+='--check-text-sections' }
         if ($ObserverScore) { $timing+=@('--observer-score',$ObserverScore.ToLowerInvariant()) }
         if ($LongChart) { $timing+='--long-chart' }

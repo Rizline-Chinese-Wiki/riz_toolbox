@@ -11,11 +11,14 @@ $null=[IO.Directory]::CreateDirectory($out)
 $cli=Join-Path $kit 'tools/creator/riz.dll'
 $clock=Join-Path $out 'TimingDemo'
 $song=Join-Path $out 'my-song'
-function Invoke-Creator([string[]]$Options,[switch]$Reject) {
+function Invoke-Creator([string[]]$Options,[switch]$Reject,[string]$ExpectedError) {
     $PSNativeCommandUseErrorActionPreference=$false
     $log=@(& dotnet $cli @Options 2>&1)
     if (($LASTEXITCODE -eq 0) -eq [bool]$Reject) {
         throw "Unexpected Creator exit $LASTEXITCODE for $Options. $($log -join ' ')"
+    }
+    if ($ExpectedError -and !($log -join ' ').Contains($ExpectedError)) {
+        throw "Expected '$ExpectedError' for $Options. $($log -join ' ')"
     }
     if (!$Reject) { $log | Out-Host }
 }
@@ -34,6 +37,16 @@ try {
     Invoke-Creator @('check',$clock)
     $src=Get-Content "$clock/Plugin.cs" -Raw
     if (!$src.Contains('namespace TimingDemo;') -or !$src.Contains(': RizMod') -or $src.Contains('studio.timing')) {throw 'Incorrect template.'}
+    try {
+        # The compiler accepts this namespace, but the manifest still names TimingDemo.Plugin.
+        [IO.File]::WriteAllText("$clock/Plugin.cs",$src.Replace('namespace TimingDemo;', 'namespace timingDemo;'))
+        $missing="Missing entry type 'TimingDemo.Plugin'"
+        Invoke-Creator @('build',$clock) -Reject -ExpectedError $missing
+        Invoke-Creator @('pack',$clock,'--output',"$out/packs") -Reject -ExpectedError $missing
+        if ((Test-Path -LiteralPath "$out/packs") -and (Get-ChildItem -LiteralPath "$out/packs" -Force)) {
+            throw 'A rejected entry type left a package behind.'
+        }
+    } finally { [IO.File]::WriteAllText("$clock/Plugin.cs",$src) }
     Invoke-Creator @('build',$clock)
     if (Test-Path "$clock/bin/packages") {throw 'build must not pack.'}
     Invoke-Creator @('pack',$clock,'--output',"$out/packs")

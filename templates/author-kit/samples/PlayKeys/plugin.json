@@ -9,5 +9,6 @@
   "requiredCapabilities": [
     "riz.gameplay.controls",
     "riz.input.actions"
-  ]
+  ],
+  "optionalCapabilities": ["riz.lifecycle.observe"]
 }

@@ -17,17 +17,38 @@ internal static partial class LocalPlayBundleInputsRegression
         Throws<InvalidOperationException>(() => _ = inputs.Audio);
         Equal(4, inputs.AudioLayout.SampleFrames);
         Equal(4L * sizeof(float) + 4 + 1024, inputs.EstimatedNativeUploadBytes);
-        inputs.UploadAudio((values, offset) => { Equal(0, offset); Equal(-1f, values[0]); Equal(4, values.Length); });
+        CheckUpload(inputs);
         inputs.Dispose();
         Check(!playback.Closed);
         using var again = LocalPlayBundleInputs.CaptureBorrowing(f.Main, retry, f.Descriptor);
         retry.Dispose();
-        again.UploadAudio((values, offset) => { Equal(0, offset); Equal(32767f / 32768, values[^1]); });
+        CheckUpload(again);
+        using var child = again.Fork();
+        Check(ReferenceEquals(again.Chart, child.Chart));
+        Check(!ReferenceEquals(again.Request, child.Request));
+        Check(ReferenceEquals(playback, child.Request.Playback));
         again.Dispose();
+        Equal(1, f.Catalog.PreparedRequestCount);
+        Check(!playback.Closed);
+        CheckUpload(child);
+        CheckUpload(child);
+        child.Dispose();
         Check(playback.Closed);
         Throws<InvalidOperationException>(() => playback.Upload((_, _) => { }));
         Equal(0, f.Catalog.PreparedRequestCount);
         using var writable = File.Open(f.AudioPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        static void CheckUpload(LocalPlayBundleInputs source)
+        {
+            int blocks = 0;
+            source.UploadAudio((values, offset) =>
+            {
+                Equal(0, offset); Equal(4, values.Length);
+                Equal(-1f, values[0]); Equal(32767f / 32768, values[^1]);
+                ++blocks;
+            });
+            Equal(1, blocks);
+        }
     }
 
     private static void IndexedReplacement()

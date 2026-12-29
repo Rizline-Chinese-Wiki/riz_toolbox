@@ -180,6 +180,36 @@ $library=Split-Path -Parent "$game/$folder"
 $other=& $tool $source -GameDirectory $game -Id 'CUSTOM-SONG' -KeepBoth
 if ($other.id -cne 'CUSTOM-SONG-4' -or (Compare-Object $originalFiles (Get-SongHashes $other.destination)) -or
     [IO.File]::ReadAllText("$library/custom-song-3") -cne 'retained') { throw 'A file or case-only collision was overlooked.' }
+
+# A browser copy number on a flat download is independent of installed song numbering.
+$download="$out/custom-song (12).zip"
+[IO.Compression.ZipFile]::CreateFromDirectory($unpacked.destination,$download)
+$downloadHash=(Get-FileHash -LiteralPath $download).Hash
+$installed=& $tool $download -GameDirectory $game -KeepBoth
+if ($installed.id -cne 'custom-song-5' -or $installed.charts.Count -ne 2 -or
+    [IO.Path]::GetFileName($installed.destination) -cne $installed.id -or
+    [IO.File]::ReadAllText("$library/custom-song-3") -cne 'retained' -or
+    (Get-FileHash -LiteralPath $download).Hash -cne $downloadHash) { throw 'Incorrect flat ZIP copy or changed download.' }
+foreach ($path in "$game/$folder",$both.destination,$other.destination,"$library/custom-song-5") {
+    if (Compare-Object $originalFiles (Get-SongHashes $path)) { throw "Changed song files in $path." }
+}
+$unknown="$out/custom-song (copy).zip"
+Copy-Item -LiteralPath $download -Destination $unknown
+$named=& $tool $unknown -Id 'manual-song'
+if ($named.id -cne 'manual-song') { throw 'An explicit song ID must override the download name.' }
+& {
+    $PSNativeCommandUseErrorActionPreference=$false
+    $cli="$kit/tools/creator/riz.dll"
+    $preview=& dotnet $cli doctor --package $download --json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $preview.kind -cne 'song' -or $preview.id -cne 'custom-song' -or
+        $preview.archiveSha256 -ine $downloadHash) { throw 'Player preflight chose the wrong flat song.' }
+    $refused=& dotnet $cli doctor --package $unknown --json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 1 -or $refused.status -cne 'rejected' -or !$refused.error.Contains('my-song.zip')) {
+        throw 'Player preflight must explain how to rename an invalid flat ZIP.'
+    }
+}
+Write-Output 'PASS LOCAL flat download numbering, preflight, explicit ID and unchanged difficulty files'
+
 $longId='z'*64
 $null=& $tool $sample -GameDirectory $game -Id $longId
 $truncated=& $tool $sample -GameDirectory $game -Id $longId -KeepBoth

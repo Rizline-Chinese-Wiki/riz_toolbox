@@ -12,6 +12,7 @@ internal static class NativeEngineCoroutineNodeLedgerTests
         ("Engine node ledger retains inline cleanup uncertainty and foreign nested Starts cannot borrow parents", InlineAndForeign),
         ("Engine node ledger preserves abnormal and unreadable responsibility with exact disposal", Faults),
         ("Engine node ledger rejects duplicate wrong parent and foreign completions without losing original scope", FrameFailures),
+        ("Engine node ledger reuses returned nonfinal releases while preserving exact cleanup and stale frame checks", CompletedReleases),
         ("Engine node ledger bounds records preserves old snapshots and faults workers through scalars only", BoundsAndWorkers)
     };
     private static void Check(bool value) { if (!value) throw new InvalidOperationException("Engine node ledger check failed."); }
@@ -108,6 +109,26 @@ internal static class NativeEngineCoroutineNodeLedgerTests
         f.Ledger.Complete(s,wrong,F.Done(NativeEngineNodeKind.Start));Check(f.Ledger.Unknown && f.Ledger.Read().Outstanding==1);f.Return(s);
         f=new F();s=f.Ledger.Capture(f.Start());var other=new F();other.Ledger.Complete(s,s.Frame,F.Done(NativeEngineNodeKind.Start));
         Check(other.Ledger.Unknown && !f.Ledger.Unknown);f.Return(s);
+    }
+    private static void CompletedReleases()
+    {
+        var f = new F();
+        f.Begin();
+        var executing = f.Ledger.Capture(f.Node(NativeEngineNodeKind.Execute));
+        const int count = 2 * NativeEngineCoroutineNodeLedger.MaximumCalls;
+        for (var i = 0; i < count; ++i)
+            f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release)), raw: 1);
+        Check(!f.Ledger.Unknown && f.Ledger.IsCurrentCall(executing)
+            && f.Ledger.Read() is { Outstanding: 1, Untracked: 0 } state && state.Calls == count + 3
+            && f.One() is { FinalCleanupObserved: false, ActiveExecutions: 1, OpenCalls: 1, ReleaseCalls: count });
+        var release = f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release));
+        f.Return(release, raw: 0);
+        Check(!f.Ledger.IsCurrentCall(release) && f.Ledger.IsCurrentCall(executing)
+            && f.One() is { FinalCleanupObserved: true, ActiveExecutions: 1 });
+        f.Return(executing);
+        Check(f.Ledger.Read() is { Unknown: false, Outstanding: 0 } && f.One().OpenCalls == 0);
+        release.Dispose();
+        Check(f.Ledger.Read() is { Unknown: true, Pending: true, EngineCancelled: false, Outstanding: 0 });
     }
     private static void BoundsAndWorkers()
     {

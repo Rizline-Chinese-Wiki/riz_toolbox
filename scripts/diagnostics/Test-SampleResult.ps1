@@ -154,7 +154,8 @@ try {
     $request='1'*32
     $pause="$prefix key=F6 action=Pause run=$run request=$request stage=accepted"
     $done=$pause.Replace('accepted','completed state=Succeeded dispatched=True immediate=False error=-')
-    $retryKey="$prefix key=F7 action=Retry run=$run request=$('2'*32) stage=accepted"
+    $retryId='2'*32
+    $retryKey="$prefix key=F7 action=Retry run=$run request=$retryId stage=accepted"
     $retryDone=$retryKey.Replace('accepted','completed state=Succeeded dispatched=True immediate=- error=-')
     $refused="$prefix key=F6 action=Resume run=$run request=- stage=rejected error=Conflict"
     $pending="$prefix key=F7 action=Retry run=- request=- stage=ignored reason=Pending error=-"
@@ -210,6 +211,153 @@ try {
     Deny-Report @($header,$pause) 'cannot be combined' @{PlayKeys=$true;RequireKeys=$true}
     Deny-Report ($noKeys+@($pause,$done)) 'Missing binding' @{RequireKeys=$true}
     'PASS PlayKeys requests, ignored keys, completion evidence, identity and session boundaries'
+
+    # A dispatch alone says nothing about the next run. Retry observations
+    # enrich one key press, even if the new run appears before the receipt.
+    foreach ($field in 'paused','levelOver','nextRunId','nextRunMs','sameChart') {
+        if ($null -ne $singleKey[0].$field) {throw "Invented $field for a legacy F7 receipt."}
+    }
+    $nextRun='d'*32
+    $retryPrefix="${prefix}Retry request=$retryId run=$run"
+    $bound="$retryPrefix stage=bound paused=True levelOver=False session=$session revision=15 chart=$chart"
+    $observed="$retryPrefix stage=observed session=$session revision=20 nextRun=$nextRun nextRunMs=9299 chart=$chart"
+    $boundRows=@($header,$retryKey,$bound)
+    foreach ($early in $true,$false) {
+        $tail=if ($early) {@("$observed ",$retryDone)} else {@($retryDone,$observed)}
+        $events=Read-Report ($boundRows+$tail) @{PlayKeys=$true;Json=$true} | ConvertFrom-Json -NoEnumerate
+        if ($events -isnot [array] -or $events.Count -ne 1 -or $events[0].requestId -cne $retryId -or
+            $events[0].runId -cne $run -or $events[0].stage -cne 'completed' -or $events[0].state -cne 'Succeeded' -or
+            $events[0].paused -isnot [bool] -or !$events[0].paused -or $events[0].levelOver -isnot [bool] -or $events[0].levelOver -or
+            $events[0].nextRunMs -isnot [long] -or $events[0].nextRunMs -ne 9299 -or
+            $events[0].nextRunId -cne $nextRun -or $events[0].sameChart -isnot [bool] -or !$events[0].sameChart) {
+            throw 'Lost F7 evidence or emitted extra key presses.'
+        }
+    }
+    $different=@(Read-Report ($boundRows+@($retryDone,$observed.Replace($chart,'chart.sample.ez'),$pause,$done)) $keys)
+    if ($different.Count -ne 2 -or $different[0].nextRunId -cne $nextRun -or $different[0].sameChart -isnot [bool] -or $different[0].sameChart -or
+        $different[1].key -cne 'F6' -or $null -ne $different[1].nextRunId) {throw 'Confused F6 with F7 or folded chart identity.'}
+    foreach ($index in 2,4) {
+        $rows=@($header,$retryKey,$bound,$retryDone,$observed)
+        $rows[$index]=$rows[$index].Replace($chart,'-')
+        $unknown=Read-Report $rows $keys
+        if ($unknown.nextRunId -cne $nextRun -or $null -ne $unknown.sameChart) {throw 'Guessed a chart or lost a new run.'}
+    }
+    $unbound="$retryPrefix stage=bound paused=False levelOver=True session=- revision=- chart=-"
+    $partial=Read-Report @($header,$retryKey,$unbound,$retryDone) $keys
+    if ($partial.paused -ne $false -or $partial.levelOver -ne $true -or $null -ne $partial.nextRunId -or
+        $null -ne $partial.sameChart) {throw 'Confused a result-page F7 with an observed new run.'}
+    $spoofed=Read-Report ($boundRows+@($retryDone,$observed.Replace('[Info]','[Info] [other]'),
+        $observed.Replace('[Info]','[Warning]'),$observed.Replace($stamp,'fake'),$observed.Replace('play-keys','Play-Keys'))) $keys
+    if ($null -ne $spoofed.nextRunId -or $null -ne $spoofed.sameChart) {throw 'Accepted forged F7 observation prefix.'}
+
+    foreach ($wrong in $observed.Replace($session,'e'*32),$observed.Replace($run,'f'*32),$observed.Replace($nextRun,$run),
+        $observed.Replace('revision=20','revision=15'),$observed.Replace('revision=20','revision=14'),$observed.Replace($retryId,'3'*32)) {
+        Deny-Report ($boundRows+@($retryDone,$wrong)) 'PlayKeys' $keys
+    }
+    Deny-Report @($header,$retryKey,$observed) 'PlayKeys' $keys
+    Deny-Report @($header,$retryKey,$unbound,$observed) 'PlayKeys' $keys
+    Deny-Report @($header,$retryKey,$bound.Replace($run,'e'*32)) 'PlayKeys' $keys
+    Deny-Report @($header,$retryKey,$bound.Replace('revision=15','revision=0')) 'PlayKeys' $keys
+    Deny-Report @($header,$retryKey,$retryDone,$bound) 'PlayKeys' $keys
+    Deny-Report ($boundRows+@($bound)) 'PlayKeys' $keys
+    Deny-Report ($boundRows+@($observed,$retryDone,$observed)) 'PlayKeys' $keys
+    Deny-Report ($boundRows+@($retryDone,$retryKey.Replace($retryId,'3'*32),$observed)) 'PlayKeys' $keys
+    Deny-Report ($boundRows+@($retryDone,$pause,$done,$observed)) 'PlayKeys' $keys
+    foreach ($state in 'Rejected','Cancelled','Unknown') {
+        $failed=$retryKey.Replace('accepted',"completed state=$state dispatched=- immediate=- error=Conflict")
+        Deny-Report ($boundRows+@($failed,$observed)) 'PlayKeys' $keys
+        $beforeFailure=Read-Report ($boundRows+@($observed,$failed)) $keys
+        if ($beforeFailure.nextRunId -cne $nextRun -or $beforeFailure.state -cne $state -or
+            $null -ne $beforeFailure.dispatched) {throw 'Lost the order or result of the original request.'}
+    }
+    $retained=@(Read-Report ($boundRows+@($pending,$retryDone,$refused,$observed)) $keys)
+    if ($retained.Count -ne 3 -or $retained[0].nextRunId -cne $nextRun -or !$retained[0].sameChart) {
+        throw 'A pending or rejected command cancelled the retry observation.'
+    }
+    foreach ($ms in '0','60000') {
+        $edge=Read-Report ($boundRows+@($observed.Replace('nextRunMs=9299',"nextRunMs=$ms"))) $keys
+        if ($edge.nextRunMs -isnot [int] -or $edge.nextRunMs -ne [int]$ms) {throw 'Lost a valid F7 duration.'}
+    }
+    foreach ($ms in '60001','01','-1','0.1','') {
+        Deny-Report ($boundRows+@($observed.Replace('nextRunMs=9299',"nextRunMs=$ms"))) 'PlayKeys' $keys
+    }
+    $tide='riztoolbox.local/sample.local-library/tide-signal/chart/easy'
+    $localBind=$bound.Replace($chart,$tide)
+    foreach ($target in $tide,$tide.Replace('easy','hard'),$tide.Replace('sample.local-library','other.provider'),
+            $tide.Replace('tide-signal','another-song'),$chart) {
+        $found=Read-Report @($header,$retryKey,$localBind,$retryDone,$observed.Replace($chart,$target)) $keys
+        if ($found.nextRunId -cne $nextRun -or $found.sameChart -isnot [bool] -or
+            $found.sameChart -ne ($target -ceq $tide)) {throw 'F7 did not compare the complete LOCAL chart identity.'}
+    }
+    foreach ($bad in $tide.Replace('chart/',''),$tide.Replace('tide-signal','..'),$tide.Replace('/easy','/'),
+            $tide.Replace('easy','.'),$tide.Replace('easy',('x'*129)),"$tide/file.json",'C:\songs\custom.chart') {
+        Deny-Report @($header,$retryKey,$localBind,$observed.Replace($chart,$bad)) 'PlayKeys' $keys
+    }
+    $longChart='chart.'+('x'*122)
+    $limit=Read-Report @($header,$retryKey,$bound.Replace($chart,$longChart),$observed.Replace($chart,$longChart)) $keys
+    if (!$limit.sameChart -or $limit.stage -cne 'accepted') {throw 'Valid chart at the length limit was lost.'}
+    Deny-Report ($boundRows+@($observed.Replace($chart,($longChart+'x')))) 'PlayKeys' $keys
+    Deny-Report @($header,$pause,$bound.Replace($retryId,$request)) 'PlayKeys' $keys
+    'PASS F7 receipt ordering, lifecycle identity, unknown charts and stale or forged observations'
+
+    $summaryOptions=@{RetrySummary=$true;Json=$true}
+    $binding="$stamp [Info] [sample.play-keys] Bound retry to F7. "
+    $warning="$stamp [Warning] [sample.play-keys] F7 unavailable: C:\private\secret.txt "
+    $only=Read-Report @($header,$binding) $summaryOptions | ConvertFrom-Json
+    if ($only.registration -cne 'Bound' -or $only.pressRecords -ne 0 -or $null -ne $only.last) {
+        throw 'F7 registration was counted as a key press.'
+    }
+    $hidden=Read-Report @($header,$binding,$warning) $summaryOptions
+    if (($hidden | ConvertFrom-Json).registration -cne 'Unavailable' -or $hidden -match 'private|secret' -or
+        ((Read-Report @($header,$warning) @{RetrySummary=$true}) -join ' ') -match 'private|secret') {
+        throw 'F7 registration failure was lost or exposed private text.'
+    }
+    $noEvidence=Read-Report @($header,$binding.Replace('[Info]','[Info] [other]'),$warning.Replace($stamp,'fake'),
+        $binding.Replace('F7','F6'),$pause,$done) $summaryOptions | ConvertFrom-Json
+    if ($noEvidence.registration -cne 'NotObserved' -or $noEvidence.pressRecords -ne 0) {throw 'Invented F7 evidence.'}
+    $rejected="$prefix key=F7 action=Retry run=$run request=- stage=rejected error=Conflict"
+    $denied=Read-Report @($header,$rejected) $summaryOptions | ConvertFrom-Json
+    if ($denied.acceptedRequests -or $denied.last.error -cne 'Conflict' -or
+        (Read-Report @($header,$rejected.Replace('Conflict','ConfidentialName')) $summaryOptions) -match 'ConfidentialName') {
+        throw 'Lost a known rejection or exposed an arbitrary log token.'
+    }
+    $dispatch=Read-Report ($boundRows+@($retryDone)) $summaryOptions | ConvertFrom-Json
+    if ($dispatch.dispatchedRequests -ne 1 -or $dispatch.observedRuns -or $null -ne $dispatch.lastObservedMs) {
+        throw 'An F7 receipt was counted as a new run.'
+    }
+    $failed=Read-Report ($boundRows+@($observed,$retryKey.Replace('accepted','completed state=Rejected dispatched=- immediate=- error=Conflict'))) $summaryOptions | ConvertFrom-Json
+    if ($failed.dispatchedRequests -or $failed.observedRuns -ne 1 -or $failed.last.state -cne 'Rejected') {
+        throw 'A new run was counted as a dispatched F7 command.'
+    }
+    Deny-Report @($header,$binding,$done) 'Unmatched' $summaryOptions
+    Deny-Report ($boundRows+@($retryDone,$pause,$done,$observed)) 'PlayKeys' $summaryOptions
+    Deny-Report @($header,$binding,$starting) 'session header' $summaryOptions
+    Deny-Report @($header,$binding) 'cannot be combined' @{RetrySummary=$true;PlayKeys=$true}
+
+    $folder=Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    $log=Join-Path $folder 'toolbox.log'
+    $null=New-Item -ItemType Directory -Path $folder
+    try {
+        Set-Content -LiteralPath "$log.3" -Value @($header,$warning,$retryKey,$retryDone)
+        Set-Content -LiteralPath "$log.2" -Value @($starting,$header,$binding,$retryKey,$localBind)
+        Set-Content -LiteralPath $log -Value @($observed.Replace($chart,$tide),$pause,$done)
+        try { $null=& $ReportPath -LogDirectory $folder -RetrySummary; throw 'Bridged a missing rotation.' }
+        catch { if ($_.Exception.Message -notlike '*session header*') { throw } }
+        Set-Content -LiteralPath "$log.1" -Value @($pending,$retryDone)
+        $summary=& $ReportPath -LogDirectory $folder -RetrySummary -Json | ConvertFrom-Json
+        if ($summary.registration -cne 'Bound' -or $summary.pressRecords -ne 2 -or $summary.acceptedRequests -ne 1 -or
+            $summary.dispatchedRequests -ne 1 -or $summary.observedRuns -ne 1 -or $summary.lastObservedMs -ne 9299 -or
+            !$summary.lastObservedSameChart -or $summary.last.reason -cne 'Pending') {throw 'Lost F7 evidence across rotation.'}
+        if (((& $ReportPath -LogPath $folder -RetrySummary) -join ' ') -notmatch '9299' -or
+            @(& $ReportPath -LogDirectory $folder -PlayKeys).Count -ne 3) {throw 'Invalid offline text or PlayKeys report.'}
+        Set-Content -LiteralPath $log -Value @($starting,$header,$pause,$done)
+        $fresh=& $ReportPath -LogDirectory $folder -RetrySummary -Json | ConvertFrom-Json
+        if ($fresh.registration -cne 'NotObserved' -or $fresh.pressRecords) {throw 'Reused an older F7 session.'}
+    } finally {
+        foreach ($part in $log,"$log.1","$log.2","$log.3") { [IO.File]::Delete($part) }
+        [IO.Directory]::Delete($folder)
+    }
+    'PASS offline F7 summary, redaction, registration, dispatch, new runs and contiguous rotation'
 
     # NativeLocalRunResultSink reports a verified stock page. A pause retry can
     # skip generation 2 because no result page was displayed for that attempt.

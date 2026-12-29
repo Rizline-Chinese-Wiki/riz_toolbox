@@ -138,11 +138,36 @@ def menu_commands(events):
             if msg.startswith("menu ") and msg not in ("menu True", "menu False")]
 
 
-def pause_sequence(rows, events, interrupted, run, fresh):
+def queued_menu_receipts(events, stages, fresh, first):
+    # SDK command receipts are independent of both host lifecycle events and keyboard input.
+    receipts = [(seq, record(msg.removeprefix("menu-receipt "), "menu receipt")) for seq, msg in events
+                if msg.split(" ", 1)[0] == "menu-receipt"]
+    require(len(receipts) == len(stages), "Expected one queued receipt per pause menu command.")
+    controller = receipts[0][1].get("controller")
+    requests = set()
+    for i, ((sent, cmd), (received, receipt)) in enumerate(zip(stages, receipts)):
+        request = cmd.get("request")
+        require("dispatchMs" not in cmd and isinstance(request, str) and re.fullmatch(r"[0-9a-f]{32}", request)
+                and request != "0" * 32 and request not in requests, f"Invalid or repeated queued command ID at step {i}.")
+        requests.add(request)
+        observed = receipt.get("observedMs")
+        require(sent < received < (stages[i + 1][0] if i + 1 < len(stages) else fresh)
+                and integer(receipt.get("step"), 0) and integer(receipt.get("controller"))
+                and integer(receipt.get("runGeneration")) and receipt.get("dispatched") is True
+                and finite_number(observed) and observed >= cmd["enqueueMs"]
+                and receipt == dict(step=i, run=cmd["run"], action=cmd["action"], request=request, controller=controller,
+                                    localSessionId=first["localSessionId"], runGeneration=first["RunGeneration"] + 1,
+                                    state="Succeeded", dispatched=True, observedMs=observed),
+                f"Missing, late or mismatched queued pause menu receipt at step {i}.")
+    return [receipt for _, receipt in receipts]
+
+
+def pause_sequence(rows, events, interrupted, run, fresh, *, queued_after=None):
     stages = menu_commands(events)
+    timing = "enqueueMs" if queued_after is not None else "dispatchMs"
     require([cmd.get("action") for _, cmd in stages] == ["Pause", "Resume", "Pause", "Retry"]
-            and all(interrupted < seq < fresh and cmd.get("run") == run and cmd.get("step") == i
-                    and all(finite_number(cmd.get(k)) and cmd[k] >= 0 for k in ("prepareMs", "dispatchMs", "maxGapMs"))
+            and all(interrupted < seq < fresh and cmd.get("run") == run and integer(cmd.get("step"), 0) and cmd["step"] == i
+                    and all(finite_number(cmd.get(k)) and cmd[k] >= 0 for k in ("prepareMs", timing, "maxGapMs"))
                     for i, (seq, cmd) in enumerate(stages)), "Missing original pause, resume, second pause or retry.")
     sample = stages[2][1]
     require(all(finite_number(sample.get(k)) for k in ("gapAtMs", "windowMs"))
@@ -163,8 +188,11 @@ def pause_sequence(rows, events, interrupted, run, fresh):
             and all(seq < facts[i][0] < (stages[i + 1][0] if i < 3 else fresh) for i, (seq, _) in enumerate(stages))
             and facts[-1][2].startswith("LOCAL pause Retry stopped the retained controller"),
             "Pause, resume or verified abort did not match the interrupted attempt.")
-    return stages[-1][0], dict(run=run, commands=[value for _, value in stages],
-                               levelGeneration=direct_retry(rows, stages[-1][0], fresh, paused=True))
+    menu = dict(run=run, commands=[value for _, value in stages],
+                levelGeneration=direct_retry(rows, stages[-1][0], fresh, paused=True))
+    if queued_after is not None:
+        menu["receipts"] = queued_menu_receipts(events, stages, fresh, queued_after)
+    return stages[-1][0], menu
 
 
 def list_scene(row, generation):
@@ -276,7 +304,8 @@ def check_result_music(records, closed, action_times):
 
 
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
-          pause_retry=False, check_text_sections=False, result_page=False, result_music=False, result_exit=False, score_card=False):
+          pause_retry=False, queued_retry=False, check_text_sections=False, result_page=False, result_music=False,
+          result_exit=False, score_card=False):
     result_music = result_music or result_exit
     result_page = result_page or result_music
     require(not result_page or action in ("Return", "RetryAndReturn"),
@@ -290,6 +319,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     require(action in ("Observe", "Return", "RetryAndReturn", "PauseBack"), "Unknown LOCAL action.")
     require(not score_card or action in ("Return", "RetryAndReturn", "PauseBack"),
             "Score card verification requires a return to LevelList.")
+    require(not queued_retry or pause_retry, "Queued retry requires --test-pause-retry.")
     require(not pause_retry or action == "RetryAndReturn", "Pause retry needs a preceding LOCAL result retry.")
     prefix = f"[{OWNER}] {tag} "
     events = [(row["sequence"], row["message"][len(prefix):]) for row in rows
@@ -397,7 +427,8 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 require(re.fullmatch(r"[0-9a-f]{32}", run) and all(s != "running " + run for _, s in starts)
                         and retry < next_start < starts[1][0] and first["RunGeneration"] + 2 == second["RunGeneration"],
                         "The interrupted attempt does not separate the completed attempts.")
-                menu_retry, menu = pause_sequence(rows, events, next_start, run, starts[1][0])
+                menu_retry, menu = pause_sequence(rows, events, next_start, run, starts[1][0],
+                                                  queued_after=first if queued_retry else None)
                 adopted = native("LocalStockPauseRetry")
                 require(len(adopted) == 1 and menu_retry < adopted[0][0] < starts[1][0]
                         and adopted[0][1] == dict(localSessionId=first["localSessionId"], RunGeneration=first["RunGeneration"] + 1,
@@ -656,6 +687,8 @@ def main():
     parser.add_argument("--dense-tail", action="store_true")
     parser.add_argument("--test-folder-activation", action="store_true")
     parser.add_argument("--test-pause-retry", action="store_true")
+    parser.add_argument("--test-queued-retry", action="store_true",
+                        help="Verify queued SDK receipts in addition to --test-pause-retry.")
     parser.add_argument("--check-text-sections", action="store_true")
     parser.add_argument("--test-result-page", action="store_true")
     parser.add_argument("--test-result-music", action="store_true")
@@ -679,7 +712,8 @@ def main():
             (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
         report = check(rows, args.tag, args.provider, args.result_action,
                        packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
-                       pause_retry=args.test_pause_retry, check_text_sections=args.check_text_sections,
+                       pause_retry=args.test_pause_retry, queued_retry=args.test_queued_retry,
+                       check_text_sections=args.check_text_sections,
                        result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit,
                        score_card=args.test_score_card)
         if samples:

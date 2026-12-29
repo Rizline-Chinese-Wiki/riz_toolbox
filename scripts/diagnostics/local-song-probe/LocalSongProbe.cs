@@ -20,6 +20,8 @@ internal sealed class LocalSongProbe
     private readonly string _action;
     private readonly bool _allowResume;
     private readonly bool _testPauseRetry;
+    private readonly bool _testQueuedRetry;
+    private (IGameplayControlCommand Command, Guid Id, GameplayControlRequest Target, long Sent)? _pendingMenu;
     private readonly bool _testPractice;
     private string? _practiceRun;
     private (string? Run, string? Phase) _lastPracticeSample;
@@ -50,6 +52,9 @@ internal sealed class LocalSongProbe
         _tag = tag;
         _allowResume = allowResume;
         _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
+        _testQueuedRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-queued-retry");
+        if (_testQueuedRetry && !_testPauseRetry)
+            throw new InvalidOperationException("Queued controls require a LOCAL pause retry.");
         _testPractice = Environment.GetCommandLineArgs().Contains("--riztoolbox-practice-pause");
         _testLoop = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-result-loop");
         const string option = "--riztoolbox-local-result=";
@@ -261,6 +266,12 @@ internal sealed class LocalSongProbe
 
     private void Update(FrameUpdate frame)
     {
+        if (!_done && _pendingMenu is { } pending)
+        {
+            // Read only the immutable receipt while the old controller may be unloading.
+            ReadMenuReceipt(pending.Command, pending.Id, pending.Target, pending.Sent);
+            return;
+        }
         if (_testPauseRetry && _menuStep == 2 && _resumeWindowMs < 3600)
         {
             // Leave the original three-second countdown and its first playable
@@ -435,6 +446,11 @@ internal sealed class LocalSongProbe
         if (sample.Value is not { LevelOver: false } run || run.ObservedRunId != id) return;
         if (run.Operations.SingleOrDefault(x => x.Action == action)
             is not { Supported: true, StateReadiness.Success: true }) return;
+        if (_testQueuedRetry)
+        {
+            QueueMenuRequest(controls, action, run, state, id, lookup);
+            return;
+        }
         var acquired = controls.Acquire(allowExperimental: true);
         if (acquired.Value is not { } lease) { Finish("menu lease refused " + acquired.Error?.Message); return; }
         using (lease)
@@ -450,10 +466,68 @@ internal sealed class LocalSongProbe
                 dispatchMs = (returned - sent) * 1000d / System.Diagnostics.Stopwatch.Frequency,
                 maxGapMs = _longestResumeGap, gapAtMs = _resumeGapAt, windowMs = _resumeWindowMs,
                 ticks = _resumeFrames, gapsOver50Ms = _slowResumeFrames }));
-            _menuDue = Environment.TickCount64 + (_menuStep == 1 ? 3600 : 1250);
-            if (action == GameplayControlAction.Resume) _resumeStart = _lastResumeFrame = System.Diagnostics.Stopwatch.GetTimestamp();
-            _menuStep++;
+            AdvanceMenu(action);
         }
+    }
+
+    private void AdvanceMenu(GameplayControlAction action)
+    {
+        _menuDue = Environment.TickCount64 + (_menuStep == 1 ? 3600 : 1250);
+        if (action == GameplayControlAction.Resume)
+            _resumeStart = _lastResumeFrame = System.Diagnostics.Stopwatch.GetTimestamp();
+        _menuStep++;
+    }
+
+    // This uses the same public request as PlayKeys after its focus/input checks.
+    // No keyboard event is injected or inferred from these records.
+    private void QueueMenuRequest(IGameplayControlService controls, GameplayControlAction action,
+        GameplayControlSnapshot run, GameLifecycleSnapshot state, string id, long lookup)
+    {
+        if (run.LocalAttempt is not { } attempt || _first is null || attempt.SessionId != state.SessionId ||
+            attempt.SceneGeneration != state.SceneGeneration || attempt.ObservedRunId != id ||
+            attempt.LocalSessionId != _first.LocalSessionId || attempt.RunGeneration != _first.RunGeneration + 1 ||
+            attempt.Song != _first.Song || attempt.SongRevision != _first.SongRevision || attempt.ChartId != _first.ChartId)
+        { Finish("menu request has no matching LOCAL attempt"); return; }
+
+        var sent = System.Diagnostics.Stopwatch.GetTimestamp();
+        var submitted = controls.Request(action, run, allowExperimental: true);
+        var accepted = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!submitted.Success || submitted.Value is not { } command)
+        { Finish("menu request refused " + submitted.Error?.KnownCode); return; }
+        var target = new GameplayControlRequest(action, run.ControllerGeneration, id) { RequiredLocalAttempt = attempt };
+        var snapshot = command.Snapshot;
+        if (snapshot.Id == Guid.Empty || snapshot.Request != target)
+        { command.Cancel(); Finish("menu request identity changed"); return; }
+        _pendingMenu = (command, snapshot.Id, target, sent);
+        Report("menu " + JsonSerializer.Serialize(new { step = _menuStep, action = action.ToString(), run = id,
+            request = snapshot.Id.ToString("N"), prepareMs = (sent - lookup) * 1000d / System.Diagnostics.Stopwatch.Frequency,
+            enqueueMs = (accepted - sent) * 1000d / System.Diagnostics.Stopwatch.Frequency,
+            maxGapMs = _longestResumeGap, gapAtMs = _resumeGapAt, windowMs = _resumeWindowMs,
+            ticks = _resumeFrames, gapsOver50Ms = _slowResumeFrames }));
+    }
+
+    private void ReadMenuReceipt(IGameplayControlCommand command, Guid id, GameplayControlRequest target, long sent)
+    {
+        var elapsed = (System.Diagnostics.Stopwatch.GetTimestamp() - sent) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+        if (!command.Completion.IsCompleted)
+        {
+            if (elapsed > 60000) { command.Cancel(); Finish("menu request timed out"); }
+            return;
+        }
+        _pendingMenu = null;
+        var completed = command.Snapshot;
+        if (!command.Completion.IsCompletedSuccessfully || completed.Id != id || completed.Request != target ||
+            completed.State != GameplayControlCommandState.Succeeded || completed.Error is not null ||
+            completed.Receipt?.Modification is not { Dispatched: true } mod || mod.Owner != _context.PluginId ||
+            mod.ControllerGeneration != target.ControllerGeneration || mod.ObservedRunId != target.ObservedRunId ||
+            mod.Action != target.Action || mod.Request != target)
+        { Finish($"menu request did not dispatch {completed.State} {completed.Error?.KnownCode}"); return; }
+        var attempt = target.RequiredLocalAttempt!;
+        Report("menu-receipt " + JsonSerializer.Serialize(new { step = _menuStep, action = mod.Action.ToString(),
+            run = mod.ObservedRunId, request = id.ToString("N"), controller = mod.ControllerGeneration,
+            localSessionId = attempt.LocalSessionId, runGeneration = attempt.RunGeneration,
+            state = completed.State.ToString(), dispatched = mod.Dispatched, observedMs = elapsed }));
+        AdvanceMenu(mod.Action);
     }
 
     private void ResumeIfPaused(GameLifecycleSnapshot state)

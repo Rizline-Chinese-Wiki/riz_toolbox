@@ -1,25 +1,34 @@
 #requires -Version 7.2
 # Read SDK sample reports or confirmed LOCAL windows without sending any commands.
+# ./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary [-Json]
 [CmdletBinding(DefaultParameterSetName='Game')]
 param(
     [Parameter(Mandatory,ParameterSetName='Game')][string]$GameDirectory,
     [Parameter(Mandatory,ParameterSetName='File')][string]$LogPath,
+    [Parameter(Mandatory,ParameterSetName='Directory')][string]$LogDirectory,
     [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId,
-    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$PlayKeys, [switch]$Json
+    [switch]$RequireClear, [switch]$RequireKeys, [switch]$Local, [switch]$PlayKeys, [switch]$RetrySummary, [switch]$Json
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-if ($PlayKeys -and ($Local -or $RunId -or $RequireClear -or $RequireKeys)) {
-    throw 'PlayKeys cannot be combined with Local, RunId, RequireClear or RequireKeys.'
+$keyReport=$PlayKeys -or $RetrySummary
+if (($PlayKeys -and $RetrySummary) -or ($keyReport -and ($Local -or $RunId -or $RequireClear -or $RequireKeys))) {
+    throw 'PlayKeys and RetrySummary cannot be combined with each other, Local, RunId, RequireClear or RequireKeys.'
 }
 if ($Local -and ($RunId -or $RequireClear -or $RequireKeys)) {
     throw 'RunId, RequireClear and RequireKeys apply only to official charts.'
 }
-$fromGame=$PSCmdlet.ParameterSetName -eq 'Game'
-if ($fromGame) {
-    $log=Join-Path $GameDirectory 'BepInEx/RizToolbox/toolbox.log'
-    $files=@("$log.3","$log.2","$log.1",$log) | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf}
-    if (!(Test-Path -LiteralPath $log -PathType Leaf)) {throw "Missing toolbox.log under $GameDirectory."}
+if ($GameDirectory) { $LogDirectory=[IO.Path]::Combine($GameDirectory,'BepInEx','RizToolbox') }
+elseif ($LogPath -and (Test-Path -LiteralPath $LogPath -PathType Container)) { $LogDirectory=$LogPath }
+if ($LogDirectory) {
+    $log=[IO.Path]::Combine($LogDirectory,'toolbox.log')
+    if (!(Test-Path -LiteralPath $log -PathType Leaf)) {throw 'Missing toolbox.log in the selected directory.'}
+    # Never join an older session header to events across a missing rotation.
+    $files=@($log)
+    foreach ($part in 1..3) {
+        if (!(Test-Path -LiteralPath "$log.$part" -PathType Leaf)) {break}
+        $files=@("$log.$part")+$files
+    }
 } else {
     $files=@($LogPath)
 }
@@ -28,12 +37,18 @@ if ($fromGame) {
 # Share deletion so rotating logs never wait for this reader.
 $rows=[Collections.Generic.List[string]]::new()
 $session=$false
-$info='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 \[Info\] '
+$stamp='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}\+00:00 '
+$info=$stamp+'\[Info\] '
 $runtimeStart=$info+'Runtime mode (?:Standard|Developer); full tick audit='
-$keyPrefix=$info+'\[sample\.play-keys\] PlayKeys (.*)$'
+$keyPrefix=$info+'\[sample\.play-keys\] (PlayKeys(?:Retry)? .*)$'
+$registered=$info+'\[sample\.play-keys\] Bound retry to F7\. ?$'
+$unavailable=$stamp+'\[Warning\] \[sample\.play-keys\] F7 unavailable: '
+$registration='NotObserved'
 foreach ($file in $files) {
-    $path=(Resolve-Path -LiteralPath $file).ProviderPath
-    $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    try {
+        $path=(Resolve-Path -LiteralPath $file).ProviderPath
+        $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    } catch { throw 'Could not open the selected log file.' }
     try {
         $reader=[IO.StreamReader]::new($stream)
         try {
@@ -42,14 +57,18 @@ foreach ($file in $files) {
                 # invalidates the previous session even if the new header never arrives.
                 if ($text -cmatch $runtimeStart) {
                     $session=$false
+                    $registration='NotObserved'
                     $rows.Clear()
                 } elseif ($text -cmatch '^\S+ \[Info\] RizToolbox .* starting;') {
-                    $session=if ($PlayKeys) {
+                    $session=if ($keyReport) {
                         $text -cmatch ($info+'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session [0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}\. ?$')
                     } else { $text -cmatch 'RizToolbox 0\.4\.0 starting; adapter profile steam-27110683; diagnostic session \S+\.' }
+                    $registration='NotObserved'
                     $rows.Clear()
-                } elseif ($PlayKeys) {
+                } elseif ($keyReport) {
                     if ($text -cmatch $keyPrefix) { $rows.Add($Matches[1].TrimEnd(' ')) }
+                    elseif ($RetrySummary -and $text -cmatch $registered) { $registration='Bound' }
+                    elseif ($RetrySummary -and $text -cmatch $unavailable) { $registration='Unavailable' }
                 } elseif ($Local) {
                     if ($text -cmatch '^\S+ \[Info\] LocalResultDisplayed (.*)$') { $rows.Add($Matches[1]) }
                 } elseif ($text -cmatch '^\S+ \[Info\] (Observed game event game\.run\.(started|finished):|Observed lifecycle RunEnded:|\[sample\.(live-info|judgement-analysis|hook-monitor|play-keys)\])') {
@@ -57,19 +76,63 @@ foreach ($file in $files) {
                 }
             }
         } finally { $reader.Dispose() }
-    } finally { $stream.Dispose() }
+    } catch { throw 'Could not read the selected log file.' }
+    finally { $stream.Dispose() }
 }
 if (!$session) {throw 'No complete 0.4.0 session header for Steam 27110683. Provide a log including startup.'}
-if ($PlayKeys) {
-    if (!$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
-    $press='^key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
+if ($keyReport) {
+    if ($PlayKeys -and !$rows.Count) {throw 'No PlayKeys key events in the latest session.'}
+    $press='^PlayKeys key=(?<key>F6|F7) action=(?<action>[A-Za-z]+) run=(?<run>[0-9a-f]{32}|-) request=(?<id>[0-9a-f]{32}|-) '+
         'stage=(?<stage>ignored|rejected|accepted|completed)(?<detail>.*)$'
     $ignored='^ reason=(?:(?<reason>Pending|Focus|NoRun) error=-|(?<reason>StateUnavailable) error=(?<error>[A-Z][A-Za-z0-9]*))$'
     # A successful dispatch does not establish a later change of scene or run.
     $receipt='^ state=(?:(?<state>Succeeded) dispatched=True immediate=(?<immediate>True|False|-) error=-|'+
         '(?<state>Rejected|Cancelled|Unknown) dispatched=- immediate=- error=(?<error>[A-Z][A-Za-z0-9]*))$'
+    # The first new run is an observation, independent of the command's receipt.
+    $part='(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]{1,128}'
+    $localChart="riztoolbox\.local/$part/$part/chart/$part"
+    $retry='^PlayKeysRetry request=(?<id>[0-9a-f]{32}) run=(?<run>[0-9a-f]{32}) stage='+
+        '(?:bound paused=(?<paused>True|False) levelOver=(?<over>True|False)|observed) '+
+        'session=(?<session>[0-9a-f]{32}|-) revision=(?<revision>[1-9][0-9]{0,18}|-)'+
+        '(?: nextRun=(?<next>[0-9a-f]{32}) nextRunMs=(?<ms>0|[1-9][0-9]{0,4}))? chart=(?<chart>chart\.[A-Za-z0-9_.-]{1,122}|'+$localChart+'|-)$'
+    $latestRetry=$null
+    $origin=$null
     $commands=@{}
     $events=@(foreach ($line in $rows) {
+        if ($line.StartsWith('PlayKeysRetry ',[StringComparison]::Ordinal)) {
+            if ($line -cnotmatch $retry) {throw 'Malformed PlayKeys retry observation.'}
+            $e=$Matches
+            $item=$latestRetry
+            if (!$item -or $item.requestId -cne $e.id -or $item.runId -cne $e.run) {
+                throw 'Unmatched or superseded PlayKeys retry observation.'
+            }
+            [long]$revision=0
+            if ($e.revision -cne '-' -and ![long]::TryParse($e.revision,[ref]$revision)) {
+                throw 'Invalid PlayKeys lifecycle revision.'
+            }
+            if ($e.ContainsKey('paused')) {
+                if ($item.stage -cne 'accepted' -or $null -ne $item.paused -or $e.ContainsKey('next') -or
+                    ($e.session -ceq '-') -ne ($revision -eq 0) -or ($revision -eq 0 -and $e.chart -cne '-')) {
+                    throw 'Invalid or duplicate PlayKeys retry context.'
+                }
+                $item.paused=[bool]::Parse($e.paused)
+                $item.levelOver=[bool]::Parse($e.over)
+                if ($revision -gt 0) { $origin=$e }
+            } else {
+                if (!$origin -or !$e.ContainsKey('next') -or $origin.session -cne $e.session -or
+                    $revision -le [long]$origin.revision -or $e.next -ceq $e.run -or [int]$e.ms -gt 60000) {
+                    throw 'Invalid PlayKeys retry run or session.'
+                }
+                $item.nextRunId=$e.next
+                $item.nextRunMs=[int]$e.ms
+                if ($origin.chart -cne '-' -and $e.chart -cne '-') {
+                    $item.sameChart=[string]::Equals($origin.chart,$e.chart,[StringComparison]::Ordinal)
+                }
+                $latestRetry=$null
+                $origin=$null
+            }
+            continue
+        }
         if ($line -cnotmatch $press) {throw 'Malformed PlayKeys event.'}
         $e=$Matches
         $skipped=$e.stage -ceq 'ignored'
@@ -89,12 +152,17 @@ if ($PlayKeys) {
             if ($item.state -ceq 'Succeeded') {
                 $item.dispatched=$true
                 if ($Matches.immediate -cne '-') { $item.immediate=[bool]::Parse($Matches.immediate) }
+            } elseif ($latestRetry -and $latestRetry.requestId -ceq $e.id) {
+                # Keep prior observations, but do not attribute a later manual start to a failed request.
+                $latestRetry=$null
+                $origin=$null
             }
             continue
         }
         $item=[pscustomobject][ordered]@{
             key=$e.key;action=$e.action;runId=if (!$skipped) {$e.run};requestId=if ($issued) {$e.id}
             stage=$e.stage;reason=$null;state=$null;dispatched=$null;immediate=$null;error=$null
+            paused=$null;levelOver=$null;nextRunId=$null;nextRunMs=$null;sameChart=$null
         }
         if ($skipped) {
             if ($e.detail -cnotmatch $ignored) {throw 'Invalid PlayKeys ignore reason.'}
@@ -103,12 +171,56 @@ if ($PlayKeys) {
         } elseif ($issued) {
             if ($e.detail -or $commands.ContainsKey($e.id)) {throw 'Invalid or duplicate PlayKeys acceptance.'}
             $commands[$e.id]=$item
+            # A newly accepted F6 or F7 supersedes the last observation. A refusal does not.
+            $latestRetry=if ($e.key -ceq 'F7') { $item }
+            $origin=$null
         } else {
             if ($e.detail -cnotmatch '^ error=([A-Z][A-Za-z0-9]*)$') {throw 'Invalid PlayKeys rejection.'}
             $item.error=$Matches[1]
         }
         $item
     })
+    if ($RetrySummary) {
+        # Summarize only after validating the whole stream, including F6 supersession.
+        # The logger may coalesce repeated presses. Observations can precede a failure.
+        $attempts=@($events.Where({$_.key -ceq 'F7'}))
+        $observations=@($attempts.Where({$null -ne $_.nextRunId}))
+        $last=if ($attempts.Count) { $attempts[-1] }
+        $seen=if ($observations.Count) { $observations[-1] }
+        # Match the SDK ErrorCode names. An arbitrary token in a shared log is not a diagnostic code.
+        if ($last -and $last.error -and $last.error -cnotin @(
+            'InvalidArgument','SdkIncompatible','CapabilityUnavailable','UnsupportedBuild','UnsupportedSignature',
+            'TargetExpired','ScopeExpired','WrongThread','QueueFull','Cancelled','TimedOut','DependencyUnsatisfied',
+            'MigrationFailed','MutationNotSupported','Conflict','ObservationUnavailable','NotReady','OperationUnsupported',
+            'InvalidGameState','TargetMissing','AmbiguousTarget','ResourceLoadFailed','NavigationUnavailable','ContentInvalid',
+            'ConfigInvalid','QuotaExceeded','ServiceUnavailable','InternalError','ContractIdentityMismatch','UnsupportedContract',
+            'ServiceCallCycle','ServiceCallDepthExceeded','ServicePayloadTooLarge','ServiceRequestRejected','ServiceProviderFailed',
+            'TargetTypeMismatch','TargetGenerationExhausted','MutationReentrancy','MutationWriteFailed','DependencyCycle'
+        )) { $last.error='Unknown' }
+        $summary=[ordered]@{
+            registration=$registration
+            pressRecords=$attempts.Count
+            acceptedRequests=$attempts.Where({$_.stage -cin 'accepted','completed'}).Count
+            dispatchedRequests=$attempts.Where({$_.dispatched -eq $true}).Count
+            observedRuns=$observations.Count
+            lastObservedMs=if ($seen) { $seen.nextRunMs }
+            lastObservedSameChart=if ($seen) { $seen.sameChart }
+            last=$last
+        }
+        if ($Json) { ConvertTo-Json -InputObject $summary -Depth 3; return }
+        $binding=@{Bound='注册成功';Unavailable='注册失败';NotObserved='未见注册记录'}[$registration]
+        "F7 最近注册记录    $binding"
+        "本次会话    按键记录 $($summary.pressRecords)    已受理 $($summary.acceptedRequests)    确认派发 $($summary.dispatchedRequests)    观察到新局 $($summary.observedRuns)"
+        if ($last) {
+            $details=@($last.stage,$last.reason,$last.state,$last.error) | Where-Object {$_}
+            "最近一次 F7    $($details -join '    ')"
+        } else { '没有 F7 回调记录，无法确认按键是否到达模组。' }
+        if ($seen) {
+            $chart=if ($null -eq $seen.sameChart) {'谱面未知'} elseif ($seen.sameChart) {'同谱'} else {'异谱'}
+            "最近一次新局观察    请求后 $($seen.nextRunMs) 毫秒    $chart"
+        }
+        return
+    }
     if ($Json) { ConvertTo-Json -InputObject $events } else { $events }
     return
 }

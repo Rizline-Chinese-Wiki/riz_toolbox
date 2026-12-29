@@ -25,8 +25,15 @@ internal sealed partial class NativeRuntime
     { VerifyAccess(); return NativeTweenSource.OpenLoadedReadOnly(this, VerifyAccess); }
 
     internal NativeTweenSourceMetadata InspectTweenSourcesMetadata(IntPtr module)
+        => InspectTweenSourcesMetadata(module, out _);
+
+    // Each producer validates its own declarations. Return the admission metadata
+    // used for this inspection so the caller need not resolve all five methods again.
+    internal NativeTweenSourceMetadata InspectTweenSourcesMetadata(IntPtr module, out NativeTweenAdmissionMetadata admission)
     {
-        VerifyAccess(); var tween = InspectTweenAdmissionMetadata(module).TweenClass;
+        VerifyAccess();
+        var inspected = InspectTweenAdmissionMetadata(module);
+        var tween = inspected.TweenClass;
         var manager = Class("Assembly-CSharp.dll", "", "TweenManager");
         var type = _classType(manager); var image = ReadGraphExport<Ptr1>("il2cpp_class_get_image")(manager);
         if (type == IntPtr.Zero || _typeClass(type) != manager || _byRef(type) || _typeCode(type) != 18 || _isValueType(manager)
@@ -56,6 +63,7 @@ internal sealed partial class NativeRuntime
             || !ReadGraphExport<Predicate>("il2cpp_class_is_inflated")(progress.FieldClass)
             || Utf8(_className(progress.FieldClass)) != "UnityEvent`1" || Utf8(_classNamespace(progress.FieldClass)) != "UnityEngine.Events")
             throw new UnsupportedSignatureException("Tween source callbacks differ from the official event and existing closed Single event classes.");
+        admission = inspected;
         return new(tween, manager, playing, scheduled, ready, start, complete, progress);
     }
 

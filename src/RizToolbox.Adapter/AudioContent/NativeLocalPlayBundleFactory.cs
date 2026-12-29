@@ -23,6 +23,12 @@ internal sealed class NativeLocalPlayBundleFactory
 
     internal OwnedNativeLocalPlayBundle CreateBorrowing(LocalPlayRequest request, LocalNativeMetadataDescriptor descriptor,
         NativeRuntime.RootHandle judgeSource)
+        => CreateBorrowing(() => LocalPlayBundleInputs.CaptureBorrowing(_main, request, descriptor), judgeSource);
+
+    internal OwnedNativeLocalPlayBundle CreateBorrowing(LocalPlayBundleInputs prepared, NativeRuntime.RootHandle judgeSource)
+        => CreateBorrowing(prepared.Fork, judgeSource);
+
+    private OwnedNativeLocalPlayBundle CreateBorrowing(Func<LocalPlayBundleInputs> acquireInputs, NativeRuntime.RootHandle judgeSource)
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(judgeSource);
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8 || _module == IntPtr.Zero
@@ -33,7 +39,7 @@ internal sealed class NativeLocalPlayBundleFactory
         // Reserve before retaining CPU/native responsibility; failures after adoption carry
         // the owner back to the caller and remain strongly process-owned even if abandoned.
         var owner = new OwnedNativeLocalPlayBundle(_api, _main);
-        try { owner.Build(request, descriptor, judgeSource, _profile, _module); return owner; }
+        try { owner.Build(acquireInputs, judgeSource, _profile, _module); return owner; }
         catch (Exception error) { owner.MarkCreationFailed(error.Message); throw new NativeLocalPlayBundleCreationException(owner, error); }
     }
 }
@@ -88,12 +94,12 @@ internal sealed class OwnedNativeLocalPlayBundle : IDisposable
             ProcessOwners.Add(this);
         }
     }
-    internal void Build(LocalPlayRequest request, LocalNativeMetadataDescriptor descriptor, NativeRuntime.RootHandle judgeSource,
+    internal void Build(Func<LocalPlayBundleInputs> acquireInputs, NativeRuntime.RootHandle judgeSource,
         AdapterBuildProfile profile, IntPtr module)
     {
         _main.VerifyAccess(); if (_buildAttempted || _destroyRequested) throw new InvalidOperationException("Bundle construction is one-shot.");
         _buildAttempted = true;
-        _inputs = LocalPlayBundleInputs.CaptureBorrowing(_main, request, descriptor);
+        _inputs = acquireInputs();
         ReserveUploads(_inputs.EstimatedNativeUploadBytes);
         _unityObject = _api.Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
         var judgeClass = _api.Class("Assembly-CSharp.dll", "", "JudgeData");
