@@ -33,18 +33,10 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
 
     private void VerifyActiveObserverReceiptTable()
     {
-        if (_activeObserverContext is null) throw new InvalidOperationException("Active observer cleanup lost its one exact context.");
-        object[] owners = { _terminalCoroutines!, _cutoutCoroutines!, _unityEvents!, _cutoutEvents!, _coroutineCancellation! };
-        if (owners.Any(owner => owner is null) || owners.Distinct(ReferenceEqualityComparer.Instance).Count() != 5)
-            throw new InvalidOperationException("Active observer owners are absent or aliased.");
-        for (var index = 0; index < owners.Length; ++index)
-        {
-            var receipt = _activeObserverReceipts[index]
-                ?? throw new InvalidOperationException("An actual observer owner has no completed retirement receipt.");
-            receipt.ValidateFor(_activeObserverContext, owners[index]);
-            if (receipt.Session != _reservation!.State.Identity)
-                throw new InvalidOperationException("Observer retirement receipt changed its exact run generation.");
-        }
+        if (_activeObserverContext is null || !ReferenceEquals(_activeObserverContext.Launch, _reservation!.State))
+            throw new InvalidOperationException("Active observer cleanup lost its exact launch context.");
+        object?[] owners = { _terminalCoroutines, _cutoutCoroutines, _unityEvents, _cutoutEvents, _coroutineCancellation };
+        NativeLocalObserverRetirementReceipt.ValidateTable(_activeObserverContext, _activeObserverReceipts, owners);
     }
 
     private void TickActiveOwnerRetirement()

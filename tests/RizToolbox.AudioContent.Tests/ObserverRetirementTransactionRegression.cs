@@ -13,7 +13,12 @@ internal static class ObserverRetirementTransactionRegression
         ("Observer withdrawal with physical work pending retains every root until a later real drain", PendingDrain),
         ("Observer retirement marks unknown root-free outcome and never retries it", UnknownFree),
         ("Observer retirement rechecks closure and physical activity after each root free", LostDuringFree),
-        ("Observer completion receipt rejects copied issuer, foreign owner and different transaction context", ExactReceipt)
+        ("Observer completion receipt rejects copied issuer, foreign owner and different transaction context", ExactReceipt),
+        ("One table of five completed observers checks the live context on both boundaries", ReceiptTable),
+        ("The table rejects absent, swapped, aliased and superseded owners", InvalidTable),
+        ("The table rejects a foreign session even with matching owner slots", ForeignTable),
+        ("The last receipt cannot hide a lost closure and a later read must start fresh", LostTableClosure),
+        ("A withdrawal failure prevents the next binding and every root free", LostDuringWithdrawal)
     };
     private static void Sequence()
     {
@@ -57,11 +62,88 @@ internal static class ObserverRetirementTransactionRegression
         Throws<InvalidOperationException>(() => copied.TryComplete(f.Context, new Backend(f.Main), () => { }, () => { }, _ => { }));
         Check(owner.Completed); Equal(4, backend.Events.Count);
     }
+    private static (object?[] Owners, NativeLocalObserverRetirementReceipt?[] Receipts) CompleteTable(Fixture f)
+    {
+        var owners = new object?[5];
+        var receipts = new NativeLocalObserverRetirementReceipt?[5];
+        for (var i = 0; i < owners.Length; ++i)
+        {
+            var owner = new Owner(f);
+            owners[i] = owner;
+            receipts[i] = owner.Run(new Backend(f.Main));
+        }
+        return (owners, receipts);
+    }
+    private static void ReceiptTable()
+    {
+        using var f = new Fixture();
+        var (owners, receipts) = CompleteTable(f);
+        var order = new List<string>();
+        f.OnVerify = () => order.Add("live");
+        for (var i = 0; i < owners.Length; ++i)
+        {
+            var slot = i;
+            ((Owner)owners[i]!).OnCheck = () => order.Add(slot.ToString());
+        }
+        NativeLocalObserverRetirementReceipt.ValidateTable(f.Context, receipts, owners);
+        Equal("live,0,1,2,3,4,live", string.Join(",", order));
+        order.Clear();
+        receipts[1]!.ValidateFor(f.Context, owners[1]!);
+        Equal("1,live", string.Join(",", order));
+    }
+    private static void InvalidTable()
+    {
+        using var f = new Fixture();
+        var (owners, receipts) = CompleteTable(f);
+        void Invalid() => Throws<InvalidOperationException>(() =>
+            NativeLocalObserverRetirementReceipt.ValidateTable(f.Context, receipts, owners));
+        Throws<InvalidOperationException>(() =>
+            NativeLocalObserverRetirementReceipt.ValidateTable(f.Context, receipts[..4], owners[..4]));
+        var owner = owners[2]; var receipt = receipts[2];
+        owners[2] = null; Invalid();
+        owners[2] = owner; receipts[2] = null; Invalid();
+        receipts[2] = receipts[3]; Invalid();
+        owners[2] = owners[3]; Invalid();
+        owners[2] = owner; receipts[2] = receipt;
+        ((Owner)owner!).Transaction = null; Invalid();
+    }
+    private static void ForeignTable()
+    {
+        using var f = new Fixture(); using var other = new Fixture();
+        var (owners, receipts) = CompleteTable(f);
+        var alien = new Owner(other);
+        owners[2] = alien; receipts[2] = alien.Run(new Backend(other.Main));
+        Throws<InvalidOperationException>(() =>
+            NativeLocalObserverRetirementReceipt.ValidateTable(f.Context, receipts, owners));
+    }
+    private static void LostTableClosure()
+    {
+        using var f = new Fixture();
+        var (owners, receipts) = CompleteTable(f);
+        var visits = 0;
+        ((Owner)owners[0]!).OnCheck = () => ++visits;
+        ((Owner)owners[4]!).OnCheck = () => f.OnVerify = () => throw new InvalidOperationException("Lost drain");
+        for (var i = 0; i < 2; ++i)
+            Throws<InvalidOperationException>(() =>
+                NativeLocalObserverRetirementReceipt.ValidateTable(f.Context, receipts, owners));
+        Equal(1, visits);
+    }
+    private static void LostDuringWithdrawal()
+    {
+        using var f = new Fixture(); var owner = new Owner(f); var backend = new Backend(f.Main);
+        backend.DuringWithdrawal = () => f.OnVerify = () => throw new InvalidOperationException("Lost closure");
+        Throws<InvalidOperationException>(() => owner.Run(backend));
+        Equal("binding0", string.Join(",", backend.Events));
+        Equal(2, backend.RetirementRootCount); Check(owner.Unknown && !owner.Completed);
+        Throws<InvalidOperationException>(() => owner.Run(backend));
+        Equal(1, backend.Events.Count);
+    }
     private sealed class Owner : INativeLocalObserverRetirementOwner
     {
         private readonly Fixture _fixture;
         internal NativeLocalObserverRetirementTransaction? Transaction;
         internal bool Completed, Unknown;
+        internal Action? OnCheck;
         internal Owner(Fixture fixture) => _fixture = fixture;
         internal NativeLocalObserverRetirementReceipt? Run(Backend backend)
         {
@@ -74,6 +156,7 @@ internal static class ObserverRetirementTransactionRegression
             _fixture.Main.VerifyAccess();
             if (!ReferenceEquals(Transaction, transaction) || !ReferenceEquals(context, _fixture.Context) || context.Production || Unknown)
                 throw new InvalidOperationException("Controlled receipt must belong to this exact private transaction.");
+            OnCheck?.Invoke();
         }
     }
     private sealed class Backend : INativeLocalObserverRetirementBackend
@@ -84,10 +167,11 @@ internal static class ObserverRetirementTransactionRegression
         internal readonly List<string> Events = new();
         internal long InFlight;
         internal int ActivityReads, FailRoot;
-        internal Action? DuringFree;
+        internal Action? DuringFree, DuringWithdrawal;
         internal Backend(MainThreadDispatcher main)
         {
-            _bindings = new IDisposable[] { new Binding(() => Events.Add("binding0")), new Binding(() => Events.Add("binding1")) };
+            _bindings = new IDisposable[] { new Binding(() => { Events.Add("binding0"); DuringWithdrawal?.Invoke(); }),
+                new Binding(() => Events.Add("binding1")) };
             for (uint index = 1; index <= 2; ++index)
             {
                 var id = index;
@@ -122,6 +206,7 @@ internal static class ObserverRetirementTransactionRegression
         private readonly long _base = 0x5d00_0000_0000L + Interlocked.Increment(ref _next) * 10000L;
         internal readonly MainThreadDispatcher Main = new();
         internal readonly NativeLocalActiveObserverRetirementContext Context;
+        internal Action? OnVerify;
         internal Fixture()
         {
             var registry = new LocalRunSessionRegistry(Main); var bundle = new Lease();
@@ -148,7 +233,7 @@ internal static class ObserverRetirementTransactionRegression
             Check(source.Tick()); var death = source.FreezeForActiveFactoryRetirement(launch, factory)!;
             registry.BeginReturn(session); Check(registry.Close(session, registry.VerifyConsumersEnded(session, new Ended())!));
             Check(factory.TryCompleteActiveDestroyBackend(launch, death, () => { }));
-            Context = NativeLocalActiveObserverRetirementContext.ForControlled(launch, factory, death, () => { });
+            Context = NativeLocalActiveObserverRetirementContext.ForControlled(launch, factory, death, () => OnVerify?.Invoke());
             Check(source.TryReleaseFrozenObservationRootsAfterCloseBackend(launch, factory, death, () => { }));
         }
         public void Dispose() => Main.Dispose();

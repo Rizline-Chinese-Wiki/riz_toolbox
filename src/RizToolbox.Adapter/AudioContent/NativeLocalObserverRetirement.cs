@@ -89,6 +89,29 @@ internal sealed class NativeLocalObserverRetirementReceipt
     }
     internal void ValidateFor(NativeLocalActiveObserverRetirementContext context, object exactOwner)
         => _transaction.RequireCompletedReceipt(this, context, exactOwner);
+
+    // These five completed owners are inspected synchronously on the game
+    // thread. Only the shared factory and engine drain are common. Bracket the
+    // read with live checks and validate each private transaction in its slot.
+    // No result survives a call, a root free or a frame.
+    internal static void ValidateTable(NativeLocalActiveObserverRetirementContext context,
+        ReadOnlySpan<NativeLocalObserverRetirementReceipt?> receipts, ReadOnlySpan<object?> owners)
+    {
+        if (owners.Length != 5 || receipts.Length != owners.Length)
+            throw new InvalidOperationException("Active observer cleanup requires five owner receipts.");
+        context.Verify();
+        for (var index = 0; index < owners.Length; ++index)
+        {
+            var owner = owners[index] ?? throw new InvalidOperationException("An active observer owner is absent.");
+            for (var earlier = 0; earlier < index; ++earlier)
+                if (ReferenceEquals(owners[earlier], owner))
+                    throw new InvalidOperationException("Active observer owners are aliased.");
+            var receipt = receipts[index]
+                ?? throw new InvalidOperationException("An actual observer owner has no completed retirement receipt.");
+            receipt._transaction.RequireCompletedOwner(receipt, context, owner);
+        }
+        context.Verify();
+    }
 }
 
 /// <summary>Actual owner-held transaction. Its receipt constructor cannot pass
@@ -140,7 +163,17 @@ internal sealed class NativeLocalObserverRetirementTransaction
                     events.RequireReturnedBindings(bindings);
                     _withdrawn = bindings.Length;
                 }
-                else foreach (var binding in bindings) { Verify(requireDrained: false); binding.Dispose(); ++_withdrawn; Verify(requireDrained: false); }
+                else
+                {
+                    Verify(requireDrained: false);
+                    // The array walk has no calls between successive withdrawals.
+                    // Each exit check is also the next binding's entry check.
+                    foreach (var binding in bindings)
+                    {
+                        binding.Dispose(); ++_withdrawn;
+                        Verify(requireDrained: false);
+                    }
+                }
                 Phase = NativeLocalObserverRetirementPhase.Withdrawn;
             }
             var drain = backend.ReadRetirementActivity();
@@ -179,10 +212,16 @@ internal sealed class NativeLocalObserverRetirementTransaction
     internal void RequireCompletedReceipt(NativeLocalObserverRetirementReceipt receipt,
         NativeLocalActiveObserverRetirementContext context, object exactOwner)
     {
+        RequireCompletedOwner(receipt, context, exactOwner);
+        context.Verify();
+    }
+    internal void RequireCompletedOwner(NativeLocalObserverRetirementReceipt receipt,
+        NativeLocalActiveObserverRetirementContext context, object exactOwner)
+    {
         _main.VerifyAccess();
         if (!ReferenceEquals(_receipt, receipt) || !ReferenceEquals(_context, context) || !ReferenceEquals(_owner, exactOwner)
             || Phase != NativeLocalObserverRetirementPhase.Completed || receipt.Session != context.Session)
             throw new InvalidOperationException("Observer retirement receipt is foreign, superseded or not completed.");
-        _owner.RequireRetirementTransaction(this, context); context.Verify();
+        _owner.RequireRetirementTransaction(this, context);
     }
 }
