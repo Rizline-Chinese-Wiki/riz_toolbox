@@ -247,7 +247,7 @@ internal sealed class NativeBootstrappedVoidBridge : INativeVoidContextBridge, I
         private readonly NativeBootstrappedVoidBridge _owner;
         internal AdmissionProtocol(NativeBootstrappedVoidBridge owner) => _owner = owner;
         public uint Slot => _owner._slot;
-        public uint CurrentOsThreadId => GetCurrentThreadId();
+        public uint CurrentOsThreadId => NativeThread.GetCurrentThreadId();
         public bool Ready => Volatile.Read(ref _owner._unknown) == 0 && _owner.ReadActivity().Known;
         public uint Close(uint timeoutMilliseconds, ref NativeVoidAdmissionReceipt receipt) => _owner._close(Slot, timeoutMilliseconds, ref receipt);
         public uint Verify(NativeVoidAdmissionReceipt receipt) => _owner._verify(ref receipt);
@@ -256,5 +256,4 @@ internal sealed class NativeBootstrappedVoidBridge : INativeVoidContextBridge, I
         { statistics = new() { Version = 1, Size = 40 }; return _owner._gateStats(Slot, ref statistics); }
         public void ReportUnknown(string failure) => Interlocked.Exchange(ref _owner._unknown, 1);
     }
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

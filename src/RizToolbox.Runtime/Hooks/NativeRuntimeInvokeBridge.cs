@@ -159,7 +159,7 @@ internal sealed class NativeRuntimeInvokeBridge
             var dispatchOwner = false;
             try
             {
-                if (!validFrame || frame.OsThreadId != (currentThreadId ?? GetCurrentThreadId()))
+                if (!validFrame || frame.OsThreadId != (currentThreadId ?? NativeThread.GetCurrentThreadId()))
                     throw new UnsupportedSignatureException("Runtime-invoke After frame differs from its native calling thread.");
                 VerifyActiveChannel();
                 if (boundMethod == IntPtr.Zero && !_matchesTick(frame.Method)) return;
@@ -228,5 +228,4 @@ internal sealed class NativeRuntimeInvokeBridge
                 throw new InvalidOperationException("WrongThread: the runtime Tick requires its bound game main thread.");
         }
     }
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

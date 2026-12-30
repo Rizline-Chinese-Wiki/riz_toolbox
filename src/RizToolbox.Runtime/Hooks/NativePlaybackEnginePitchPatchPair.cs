@@ -35,7 +35,7 @@ internal sealed partial class NativePlaybackEnginePitchPatchPair
         DobbyDetourEngine engine, ExactHookBroker.PlaybackSourceInstallGroup? group,
         NativePlaybackLowerPitchTarget.LowerTimePreflight? lowerTime)
     {
-        (_target, _engine, _thread, _lowerTimeTarget) = (target, engine, GetCurrentThreadId(), lowerTime);
+        (_target, _engine, _thread, _lowerTimeTarget) = (target, engine, NativeThread.GetCurrentThreadId(), lowerTime);
         _group = group;
         _dobby = engine.RetainPlaybackAuthority();
         _lower = new(this, target.Parent.DetourIdentity, target.Parent.BodyLength, target.Parent.BodySha256, MemberKind.LowerPitch);
@@ -196,7 +196,7 @@ internal sealed partial class NativePlaybackEnginePitchPatchPair
     }
     private void RequireOwnerThread()
     {
-        if (GetCurrentThreadId() != _thread)
+        if (NativeThread.GetCurrentThreadId() != _thread)
             throw new UnsupportedSignatureException("Only the original owner thread may prepare or publish the fixed native family.");
         VerifySealIssuer(Module);
     }
@@ -328,7 +328,6 @@ internal sealed partial class NativePlaybackEnginePitchPatchPair
         }
         internal bool HasOriginal(ReadOnlySpan<byte> expected) => expected.SequenceEqual(_original);
     }
-    [DllImport("kernel32")] private static extern uint GetCurrentThreadId();
     [DllImport("kernel32")] private static extern bool VirtualProtect(IntPtr address, nuint size, uint protection, out uint old);
     [DllImport("kernel32")] private static extern bool FlushInstructionCache(IntPtr process, IntPtr address, nuint length);
 }

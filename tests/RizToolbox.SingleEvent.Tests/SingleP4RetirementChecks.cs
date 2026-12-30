@@ -312,7 +312,7 @@ internal static class SingleP4RetirementChecks
             return new() {
                 Version = 1, Size = 192, Site = site, Stage = NativeTweenSourceStage.Before,
                 Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = 1,
+                ThreadId = NativeThread.CurrentId, Depth = 1,
                 Operation = context.Operation == NativeTweenOperation.Play ? NativeTweenSourceOperation.Play
                     : context.Operation == NativeTweenOperation.Update ? NativeTweenSourceOperation.Update : NativeTweenSourceOperation.Execute,
                 Epoch = 7, UpdateSequence = context.Frame.Sequence, ParentUpdateSequence = 0,
@@ -440,7 +440,7 @@ internal static class SingleP4RetirementChecks
                 var ctx = _capture!(frame)!;
                 if (withMid)
                 {
-                    var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
+                    var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
                     _owner.CaptureTypedExecutingList(ctx, mid, new(107, 3001, 3011, 0, 1, Array.Empty<long>()));
                 }
                 if (mutatePost) EventGraph = EventGraph with { RuntimeCalls = EventGraph.RuntimeCalls with { Version = 2 } };
@@ -463,9 +463,9 @@ internal static class SingleP4RetirementChecks
                 var frame = new NativeOperationFrame { Version = 1, Size = 64, Kind = NativeOperationKind.Single1, Self = new(107), Method = new(900), Caller = new(0x180395c07), Sequence = seq, Arg0 = new(0xffa00001) };
                 TypedActivity = new(1, true);
                 var ctx = _capture!(frame)!;
-                var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
+                var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
                 _owner.CaptureTypedExecutingList(ctx, mid, list);
-                var before = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = site, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x181550000), ArgRcx = new(4001), ArgRdx = site == 2 ? new(7201) : IntPtr.Zero, ArgR8 = new(6001), SourceRsp = 0x10000 };
+                var before = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = site, ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x181550000), ArgRcx = new(4001), ArgRdx = site == 2 ? new(7201) : IntPtr.Zero, ArgR8 = new(6001), SourceRsp = 0x10000 };
                 var target = new NativeSingleDispatchTarget(site, 4001, before.ActualTarget.ToInt64(), 6001, before.ValueBits, site == 0 ? before.ValueBits : null, false, site == 2 ? 7201L : 0L, site == 2 ? new[] { 7202L } : Array.Empty<long>(), "non-empty", site == 0 ? 7101L : 0L);
                 _owner.CaptureTypedDispatch(ctx, before, list, target);
                 var ret = before; ret.Stage = NativeTweenSingleEventStage.Returned;
@@ -483,9 +483,9 @@ internal static class SingleP4RetirementChecks
                 var frame = new NativeOperationFrame { Version = 1, Size = 64, Kind = NativeOperationKind.Single1, Self = new(107), Method = new(900), Caller = new(0x180395c07), Sequence = seq, Arg0 = new(0x3f800000) };
                 TypedActivity = new(1, true);
                 var ctx = _capture!(frame)!;
-                var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
+                var mid = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3, ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, SourceRsp = 0x10000 };
                 _owner.CaptureTypedExecutingList(ctx, mid, list);
-                var before = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = 1, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x18154e5b0), ArgRcx = new(4001), ArgRdx = IntPtr.Zero, ArgR8 = IntPtr.Zero, SourceRsp = 0x10000 };
+                var before = new NativeTweenSingleEventFrame { Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = 1, ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001), ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits, ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x18154e5b0), ArgRcx = new(4001), ArgRdx = IntPtr.Zero, ArgR8 = IntPtr.Zero, SourceRsp = 0x10000 };
                 var target = new NativeSingleDispatchTarget(1, 4001, before.ActualTarget.ToInt64(), 6001, before.ValueBits, null, false, 0, Array.Empty<long>(), "site1 play");
                 _owner.CaptureTypedDispatch(ctx, before, list, target);
                 listenerBody();
@@ -556,7 +556,7 @@ internal static class SingleP4RetirementChecks
             {
                 ++Acquires;
                 if (Busy) return 3;
-                cut = new() { Version = 1, Size = 88, ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Phase = 1, Token = ++_gen, Generation = _gen, ConfigurationEpoch = req.ConfigurationEpoch, SourceEpoch = req.SourceEpoch, JournalCutoff = req.JournalCutoff, ReferenceObserverEpoch = req.ReferenceObserverEpoch, ReferenceDeliveryCutoff = req.ReferenceDeliveryCutoff, ReferenceReaderGeneration = req.ReferenceReaderGeneration, ClaimCount = (uint)claims.Length };
+                cut = new() { Version = 1, Size = 88, ThreadId = NativeThread.CurrentId, Phase = 1, Token = ++_gen, Generation = _gen, ConfigurationEpoch = req.ConfigurationEpoch, SourceEpoch = req.SourceEpoch, JournalCutoff = req.JournalCutoff, ReferenceObserverEpoch = req.ReferenceObserverEpoch, ReferenceDeliveryCutoff = req.ReferenceDeliveryCutoff, ReferenceReaderGeneration = req.ReferenceReaderGeneration, ClaimCount = (uint)claims.Length };
                 _current = cut; _held = true; return 0;
             }
             public uint Verify(ref NativeTweenRetirementCutReceipt cut) => _held && cut.Equals(_current) ? 0u : 2u;

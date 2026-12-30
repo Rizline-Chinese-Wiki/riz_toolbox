@@ -76,7 +76,7 @@ internal static class NativeEngineRuntimeSchedulerTests
         internal bool Known = true;
         public NativeEngineSchedulerChannelIdentity Identity { get; }
         internal SchedulerBridge(NativeEngineSchedulerKind kind) => Identity = new(kind, 3, (ulong)kind + 10,
-            NativeEngineInlinePlatform.CurrentOsThreadId, new(0x10000 + (int)kind * 0x100),
+            NativeThread.CurrentId, new(0x10000 + (int)kind * 0x100),
             new(0x20000 + (int)kind * 0x100), new(0x30000 + (int)kind * 0x100), new(0x40000),
             kind == NativeEngineSchedulerKind.Drain ? new() { SitePc = new(0x50000), RelayReturnPc = new(0x60000) } : default,
             kind == NativeEngineSchedulerKind.Drain ? new() { SitePc = new(0x50010), RelayReturnPc = new(0x60010) } : default);
@@ -145,7 +145,7 @@ internal static class NativeEngineRuntimeSchedulerTests
                 .Concat(fixture.Nodes.Select(bridge=>bridge.Identity.Target))
                 .Concat(fixture.Scheduler.Select(bridge=>bridge.Identity.Target)).ToArray();
             if(wrongNode)targets[4]=new(0xdead);
-            Identity=new(3,77,NativeEngineInlinePlatform.CurrentOsThreadId,targets,
+            Identity=new(3,77,NativeThread.CurrentId,targets,
                 Enumerable.Range(0,3).Select(index=>new IntPtr(0x120000+index*0x100)).ToArray(),
                 Enumerable.Range(0,3).Select(index=>new IntPtr(0x130000+index*0x100)).ToArray(),new(0x140000),
                 Enumerable.Range(0,18).Select(index=>new NativeEngineWaitSite{SitePc=new(0x150000+index*0x10),RelayReturnPc=new(0x160000+index*0x10)}).ToArray());

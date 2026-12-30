@@ -177,7 +177,7 @@ internal static partial class NativeTweenAdmissionTests
         internal RetirementTransport(Transport admission) => _admission = admission;
         public uint Acquire(ref NativeTweenRetirementRequest request, NativeTweenRetirementClaim[] claims, ref NativeTweenRetirementCutReceipt cut)
         {
-            cut = _current = new() { Version = 1, Size = 88, Phase = 1, ThreadId = NativeTweenSourceReferences.CurrentThreadId(),
+            cut = _current = new() { Version = 1, Size = 88, Phase = 1, ThreadId = NativeThread.CurrentId,
                 Token = 42, Generation = 1, ClaimCount = (uint)claims.Length, ConfigurationEpoch = request.ConfigurationEpoch,
                 SourceEpoch = request.SourceEpoch, JournalCutoff = request.JournalCutoff, ReferenceObserverEpoch = request.ReferenceObserverEpoch,
                 ReferenceDeliveryCutoff = request.ReferenceDeliveryCutoff, ReferenceReaderGeneration = request.ReferenceReaderGeneration };

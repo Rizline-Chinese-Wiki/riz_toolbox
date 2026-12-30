@@ -474,6 +474,27 @@ var checks = new (string Name, Action Run)[]
         Exception? caught = null; var thread = new Thread(() => { try { access.BindCurrentThread(); } catch (Exception ex) { caught = ex; } });
         thread.Start(); thread.Join(); Check(caught is InvalidOperationException);
     }),
+    ("Native thread identity is read again on a worker and when returning to the owner", () => {
+        var owner = NativeThread.CurrentId;
+        uint worker = 0;
+        var thread = new Thread(() => worker = NativeThread.CurrentId);
+        thread.Start(); thread.Join();
+        Check(owner != 0 && worker != 0 && worker != owner && NativeThread.CurrentId == owner);
+    }),
+    ("Relay ranges reject empty, writable, nonprivate and crossing memory", () => {
+        if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) return;
+        var module = NativeLibrary.Load("ntdll.dll");
+        var data = Marshal.AllocHGlobal(16);
+        try
+        {
+            var entry = NativeLibrary.GetExport(module, "RtlGetVersion");
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyRelayRange(entry, 0));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyRelayRange(entry, nuint.MaxValue));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyRelayRange(entry, 1, requirePrivateBase: true));
+            Throws<UnsupportedSignatureException>(() => HookTargetValidation.VerifyRelayRange(data, 16));
+        }
+        finally { Marshal.FreeHGlobal(data); NativeLibrary.Free(module); }
+    }),
     ("Executable checks enforce readability and the same image owner", () => {
         if (!OperatingSystem.IsWindows() || IntPtr.Size != 8) return;
         var module = NativeLibrary.Load("ntdll.dll");

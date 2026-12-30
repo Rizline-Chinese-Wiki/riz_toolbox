@@ -118,7 +118,7 @@ internal sealed partial class NativeTweenSourceReferences
     {
         (_native, _sourceEpoch, _verify, _adopt, _beginValidation, _consume, _diagnostics, _production)
             = (native, sourceEpoch, verify, adopt, beginValidation, consume, diagnostics, production);
-        _managedThreadId = Environment.CurrentManagedThreadId; _threadId = CurrentThreadId(); _notify = Notify;
+        _managedThreadId = Environment.CurrentManagedThreadId; _threadId = NativeThread.CurrentId; _notify = Notify;
     }
 
     internal static NativeTweenSourceReferences BindProduction(NativeRuntime runtime,
@@ -358,7 +358,7 @@ internal sealed partial class NativeTweenSourceReferences
     private void VerifyAccess()
     {
         _verify();
-        if (Environment.CurrentManagedThreadId != _managedThreadId || CurrentThreadId() != _threadId)
+        if (Environment.CurrentManagedThreadId != _managedThreadId || NativeThread.CurrentId != _threadId)
             throw new InvalidOperationException("Source reference observation requires its verified Unity lifecycle OS thread.");
     }
     private bool Fault(Exception error)
@@ -381,8 +381,6 @@ internal sealed partial class NativeTweenSourceReferences
         }
         catch { /* The recorded failure must be returned to the native source even if logging fails. */ }
     }
-    internal static uint CurrentThreadId() => OperatingSystem.IsWindows() ? GetCurrentThreadId() : unchecked((uint)Environment.CurrentManagedThreadId);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     internal static NativeTweenSourceReferencesInformation NewInformation() => new() { Version = 1, Size = 104 };
     internal static bool InformationShape(NativeTweenSourceReferencesInformation info, ulong sourceEpoch)
         => info.Version == 1 && info.Size == 104 && info.Attached == 1 && info.Unknown <= 1 && info.ScopeCapacity == MaximumScopes

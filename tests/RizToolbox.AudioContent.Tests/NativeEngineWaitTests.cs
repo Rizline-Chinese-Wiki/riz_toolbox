@@ -40,7 +40,7 @@ internal static class NativeEngineWaitTests
         internal Func<NativeEngineWaitFrame,nuint> Enter=null!;internal Action<NativeEngineWaitFrame,nuint,NativeEngineWaitCompletion> Exit=null!;
         internal Action<NativeEngineWaitPhaseFrame> Phase=null!;public NativeEngineWaitFamilyIdentity Identity{get;}
         internal Bridge()
-        {Identity=new(3,17,NativeEngineInlinePlatform.CurrentOsThreadId,Enumerable.Range(0,13).Select(i=>new IntPtr(0x10000+i*0x100)).ToArray(),
+        {Identity=new(3,17,NativeThread.CurrentId,Enumerable.Range(0,13).Select(i=>new IntPtr(0x10000+i*0x100)).ToArray(),
             Enumerable.Range(0,3).Select(i=>new IntPtr(0x20000+i*0x100)).ToArray(),Enumerable.Range(0,3).Select(i=>new IntPtr(0x30000+i*0x100)).ToArray(),new(0x40000),
             Enumerable.Range(0,18).Select(i=>new NativeEngineWaitSite{SitePc=new(0x50000+i*0x10),RelayReturnPc=new(0x60000+i*0x10)}).ToArray());}
         public void Attach(Func<NativeEngineWaitFrame,nuint> enter,Action<NativeEngineWaitFrame,nuint,NativeEngineWaitCompletion> exit,Action<NativeEngineWaitPhaseFrame> phase)
@@ -52,7 +52,7 @@ internal static class NativeEngineWaitTests
         internal Func<NativeEngineSchedulerFrame,nuint> Enter=null!;internal Action<NativeEngineSchedulerFrame,nuint,NativeEngineSchedulerCompletion> Exit=null!;
         public NativeEngineSchedulerChannelIdentity Identity{get;}
         internal MBridge(int kind,IntPtr callback)
-        {Identity=new((NativeEngineSchedulerKind)kind,2,(ulong)kind+20,NativeEngineInlinePlatform.CurrentOsThreadId,
+        {Identity=new((NativeEngineSchedulerKind)kind,2,(ulong)kind+20,NativeThread.CurrentId,
             kind==5?callback:new(0x70000+kind*0x100),new(0x80000+kind*0x100),new(0x90000+kind*0x100),new(0xa0000),
             kind==4?new(){SitePc=new(0xb0000),RelayReturnPc=new(0xc0000)}:default,
             kind==4?new(){SitePc=new(0xb0010),RelayReturnPc=new(0xc0010)}:default);}

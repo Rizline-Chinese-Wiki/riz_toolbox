@@ -9,27 +9,91 @@ internal sealed record NativeExactReadField(IntPtr Field, IntPtr Type, IntPtr De
 
 internal sealed partial class NativeRuntime
 {
+    // A descriptor never authorizes a read. Only share the name-to-field
+    // enumeration for one synchronous projection. All storage, ownership
+    // and shadowing checks below still run for each field of each receiver.
+    internal sealed class FieldScan
+    {
+        private readonly Dictionary<IntPtr, Dictionary<string, IntPtr>> _tables = new();
+        private NativeRuntime? _owner;
+        private bool _closed;
+
+        internal IntPtr Find(NativeRuntime api, IntPtr declaringClass, string name)
+        {
+            if (_closed || _owner is not null && !ReferenceEquals(_owner, api))
+                throw new InvalidOperationException("The declared-field scan is closed or belongs to another runtime.");
+            _owner ??= api;
+            if (!_tables.TryGetValue(declaringClass, out var fields))
+            {
+                fields = Index(api, declaringClass);
+                _tables.Add(declaringClass, fields);
+            }
+            return fields.GetValueOrDefault(name);
+        }
+
+        // Close before reading metadata so a failed exit cannot leave a usable scan.
+        internal void VerifyExit()
+        {
+            if (_closed) throw new InvalidOperationException("The declared-field scan has already ended.");
+            _closed = true;
+            if (_owner is null) return;
+            _owner.VerifyAccess();
+            foreach (var (type, fields) in _tables)
+            {
+                var current = Index(_owner, type);
+                if (current.Count != fields.Count || fields.Any(pair =>
+                    !current.TryGetValue(pair.Key, out var value) || value != pair.Value))
+                    throw new UnsupportedSignatureException("Declared fields changed during the graph projection.");
+            }
+        }
+
+        private static Dictionary<string, IntPtr> Index(NativeRuntime api, IntPtr type)
+        {
+            var fields = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
+            foreach (var (name, field) in api.DeclaredFields(type))
+                if (!fields.TryAdd(name, field)) fields[name] = IntPtr.Zero; // ambiguous
+            return fields;
+        }
+    }
+
+    private IEnumerable<(string Name, IntPtr Field)> DeclaredFields(IntPtr type)
+    {
+        var parent = ReadGraphExport<Ptr1>("il2cpp_field_get_parent");
+        using var iterator = Arg.Value(IntPtr.Zero);
+        for (var count = 0; count < 256; ++count)
+        {
+            var field = _fields(type, iterator.Pointer);
+            if (field == IntPtr.Zero) yield break;
+            if (parent(field) != type)
+                throw new UnsupportedSignatureException("Declared read field enumeration returned a foreign owner.");
+            yield return (Utf8(_fieldName(field)), field);
+        }
+        throw new UnsupportedSignatureException("Declared fields exceed their metadata bound.");
+    }
+
+    private IntPtr FindDeclaredField(IntPtr type, string name)
+    {
+        var found = IntPtr.Zero;
+        foreach (var (key, field) in DeclaredFields(type))
+        {
+            if (key != name) continue;
+            if (found != IntPtr.Zero) throw new UnsupportedSignatureException("Exact read field metadata is ambiguous.");
+            found = field;
+        }
+        return found;
+    }
+
     internal NativeExactReadField InspectExactDeclaredReadField(IntPtr declaringClass, string name,
-        string expectedType, bool isStatic, int? expectedOffset = null)
+        string expectedType, bool isStatic, int? expectedOffset = null, FieldScan? scan = null)
     {
         VerifyAccess();
         if (declaringClass == IntPtr.Zero || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(expectedType))
             throw new UnsupportedSignatureException("An exact read requires an official declaring class, field name and type.");
-        var parent = ReadGraphExport<Ptr1>("il2cpp_field_get_parent");
-        IntPtr found = IntPtr.Zero; var terminated = false;
-        using (var iterator = Arg.Value(IntPtr.Zero))
-            for (var count = 0; count < 256; ++count)
-            {
-                var field = _fields(declaringClass, iterator.Pointer);
-                if (field == IntPtr.Zero) { terminated = true; break; }
-                if (parent(field) != declaringClass)
-                    throw new UnsupportedSignatureException("Declared read field enumeration returned a foreign owner.");
-                if (Utf8(_fieldName(field)) != name) continue;
-                if (found != IntPtr.Zero) throw new UnsupportedSignatureException("Exact read field metadata is ambiguous.");
-                found = field;
-            }
-        if (!terminated || found == IntPtr.Zero || Field(declaringClass, name) != found)
-            throw new UnsupportedSignatureException("Exact read field is absent, shadowed or exceeds its metadata bound.");
+        var found = scan?.Find(this, declaringClass, name) ?? FindDeclaredField(declaringClass, name);
+        if (found == IntPtr.Zero || Field(declaringClass, name) != found
+            || scan is not null && (ReadGraphExport<Ptr1>("il2cpp_field_get_parent")(found) != declaringClass
+                || Utf8(_fieldName(found)) != name))
+            throw new UnsupportedSignatureException("Exact read field is absent, ambiguous, foreign or shadowed.");
         var flags = _fieldFlags(found); var type = _fieldType(found); var offset = _fieldOffset(found);
         if (((flags & 0x10u) != 0) != isStatic || (flags & 0x40u) != 0 || type == IntPtr.Zero || _byRef(type)
             || MetadataTypeName(type) != expectedType || offset < 0 || expectedOffset is { } expected && offset != expected)
@@ -51,9 +115,9 @@ internal sealed partial class NativeRuntime
         return new(found, type, declaringClass, cls, name, expectedType, isStatic, offset, layout.Size, flags);
     }
 
-    internal T ReadExactField<T>(RootHandle owner, NativeExactReadField field) where T : struct
+    internal T ReadExactField<T>(RootHandle owner, NativeExactReadField field, FieldScan? scan = null) where T : struct
     {
-        VerifyAccess(); var value = VerifyExactReadOwner(owner, field, false);
+        VerifyAccess(); var value = VerifyExactReadOwner(owner, field, false, scan);
         if (Describe(field.Type).Kind == NativeValueKind.Reference)
             throw new UnsupportedSignatureException("Reference field reads require immediate publication and root adoption.");
         return ReadField<T>(value, field.Field, false);
@@ -71,9 +135,9 @@ internal sealed partial class NativeRuntime
 
     /// <summary>The two game enums are observed as their verified Int32 bits only.
     /// This does not permit passing an Int32 in place of an enum to runtime_invoke.</summary>
-    internal int ReadTweenInt32EnumField(RootHandle owner, NativeExactReadField field)
+    internal int ReadTweenInt32EnumField(RootHandle owner, NativeExactReadField field, FieldScan? scan = null)
     {
-        VerifyAccess(); var value = VerifyExactReadOwner(owner, field, false);
+        VerifyAccess(); var value = VerifyExactReadOwner(owner, field, false, scan);
         var tween = Class("Assembly-CSharp.dll", "", "TweenInfo");
         if (field.DeclaringClass != tween || !(field.Name == "easeType" && field.TypeName == "TweenInfo.EaseType"
             || field.Name == "tweenType" && field.TypeName == "TweenInfo.TweenType") || !_isEnum(field.FieldClass))
@@ -111,10 +175,10 @@ internal sealed partial class NativeRuntime
         return Marshal.ReadInt32(output.Pointer);
     }
 
-    internal void PublishExactReferenceField(RootHandle owner, NativeExactReadField field, Action<IntPtr> publish)
+    internal void PublishExactReferenceField(RootHandle owner, NativeExactReadField field, Action<IntPtr> publish, FieldScan? scan = null)
     {
         VerifyAccess(); ArgumentNullException.ThrowIfNull(publish);
-        PublishExactReferenceFieldCore(owner, field, false, publish);
+        PublishExactReferenceFieldCore(owner, field, false, publish, scan);
     }
 
     internal void PublishExactStaticReferenceField(NativeExactReadField field, Action<IntPtr> publish)
@@ -123,12 +187,12 @@ internal sealed partial class NativeRuntime
         PublishExactReferenceFieldCore(null, field, true, publish);
     }
 
-    private void PublishExactReferenceFieldCore(RootHandle? owner, NativeExactReadField field, bool isStatic, Action<IntPtr> publish)
+    private void PublishExactReferenceFieldCore(RootHandle? owner, NativeExactReadField field, bool isStatic, Action<IntPtr> publish, FieldScan? scan = null)
     {
         var call = new NativePublicationCall(VerifyAccess, Array.Empty<Arg>());
         try
         {
-            var value = VerifyExactReadOwner(owner, field, isStatic);
+            var value = VerifyExactReadOwner(owner, field, isStatic, scan);
             if (Describe(field.Type).Kind != NativeValueKind.Reference)
                 throw new UnsupportedSignatureException("Reference publication requires an exact reference field.");
             var result = ReadField<IntPtr>(value, field.Field, isStatic);
@@ -142,7 +206,7 @@ internal sealed partial class NativeRuntime
         finally { call.Dispose(); }
     }
 
-    private IntPtr VerifyExactReadOwner(RootHandle? owner, NativeExactReadField field, bool isStatic)
+    private IntPtr VerifyExactReadOwner(RootHandle? owner, NativeExactReadField field, bool isStatic, FieldScan? scan = null)
     {
         ArgumentNullException.ThrowIfNull(field);
         IntPtr value = IntPtr.Zero;
@@ -151,7 +215,7 @@ internal sealed partial class NativeRuntime
             if (owner is not null) throw new UnsupportedSignatureException("A static read must not substitute an instance receiver.");
         }
         else { ArgumentNullException.ThrowIfNull(owner); value = owner.Target; }
-        var current = InspectExactDeclaredReadField(field.DeclaringClass, field.Name, field.TypeName, isStatic, field.Offset);
+        var current = InspectExactDeclaredReadField(field.DeclaringClass, field.Name, field.TypeName, isStatic, field.Offset, scan);
         if (current != field)
             throw new UnsupportedSignatureException("Saved exact read field differs from current official metadata.");
         if (isStatic)

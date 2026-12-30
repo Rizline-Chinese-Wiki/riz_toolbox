@@ -298,14 +298,14 @@ internal static class NativeTweenRetirementTests
             var (context, parent) = f.Backend.BeginTypedListenerInvocation();
             var mid = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits, SourceRsp = 0x10000
             };
             f.Owner.CaptureTypedExecutingList(context, mid, list);
             var before = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = site,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits,
                 ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x181550000),
@@ -531,14 +531,14 @@ internal static class NativeTweenRetirementTests
             var (context, parent) = f.Backend.BeginTypedListenerInvocation();
             var mid = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits, SourceRsp = 0x10000
             };
             f.Owner.CaptureTypedExecutingList(context, mid, list);
             var before = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = 1,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits,
                 ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x18154e5b0),
@@ -589,14 +589,14 @@ internal static class NativeTweenRetirementTests
             var (context, parent) = f.Backend.BeginTypedListenerInvocation();
             var mid = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits, SourceRsp = 0x10000
             };
             f.Owner.CaptureTypedExecutingList(context, mid, list);
             var before = new NativeTweenSingleEventFrame {
                 Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Before, Site = 1,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                 ParentManagedToken = 13, ParentSequence = parent.Sequence, Event = parent.Self, List = new(3001),
                 ParentMethod = parent.Method, ParentCaller = parent.Caller, ValueBits = parent.ScalarBits,
                 ChildSequence = 201, Index = 0, Invokable = new(4001), ActualTarget = new(0x18154e5b0),
@@ -795,7 +795,7 @@ internal sealed partial class TweenCompletionFixture
                 || claims[0].Epoch != actual.Epoch || actual.Phase != NativeTweenAdmissionPhase.Sealed || actual.CachedNative != IntPtr.Zero
                 || !_backend.ObservationBindingsClosed) return 2;
             _claims = claims.ToArray();
-            cut = new() { Version = 1, Size = 88, ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Phase = 1,
+            cut = new() { Version = 1, Size = 88, ThreadId = NativeThread.CurrentId, Phase = 1,
                 Token = ++_generation, Generation = _generation, ConfigurationEpoch = request.ConfigurationEpoch,
                 SourceEpoch = request.SourceEpoch, JournalCutoff = request.JournalCutoff, ReferenceObserverEpoch = request.ReferenceObserverEpoch,
                 ReferenceDeliveryCutoff = request.ReferenceDeliveryCutoff, ReferenceReaderGeneration = request.ReferenceReaderGeneration,

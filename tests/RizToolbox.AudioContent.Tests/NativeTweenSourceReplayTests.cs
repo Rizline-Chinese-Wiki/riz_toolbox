@@ -666,7 +666,7 @@ internal static partial class NativeTweenWorkObservationTests
                 var pop = new NativeTweenSourceRecord {
                     Version = 1, Size = 192, Site = NativeTweenSourceSite.ReadyPopFront, Stage = NativeTweenSourceStage.Before,
                     Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                    ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = 1, Epoch = 7,
+                    ThreadId = NativeThread.CurrentId, Depth = 1, Epoch = 7,
                     Operation = NativeTweenSourceOperation.Update, UpdateSequence = frame.Sequence,
                     Transaction = ++_transaction, Occurrence = _transaction, SourcePc = new(0x100000), RelayReturnPc = new(0x200000),
                     Manager = frame.Self, Container = new(302), ArrayBefore = new(402), ArrayAfter = new(402),
@@ -710,7 +710,7 @@ internal static partial class NativeTweenWorkObservationTests
             var transaction = ++_transaction; var snapshot = (uint)site <= 12;
             return new() { Version = 1, Size = 192, Site = site, Stage = NativeTweenSourceStage.Before,
                 Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = (uint)parents.Count + 1,
+                ThreadId = NativeThread.CurrentId, Depth = (uint)parents.Count + 1,
                 Operation = context.Operation == NativeTweenOperation.Update ? NativeTweenSourceOperation.Update
                     : context.Operation == NativeTweenOperation.Play ? NativeTweenSourceOperation.Play : NativeTweenSourceOperation.Execute,
                 Epoch = 7, UpdateSequence = context.Frame.Sequence, ParentUpdateSequence = parents.FirstOrDefault()?.Frame.Sequence ?? 0,

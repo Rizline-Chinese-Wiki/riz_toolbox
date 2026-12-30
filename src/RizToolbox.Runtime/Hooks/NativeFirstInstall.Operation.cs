@@ -28,7 +28,7 @@ internal sealed partial class NativeFirstInstall
         throw new UnsupportedSignatureException("The pre-init receipt does not own this exact operation target and kind.");
     }
 
-    private static void VerifyOperationMemory(NativeFirstInstallInformationV7 info, IntPtr helper, IntPtr module,
+    private static void VerifyOperationMemory(in NativeFirstInstallInformationV7 info, IntPtr helper, IntPtr module,
         ReadOperationNative read, uint first = 0)
     {
         var targets = new HookTargetValidation.ExecutableRegion();

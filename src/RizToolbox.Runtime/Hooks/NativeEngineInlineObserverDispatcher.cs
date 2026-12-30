@@ -121,7 +121,7 @@ internal sealed class NativeEngineInlineObserverDispatcher
             if (frame.Kind != NativeEngineInlineKind.StartEntered) _calls.TryGetValue(frame.StartSequence, out call);
             if (_bridge.Identity != Identity || !frame.IsValid || frame.ProbeSlot != Identity.Slot || frame.Epoch != Identity.Epoch
                 || frame.StartSlot != Identity.Start.Slot || frame.ThreadId != Identity.MainThreadId
-                || frame.ThreadId != NativeEngineInlinePlatform.CurrentOsThreadId || frame.EventSequence <= _lastEvent
+                || frame.ThreadId != NativeThread.CurrentId || frame.EventSequence <= _lastEvent
                 || (frame.Flags & NativeEngineInlineFlags.ParentMatched) == 0)
                 throw new InvalidOperationException("Native inline event crossed its exact ABI, family, sequence or physical thread.");
             _lastEvent = frame.EventSequence;

@@ -24,7 +24,7 @@ internal sealed partial class NativePlaybackStockSourceHub
     private static readonly Dictionary<string, uint> NextSlots = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<NativePlaybackStockSourceHub> ProcessOwners = new();
     private readonly object _gate = new();
-    private readonly uint _ownerOsThreadId = GetCurrentThreadId();
+    private readonly uint _ownerOsThreadId = NativeThread.GetCurrentThreadId();
     private readonly string _path;
     private readonly NativePlaybackExecutableSeal _image;
     private readonly IntPtr _library, _owner, _context;

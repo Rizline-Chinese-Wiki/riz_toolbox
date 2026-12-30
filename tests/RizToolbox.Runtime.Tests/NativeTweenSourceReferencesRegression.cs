@@ -278,7 +278,7 @@ internal static class NativeTweenSourceReferencesRegression
             ++ReadCalls; var current = _current;
             if (RejectCurrentRead || current is null || actualNotice != current.Address || observerEpoch != current.Notice.ObserverEpoch
                 || scopeId != current.Notice.ScopeId || deliverySequence != current.Notice.DeliverySequence
-                || current.Origin.ThreadId != NativeTweenSourceReferences.CurrentThreadId()) return 3;
+                || current.Origin.ThreadId != NativeThread.CurrentId) return 3;
             if (referenceCapacity < current.References.Length) return 1;
             ++PointerReads;
             Marshal.StructureToPtr(current.Origin, originCopy, false);
@@ -355,7 +355,7 @@ internal static class NativeTweenSourceReferencesRegression
             => new() { Value = value, Role = role, SourceIndex = index };
         internal NativeTweenSourceReferenceOrigin Origin(ulong scope, NativeTweenSourceStage stage = NativeTweenSourceStage.Before)
             => new() { Version = 1, Size = 80, Operation = NativeTweenSourceOperation.Update,
-                ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Depth = 1, Site = NativeTweenSourceSite.ReadyPopFront,
+                ThreadId = NativeThread.CurrentId, Depth = 1, Site = NativeTweenSourceSite.ReadyPopFront,
                 Stage = stage, OriginRoles = (NativeTweenSourceReferenceRole)63, SourceEpoch = 7,
                 OperationSequence = 100 + scope, Transaction = 1000 + scope, SourcePc = new(0x5000), RelayReturnPc = new(0x6000) };
         internal uint Deliver(ulong scope, NativeTweenSourceReferencePhase phase, params NativeTweenSourceBorrowedReference[] references)

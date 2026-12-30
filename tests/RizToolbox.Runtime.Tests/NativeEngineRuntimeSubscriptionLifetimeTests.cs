@@ -66,7 +66,7 @@ internal static class NativeEngineRuntimeSubscriptionLifetimeTests
         internal int Attaches;
         public NativeEngineInlineChannelIdentity Identity { get; }
         internal SideBridge(NativeEngineNodeChannelIdentity start) => Identity = new(11, 19,
-            NativeEngineInlinePlatform.CurrentOsThreadId, new(0x4000), start,
+            NativeThread.CurrentId, new(0x4000), start,
             new() { SitePc = new(0x5000), RelayReturnPc = new(0x6000) },
             new() { SitePc = new(0x5010), RelayReturnPc = new(0x6010) },
             new() { SitePc = new(0x5020), RelayReturnPc = new(0x6020) });
@@ -109,7 +109,7 @@ internal static class NativeEngineRuntimeSubscriptionLifetimeTests
             var starts = _open.Where(call => call.Frame.Kind == NativeEngineNodeKind.Start).ToArray();
             var frame = new NativeEngineInlineFrame { Version = 1, Size = 144, Kind = kind,
                 Flags = NativeEngineInlineFlags.ParentMatched, StartSlot = Bridges[0].Identity.Slot, ProbeSlot = Side.Identity.Slot,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = checked((uint)starts.Length), Epoch = Side.Identity.Epoch,
+                ThreadId = NativeThread.CurrentId, Depth = checked((uint)starts.Length), Epoch = Side.Identity.Epoch,
                 StartSequence = start.Frame.Sequence, ParentStartSequence = starts.Length > 1 ? starts[^2].Frame.Sequence : 0,
                 EventSequence = ++_event, Owner = start.Frame.Arg0, EnumeratorCache = start.Frame.Arg1,
                 OutputSlot = start.Frame.Arg3, SitePc = Bridges[0].Identity.Target };

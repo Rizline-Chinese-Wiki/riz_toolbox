@@ -134,7 +134,7 @@ internal sealed partial class NativeTweenSingleEventBridge
             throw new UnsupportedSignatureException("Single ReadCurrent rejected a noncurrent/stale native delivery address.");
         var hasMachine = copy.MachineFrame != IntPtr.Zero; copy.MachineFrame = IntPtr.Zero;
         var observation = new NativeTweenSingleEventObservation(copy, hasMachine ? machine : null);
-        if (!NativeTweenSingleEventValidation.Valid(observation, Identity, GetCurrentThreadId()))
+        if (!NativeTweenSingleEventValidation.Valid(observation, Identity, NativeThread.GetCurrentThreadId()))
             throw new UnsupportedSignatureException("The native Single frame/machine copy differs from the exact parent/site transport.");
         return observation;
     }
@@ -185,5 +185,4 @@ internal sealed partial class NativeTweenSingleEventBridge
             if (!reread.Frame.Equals(Observation.Frame)) throw new UnsupportedSignatureException("The actual Single delivery changed during capture.");
         }
     }
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

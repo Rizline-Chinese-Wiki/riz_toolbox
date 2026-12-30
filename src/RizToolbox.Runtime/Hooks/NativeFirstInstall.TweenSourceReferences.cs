@@ -51,7 +51,8 @@ internal sealed partial class NativeFirstInstall
 
         internal void VerifyReferenceOrigin(NativeTweenSourceReferenceOrigin origin)
         {
-            var row = VerifyLiveSourceSite((uint)origin.Site, out var epoch);
+            var targets = new HookTargetValidation.ExecutableRegion();
+            var row = VerifyLiveSourceSite((uint)origin.Site, out var epoch, ref targets);
             // One scope keeps the real initial Before/Decision CALL return as its
             // immutable anchor even when a complete replay later emits After.
             if (origin.SourceEpoch != epoch || origin.SourcePc != row.SourcePc

@@ -10,7 +10,7 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal NativePlaybackSourceHealth ReadOperationHealth()
     {
         VerifyThread();
-        if (_ownerOsThreadId != GetCurrentThreadId())
+        if (_ownerOsThreadId != NativeThread.GetCurrentThreadId())
             throw new UnsupportedSignatureException("The running source operation belongs to its actual native owner thread.");
         return ReadOperationTransportHealth();
     }
@@ -65,7 +65,6 @@ internal sealed partial class NativePlaybackStockSourceHub
         return info;
     }
 
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 
     internal void VerifyOperationMemberEvidence(NativePlaybackStockSourceBridge channel, bool requireArmed = true)
     {

@@ -112,7 +112,7 @@ internal sealed partial class NativePlaybackStockSourceHub
     internal bool HasRetainedDestinationStartWatch => Volatile.Read(ref _destinationStartWatch) is not null;
 
     private bool IsDestinationStartOwnerThread
-        => _thread == Environment.CurrentManagedThreadId && _ownerOsThreadId == GetCurrentThreadId();
+        => _thread == Environment.CurrentManagedThreadId && _ownerOsThreadId == NativeThread.GetCurrentThreadId();
 
     private DestinationStartApi? GetDestinationStartApi()
     {

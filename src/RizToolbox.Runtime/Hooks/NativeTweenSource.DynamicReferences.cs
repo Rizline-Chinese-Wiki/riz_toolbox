@@ -272,7 +272,7 @@ internal sealed partial class NativeTweenSource
     {
         private readonly List<NativeTweenSource> _readers = new();
         private readonly int _managedThread = Environment.CurrentManagedThreadId;
-        private readonly uint _nativeThread = NativeTweenSourceReferences.CurrentThreadId();
+        private readonly uint _nativeThread = NativeThread.CurrentId;
         private NativeTweenSourceReferences? _owner;
         private int _attempted;
         internal NativeTweenSourceReferences Owner
@@ -304,7 +304,7 @@ internal sealed partial class NativeTweenSource
         }
         private void VerifyThread()
         {
-            if (Environment.CurrentManagedThreadId != _managedThread || NativeTweenSourceReferences.CurrentThreadId() != _nativeThread)
+            if (Environment.CurrentManagedThreadId != _managedThread || NativeThread.CurrentId != _nativeThread)
                 throw new InvalidOperationException("The process source reference hub belongs to its first actual Unity lifecycle OS thread.");
         }
     }

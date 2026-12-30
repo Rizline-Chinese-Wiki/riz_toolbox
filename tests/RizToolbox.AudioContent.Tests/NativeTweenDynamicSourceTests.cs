@@ -234,7 +234,7 @@ internal static class NativeTweenDynamicSourceTests
         {
             var before = new NativeTweenSourceRecord { Version = 1, Size = 192, Site = NativeTweenSourceSite.PlayOnStart,
                 Stage = NativeTweenSourceStage.Before, Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = 2, Operation = NativeTweenSourceOperation.Play,
+                ThreadId = NativeThread.CurrentId, Depth = 2, Operation = NativeTweenSourceOperation.Play,
                 Epoch = 9, UpdateSequence = child.Frame.Sequence, ParentUpdateSequence = parent.Frame.Sequence, Transaction = 1,
                 SourcePc = new(0x10000), RelayReturnPc = new(0x20000), Container = new(102), Tween = new(2002),
                 SourceIndex = -1, DestinationIndex = -1, CountBefore = -1, CountAfter = -1,
@@ -247,7 +247,7 @@ internal static class NativeTweenDynamicSourceTests
         {
             var before = new NativeTweenSourceRecord { Version = 1, Size = 192, Site = NativeTweenSourceSite.PlayOnStart,
                 Stage = NativeTweenSourceStage.Before, Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = 1, Operation = NativeTweenSourceOperation.Play,
+                ThreadId = NativeThread.CurrentId, Depth = 1, Operation = NativeTweenSourceOperation.Play,
                 Epoch = 9, UpdateSequence = 700, Transaction = 1, SourcePc = new(0x10000), RelayReturnPc = new(0x20000),
                 Container = new(102), Tween = new(2002), SourceIndex = -1, DestinationIndex = -1,
                 CountBefore = -1, CountAfter = -1, CapacityBefore = -1, CapacityAfter = -1, VersionBefore = -1, VersionAfter = -1 };

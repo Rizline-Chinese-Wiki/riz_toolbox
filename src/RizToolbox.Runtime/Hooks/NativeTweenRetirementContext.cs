@@ -49,7 +49,7 @@ internal sealed class NativeTweenRetirementContext
     private readonly Action _verifyAccess, _verifyProducer, _verifyRuntime;
     private readonly object _issuer = new();
     private readonly int _thread = Environment.CurrentManagedThreadId;
-    private readonly uint _nativeThread = NativeTweenSourceReferences.CurrentThreadId();
+    private readonly uint _nativeThread = NativeThread.CurrentId;
     private Cut? _current;
     private bool _busy, _unknown;
     internal bool Production { get; }
@@ -76,7 +76,7 @@ internal sealed class NativeTweenRetirementContext
     private void VerifyThread()
     {
         _verifyAccess();
-        if (_thread != Environment.CurrentManagedThreadId || _nativeThread != NativeTweenSourceReferences.CurrentThreadId())
+        if (_thread != Environment.CurrentManagedThreadId || _nativeThread != NativeThread.CurrentId)
             throw new InvalidOperationException("A Tween retirement cut belongs to its actual lifecycle OS thread.");
     }
     internal bool WithCut(NativeTweenSource.Withdrawal withdrawal, Action<Cut> use)

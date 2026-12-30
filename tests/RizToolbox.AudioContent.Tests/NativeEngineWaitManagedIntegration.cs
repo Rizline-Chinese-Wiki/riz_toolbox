@@ -96,7 +96,7 @@ internal static class NativeEngineWaitManagedIntegration
                 &&descriptor.Image==fixture&&descriptor.Kernel==helper&&descriptor.Relay!=IntPtr.Zero
                 &&descriptor.Owner!=IntPtr.Zero&&descriptor.Enumerator!=IntPtr.Zero&&descriptor.Enumerator2!=IntPtr.Zero
                 &&descriptor.Enumerator!=descriptor.Enumerator2&&descriptor.Handle!=0&&descriptor.Handle2!=0&&descriptor.Handle!=descriptor.Handle2
-                &&descriptor.MainThread==NativeEngineInlinePlatform.CurrentOsThreadId,"Owned DLL did not configure exact unused real channel identities.");
+                &&descriptor.MainThread==NativeThread.CurrentId,"Owned DLL did not configure exact unused real channel identities.");
             void OwnedCode(IntPtr address,string label)
             {Check(address!=IntPtr.Zero&&VirtualQuery(address,out var memory,MemorySize)==MemorySize&&memory.AllocationBase==fixture
                 &&memory.Type==0x1000000&&(memory.Protect&0xf0)!=0,label+" is outside the owned DLL executable image.");}

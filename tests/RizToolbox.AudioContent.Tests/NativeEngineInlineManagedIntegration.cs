@@ -99,7 +99,7 @@ internal static class NativeEngineInlineManagedIntegration
                 && descriptor.Size == 184 && descriptor.Configured == 1 && descriptor.Failures == 0 && descriptor.Reserved == 0
                 && descriptor.Scenario == scenario && descriptor.WorkCount == (scenario >= 2 ? 2u : 1u)
                 && descriptor.ImageBase == fixture && descriptor.Kernel == helper && descriptor.Slot == 26
-                && descriptor.MainThreadId == NativeEngineInlinePlatform.CurrentOsThreadId,
+                && descriptor.MainThreadId == NativeThread.CurrentId,
                 "The owned DLL did not configure its own source module, four typed channels and exact side family.");
             foreach (var site in new[] { descriptor.Begin, descriptor.EndFree, descriptor.EndRetained })
                 Check(VirtualQuery(site.SitePc, out var memory, MemorySize) == MemorySize && memory.AllocationBase == fixture

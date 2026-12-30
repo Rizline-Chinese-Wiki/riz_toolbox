@@ -394,7 +394,7 @@ internal static class NativeTweenSourceDynamicReferencesRegression
         internal NativeTweenSourceRecord Row(ulong sequence, IntPtr array) => new() {
             Version = 1, Size = 192, Site = NativeTweenSourceSite.ReadyPopFront, Stage = NativeTweenSourceStage.Before,
             Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-            ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Depth = 1, Epoch = 7,
+            ThreadId = NativeThread.CurrentId, Depth = 1, Epoch = 7,
             UpdateSequence = 101, Transaction = 1001, EventSequence = sequence, SourcePc = new(0x5000), RelayReturnPc = new(0x6000),
             Manager = References.Manager, Tween = References.Tween, ArrayBefore = References.Array, ArrayAfter = array };
         public void Dispose() => References.Dispose();

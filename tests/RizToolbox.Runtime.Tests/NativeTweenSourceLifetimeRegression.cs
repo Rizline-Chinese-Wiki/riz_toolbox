@@ -257,7 +257,7 @@ internal static class NativeTweenSourceLifetimeRegression
         internal NativeTweenSourceRecord Row(ulong sequence) => new() { Version = 1, Size = 192,
             Site = NativeTweenSourceSite.ReadyPopFront, Stage = NativeTweenSourceStage.Before,
             Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-            ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Depth = 1, Epoch = 7, UpdateSequence = 101, Transaction = 1001,
+            ThreadId = NativeThread.CurrentId, Depth = 1, Epoch = 7, UpdateSequence = 101, Transaction = 1001,
             EventSequence = sequence, SourcePc = new(0x5000), RelayReturnPc = new(0x6000), Manager = Native.Manager,
             Tween = Native.Tween, ArrayBefore = Native.Array, ArrayAfter = Native.Array };
         public void Dispose() => Native.Dispose();
@@ -297,7 +297,7 @@ internal static class NativeTweenSourceLifetimeRegression
         public uint Acquire(ref NativeTweenRetirementRequest request, NativeTweenRetirementClaim[] claims, ref NativeTweenRetirementCutReceipt cut)
         {
             if (_active) return 3; _active = true;
-            cut = new() { Version = 1, Size = 88, ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Phase = 1, Token = 17, Generation = 19,
+            cut = new() { Version = 1, Size = 88, ThreadId = NativeThread.CurrentId, Phase = 1, Token = 17, Generation = 19,
                 ConfigurationEpoch = request.ConfigurationEpoch, SourceEpoch = request.SourceEpoch, JournalCutoff = request.JournalCutoff,
                 ReferenceObserverEpoch = request.ReferenceObserverEpoch, ReferenceDeliveryCutoff = request.ReferenceDeliveryCutoff,
                 ReferenceReaderGeneration = request.ReferenceReaderGeneration, ClaimCount = checked((uint)claims.Length) }; return 0;

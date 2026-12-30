@@ -88,7 +88,7 @@ internal sealed partial class ExactHookBroker
         }
         private void VerifyCallbackChannel(NativePlaybackSingleReturnFrame frame)
         {
-            if (!frame.IsValid || frame.ThreadId != NativeTweenSourceReferences.CurrentThreadId())
+            if (!frame.IsValid || frame.ThreadId != NativeThread.CurrentId)
                 throw new UnsupportedSignatureException("The GetTime callback differs from its actual native thread and physical frame.");
             if (_group is not { } group || group.IsSourceOperationOwnerThread)
             {

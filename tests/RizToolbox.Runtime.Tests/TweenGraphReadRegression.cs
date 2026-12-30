@@ -6,6 +6,8 @@ internal static class TweenGraphReadRegression
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Exact graph field reads revalidate declared metadata rooted ownership and one-byte scalar storage", Fields),
+        ("One projection indexes each class once, reads live values, rechecks names and closes", FieldScan),
+        ("Graph name reuse rejects metadata changes, shadowing, foreign runtimes and ambiguous exit", FieldScanRejection),
         ("Exact instance and static reference fields publish before inspecting returned tokens", ReferencePublication),
         ("Tween queue metadata uses actual closed List and Stack official backing count and version fields", Queues),
         ("Tween queue metadata rejects foreign generic fields and incompatible array element layouts", QueueRejection),
@@ -37,6 +39,62 @@ internal static class TweenGraphReadRegression
         Throws<UnsupportedSignatureException>(() => f.Api.ReadExactField<int>(foreign, enumDescriptor));
         ease.EnumUnderlying = f.Boolean.Type;
         Throws<UnsupportedSignatureException>(() => f.Api.ReadTweenInt32EnumField(foreign, enumDescriptor));
+        f.NoInvocations();
+    }
+
+    private static void FieldScan()
+    {
+        using var f = new Fixture();
+        using var owner = f.Api.Root(f.Manager);
+        var count = f.Field(f.Working);
+        var flag = f.Field(f.BooleanField);
+        var playing = f.Field(f.Playing);
+        var scans = f.FieldScans;
+        var scan = new NativeRuntime.FieldScan();
+        Check(f.Api.ReadExactField<int>(owner, count, scan) == 2);
+        Marshal.WriteInt32(f.Manager, 0x3C, 3);
+        Check(f.Api.ReadExactField<int>(owner, count, scan) == 3);
+        Marshal.WriteByte(f.Manager, 0x30, 1);
+        Check(f.Api.ReadExactField<bool>(owner, flag, scan));
+        NativeRuntime.RootHandle? array = null;
+        f.Api.PublishExactReferenceField(owner, playing, value => array = f.Api.Root(value), scan);
+        using (array) Check(array?.Target == f.PlayingArray);
+        Check(f.FieldScans == scans + 1);
+        scan.VerifyExit();
+        Check(f.FieldScans == scans + 2);
+        Throws<InvalidOperationException>(() => f.Api.ReadExactField<int>(owner, count, scan));
+        Throws<InvalidOperationException>(scan.VerifyExit);
+        f.NoInvocations();
+    }
+
+    private static void FieldScanRejection()
+    {
+        using var f = new Fixture();
+        using var root = f.Api.Root(f.Manager);
+        using var child = f.Api.Root(f.Child);
+        var count = f.Field(f.Working);
+        var scan = new NativeRuntime.FieldScan();
+        Check(f.Api.ReadExactField<int>(root, count, scan) == 2);
+        var before = f.FieldReads;
+        var expired = f.Api.Root(f.Manager);
+        expired.Dispose();
+        Throws<TargetExpiredException>(() => f.Api.ReadExactField<int>(expired, count, scan));
+        f.Working.Offset = 0x38;
+        Throws<UnsupportedSignatureException>(() => f.Api.ReadExactField<int>(root, count, scan));
+        f.Working.Offset = count.Offset;
+        f.Working.OwnerOverride = f.ChildClass.Class;
+        Throws<UnsupportedSignatureException>(() => f.Api.ReadExactField<int>(root, count, scan));
+        f.Working.OwnerOverride = IntPtr.Zero;
+        f.AddField(f.ChildClass.Class, count.Name, f.Int32.Type, 0x38);
+        Throws<UnsupportedSignatureException>(() => f.Api.ReadExactField<int>(child, count, scan));
+        using var other = new Fixture();
+        using var foreign = other.Api.Root(other.Manager);
+        Throws<InvalidOperationException>(() => other.Api.ReadExactField<int>(foreign, count, scan));
+        f.AddField(f.ManagerClass.Class, count.Name, f.Int32.Type, 0x38);
+        Throws<UnsupportedSignatureException>(scan.VerifyExit);
+        Throws<InvalidOperationException>(() => f.Api.ReadExactField<int>(root, count, scan));
+        Throws<UnsupportedSignatureException>(() => f.Api.ReadExactField<int>(root, count, new NativeRuntime.FieldScan()));
+        Check(f.FieldReads == before);
         f.NoInvocations();
     }
 
@@ -205,7 +263,7 @@ internal static class TweenGraphReadRegression
         internal readonly FieldRow Working, BooleanField, Playing, AddTween, ListBacking, ListSize;
         internal readonly NativeRuntime Api;
         internal uint ArrayHeader = 40;
-        internal int ElementBytes = 8, ArrayByteAdjustment, ArrayObjectAdjustment, FieldReads, MetadataReads;
+        internal int ElementBytes = 8, ArrayByteAdjustment, ArrayObjectAdjustment, FieldReads, FieldScans, MetadataReads;
         internal string? MissingExport;
         internal Action? AfterStorageRead, OnMetadata;
 
@@ -294,7 +352,7 @@ internal static class TweenGraphReadRegression
         private IntPtr EnumBase(IntPtr cls) { Metadata(); return _classes[cls].EnumUnderlying; }
         private int ValueSize(IntPtr cls, out uint alignment) { Metadata(); alignment = 1; return _classes[cls].Size; }
         private bool Assignable(IntPtr expected, IntPtr actual) { Metadata(); for (var count = 0; actual != IntPtr.Zero && count < 32; ++count, actual = _classes[actual].Parent) if (actual == expected) return true; return false; }
-        private IntPtr Fields(IntPtr cls, IntPtr iterator) { Metadata(); var rows = _fields.Where(row => row.Class == cls).ToArray(); var index = Marshal.ReadIntPtr(iterator).ToInt32(); if (index >= rows.Length) return IntPtr.Zero; Marshal.WriteIntPtr(iterator, new IntPtr(index + 1)); return rows[index].Pointer; }
+        private IntPtr Fields(IntPtr cls, IntPtr iterator) { Metadata(); var rows = _fields.Where(row => row.Class == cls).ToArray(); var index = Marshal.ReadIntPtr(iterator).ToInt32(); if (index == 0) ++FieldScans; if (index >= rows.Length) return IntPtr.Zero; Marshal.WriteIntPtr(iterator, new IntPtr(index + 1)); return rows[index].Pointer; }
         private IntPtr FindField(IntPtr cls, string name) { Metadata(); for (var count = 0; cls != IntPtr.Zero && count < 32; ++count, cls = _classes[cls].Parent) { var row = _fields.FirstOrDefault(field => field.Class == cls && field.Name == name); if (row is not null) return row.Pointer; } return IntPtr.Zero; }
         private FieldRow Row(IntPtr field) => _fields.Single(row => row.Pointer == field);
         private IntPtr FieldParent(IntPtr field) { Metadata(); var row = Row(field); return row.OwnerOverride == IntPtr.Zero ? row.Class : row.OwnerOverride; }

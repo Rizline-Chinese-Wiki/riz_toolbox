@@ -38,7 +38,7 @@ internal static class NativeOperationPublication
 {
     internal const int Count = 26;
     internal const ulong CompleteMask = (1UL << Count) - 1;
-    internal static NativeOperationPublicationRow Row(NativeFirstInstallInformationV7 info, uint index) => index switch {
+    internal static NativeOperationPublicationRow Row(in NativeFirstInstallInformationV7 info, uint index) => index switch {
         0 => info.Row0, 1 => info.Row1, 2 => info.Row2, 3 => info.Row3, 4 => info.Row4, 5 => info.Row5,
         6 => info.Row6, 7 => info.Row7, 8 => info.Row8, 9 => info.Row9, 10 => info.Row10, 11 => info.Row11,
         12 => info.Row12, 13 => info.Row13, 14 => info.Row14, 15 => info.Row15, 16 => info.Row16, 17 => info.Row17,

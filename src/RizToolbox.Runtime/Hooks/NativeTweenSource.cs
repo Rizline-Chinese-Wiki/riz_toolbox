@@ -61,7 +61,7 @@ internal sealed partial class NativeTweenSource
     private readonly NativeFirstInstall.TweenSourceReady? _production;
     private readonly ulong _epoch;
     private readonly int _managedThread = Environment.CurrentManagedThreadId;
-    private readonly uint _osThread = NativeTweenSourceReferences.CurrentThreadId();
+    private readonly uint _osThread = NativeThread.CurrentId;
     private AvailableRead? _availableRead;
     private ulong _lastEvents, _lastTransactions, _lastCompleted;
     private int _unknown;
@@ -195,13 +195,16 @@ internal sealed partial class NativeTweenSource
         if (afterSequence > end) throw new UnsupportedSignatureException("The frozen source reader advanced past its actual withdrawal cutoff.");
         var count = Math.Min((ulong)maximum, end - afterSequence);
         var records = new List<NativeTweenSourceBoundRecord>();
+        // Only live for this bounded non-consuming read. Each row still
+        // validates its own bytes, relay, epoch, unwind data and retained roots.
+        var targets = new HookTargetValidation.ExecutableRegion();
         for (ulong offset = 1; offset <= count; ++offset)
         {
             scope.VerifyCurrent();
             var sequence = checked(afterSequence + offset); var record = new NativeTweenSourceRecord { Version = 1, Size = 192 };
             if (_native.ReadRecord(_epoch, sequence, ref record) != 0 || !RecordShape(record, _epoch, sequence))
                 throw new UnsupportedSignatureException("A retained source row is missing, foreign or unknown.");
-            _production?.VerifyAvailableRecordBinding(record, scope);
+            _production?.VerifyAvailableRecordBinding(record, scope, ref targets);
             roots.ObserveUnownedTweenOperation(record, _issuer);
             // Foreign operations advance the global journal cursor without
             // dereferencing any of their borrowed object identities.
@@ -219,7 +222,7 @@ internal sealed partial class NativeTweenSource
 
     private void VerifyAvailableThread()
     {
-        if (_managedThread != Environment.CurrentManagedThreadId || _osThread != NativeTweenSourceReferences.CurrentThreadId())
+        if (_managedThread != Environment.CurrentManagedThreadId || _osThread != NativeThread.CurrentId)
             throw new InvalidOperationException("The source journal batch requires its original managed and native thread.");
     }
 

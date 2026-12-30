@@ -347,7 +347,7 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
         var manager = context.Operation == NativeTweenOperation.Play
             ? ancestors.FirstOrDefault(parent => parent.Operation is NativeTweenOperation.Update or NativeTweenOperation.ExecuteTween)?.Frame.Self ?? IntPtr.Zero
             : context.Frame.Self;
-        if (record.Epoch != _sourceEpoch || record.ThreadId != NativeEngineInlinePlatform.CurrentOsThreadId
+        if (record.Epoch != _sourceEpoch || record.ThreadId != NativeThread.CurrentId
             || context.Disposed || !IsCurrentSourceAncestor(context) || record.Manager != manager
             || record.Operation == NativeTweenSourceOperation.Play && record.Tween != context.Frame.Self
             || record.Operation == NativeTweenSourceOperation.Execute && record.Tween != context.Frame.Arg0)
@@ -445,7 +445,7 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenSourceOwne
                 || issuer.Occurrence is null || issuer.Occurrence.Tween != record.Tween.ToInt64()) return false;
             foreign = new(parent, issuer, record); _sourceForeignOperations.Add(record.UpdateSequence, foreign);
         }
-        if (record.Epoch != _sourceEpoch || record.ThreadId != NativeEngineInlinePlatform.CurrentOsThreadId
+        if (record.Epoch != _sourceEpoch || record.ThreadId != NativeThread.CurrentId
             || record.ThreadId != foreign.ThreadId || record.Depth != foreign.Depth
             || record.Depth != SourceAncestors(foreign.Parent.Context).Count() + 2
             || record.ParentUpdateSequence != foreign.Parent.Context.Frame.Sequence || record.Manager != foreign.Parent.Context.Frame.Self
