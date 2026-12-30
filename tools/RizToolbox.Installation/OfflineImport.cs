@@ -16,6 +16,9 @@ public sealed record OfflineItem(string Archive, string Sha256, string Id, strin
     public string[] CapabilityNotes { get; init; } = [];
 }
 
+/// <summary>A ZIP selected in Player. Only an exact previous import receipt authorizes replacement.</summary>
+public sealed record DirectArchiveReview(OfflineItem Archive, ManagedModPackage? Previous);
+
 /// <summary>Read-only package data that survives removal of the temporary ZIP staging directory.</summary>
 public sealed record ModInspection(PluginPackageMetadata Metadata,
     IReadOnlyDictionary<string, string> Fingerprints, string[] CapabilityNotes);
@@ -46,6 +49,58 @@ public sealed partial class PlayerInstaller
     /// Import rechecks the package and its requirements under the installer lock.</summary>
     public static OfflineItem PreviewImport(string game, string archive)
         => InspectArchive(archive, Root(game), false);
+
+    public DirectArchiveReview ReviewArchive(string game, string archive)
+    {
+        var root = Root(game);
+        using var gate = Enter(root);
+        CheckPlayer(root);
+        return ReviewArchiveFiles(root, archive);
+    }
+
+    internal DirectArchiveReview ReviewArchiveFiles(string root, string archive)
+    {
+        var item = InspectArchive(archive, root, update: true);
+        if (!item.IsMod) return new(item, null);
+
+        RequireExternalMod(item.Id);
+        var catalog = Provider(root).Read(default);
+        Require(!catalog.Pending.Any(p => p.Target?.Id == item.Id || p.ArchiveSha256 == item.Sha256),
+            "此模组已有待办，请先处理或撤销待办。");
+        var previous = catalog.ManagedMods.SingleOrDefault(m => m.Id == item.Id);
+        if (previous is null)
+        {
+            Require(!Path.Exists(Under(root, Receipts + item.Id + ".json")), "模组归属记录无效，请先检查安装目录。");
+            RequireNewMod(Under(root, Mods + item.Id), item.Id);
+        }
+        else
+        {
+            Require(item.ModVersion != null && item.ModVersion > previous.Version, "请选择更高版本的模组 ZIP。");
+            CheckManaged(root, previous, item.ModVersion);
+        }
+        return new(item, previous);
+    }
+
+    public string ApplyArchive(string game, DirectArchiveReview review)
+    {
+        var root = Root(game);
+        using var gate = Enter(root);
+        CheckPlayer(root);
+        return ApplyArchiveFiles(root, review);
+    }
+
+    internal string ApplyArchiveFiles(string root, DirectArchiveReview review, Action<int>? afterWrite = null)
+    {
+        var expected = review.Archive;
+        var current = ReviewArchiveFiles(root, expected.Archive);
+        var item = current.Archive;
+        Require(review.Previous == current.Previous && expected.Sha256 == item.Sha256 && expected.Id == item.Id &&
+            expected.Title == item.Title && expected.ModVersion == item.ModVersion && expected.IsMod == item.IsMod &&
+            expected.IsTheme == item.IsTheme && item.Dependencies.SequenceEqual(expected.Dependencies) &&
+            item.CapabilityNotes.SequenceEqual(expected.CapabilityNotes), "确认内容或已安装版本已变化，请重新查看。");
+        // This selection has no in-game request to consume.
+        return ImportFiles(root, item, null, afterWrite, current.Previous);
+    }
 
     private static OfflineItem InspectArchive(string archive, string? root, bool update)
         => InspectArchive(archive, root, update, out _);
@@ -186,7 +241,18 @@ public sealed partial class PlayerInstaller
         return ImportFiles(root, item);
     }
 
+    private void RequireExternalMod(string id) =>
+        Require(!Manifest.Mods.Any(x => x.Id == id) && id != PanelId, "随包模组和开发面板使用专用安装入口。");
+
+    private static void RequireNewMod(string target, string id) =>
+        Require(!File.Exists(target) && (!Directory.Exists(target) || !Directory.EnumerateFileSystemEntries(target).Any()),
+            "已有同 ID 的模组，未覆盖 " + id);
+
     internal string ImportFiles(string root, OfflineItem item, PackageRequest? request = null, Action<int>? afterWrite = null)
+        => ImportFiles(root, item, request, afterWrite, request?.Change == PackageChange.Update ? request.Target : null);
+
+    private string ImportFiles(string root, OfflineItem item, PackageRequest? request, Action<int>? afterWrite,
+        ManagedModPackage? updateTarget)
     {
         using var input = OpenArchive(item.Archive);
         Require(Hash(input) == item.Sha256, "确认后 ZIP 已经变化，请重新选择。");
@@ -216,21 +282,17 @@ public sealed partial class PlayerInstaller
         var m = mod.Metadata.Manifest;
         Require(m.Id == item.Id, "模组标识不匹配。");
         var target = Under(root, Mods + m.Id);
-        var update = request?.Change == PackageChange.Update;
-        var previous = update ? CheckManaged(root, request!.Target!, m.Version) : null;
-        Require(!Manifest.Mods.Any(x => x.Id == m.Id) && m.Id != PanelId,
-            "随包模组和开发面板使用专用安装入口。");
-        if (update)
-            Require(previous!.Id == m.Id && m.Version > previous.Version, "只允许用同 ID 的更高版本更新模组。");
-        else
-            Require(!File.Exists(target) && (!Directory.Exists(target) || !Directory.EnumerateFileSystemEntries(target).Any()),
-                "已有同 ID 的模组，未覆盖 " + m.Id);
+        RequireExternalMod(m.Id);
+        var previous = updateTarget == null ? null : CheckManaged(root, updateTarget, m.Version);
+        if (previous != null)
+            Require(previous.Id == m.Id && m.Version > previous.Version, "只允许用同 ID 的更高版本更新模组。");
+        else RequireNewMod(target, m.Id);
         ModInstallPolicy.Check(m, Under(root, Mods.TrimEnd('/')),
-            path => Under(root, Path.GetRelativePath(root, path)), allowUpdate: update);
+            path => Under(root, Path.GetRelativePath(root, path)), allowUpdate: previous != null);
         var receipt = new ManagedReceipt(1, m.Id, m.Version, mod.Fingerprints.Select(pair =>
             new PackageItem(Name(pair.Key), pair.Value.ToLowerInvariant())).ToArray());
-        PlanMod(root, tx, previous, request?.Target, receipt);
-        if (!update) PlanActivation(root, tx, null, importedId: m.Id);
+        PlanMod(root, tx, previous, updateTarget, receipt);
+        if (previous == null) PlanActivation(root, tx, null, importedId: m.Id);
         if (request != null) PlanComplete(root, tx, request);
         tx.Commit();
         if (previous != null) RetireFolders(root, previous);
