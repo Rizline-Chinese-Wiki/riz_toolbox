@@ -9,7 +9,7 @@ public sealed class Plugin : RizMod
     private ModContext _context = null!;
     private IPluginScope? _frames;
     private Func<OperationError?>? _next;
-    private Task<Activation>? _activation;
+    private (Task<Activation> Work, Action Back)? _activation;
     private Task<OperationResult<PackageCatalogSnapshot>>? _catalog;
     private Task<OperationResult<PackageRequest>>? _request;
     private bool _withdrawing;
@@ -93,15 +93,15 @@ public sealed class Plugin : RizMod
         }
         if (_activation is { } pending)
         {
-            if (!pending.IsCompleted) return;
+            if (!pending.Work.IsCompleted) return;
             _activation = null;
-            var result = pending.GetAwaiter().GetResult();
+            var result = pending.Work.GetAwaiter().GetResult();
             if (result.Success)
             {
                 var current = result.Value!.Current;
-                Info("模组管理", $"{Name(current.Id)}\n{Status(current)}", () => Installed(_page));
+                Info("模组管理", $"{Name(current.Id)}\n{Status(current)}", pending.Back);
             }
-            else if (result.Error!.Code == ErrorCode.Cancelled) Installed(_page);
+            else if (result.Error!.Code == ErrorCode.Cancelled) pending.Back();
             else Error(result.Error);
             return;
         }
@@ -116,8 +116,9 @@ public sealed class Plugin : RizMod
         if (error is not null) _context.Log.Log(LogLevel.Warning, error.Message);
     }
 
-    private void Menu(string title, string[] items, Action<int?> answer, int selected = 0)
-        => Schedule(() => _context.UI.ShowMenu(new("manage", title, items, selected), answer).Error);
+    private void Menu(string title, string[] items, Action<int?> answer, int selected = 0, Func<bool>? canOpen = null)
+        => Schedule(() => canOpen?.Invoke() == false ? null :
+            _context.UI.ShowMenu(new("manage", title, items, selected), answer).Error);
 
     private void Info(string title, string message, Action back, Action? confirm = null)
     {
@@ -264,38 +265,45 @@ public sealed class Plugin : RizMod
         if (!result.Success) { Error(result.Error!); return; }
         var all = result.Value!;
         if (all.Count == 0) { Info("已安装", "没有已注册的模组。", Home); return; }
-        _page = Page("已安装", all, page, x => $"{Status(x)}  {Name(x.Id)}", Installed, item =>
+        _page = Page("已安装", all, page, x => $"{Status(x)}  {Name(x.Id)}", Installed,
+            item => Manage(item, () => Installed(_page)));
+    }
+
+    private void Manage(InstalledMod item, Action back, InstalledMod? issue = null)
+    {
+        if (item.Id == _context.Id)
         {
-            if (item.Id == _context.Id)
+            Info("模组管理", $"v{item.Version}\n如需停用此入口，请退出游戏并使用安装器。", back);
+            return;
+        }
+        bool enable = !item.DesiredEnabled && item.State != InstalledModState.Enabled;
+        var action = enable ? "启用" : "停用";
+        var actions = new List<string> { action, "查看依赖与状态" };
+        bool configurable = item.State == InstalledModState.Enabled &&
+            _context.InstalledMods.ReadSettings(item).Value is { Count: > 0 };
+        if (configurable) actions.Add("模组设置");
+        else if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
+        int impactIndex = item.State == InstalledModState.Enabled ? actions.Count : -1;
+        if (impactIndex >= 0) actions.Add("停用影响");
+
+        // Both the original popup and the action menu can outlive the problem they describe.
+        bool Current() => issue is null || CheckTarget(issue, item, back);
+        Menu(ManagementName(item) + " · " + Status(item), actions.ToArray(), selected =>
+        {
+            if (selected is null) { back(); return; }
+            if (selected == impactIndex) { DisableImpact(item, 0); return; }
+            if (selected == 2 && configurable) { Options(item, 0); return; }
+            if (selected == 1) { Details(item, back); return; }
+            Schedule(() =>
             {
-                Info("模组管理", $"v{item.Version}\n如需停用此入口，请退出游戏并使用安装器。", () => Installed(_page));
-                return;
-            }
-            bool enable = !item.DesiredEnabled && item.State != InstalledModState.Enabled;
-            var action = enable ? "启用" : "停用";
-            var actions = new List<string> { action, "查看依赖与状态" };
-            bool configurable = item.State == InstalledModState.Enabled &&
-                _context.InstalledMods.ReadSettings(item).Value is { Count: > 0 };
-            if (configurable) actions.Add("模组设置");
-            else if (item.State == InstalledModState.Faulted && !enable) actions.Add("重试启用");
-            int impactIndex = item.State == InstalledModState.Enabled ? actions.Count : -1;
-            if (impactIndex >= 0) actions.Add("停用影响");
-            Menu(Short(Name(item.Id), 32) + " · " + Status(item), actions.ToArray(), selected =>
-            {
-                if (selected is null) { Installed(_page); return; }
-                if (selected == impactIndex) { DisableImpact(item, 0); return; }
-                if (selected == 2 && configurable) { Options(item, 0); return; }
-                if (selected == 1) { Details(item, () => Installed(_page)); return; }
-                Schedule(() =>
-                {
-                    var pending = _context.InstalledMods.RequestActivationAsync(item, enable || selected == 2);
-                    if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
-                        return pending.Result.Error;
-                    _activation = pending;
-                    return null;
-                });
+                if (!Current()) return null;
+                var pending = _context.InstalledMods.RequestActivationAsync(item, enable || selected == 2);
+                if (pending.IsCompletedSuccessfully && pending.Result.Error?.Code == ErrorCode.Conflict)
+                    return pending.Result.Error;
+                _activation = (pending, back);
+                return null;
             });
-        });
+        }, canOpen: Current);
     }
 
     private sealed record Dependent(string Id, Guid InstanceId, Version Version, string Via);
@@ -611,6 +619,30 @@ public sealed class Plugin : RizMod
         page = Page("异常与等待", rows, page, Label, Issues, item => Details(item, () => Issues(page), true), About);
     }
 
+    private static string ManagementName(InstalledMod item)
+    {
+        var name = Name(item.Id);
+        return name.Length <= 32 ? name : Short(name, 21) + name[^11..];
+    }
+
+    // Requires is a new read-only collection on each read. Match the host's activation fields.
+    private static bool Same(InstalledMod expected, InstalledMod? actual) =>
+        actual != null && expected.Id == actual.Id && expected.InstanceId == actual.InstanceId &&
+        expected.Version == actual.Version && expected.State == actual.State &&
+        expected.DesiredEnabled == actual.DesiredEnabled && expected.ExplicitlyDisabled == actual.ExplicitlyDisabled &&
+        expected.Failure == actual.Failure;
+
+    private bool CheckTarget(InstalledMod issue, InstalledMod target, Action back)
+    {
+        var snapshot = _context.InstalledMods.Read();
+        if (!snapshot.Success) { Error(snapshot.Error!); return false; }
+        var mods = snapshot.Value!;
+        var current = mods.FirstOrDefault(m => m.Id == issue.Id);
+        if (current != null && Same(issue, current) && Same(target, Advice(current, mods).Target)) return true;
+        Info("异常与等待", "模组状态已变化，请刷新列表。", back);
+        return false;
+    }
+
     private void Details(InstalledMod selected, Action back, bool fromIssues = false)
     {
         // Activation and dependencies may have changed while the stock menu was open.
@@ -619,43 +651,78 @@ public sealed class Plugin : RizMod
         var mods = snapshot.Value!;
         if (fromIssues && !mods.Any(NeedsAttention)) { About(); return; }
         var item = mods.FirstOrDefault(m => m.Id == selected.Id);
-        if (item == null || item.InstanceId != selected.InstanceId || item.State != selected.State ||
-            item.Failure != selected.Failure || item.ExplicitlyDisabled != selected.ExplicitlyDisabled)
+        if (item == null || !Same(selected, item))
         {
             Info(fromIssues ? "异常与等待" : "模组详情", "模组状态已变化，请刷新列表。", back);
             return;
         }
-        string required = item.Requires.Count == 0 ? "无" : string.Join("、", item.Requires);
         string reason = item.Failure is { } code ? $"    原因    {ErrorCodes.Normalize(code)}" : "";
-        string hint = NeedsAttention(item) ? "\n" + Advice(item, mods) : "";
-        Info("模组详情", $"{Short(item.Id, 40)}  v{item.Version}\n状态    {Status(item)}{reason}\n依赖    {Short(required, 46)}{hint}", back);
+        string heading = $"{Short(item.Id, 40)}  v{item.Version}\n状态    {Status(item)}{reason}";
+        string hint = "";
+        if (NeedsAttention(item))
+        {
+            var (advice, target) = Advice(item, mods);
+            if (fromIssues && target != null)
+            {
+                // Keep the stock popup to four lines. The action menu still offers full details.
+                if (target.Id == item.Id)
+                    advice = item.DesiredEnabled ? "可选择「重试启用」，仍异常请联系作者。" : "可选择「启用」，仍异常请联系作者。";
+                Info("模组详情", $"{heading}\n{advice}\n确认管理 {ManagementName(target)}。", back,
+                    () => Manage(target, back, item));
+                return;
+            }
+            hint = "\n" + advice;
+        }
+        string required = item.Requires.Count == 0 ? "无" : string.Join("、", item.Requires);
+        Info("模组详情", $"{heading}\n依赖    {Short(required, 46)}{hint}", back);
     }
 
-    private static string Advice(InstalledMod item, IReadOnlyList<InstalledMod> mods)
+    private (string Hint, InstalledMod? Target) Advice(InstalledMod item, IReadOnlyList<InstalledMod> mods)
     {
         // The player API exposes required IDs and error codes, not version constraints or conflict partners.
+        const string cycle = "请检查依赖和加载顺序是否形成循环。";
+        if (item.Failure == ErrorCode.DependencyCycle) return (cycle, null);
+        bool actionable = item.Id != _context.Id &&
+            item.Failure is not (ErrorCode.Conflict or ErrorCode.SdkIncompatible or ErrorCode.CapabilityUnavailable);
         foreach (var id in item.Requires)
         {
             var dependency = mods.FirstOrDefault(m => m.Id == id);
-            string? state = dependency switch
-            {
-                null => "未注册",
-                { ExplicitlyDisabled: true } => "已停用",
-                { State: InstalledModState.Faulted or InstalledModState.Waiting } => Status(dependency),
-                _ => null
-            };
-            if (state != null) return $"必需依赖 {Short(Name(id), 30)} {state}。";
+            if (dependency is { State: InstalledModState.Enabled }) continue;
+            var state = dependency == null ? "未注册" : dependency.ExplicitlyDisabled ? "已停用" : Status(dependency);
+            var hint = $"必需依赖 {Short(Name(id), 30)} {state}。";
+            if (!actionable || id == _context.Id ||
+                dependency is not { State: InstalledModState.Disabled or InstalledModState.Faulted } ||
+                dependency.Failure is ErrorCode.Conflict or ErrorCode.SdkIncompatible or ErrorCode.CapabilityUnavailable)
+                return (hint, null);
+            if (dependency.Failure == ErrorCode.DependencyCycle || RequiresItself(dependency, mods)) return (cycle, null);
+            return (hint, dependency);
         }
-        return item.Failure switch
+        var advice = item.Failure switch
         {
             ErrorCode.DependencyUnsatisfied => "请核对必需依赖的版本和启用状态。",
-            ErrorCode.DependencyCycle => "请检查依赖和加载顺序是否形成循环。",
             ErrorCode.Conflict => "请检查已启用的模组之间是否存在冲突。",
             ErrorCode.SdkIncompatible => "请检查模组与框架的版本是否兼容。",
             ErrorCode.CapabilityUnavailable => "请检查当前场景和游戏版本是否支持所需功能。",
             _ when item.State == InstalledModState.Faulted => "请在「已安装」中重试启用，仍异常请联系作者。",
             _ => "请稍后再查看。若仍在等待，请使用安装器诊断。"
         };
+        return (advice, actionable && item.State == InstalledModState.Faulted ? item : null);
+    }
+
+    // A disabled or faulted provider can mask a cycle before the host reaches its dependencies.
+    private static bool RequiresItself(InstalledMod target, IReadOnlyList<InstalledMod> mods)
+    {
+        if (target.Requires.Count == 0) return false;
+        var byId = mods.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(target.Requires);
+        while (pending.TryPop(out var id))
+        {
+            if (id == target.Id) return true;
+            if (!seen.Add(id) || !byId.TryGetValue(id, out var mod)) continue;
+            foreach (var required in mod.Requires) pending.Push(required);
+        }
+        return false;
     }
 
     private void Error(OperationError reason)
@@ -684,6 +751,8 @@ public sealed class Plugin : RizMod
     {
         InstalledModState.Enabled => "已启用",
         InstalledModState.Waiting => "等待中",
+        // The host keeps the last failure for diagnostics after the player stops a mod.
+        InstalledModState.Faulted when item.ExplicitlyDisabled => "已停用",
         InstalledModState.Faulted => "异常",
         InstalledModState.Disabled => "已停用",
         _ => "切换中"

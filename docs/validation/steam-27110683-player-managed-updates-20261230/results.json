@@ -1,0 +1,787 @@
+{
+  "steamBuild": 27110683,
+  "framework": "0.4.0",
+  "sdk": "1.8.0",
+  "revision": "36e2ee985ee6ecde2ab4ea0938c9006346a754d8",
+  "verification": "RC259",
+  "notReleaseCertification": true,
+  "source": {
+    "releaseInputs": 2246,
+    "releaseInputsSha256": "25736EF67E9E2932F4B9D0220998B6F803B77F226E479FA486A02FA5D0F0DA9F",
+    "managedSnapshot": 1526,
+    "managedSnapshotSha256": "e3493cc3a3498a17ff5567ccd0ea5e35726c0946f64898c38156d35035650073",
+    "unchanged": true
+  },
+  "checks": {
+    "engine": {
+      "audioChecks": 1183,
+      "transportChecks": 8,
+      "coordinatorChecks": 28,
+      "receiverChecks": 10,
+      "passed": true,
+      "sourceHashesUnchanged": true
+    },
+    "playerAndCreator": {
+      "gameplay": "309/309 gameplay primitive checks passed.",
+      "ui": "UI/input checks: 177/177 passed.",
+      "runtime": "Native runtime checks: 417/417 passed.",
+      "lines": "SetPositions checks: 9/9 passed.",
+      "diagnostic": "Ran 76 tests in 0.414s",
+      "installation": "65 installation checks passed.",
+      "catalog": "92 installation checks passed.",
+      "archiveUpgrade": "PASS outside ZIP updates the existing directory",
+      "keys": "PASS Creator PlayKeys: 20 scopes, 82 queued dispatches (81 succeeded, 1 unknown), request IDs, rejection, countdown, focus and shutdown.",
+      "report": "PASS offline F7 summary, redaction, registration, dispatch, new runs and contiguous rotation",
+      "manager": "PASS packaged manager diagnostics, blocker navigation, stale actions, cancellation and confirmed recovery.",
+      "panel": "PASS Creator developer panel: nine pages, mod dependencies and modification audit, read-only volume subpage, on-demand original hierarchy, managed mod actions, real dispatcher, 20 cycles, PluginResourceCounts { PluginId = riz.developer-panel, Scopes = 1, RetainedOwnedResources = 13, CachedServiceViews = 8 }."
+    },
+    "testedManagedUpdate": true,
+    "startupTests": 2
+  },
+  "creatorRoundTrip": {
+    "passed": true,
+    "fingerprint": "58532b8771d899bd998b92c04c39c124c95b1323e40c22f6e6a98e9f385400db",
+    "mod": "wiki.timing",
+    "fromVersion": "0.1.0",
+    "toVersion": "0.1.1",
+    "offlineResults": 2,
+    "activationPreserved": true,
+    "configurationPreserved": true,
+    "downgradeRejected": true,
+    "originalFilesVerified": [
+      "Rizline.exe",
+      "GameAssembly.dll",
+      "UnityPlayer.dll"
+    ],
+    "offlinePreview": [
+      "Fast 3    Late 1",
+      "本局未采集到判定数据"
+    ],
+    "doctorChecked": [
+      "wiki.timing 0.1.1",
+      "Tide Signal"
+    ],
+    "afterUninstall": "original game binaries intact, external mod and settings retained",
+    "zipDigests": [
+      "7e169ed89e1320f0ea932e1fafcb155163f3d8dfa42eec784ffe7ca52b3a5ad8",
+      "8590b67fc6bd9f25d69d10458e39360b4257d5b72e06886af2a4f330ff19a8af"
+    ],
+    "testScope": "Clean staging area with three original game files and PlayerInstaller APIs. No GUI interaction."
+  },
+  "packaging": {
+    "variant": "LOCAL",
+    "managedComponents": 6,
+    "inputs": 2246,
+    "mods": 9,
+    "files": 226,
+    "standaloneSamples": 13,
+    "rejectedMismatches": 8,
+    "retainedProfileChoices": 9,
+    "keptTrackFiles": 4,
+    "updatedFiles": [
+      "BepInEx/RizToolbox/mods/riz.mod-manager/ModManager.dll"
+    ],
+    "repairFiles": 0,
+    "manifestFingerprint": "58532b8771d899bd998b92c04c39c124c95b1323e40c22f6e6a98e9f385400db",
+    "embeddedManifestVerified": true,
+    "playerExecutableSha256": "25c03aa5018eec25e940a0e8a21cedfcdffdffb207f31b485afde0c540cf8c6e",
+    "bundleSha256": "cf4670cba7f78d1baf416db7522d439bd4fd0b142ed0c6cca9cd0ae855b49f28",
+    "creatorSha256": "801126d51a8ef76b1df901acbe9d7e7e1cec85685c5e173eb86e084b858f3fd6",
+    "hashes": {
+      "playerExecutable": "25c03aa5018eec25e940a0e8a21cedfcdffdffb207f31b485afde0c540cf8c6e",
+      "playerBundle": "cf4670cba7f78d1baf416db7522d439bd4fd0b142ed0c6cca9cd0ae855b49f28",
+      "creator": "801126d51a8ef76b1df901acbe9d7e7e1cec85685c5e173eb86e084b858f3fd6",
+      "localArchive": "2d3972a03b5cbb28c4c549e5418bfec138e965b47a80689f8b951d759516af0a",
+      "creatorCli": "46a4405aeb382772ea2f88cb7760ba1ff56f759510f70e3be889a61bbc8efdfd",
+      "reportScript": "adc8dd6b3f0a059b18f69c78c2bc01e2aab54c453e9c4cca4d10824bb06d7a3e",
+      "Core": "a1915d547a3cb0860c974eaa86e747ddce674cbb828550d68c2cfe23b74093a0",
+      "Hosting": "1ce41cf3de0f5359582f3c0952ea8250ad036aced9a1dc016d6ebc8abfe12f17",
+      "Sdk": "4c899e392294517d2f1718d400d14013589ca6f2c0f31c9662329af36e705685",
+      "Runtime": "2b60be09ce203ac01ff052a238535335ace463d01c0f826a05ac7b1531be9d0a",
+      "Adapter": "09fb09422f033f15d373e10f79afb7af74882d460e88c759b48d0f66980c2302",
+      "Loader": "25f41c75c7544480fc5862f04fad88922ee2b50e0ec858b5eaebb3445da8f6ce",
+      "playKeysDll": "028cdbf82e8093559e83b4f5ec36a4dc75c0180b382e24bc35cc0a7399bd559b",
+      "managerDll": "0959151fb8aa851a767173a189005dd3608f07e1d3e2ff7b070064c5faf4f9bc"
+    }
+  },
+  "summary": {
+    "sessions": 3,
+    "retiredRuns": 8,
+    "completed": 6,
+    "interrupted": 2,
+    "stockResultViews": 6,
+    "originalResultCalls": 0,
+    "officialScoreSummariesPerSession": 471,
+    "officialScoresStableAcrossSessions": true,
+    "playKeysBoundInStandard": 3,
+    "physicalCallbacksRecorded": 0
+  },
+  "manual": [
+    "F6 and F7 on a physical keyboard",
+    "Pause menu retry by click and controller",
+    "Confirm live sound, HUD, timing and real judgement",
+    "Compare an existing nonzero record with the score card",
+    "Inspect the in-game dependency menu on screen"
+  ],
+  "live": {
+    "mode": "queued",
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "localLevelOverClaims": 2,
+    "protectionChecked": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "normalExitCode": 0,
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ]
+    },
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        344,
+        359
+      ],
+      "loopSeconds": [
+        7.906644,
+        7.94932
+      ]
+    },
+    "completedRuns": [
+      1,
+      3
+    ],
+    "song": "tide-signal",
+    "localOutcomes": [
+      {
+        "RunGeneration": 1,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      },
+      {
+        "RunGeneration": 3,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      }
+    ],
+    "chart": "easy",
+    "latencyMs": {
+      "requestToAccepted": 6687.03,
+      "acceptedToWindow": 15642.94,
+      "returnToVerifiedList": 8794.23,
+      "returnToListScene": 3465.19,
+      "retryToRunning": 9622.78,
+      "pauseRetryToRunning": 9642.42
+    },
+    "engineCalls": [
+      {
+        "runGeneration": 1,
+        "over2048": false,
+        "trackerCalls": 743,
+        "nodeCalls": 743,
+        "execute": 245,
+        "release": 494,
+        "detach": 0
+      },
+      {
+        "runGeneration": 2,
+        "over2048": false,
+        "trackerCalls": 888,
+        "nodeCalls": 888,
+        "execute": 294,
+        "release": 591,
+        "detach": 0
+      },
+      {
+        "runGeneration": 3,
+        "over2048": false,
+        "trackerCalls": 839,
+        "nodeCalls": 839,
+        "execute": 277,
+        "release": 558,
+        "detach": 0
+      }
+    ],
+    "pauseRetry": "passed",
+    "entry": "NormalModeInLevelController.Retry",
+    "stage": "StartCoroutine_Auto",
+    "commands": [
+      {
+        "action": "Pause",
+        "prepareMs": 2.948,
+        "enqueueMs": 1.3131,
+        "maxGapMs": 0,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Resume",
+        "prepareMs": 0.014,
+        "enqueueMs": 1.1631,
+        "maxGapMs": 0,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Pause",
+        "prepareMs": 0.0152,
+        "enqueueMs": 1.1568,
+        "maxGapMs": 45.6716,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Retry",
+        "prepareMs": 0.0115,
+        "enqueueMs": 1.4035,
+        "maxGapMs": 45.6716,
+        "gapsOver50Ms": 0
+      }
+    ],
+    "commandIdsMatched": 4,
+    "observations": {
+      "launchToSelectionMs": 106157.0,
+      "firstTickReturnedFromManagedStartMs": 44612,
+      "largestReportedStages": {
+        "requestToAccepted": [
+          {
+            "stage": "initial-bridges",
+            "elapsedMs": 2427.54
+          },
+          {
+            "stage": "tween",
+            "elapsedMs": 1688.83
+          },
+          {
+            "stage": "unity-events",
+            "elapsedMs": 435.33
+          }
+        ],
+        "retryToRunning": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1159.36
+          },
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 774.73
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 487.92
+          }
+        ],
+        "pauseRetryToRunning": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1154.73
+          },
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 850.49
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 520.66
+          }
+        ],
+        "returnToVerifiedList": [
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 731.89
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 542.22
+          },
+          {
+            "stage": "retire-graph",
+            "elapsedMs": 56.36
+          }
+        ]
+      },
+      "localMaintenanceWarnings": [
+        {
+          "afterMarker": "event-RunStarted",
+          "ms": 107.5,
+          "allocatedBytes": 12048000
+        },
+        {
+          "afterMarker": "fixture-captured",
+          "ms": 109.3,
+          "allocatedBytes": 14718456
+        },
+        {
+          "afterMarker": "fixture-retry",
+          "ms": 2350.5,
+          "allocatedBytes": 94955104
+        },
+        {
+          "afterMarker": "event-RunEnded",
+          "ms": 676.8,
+          "allocatedBytes": 35155080
+        },
+        {
+          "afterMarker": "event-RunStarted",
+          "ms": 103.5,
+          "allocatedBytes": 12040616
+        },
+        {
+          "afterMarker": "fixture-captured",
+          "ms": 138.2,
+          "allocatedBytes": 17119432
+        },
+        {
+          "afterMarker": "fixture-return",
+          "ms": 2262.1,
+          "allocatedBytes": 94809024
+        }
+      ]
+    }
+  },
+  "immediate": {
+    "mode": "pause",
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "localLevelOverClaims": 2,
+    "protectionChecked": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "normalExitCode": 0,
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ]
+    },
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        359,
+        391
+      ],
+      "loopSeconds": [
+        7.7999773,
+        8.141315
+      ]
+    },
+    "completedRuns": [
+      1,
+      3
+    ],
+    "song": "tide-signal",
+    "localOutcomes": [
+      {
+        "RunGeneration": 1,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      },
+      {
+        "RunGeneration": 3,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      }
+    ],
+    "chart": "easy",
+    "latencyMs": {
+      "requestToAccepted": 5810.1,
+      "acceptedToWindow": 15839.68,
+      "returnToVerifiedList": 11867.06,
+      "returnToListScene": 3700.57,
+      "retryToRunning": 9724.89,
+      "pauseRetryToRunning": 9648.17
+    },
+    "engineCalls": [
+      {
+        "runGeneration": 1,
+        "over2048": false,
+        "trackerCalls": 740,
+        "nodeCalls": 740,
+        "execute": 244,
+        "release": 492,
+        "detach": 0
+      },
+      {
+        "runGeneration": 2,
+        "over2048": false,
+        "trackerCalls": 888,
+        "nodeCalls": 888,
+        "execute": 294,
+        "release": 591,
+        "detach": 0
+      },
+      {
+        "runGeneration": 3,
+        "over2048": false,
+        "trackerCalls": 848,
+        "nodeCalls": 848,
+        "execute": 280,
+        "release": 564,
+        "detach": 0
+      }
+    ],
+    "pauseRetry": "passed",
+    "entry": "NormalModeInLevelController.Retry",
+    "stage": "StartCoroutine_Auto",
+    "commands": [
+      {
+        "action": "Pause",
+        "prepareMs": 1.1603,
+        "enqueueMs": null,
+        "maxGapMs": 0,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Resume",
+        "prepareMs": 1.8496,
+        "enqueueMs": null,
+        "maxGapMs": 0,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Pause",
+        "prepareMs": 1.0943,
+        "enqueueMs": null,
+        "maxGapMs": 38.1779,
+        "gapsOver50Ms": 0
+      },
+      {
+        "action": "Retry",
+        "prepareMs": 1.3456,
+        "enqueueMs": null,
+        "maxGapMs": 38.1779,
+        "gapsOver50Ms": 0
+      }
+    ],
+    "observations": {
+      "launchToSelectionMs": 47475.3,
+      "firstTickReturnedFromManagedStartMs": 8701,
+      "largestReportedStages": {
+        "requestToAccepted": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1882.23
+          },
+          {
+            "stage": "initial-bridges",
+            "elapsedMs": 1411.62
+          },
+          {
+            "stage": "engine-coordinator",
+            "elapsedMs": 437.85
+          }
+        ],
+        "retryToRunning": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1198.66
+          },
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 805.44
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 515.06
+          }
+        ],
+        "pauseRetryToRunning": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1189.09
+          },
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 766.39
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 481.21
+          }
+        ],
+        "returnToVerifiedList": [
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 802.02
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 543.62
+          },
+          {
+            "stage": "retire-factory",
+            "elapsedMs": 69.58
+          }
+        ]
+      },
+      "localMaintenanceWarnings": [
+        {
+          "afterMarker": "event-RunStarted",
+          "ms": 120.2,
+          "allocatedBytes": 12047160
+        },
+        {
+          "afterMarker": "fixture-captured",
+          "ms": 110.0,
+          "allocatedBytes": 14718296
+        },
+        {
+          "afterMarker": "fixture-retry",
+          "ms": 2370.5,
+          "allocatedBytes": 94978352
+        },
+        {
+          "afterMarker": "event-RunEnded",
+          "ms": 574.7,
+          "allocatedBytes": 35142288
+        },
+        {
+          "afterMarker": "event-Resumed",
+          "ms": 151.7,
+          "allocatedBytes": 7407048
+        },
+        {
+          "afterMarker": "fixture-return",
+          "ms": 656.5,
+          "allocatedBytes": 31247568
+        }
+      ]
+    }
+  },
+  "practice": {
+    "mode": "practice",
+    "scoreCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "restoredCard": {
+      "charts": 3,
+      "recorded": 1,
+      "selected": "unplayed",
+      "labels": 4
+    },
+    "officialScoresChecked": 471,
+    "officialScoresUnchanged": true,
+    "localLevelOverClaims": 2,
+    "protectionChecked": true,
+    "originalResultCalls": 0,
+    "returnedTo": "LevelList",
+    "normalExitCode": 0,
+    "resultPage": {
+      "surface": "LevelOverControl.SetDetails",
+      "claims": 2,
+      "retired": 2,
+      "retries": 1,
+      "returns": 1
+    },
+    "resultMusic": {
+      "pages": 2,
+      "introSeconds": [
+        1.6,
+        1.6
+      ]
+    },
+    "resultExit": {
+      "pages": 2,
+      "fadeMs": [
+        328,
+        312
+      ],
+      "loopSeconds": [
+        7.906644,
+        7.7146487
+      ]
+    },
+    "completedRuns": [
+      1,
+      2
+    ],
+    "song": "tide-signal",
+    "localOutcomes": [
+      {
+        "RunGeneration": 1,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      },
+      {
+        "RunGeneration": 2,
+        "ChartId": "easy",
+        "Score": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "RawCompletion": 0
+      }
+    ],
+    "chart": "easy",
+    "latencyMs": {
+      "requestToAccepted": 6793.23,
+      "acceptedToWindow": 17202.22,
+      "returnToVerifiedList": 11766.68,
+      "returnToListScene": 3575.75,
+      "retryToRunning": 10346.08
+    },
+    "engineCalls": [
+      {
+        "runGeneration": 1,
+        "over2048": false,
+        "trackerCalls": 713,
+        "nodeCalls": 713,
+        "execute": 235,
+        "release": 474,
+        "detach": 0
+      },
+      {
+        "runGeneration": 2,
+        "over2048": false,
+        "trackerCalls": 710,
+        "nodeCalls": 710,
+        "execute": 234,
+        "release": 472,
+        "detach": 0
+      }
+    ],
+    "observations": {
+      "launchToSelectionMs": 47551.8,
+      "firstTickReturnedFromManagedStartMs": 8259,
+      "largestReportedStages": {
+        "requestToAccepted": [
+          {
+            "stage": "tween",
+            "elapsedMs": 2030.61
+          },
+          {
+            "stage": "initial-bridges",
+            "elapsedMs": 1378.29
+          },
+          {
+            "stage": "engine-coordinator",
+            "elapsedMs": 937.43
+          }
+        ],
+        "retryToRunning": [
+          {
+            "stage": "tween",
+            "elapsedMs": 1433.48
+          },
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 852.0
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 557.51
+          }
+        ],
+        "returnToVerifiedList": [
+          {
+            "stage": "retire-observers",
+            "elapsedMs": 830.43
+          },
+          {
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 506.22
+          },
+          {
+            "stage": "retire-graph",
+            "elapsedMs": 60.91
+          }
+        ]
+      },
+      "localMaintenanceWarnings": [
+        {
+          "afterMarker": "event-RunStarted",
+          "ms": 150.9,
+          "allocatedBytes": 12048000
+        },
+        {
+          "afterMarker": "event-Resumed",
+          "ms": 188.8,
+          "allocatedBytes": 7418440
+        },
+        {
+          "afterMarker": "fixture-retry",
+          "ms": 500.1,
+          "allocatedBytes": 31011424
+        },
+        {
+          "afterMarker": "event-Resumed",
+          "ms": 184.5,
+          "allocatedBytes": 7407040
+        },
+        {
+          "afterMarker": "fixture-return",
+          "ms": 241.2,
+          "allocatedBytes": 31000720
+        }
+      ]
+    }
+  }
+}

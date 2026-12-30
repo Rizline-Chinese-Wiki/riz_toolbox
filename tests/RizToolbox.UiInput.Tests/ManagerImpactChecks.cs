@@ -12,10 +12,13 @@ internal static class ManagerImpactChecks
         {
             if (!ok) throw new InvalidOperationException(message + " | " + f.Backend.Choice?.ReadPrompt());
         }
-        void Add(string id, params string[] dependencies)
+        Plugin Dependent(string id, params string[] dependencies) =>
+            new(id, _ => { }, dependencies.Select(x => new PluginDependency(x, new(1, 0))).ToArray());
+        Plugin Add(string id, params string[] dependencies)
         {
-            var requires = dependencies.Select(x => new PluginDependency(x, new(1, 0))).ToArray();
-            Require(f.Host.Register(new Plugin(id, _ => { }, requires)).Success && f.Host.Enable(id).Success, id);
+            var plugin = Dependent(id, dependencies);
+            Require(f.Host.Register(plugin).Success && f.Host.Enable(id).Success, id);
+            return plugin;
         }
         Add(target);
         Add("root.right", target);
@@ -23,7 +26,7 @@ internal static class ManagerImpactChecks
         Add(shared, "root.right", "root.left"); // Both paths lead to the same dependent.
         Add(leaf, shared);
         Add("root.both", shared, target); // Its direct link takes precedence.
-        Add("off.branch", target);
+        var branch = Add("off.branch", target);
         Add("off.wait", "off.branch", target);
         Require(f.Host.Disable("off.branch").Success &&
             f.Host.Statuses.Single(x => x.Id == "off.wait").State == PluginState.Waiting, "Missing waiting dependent");
@@ -60,7 +63,36 @@ internal static class ManagerImpactChecks
         void Diagnostics()
         {
             const string about = "关于与诊断", issues = "异常与等待", detail = "模组详情";
+            const string consent = "确认启用模组", inspect = "查看依赖与状态";
             const string internalMessage = "private-fixture-detail";
+            var replace = typeof(PluginHost).GetMethod("ReplaceDisabled",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .CreateDelegate<Func<string, IRizPlugin, IRizPlugin, OperationResult>>(f.Host);
+            void Manage(string id, string provider)
+            {
+                int start = writes;
+                Pick(issues, id);
+                Require(visible(detail).ReadPrompt().Message.Contains("确认管理 " + provider + "。"), "Wrong recovery for " + id);
+                answer(detail, null, false);
+                visible(provider + " · ");
+                Require(writes == start, "Opening actions changed activation for " + id);
+            }
+            void Request(string id, string action, bool cancel = false)
+            {
+                int start = writes;
+                Pick(id, action);
+                var prompt = visible(consent).ReadPrompt();
+                Require(writes == start && prompt.Id == "activation-confirm" && prompt.Message.StartsWith(id + "  v1.0") &&
+                    prompt.Message.Contains("riz.mod-manager"), "Expected host consent for " + id);
+                answer(consent, null, cancel);
+                if (!cancel)
+                {
+                    Require(visible("模组管理").ReadPrompt().Message.Contains("已启用") &&
+                        f.Host.Statuses.Single(x => x.Id == id).State == PluginState.Enabled, "Failed to recover " + id);
+                    answer("模组管理", null, false);
+                }
+                Require(writes == start + (cancel ? 0 : 1), "Unexpected activation count for " + id);
+            }
             // Reuse the six waiting dependents left by the confirmed stop above.
             bool fail = true;
             foreach (var id in new[] { "z.fault", "z.alpha", "z.retired" })
@@ -91,9 +123,12 @@ internal static class ManagerImpactChecks
             Pick(issues, "z.alpha");
             var fault = visible(detail).ReadPrompt().Message;
             Require(fault.Contains("z.alpha") && fault.Contains("v1.0") && fault.Contains("异常") &&
-                fault.Contains("InternalError") && fault.Contains("重试启用") && !fault.Contains(internalMessage),
+                fault.Contains("InternalError") && fault.Contains("重试启用") && fault.Contains("确认管理 z.alpha。") &&
+                !fault.Contains(internalMessage),
                 "Fault details must give safe recovery advice");
             answer(detail, null, false);
+            Require(Items("z.alpha · 异常").SequenceEqual(new[] { "停用", inspect, "重试启用" }), "Missing fault actions");
+            Back("z.alpha");
             Pick(issues, "下一页");
             var second = Items(issues);
             Require(second.SequenceEqual(new[] { "等待中  off.wait", "等待中  replacement", "等待中  root.both", "下一页" }),
@@ -102,6 +137,27 @@ internal static class ManagerImpactChecks
             Require(visible(detail).ReadPrompt().Message.Contains("必需依赖 off.branch 已停用"), "Missing direct dependency reason");
             Back(detail);
             Require(Items(issues).SequenceEqual(second), "Closing details lost the selected diagnostics page");
+            // Both off.branch and demo.source are disabled. Respect declared order, not sorted ID order.
+            Manage("off.wait", "off.branch");
+            Require(Items("off.branch · 已停用").SequenceEqual(new[] { "启用", inspect }), "Wrong disabled provider menu");
+            Back("off.branch");
+            Require(Items(issues).SequenceEqual(second), "Closing actions lost the selected diagnostics page");
+            Manage("off.wait", "off.branch");
+            Pick("off.branch", inspect);
+            var dependency = visible(detail).ReadPrompt().Message;
+            Require(dependency.StartsWith("off.branch ") && dependency.Contains(target) && !dependency.Contains("确认管理"),
+                "Inspect must show the provider's own dependencies without another shortcut");
+            answer(detail, null, false);
+            Manage("off.wait", "off.branch");
+            Request("off.branch", "启用", cancel: true);
+            Require(Items(issues).SequenceEqual(second) && writes == initialWrites, "Cancel changed activation or lost the page");
+
+            Pick(issues, "off.wait");
+            Require(replace("off.branch", branch, Dependent("off.branch", target)).Success, "Cannot reload disabled provider");
+            answer(detail, null, false);
+            Require(visible(issues).ReadPrompt().Message.Contains("状态已变化"), "Opened a same-ID replacement provider");
+            Back(issues);
+            Require(Items(issues).SequenceEqual(second), "Stale provider did not return to the same page");
             Pick(issues, "下一页");
             Require(Items(issues).SequenceEqual(new[] { "等待中  root.left", "等待中  root.right", "回到第一页" }),
                 "Unexpected entries on the final diagnostics page");
@@ -114,8 +170,10 @@ internal static class ManagerImpactChecks
             Require(visible(issues).ReadPrompt().Message.Contains("状态已变化"), "Opened a stale fault");
             Back(issues);
             Require(Items(issues)[0] == "异常  z.fault", "Recovered fault persisted after refresh");
+            Manage("z.fault", "z.fault");
+            Request("z.fault", "重试启用");
             Back(issues);
-            Require(f.Host.Enable("z.fault").Success && f.Host.Enable(target).Success, "Cannot restore dependencies");
+            Require(f.Host.Enable(target).Success, "Cannot restore dependencies");
             answer(about, null, false);
             Require(Items(issues).Single() == "等待中  off.wait", "Expected only the last waiting dependent");
             Require(f.Host.Enable("off.branch").Success, "Cannot restore the final dependency");
@@ -127,14 +185,25 @@ internal static class ManagerImpactChecks
             Pick("模组", about);
             Back(about);
             Back("模组");
-            Require(writes == initialWrites + 4, "Only the four explicit fixture recoveries should change activation");
+            Require(writes == initialWrites + 4, "Only the four explicit recoveries should change activation");
+
+            Require(f.Host.Disable("off.branch").Success, "Cannot disable provider for recovery");
+            open();
+            Pick("模组", about);
+            answer(about, null, false);
+            Manage("off.wait", "off.branch");
+            Request("off.branch", "启用");
+            Require(f.Host.Statuses.Single(x => x.Id == "off.wait").State == PluginState.Enabled &&
+                !visible(about).ReadPrompt().Message.Contains("确认查看"), "The last dependent did not recover");
+            Back(about);
+            Back("模组");
 
             fail = true;
             Require(f.Host.Enable("z.retired").Error?.Code == ErrorCode.InternalError, "Expected a faulted provider");
-            Plugin Dependent(string id, string provider) =>
-                new(id, _ => { }, new[] { new PluginDependency(provider, new(1, 0)) });
-            var missing = Dependent("z.missing", "z.absent");
-            var blocked = new[] { missing, Dependent("z.failed", "z.retired"), Dependent("z.waiting", "z.missing") };
+            // A later faulted dependency must not hide an earlier missing or waiting one.
+            Plugin Missing() => Dependent("z.missing", "z.absent", "z.retired");
+            var missing = Missing();
+            var blocked = new[] { missing, Dependent("z.failed", "z.retired"), Dependent("z.waiting", "z.missing", "z.retired") };
             foreach (var mod in blocked)
                 Require(f.Host.Register(mod).Success && f.Host.Enable(mod.Manifest.Id).Error?.Code == ErrorCode.DependencyUnsatisfied,
                     "Expected a blocked dependent " + mod.Manifest.Id);
@@ -142,32 +211,84 @@ internal static class ManagerImpactChecks
             open();
             Pick("模组", about);
             answer(about, null, false);
-            void Reason(string id, string reason)
+            void Reason(string id, string reason, bool actionable = false)
             {
                 Pick(issues, id);
                 var message = visible(detail).ReadPrompt().Message;
-                Require(message.Contains("必需依赖 " + reason) && !message.Contains(internalMessage), "Wrong direct cause for " + id);
-                Back(detail);
+                Require(message.Contains("必需依赖 " + reason) && !message.Contains(internalMessage) &&
+                    message.Contains("确认管理") == actionable, "Wrong direct cause or action for " + id);
+                if (actionable) Back(detail);
+                else answer(detail, null, false);
+                visible(issues);
             }
-            Reason("z.failed", "z.retired 异常");
+            Reason("z.failed", "z.retired 异常", actionable: true);
             Reason("z.waiting", "z.missing 等待中");
 
             // Use the loader's guarded swap for fixture setup. Only the instance changes in the displayed row.
-            var replace = typeof(PluginHost).GetMethod("ReplaceDisabled",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .CreateDelegate<Func<string, IRizPlugin, IRizPlugin, OperationResult>>(f.Host);
-            Require(f.Host.Disable("z.missing").Success && replace("z.missing", missing, Dependent("z.missing", "z.absent")).Success &&
+            Require(f.Host.Disable("z.missing").Success && replace("z.missing", missing, Missing()).Success &&
                 f.Host.Enable("z.missing").Error?.Code == ErrorCode.DependencyUnsatisfied, "Cannot replace the waiting fixture");
             Pick(issues, "z.missing");
             Require(visible(issues).ReadPrompt().Message.Contains("状态已变化"), "Old row opened a same-ID replacement");
             answer(issues, null, false);
             Reason("z.missing", "z.absent 未注册");
+            Manage("z.failed", "z.retired");
+            Require(writes == beforeSwap + 2, "Inspecting blockers changed activation");
+            // The provider itself is unchanged, but the original issue no longer exists.
+            Require(f.Host.Disable("z.failed").Success, "Cannot retire the blocked dependent");
+            Pick("z.retired", "重试启用");
+            Require(visible(issues).ReadPrompt().Message.Contains("状态已变化") && writes == beforeSwap + 3,
+                "A stale issue requested changes to its provider");
+            answer(issues, null, false);
+            Manage("z.retired", "z.retired");
+            Pick("z.retired", "停用");
+            Require(visible("确认停用模组").ReadPrompt().Message.StartsWith("z.retired  v1.0") &&
+                writes == beforeSwap + 3, "Disabling a fault must still require consent");
+            answer("确认停用模组", null, false);
+            Require(visible("模组管理").ReadPrompt().Message == "z.retired\n已停用" &&
+                f.Host.Statuses.Single(x => x.Id == "z.retired").State == PluginState.Faulted &&
+                writes == beforeSwap + 4, "A retained error hid the confirmed stop");
+            answer("模组管理", null, false);
+            Require(!Items(issues).Any(x => x.EndsWith("  z.retired", StringComparison.Ordinal)),
+                "An explicitly stopped fault still appeared in active issues");
             Back(issues);
             Back(about);
             Back("模组");
-            Require(writes == beforeSwap + 2, "Inspecting blockers changed activation");
-            foreach (var mod in blocked) Require(f.Host.Disable(mod.Manifest.Id).Success, mod.Manifest.Id);
-            Require(f.Host.Disable("z.retired").Success, "Cannot retire faulted provider");
+            foreach (var mod in blocked.Where(m => m.Manifest.Id != "z.failed"))
+                Require(f.Host.Disable(mod.Manifest.Id).Success, mod.Manifest.Id);
+            open();
+            Pick("模组", "已安装");
+            while (Items("已安装").Contains("下一页") && !Items("已安装").Contains("已停用  z.retired"))
+                Pick("已安装", "下一页");
+            Pick("已安装", "已停用  z.retired");
+            Require(Items("z.retired · 已停用").SequenceEqual(new[] { "启用", inspect }),
+                "Stopped provider still offers a retry or a redundant stop");
+            Pick("z.retired", inspect);
+            var retained = visible(detail).ReadPrompt().Message;
+            Require(retained.Contains("已停用") && retained.Contains("InternalError") && !retained.Contains(internalMessage),
+                "Keep the failure code in details for a stopped mod");
+            answer(detail, null, false);
+            Back("已安装");
+            Back("模组");
+
+            // A stopped dependency hides a cycle from the host until someone tries enabling it.
+            Require(f.Host.Register(Dependent("cycle.first", "cycle.second")).Success &&
+                f.Host.Register(Dependent("cycle.second", "cycle.first")).Success &&
+                f.Host.Disable("cycle.second").Success &&
+                f.Host.Enable("cycle.first").Error?.Code == ErrorCode.DependencyUnsatisfied,
+                "Expected a hidden required dependency cycle");
+            int beforeCycle = writes;
+            open();
+            Pick("模组", about);
+            answer(about, null, false);
+            Pick(issues, "cycle.first");
+            var cycle = visible(detail).ReadPrompt().Message;
+            Require(cycle.Contains("循环") && !cycle.Contains("确认管理"), "A dependency cycle offered an activation shortcut");
+            answer(detail, null, false);
+            Back(issues);
+            Back(about);
+            Back("模组");
+            Require(writes == beforeCycle, "Inspecting a cycle changed activation");
+            Require(f.Host.Disable("cycle.first").Success, "Cannot clear cycle fixture");
         }
         f.Host.ActivationIntentsChanged += OnWrite;
         try
@@ -260,6 +381,6 @@ internal static class ManagerImpactChecks
         }
         finally { f.Host.ActivationIntentsChanged -= OnWrite; }
         Console.WriteLine("PASS packaged manager impact preview, direct and indirect rows, diamond, paging, stale results and cancellation.");
-        Console.WriteLine("PASS packaged manager diagnostics, fault and dependency details, paging, recovery and read-only navigation.");
+        Console.WriteLine("PASS packaged manager diagnostics, blocker navigation, stale actions, cancellation and confirmed recovery.");
     }
 }

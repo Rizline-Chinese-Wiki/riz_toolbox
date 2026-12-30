@@ -52,16 +52,11 @@ internal static class PackageChecks
         }
         PackageCatalogSnapshot Query() => Wait(sdk.QueryAsync());
         string inbox = Path.Combine(home,"Inbox");
-        check(!Directory.Exists(inbox) && Query().Archives.Count==0 && Directory.Exists(inbox),
-            "catalog is lazy, first request creates the local inbox");
-        check(sdk.QueryAsync(new CancellationToken(true)).Result.Error?.Code==ErrorCode.Cancelled, "catalog cancelled");
-        check(sdk.RequestAsync(PackageChange.Import, new("../bad.zip",1,1)).Result.Error?.Code==ErrorCode.InvalidArgument &&
-            sdk.RequestAsync(PackageChange.Update,null).Result.Error?.Code==ErrorCode.InvalidArgument, "invalid names and partial updates denied");
         string MakeZip(string name, string version, string id="test.external",
-            string[]? required = null, string[]? optional = null)
+            string[]? required = null, string[]? optional = null, string? folder = null)
         {
             // Real Creator DLL and a single-source manifest like a third-party RizMod.
-            string path = Path.Combine(inbox,name);
+            string path = Path.Combine(folder ?? inbox,name);
             var data = JsonNode.Parse(File.ReadAllText(Path.Combine(payload,"plugin.json")))!.AsObject();
             data["id"]=id;
             data["version"]=version;
@@ -73,9 +68,22 @@ internal static class PackageChecks
             zip.CreateEntryFromFile(Path.Combine(payload,entry),id+"/"+entry);
             return path;
         }
+        var outside = Path.GetDirectoryName(root)!;
+        var external = MakeZip("external 1.2.zip","1.2.0",folder:outside);
+        var initialActivation = Hash(Under(root,Activation));
+        var firstInstall = installer.ReviewArchiveFiles(root,external);
+        check(firstInstall.Previous == null && firstInstall.Archive.Sha256 == Hash(external) &&
+            !Directory.Exists(Path.Combine(home,"mods","test.external")) && Hash(Under(root,Activation))==initialActivation,
+            "an outside ZIP preview does not install code or change activation");
+        check(!Directory.Exists(inbox) && Query() is { Archives.Count:0, ManagedMods.Count:0, Pending.Count:0 } && Directory.Exists(inbox),
+            "catalog is lazy, first request creates the local inbox");
+        check(sdk.QueryAsync(new CancellationToken(true)).Result.Error?.Code==ErrorCode.Cancelled, "catalog cancelled");
+        check(sdk.RequestAsync(PackageChange.Import, new("../bad.zip",1,1)).Result.Error?.Code==ErrorCode.InvalidArgument &&
+            sdk.RequestAsync(PackageChange.Update,null).Result.Error?.Code==ErrorCode.InvalidArgument, "invalid names and partial updates denied");
+        var legacy = PlayerInstaller.PreviewImport(root,external);
         string original = MakeZip("original.zip","1.0.0");
         MakeZip("second.zip","1.1.0");
-        MakeZip("other.zip","2.0.0","test.other");
+        var otherZip = MakeZip("other.zip","2.0.0","test.other");
         File.WriteAllText(Path.Combine(inbox,"empty.zip"),"");
         File.WriteAllText(Path.Combine(inbox,"ignore.txt"),"x");
         check(Query() is { Archives.Count:3, Skipped:1 }, "inbox isolates bad and unrelated files");
@@ -83,6 +91,7 @@ internal static class PackageChecks
         check(sdk.RequestAsync(PackageChange.Import,file with { Bytes=1 }).Result.Error?.Code==ErrorCode.TargetExpired,
             "stale menu row rejected");
         var pending = Wait(sdk.RequestAsync(PackageChange.Import,file));
+        check(Fails(()=>installer.ReviewArchiveFiles(root,original)), "direct import cannot bypass a pending import of the same ZIP");
         check(pending.ArchiveSha256==Hash(original) && installer.Catalog(root).Pending.Single()==pending &&
             !Directory.Exists(Path.Combine(home,"mods","test.external")), "proposal contains ZIP digest without installing it");
         check(sdk.RequestAsync(PackageChange.Import,file).Result.Error?.Code==ErrorCode.Conflict &&
@@ -105,6 +114,10 @@ internal static class PackageChecks
             "Creator cannot invalidate an imported ZIP receipt");
         check(before.Id=="test.external" && before.Version==new Version(1,0,0) && !Query().Pending.Any() &&
             Fails(()=>installer.ApplyReview(root,review)), "review installs exactly once and records ownership");
+        check(Fails(()=>installer.ApplyArchiveFiles(root,firstInstall)) && Fails(()=>PlayerInstaller.PreviewImport(root,external)) &&
+            Fails(()=>installer.ImportFiles(root,legacy)) && Query().ManagedMods.Single()==before,
+            "neither a first-install confirmation nor ordinary import may turn into an update");
+        check(Fails(()=>installer.ReviewArchiveFiles(root,original)), "direct update rejects the installed version");
         PackageRequest Update(string name) => Wait(sdk.RequestAsync(PackageChange.Update,
             Query().Archives.Single(x=>x.Name==name),before));
         foreach (string name in new[]{"original.zip","other.zip"})
@@ -116,7 +129,11 @@ internal static class PackageChecks
         var activation = new PluginActivationStore(Under(root,Activation));
         check(activation.Save(activation.Inspect().Value!.Select(x=>x.Id==before.Id ?
             new PluginActivationIntent(before.Id,false,true) : x)).Success,"player disables mod before update");
+        var fromFirstVersion = installer.ReviewArchiveFiles(root,external);
         var next = Update("second.zip");
+        check(fromFirstVersion.Previous==before && Fails(()=>installer.ReviewArchiveFiles(root,external)) &&
+            Fails(()=>installer.ApplyArchiveFiles(root,fromFirstVersion)) && Query().Pending.Single()==next,
+            "a pending update for this ID blocks direct review and confirmation");
         var update = installer.ReviewFiles(root,next);
         var originalManifest = Hash(Path.Combine(path,"plugin.json"));
         string pendingFile = Path.Combine(home,"package-requests",next.Id.ToString("N")+".json");
@@ -146,6 +163,62 @@ internal static class PackageChecks
             activation.Inspect().Value!.Single(x=>x.Id==after.Id).ExplicitlyDisabled &&
             sdk.RequestAsync(PackageChange.Remove,null,before).Result.Error?.Code==ErrorCode.TargetExpired,
             "upgrade preserves explicit disable and invalidates old ownership");
+
+        ManagedModPackage DirectUpgrade(ManagedModPackage installed)
+        {
+            // 1.2 is still newer than 1.1, but consent was for replacing 1.0.
+            check(Fails(()=>installer.ApplyArchiveFiles(root,fromFirstVersion)) &&
+                Fails(()=>installer.ReviewArchiveFiles(root,original)) && Query().ManagedMods.Single()==installed,
+                "changed ownership invalidates a direct review and downgrades remain blocked");
+            var otherInstall = installer.ReviewArchiveFiles(root,otherZip);
+            installer.ApplyArchiveFiles(root,otherInstall);
+            var otherMod = Query().ManagedMods.Single(x=>x.Id=="test.other");
+            var unrelated = Wait(sdk.RequestAsync(PackageChange.Remove,null,otherMod));
+            var manifest = Path.Combine(path,"plugin.json");
+            var priorManifest = Hash(manifest);
+            var intents = Hash(Under(root,Activation));
+            bool Unchanged()
+            {
+                var snapshot = Query();
+                return snapshot.ManagedMods.Contains(installed) && snapshot.Pending.Single()==unrelated &&
+                    Hash(manifest)==priorManifest && Hash(Under(root,Activation))==intents;
+            }
+            var direct = installer.ReviewArchiveFiles(root,external);
+            check(direct.Previous==installed && direct.Archive.Id==installed.Id && direct.Archive.ModVersion==new Version(1,2,0) &&
+                direct.Archive.Sha256==Hash(external) && Unchanged(), "direct upgrade preview is read-only");
+
+            var bytes = File.ReadAllBytes(external);
+            using (var zip = ZipFile.Open(external,ZipArchiveMode.Update))
+                zip.Entries[0].LastWriteTime = new DateTimeOffset(2000,1,1,0,0,0,TimeSpan.Zero);
+            check(installer.ReviewArchiveFiles(root,external).Archive.Sha256!=direct.Archive.Sha256 &&
+                Fails(()=>installer.ApplyArchiveFiles(root,direct)) && Unchanged(), "same ID and version cannot replace the approved ZIP");
+            File.WriteAllBytes(external,bytes);
+            var receipt = Path.Combine(home,"package-receipts",installed.Id+".json");
+            var saved = File.ReadAllBytes(receipt);
+            File.AppendAllText(receipt,"\n"); // The same valid ID and version with a different receipt digest.
+            check(installer.ReviewArchiveFiles(root,external).Previous is { } changedOwner &&
+                changedOwner.Version==installed.Version && changedOwner.ReceiptSha256!=installed.ReceiptSha256 &&
+                Fails(()=>installer.ApplyArchiveFiles(root,direct)), "direct confirmation is bound to the exact previous receipt");
+            File.WriteAllBytes(receipt,saved);
+            File.WriteAllText(foreign,"keep");
+            check(Fails(()=>installer.ApplyArchiveFiles(root,direct)) && File.ReadAllText(foreign)=="keep" && Unchanged(),
+                "direct update rechecks installed files");
+            File.Delete(foreign);
+            bool interrupted = false;
+            check(Fails(()=>installer.ApplyArchiveFiles(root,direct,n=>
+                { if (n==2) { interrupted=true; throw new IOException("interrupted"); } })) && interrupted && Unchanged(),
+                "interrupted direct update restores code, receipt and activation without consuming unrelated work");
+            check(installer.ApplyArchiveFiles(root,direct)==path, "outside ZIP updates the existing directory");
+            var upgraded = Query().ManagedMods.Single(x=>x.Id==installed.Id);
+            check(upgraded.Version==new Version(1,2,0) && upgraded.ReceiptSha256!=installed.ReceiptSha256 &&
+                Hash(manifest)!=priorManifest && Hash(Under(root,Activation))==intents &&
+                activation.Inspect().Value!.Single(x=>x.Id==installed.Id) is { DesiredEnabled:false, ExplicitlyDisabled:true } &&
+                Query().Pending.Single()==unrelated && Hash(external)==direct.Archive.Sha256,
+                "direct upgrade preserves the manual stop, source ZIP and unrelated removal");
+            installer.ApplyReview(root,installer.ReviewFiles(root,unrelated));
+            return upgraded;
+        }
+        after = DirectUpgrade(after);
         var removal = Wait(sdk.RequestAsync(PackageChange.Remove,null,after));
         var remove = installer.ReviewFiles(root,removal);
         File.WriteAllText(consumer,"""

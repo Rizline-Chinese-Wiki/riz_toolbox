@@ -55,7 +55,7 @@ internal sealed class MainWindow : Form
         _tips.SetToolTip(_review,"查看 BepInEx 旧插件的版本、依赖与冲突。不会加载插件。");
         _tips.SetToolTip(_repair,"重新写入缺失或有改动的运行文件，并保留改动备份。");
         _tips.SetToolTip(_requests,"核对游戏中申请的 ZIP、更新和卸载。逐项确认后才执行。");
-        _tips.SetToolTip(_import,"导入可信的模组、主题或本地谱 ZIP。");
+        _tips.SetToolTip(_import,"导入可信的模组、主题或本地谱 ZIP。选择同 ID 的更高版本可更新通过 Player 导入的模组。");
         _tips.SetToolTip(_remove,"保留自行导入的内容和模组配置。");
         Controls.AddRange([_banner,_title,_target,_path,_choose,_scan,_summary,_count,_list,_busyBar,
             _result,_import,_requests,_repair,_remove,_review,_install]);
@@ -426,19 +426,31 @@ internal sealed class MainWindow : Form
     {
         if (_status is not { } state) return;
         using var dialog = new OpenFileDialog { Filter="RizToolbox 模组、主题或曲谱 (*.zip)|*.zip",
-            Title="导入模组、主题或曲谱", CheckFileExists=true };
+            Title="导入或更新模组，导入主题或曲谱", CheckFileExists=true };
         if (dialog.ShowDialog(this)!=DialogResult.OK) return;
         var file = dialog.FileName;
         await RunBusy("正在检查 ZIP 文件…",async ()=>
         {
-            var item=await Task.Run(()=>PlayerInstaller.PreviewImport(state.Directory, file));
-            var question=item.IsTheme ? "将启用「自定义主题」并切换到此主题。保留已导入的其他主题，确认导入吗？" :
+            var review=await Task.Run(()=>_installer.ReviewArchive(state.Directory, file));
+            var item=review.Archive;
+            var update=review.Previous != null;
+            var detail=review.Previous is { } previous ?
+                $"模组    {previous.Id}\n当前版本    v{previous.Version}\n新版本    v{item.ModVersion}" : item.Title;
+            var question=update ? "模组可以执行本机代码，请确认新版来源可信。\n将替换当前版本，保留原有启停选择。确认更新此模组吗？" :
+                item.IsTheme ? "将启用「自定义主题」并切换到此主题。保留已导入的其他主题，确认导入吗？" :
                 item.IsMod ? "模组可以执行本机代码，请仅安装信任的模组。导入并启用此模组吗？" :
                 "同名曲目会自动编号并保留两份。确认导入吗？";
-            var dependencies=item.Dependencies.Length>0 ? "\n依赖 " + string.Join("、",item.Dependencies) : "";
-            if (!Confirm("导入 " + item.Id, item.Title + dependencies + CapabilityNotes(item) + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
-                return "已取消导入。";
-            var installed=await Task.Run(()=>_installer.Import(state.Directory,item));
+            var dependencies=item.Dependencies.Length>0 ? "\n依赖 " + string.Join("、",item.Dependencies) :
+                update ? "\n依赖    无" : "";
+            UseWaitCursor=false;
+            _busyBar.Visible=false;
+            if (!Confirm((update ? "更新模组 " : "导入 ") + item.Id,
+                    detail + dependencies + CapabilityNotes(item) + "\n\nSHA-256  " + item.Sha256 + "\n\n" + question))
+                return update ? "已取消更新，原有模组保持不变。" : "已取消导入。";
+            UseWaitCursor=true;
+            _busyBar.Visible=true;
+            var installed=await Task.Run(()=>_installer.ApplyArchive(state.Directory, review));
+            if (update) return $"已将 {item.Id} 更新至 v{item.ModVersion}，保留了原有启停选择。";
             if (item.IsTheme) return "已导入主题「" + item.Title + "」，下次启动游戏时生效。";
             if (!item.IsMod) return SongNotice(installed, state);
             return "已导入 " + Path.GetFileName(installed) + "，下次从 Steam 启动时生效。";
