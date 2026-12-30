@@ -32,7 +32,7 @@ $sourceLocks=[Collections.Generic.List[IDisposable]]::new()
 $buildEvidence=[ordered]@{schemaVersion=1;kind='judge-context-operation-native-build';passed=$false;buildExitCode=$null;
     inputHashesUnchanged=$false;sources=@();files=@();sourceArchive=$null;expectedExports=@();actualExportValidation=$null;
     publicationVersion=7;operationCount=26;expectedWrites=64;tweenSourceCount=22;fixtureExecuted=$false;gameExecuted=$false;installed=$false;failure=$null;
-    playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;helperExportCount=88;
+    playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;helperExportCount=89;
     playbackAttestationExports=@('RizFirstInstall_GetPlaybackAttestationV1','RizFirstInstall_ReadPlaybackAttestedRangeV1','RizFirstInstall_ReadPlaybackAttestedSnapshotV1')}
 try{
     $declared=@(& rg --files $sourceRoot -g '*.cpp' -g '*.h' -g '*.asm' -g '*.inl' -g '!**/out/**' -g '!**/obj/**' -g '!**/bin/**')
@@ -143,7 +143,7 @@ $expectedExports = @(
     'RizEventMidContext_GetLimit', 'RizEventMidContext_GetStats',
     'RizVoidBootstrap_Configure', 'RizVoidBootstrap_Attach', 'RizVoidBootstrap_GetInfo',
     'RizRuntimeInvokeContext_Configure', 'RizRuntimeInvokeContext_Attach', 'RizRuntimeInvokeContext_GetInfo',
-    'RizFirstInstall_BeforeIl2CppInit', 'RizFirstInstall_GetInfoV7',
+    'RizFirstInstall_BeforeIl2CppInit', 'RizFirstInstall_GetInfoV7', 'RizFirstInstall_ReadPublicationV7',
     'RizFirstInstall_GetPlaybackAttestationV1', 'RizFirstInstall_ReadPlaybackAttestedRangeV1',
     'RizFirstInstall_ReadPlaybackAttestedSnapshotV1',
     'RizFirstInstall_GetTweenSourceInfoV1', 'RizFirstInstall_BindTweenSourceMetadata',

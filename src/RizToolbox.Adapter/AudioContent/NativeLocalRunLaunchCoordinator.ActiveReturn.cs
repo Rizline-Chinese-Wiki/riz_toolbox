@@ -30,7 +30,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         owner._activeReturnQueued = true; return true;
     }
 
-    private void PumpRequestedActiveReturn()
+    private bool ResultFadePending => !_activeReturnBegun && _session is not null && _host.IsResultFading(_session);
+
+    private void PumpRequestedActiveReturn(bool fadeOnly = false)
     {
         if (_session is null || _reservation is null || _sceneTransition is null || _menu is null || _globals is null) return;
         var current = _host.Sessions.Read(_session);
@@ -56,7 +58,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             // Shared UI retires windows on scene changes. Checked disposal must
             // precede the native request, while callbacks still belong to this
             // exact presentation; external retirement cannot certify their end.
-            if (!_handler.TryWithdrawOwnedPresentation(_reservation.State)) return;
+            if (!_handler.TryWithdrawOwnedPresentation(_reservation.State) || fadeOnly) return;
             _activeReturnBegun = true; // Unknown native outcomes cannot be retried.
             if (_activeReturnManager is null) throw new InvalidOperationException("The active return has no independently retained original manager.");
             _menu.BeginReturnOnce();

@@ -141,7 +141,7 @@ function Install-Transport($Fixture,[string]$Root=$candidate.Root){
             $references.sourceArchiveVerified -eq $true) 'The actual install plan omitted the retirement or standalone references execution proof.'
         $single=$plan.Validation.operationPublication.singleEvent
         Check ($plan.Validation.operationPublication.publicationVersion -eq 7 -and $plan.Validation.operationPublication.publicationBytes -eq 2528 -and
-            $plan.Validation.operationPublication.expectedWrites -eq 64 -and $plan.Validation.operationPublication.helperExportCount -eq 88 -and
+            $plan.Validation.operationPublication.expectedWrites -eq 64 -and $plan.Validation.operationPublication.helperExportCount -eq 89 -and
             $plan.Validation.operationPublication.playbackAttestation.version -eq 1 -and
             $plan.Validation.operationPublication.playbackAttestation.headerBytes -eq 120 -and
             $plan.Validation.operationPublication.playbackAttestation.rangeBytes -eq 184 -and
@@ -307,7 +307,7 @@ $report=[ordered]@{schemaVersion=1;kind='engine-transport-candidate-synthetic-in
     candidateManifestSha256=Get-InstallHash (Join-Path $candidate.Root 'transport-candidate-package-manifest.json');inputs=$inputRows;inputHashesUnchanged=$false;
     realGameFilesReadOnlyCopied=@('Rizline.exe','UnityPlayer.dll','GameAssembly.dll');realGameMutated=$false;nativeExecuted=$false;gameExecuted=$false;prepareDependenciesExecuted=$false;
     productionAdmissionGranted=([bool]$candidate.Manifest.productionAdmissionGranted);installed=$false;expectedCases=$(if ($candidate.Target.BuildId -eq 27110683) { 29 } else { 26 });operationPublicationVersion=7;operationPublicationBytes=2528;operationCount=26;operationExpectedWrites=64;tweenSourceCount=22;
-    helperExportCount=88;playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;
+    helperExportCount=89;playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;
     singleEventSectionBytes=416;singleEventSpanCount=7;singleNativeMappedProcesses=182;singleSourceByteTamperProcesses=53;singleSampledBlockTamperProcesses=80;singleProtectionTamperProcesses=8;
     candidateEvidenceFiles=@($candidate.Manifest.evidence).Count;ownedTweenSourceProcesses=13;ownedTweenSourceInputs=14;ownedTweenSourceProductionCoreInputs=11;
     ownedTweenRetirementProcesses=18;ownedTweenReferenceProcesses=9;

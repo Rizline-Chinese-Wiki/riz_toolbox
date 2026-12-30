@@ -148,6 +148,7 @@ int wmain(int argc, wchar_t** argv)
     const auto firstInfo = &RizFixturePublication::Common;
     const auto firstInfoV2 = &RizFixturePublication::Listener;
     const auto firstInfoV7 = Symbol<FirstInfoV7Fn>(helper, "RizFirstInstall_GetInfoV7");
+    const auto readBoth = Symbol<decltype(&RizFirstInstall_ReadPublicationV7)>(helper, "RizFirstInstall_ReadPublicationV7");
     const auto sourceInfo = Symbol<RizTweenSourceChecks::Reader>(helper,"RizFirstInstall_GetTweenSourceInfoV1");
     const auto operationInfo = Symbol<decltype(&RizOperationBootstrap_GetInfo)>(helper, "RizOperationBootstrap_GetInfo");
     const auto operationEntry = Symbol<decltype(&RizOperationContext_GetEntry)>(helper, "RizOperationContext_GetEntry");
@@ -159,7 +160,7 @@ int wmain(int argc, wchar_t** argv)
     const auto listenerInfo = Symbol<decltype(&RizListenerContext_GetInfo)>(helper, "RizListenerContext_GetInfo");
     const auto listenerPre = Symbol<decltype(&RizListenerContext_GetPreEntry)>(helper, "RizListenerContext_GetPreEntry");
     const auto listenerPost = Symbol<decltype(&RizListenerContext_GetPostEntry)>(helper, "RizListenerContext_GetPostEntry");
-    if (!beforeInit || !RizFixturePublication::reader || !firstInfoV7 || !sourceInfo || !operationInfo || !operationEntry || !runtimeInfo || !voidInfo || !voidStats || !midStats || !midEntry
+    if (!beforeInit || !RizFixturePublication::reader || !firstInfoV7 || !readBoth || !sourceInfo || !operationInfo || !operationEntry || !runtimeInfo || !voidInfo || !voidStats || !midStats || !midEntry
         || !listenerInfo || !listenerPre || !listenerPost) return 2;
     const auto image = LoadLibraryExW(argv[3], nullptr, DONT_RESOLVE_DLL_REFERENCES);
     CHECK(image); if (!image) { std::fprintf(stderr, "Fixed PE mapping failed: %lu\n", GetLastError()); return 2; }
@@ -202,6 +203,11 @@ int wmain(int argc, wchar_t** argv)
     CHECK(initialV7.publication.common.phase == RizFirstInstallNever && initialV7.configuredMask == 0 && initialV7.publishedMask == 0);
     auto unavailableSource=RizTweenSourceChecks::Header();const auto sourceInput=unavailableSource;
     CHECK(sourceInfo(&unavailableSource)==2 && std::memcmp(&sourceInput,&unavailableSource,sizeof(sourceInput))==0);
+    const RizTweenSourcePublicationV1 emptySource{};
+    auto joint = RizOperationChecks::Header();
+    auto jointSources = sourceInput;
+    CHECK(readBoth(&joint, &jointSources) == 2 && std::memcmp(&initialV7, &joint, sizeof(joint)) == 0
+        && std::memcmp(&jointSources, &emptySource, sizeof(jointSources)) == 0);
     const auto invalidHeaders = RizMappedChecks::InvalidHeaders(firstInfoV2, initialV2, Check);
     CHECK(RizMappedChecks::Canonicalized(firstInfoV2, initialV2, Check));
     // This is the one and only call into the producer. init is a verified opaque
@@ -235,6 +241,21 @@ int wmain(int argc, wchar_t** argv)
     auto readySources=RizTweenSourceChecks::Header();
     const auto sourceRowsVerified=RizTweenSourceChecks::Validate(base,helper,sourceInfo,Check,readySources);
     CHECK(sourceRowsVerified==22);
+    joint = RizOperationChecks::Header();
+    jointSources = sourceInput;
+    CHECK(readBoth(nullptr, &jointSources) == 1 && readBoth(&joint, nullptr) == 1);
+    CHECK(readBoth(&joint, reinterpret_cast<RizTweenSourcePublicationV1*>(&joint)) == 1);
+    jointSources.reserved = 1;
+    CHECK(readBoth(&joint, &jointSources) == 1);
+    jointSources = sourceInput;
+    --jointSources.byteSize;
+    CHECK(readBoth(&joint, &jointSources) == 1);
+    jointSources = sourceInput;
+    joint.publication.common.reserved1 = 1;
+    CHECK(readBoth(&joint, &jointSources) == 1);
+    joint = RizOperationChecks::Header();
+    CHECK(readBoth(&joint, &jointSources) == 0 && std::memcmp(&readyV7, &joint, sizeof(joint)) == 0
+        && std::memcmp(&jointSources, &readySources, sizeof(jointSources)) == 0);
     const auto operationRowsVerified = RizOperationChecks::Validate(base, helper, readyV7, operationBefore, operationInfo, operationEntry, Check);
     const auto invalidV7Headers = RizOperationChecks::InvalidHeaders(firstInfoV7, readyV7, Check);
     auto v7Prefix = readyV7.publication; v7Prefix.common.abiVersion = 2; v7Prefix.common.byteSize = sizeof(v7Prefix);
@@ -419,6 +440,10 @@ int wmain(int argc, wchar_t** argv)
     auto currentV7 = RizOperationChecks::Header();
     const auto v7UnknownVerified = firstInfoV7(&currentV7) == 0 && RizOperationChecks::SameUnknown(currentV7, readyV7);
     CHECK(v7UnknownVerified);
+    joint = RizOperationChecks::Header();
+    jointSources = readySources;
+    CHECK(readBoth(&joint, &jointSources) == 2 && std::memcmp(&currentV7, &joint, sizeof(joint)) == 0
+        && std::memcmp(&jointSources, &emptySource, sizeof(jointSources)) == 0);
     const auto reentryBytesUnchanged = std::memcmp(publishedRuntime, base + Profile::RuntimeRva, sizeof(publishedRuntime)) == 0
         && std::memcmp(publishedUnity, base + Profile::UnityRva, sizeof(publishedUnity)) == 0
         && std::memcmp(publishedMid, site, sizeof(publishedMid)) == 0 && std::memcmp(publishedRelay, relay, sizeof(publishedRelay)) == 0

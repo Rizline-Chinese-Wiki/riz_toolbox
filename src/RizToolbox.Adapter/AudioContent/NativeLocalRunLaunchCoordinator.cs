@@ -319,6 +319,18 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     private void Tick()
     {
         _main.VerifyAccess();
+        // The previous return tick has already closed admission and started
+        // the stock LevelOver outro. Keep that exact page's normal boundary
+        // checks and animation polling, but let Unity render between polls.
+        // Even synchronous unload must not enter a new scene on a fade tick.
+        if (!_busy && _phase != NativeLocalRunLaunchPhase.Unknown && ResultFadePending)
+        {
+            _busy = true;
+            try { PumpRequestedActiveReturn(fadeOnly: true); }
+            catch (Exception error) { Fail(error); }
+            finally { _busy = false; }
+            return;
+        }
         // A frozen death source must never be pumped again. The registry may
         // have withdrawn its mappings since the prior frame, so the old
         // protected-source callbacks are also invalid after that handoff.
@@ -372,6 +384,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             // Keep even naturally ended observer roots while an owned Stop is
             // pending, and block readiness until a future verified end contract.
             if (retiring) TryObserveActiveSourceClosure(controllerDestroyed);
+            if (ResultFadePending) return;
             if (_factoryRetirementSeal is not null) return; // The next pump uses only the frozen-source retirement path.
             if (_coroutineCancellation is null || _coroutineCancellation.MustRetainCoroutineResources())
             {

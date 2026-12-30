@@ -28,7 +28,8 @@ def verify(image_path, expected):
     if {name for name in names if name.startswith("RizTweenSourceContext_")} != {
         "RizTweenSourceContext_GetEntry", "RizTweenSourceContext_GetInfo", "RizTweenSourceContext_ReadRecord"}:
         raise ValueError("The Tween source surface is incomplete or exports a configuration bypass")
-    if not {"RizFirstInstall_GetTweenSourceInfoV1", "RizFirstInstall_BindTweenSourceMetadata"}.issubset(names):
+    if not {"RizFirstInstall_ReadPublicationV7", "RizFirstInstall_GetTweenSourceInfoV1",
+            "RizFirstInstall_BindTweenSourceMetadata"}.issubset(names):
         raise ValueError("Actual source publication and post-init metadata binding are required")
     if {name for name in names if name.startswith("RizTweenSourceReferences_")} != {
         "RizTweenSourceReferences_GetInfo", "RizTweenSourceReferences_ReadCurrentNotice"}:
@@ -41,8 +42,8 @@ def verify(image_path, expected):
         raise ValueError("Actual FirstInstall readiness must gate the once-only source reference observer")
     if {name for name in names if name.startswith("RizTweenSingleEventContext_")} != {
         "RizTweenSingleEventContext_GetMidEntry", "RizTweenSingleEventContext_GetPreEntry", "RizTweenSingleEventContext_GetPostEntry",
-        "RizTweenSingleEventContext_Attach", "RizTweenSingleEventContext_GetInfo", "RizTweenSingleEventContext_ReadCurrent"} or len(names) != 88:
-        raise ValueError("The current attested V7 helper must contain six Single entries/readers and exactly 88 total exports")
+        "RizTweenSingleEventContext_Attach", "RizTweenSingleEventContext_GetInfo", "RizTweenSingleEventContext_ReadCurrent"} or len(names) != 89:
+        raise ValueError("The current attested V7 helper must contain six Single entries/readers and exactly 89 total exports")
     if "RizJudgeContext_ReadConfigurationV1" not in names:
         raise ValueError("The current Judge owner requires its read-only actual native configuration reader")
     if "RizCoroutineContext_ReadConfigurationV1" not in names:
@@ -59,7 +60,7 @@ def verify(image_path, expected):
                 helper=dict(path=str(image_path.resolve()), sha256=hashlib.sha256(data).hexdigest()),
                 exports=sorted(names), publicationVersion=7, operationCount=26, expectedWrites=64, tweenSourceCount=22,
                 playbackAttestationVersion=1, playbackAttestationHeaderBytes=120, playbackAttestationRangeBytes=184,
-                playbackAttestedOriginalCount=28, playbackAttestedWriteCount=64, helperExportCount=88,
+                playbackAttestedOriginalCount=28, playbackAttestedWriteCount=64, helperExportCount=89,
                 gameExecuted=False, installed=False)
 
 

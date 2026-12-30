@@ -65,7 +65,7 @@ Assert-EnginePackage ($references.kind -ceq 'owned-tween-source-references-nativ
 Assert-EnginePackage ($operationBuild.kind -ceq 'judge-context-operation-native-build' -and $operationBuild.passed -eq $true -and
     $operationBuild.buildExitCode -eq 0 -and $operationBuild.inputHashesUnchanged -eq $true -and
     $operationBuild.publicationVersion -eq 7 -and $operationBuild.operationCount -eq 26 -and $operationBuild.expectedWrites -eq 64 -and
-    $operationBuild.tweenSourceCount -eq 22 -and @($operationBuild.expectedExports).Count -eq 88 -and
+    $operationBuild.tweenSourceCount -eq 22 -and @($operationBuild.expectedExports).Count -eq 89 -and
     $operationBuild.playbackAttestationVersion -eq 1 -and $operationBuild.playbackAttestationHeaderBytes -eq 120 -and
     $operationBuild.playbackAttestationRangeBytes -eq 184 -and $operationBuild.playbackAttestationOriginalCount -eq 28) 'a current V7 operation build with private playback attestation and twenty-two source sites is required.'
 $operationArchive=Assert-EngineOrdinaryPath $operationBuild.sourceArchive.path
@@ -250,7 +250,7 @@ try{
     $manifest=[ordered]@{schemaVersion=1;kind='engine-transport-production-candidate-package';payloadScope='full';publicationVersion=5;nativeProfile=2;
         targetSteamBuildId=$steamTarget.BuildId;targetGameAssemblySha256=$steamTarget.Hash;
         operationPublicationVersion=7;operationPublicationBytes=2528;operationCount=26;operationExpectedWrites=64;tweenSourceCount=22;
-        singleEventCapabilityVersion=1;singleEventSectionBytes=416;singleEventSpanCount=7;singleEventExpectedWrites=7;helperExportCount=88;
+        singleEventCapabilityVersion=1;singleEventSectionBytes=416;singleEventSpanCount=7;singleEventExpectedWrites=7;helperExportCount=89;
         playbackAttestationVersion=1;playbackAttestationHeaderBytes=120;playbackAttestationRangeBytes=184;playbackAttestationOriginalCount=28;
         files=$payload;evidence=$evidence;productionAdmissionGranted=$admitted;executionWindowProved=$admitted;gameExecuted=$false;installed=$false}
     [IO.File]::WriteAllText((Join-Path $output 'transport-candidate-package-manifest.json'),($manifest|ConvertTo-Json -Depth 12),[Text.UTF8Encoding]::new($false))

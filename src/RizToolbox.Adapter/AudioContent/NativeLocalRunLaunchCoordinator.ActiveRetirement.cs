@@ -42,6 +42,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
     {
         _main.VerifyAccess();
         PumpRequestedActiveReturn();
+        if (ResultFadePending) return;
         if (!controllerDestroyed || _activeDestruction is null || _engineCoroutines is null
             || _reservation is null || _controller is null || _coroutineCancellation is null) return;
         if (_factoryRetirementSeal is null)
@@ -75,6 +76,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             if (_engineCoroutines.Unknown || _coroutineCancellation!.Unknown)
                 throw new InvalidOperationException("The retained engine or cancellation observation became Unknown.");
             TryObserveActiveSourceClosure(controllerDestroyed: true);
+            if (ResultFadePending) return;
             if (_coroutineCancellation.MustRetainCoroutineResources()) return;
             _cutoutCoroutines!.RecycleNaturallyEnded();
             _terminalCoroutines!.RecycleNaturallyEnded();

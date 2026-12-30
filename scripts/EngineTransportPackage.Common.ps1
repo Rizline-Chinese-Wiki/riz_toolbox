@@ -128,7 +128,7 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
     $admitted = [bool]$manifest.productionAdmissionGranted
     Assert-EnginePackage ($manifest.executionWindowProved -eq $admitted) 'package executionWindowProved must match productionAdmissionGranted.'
     Assert-EnginePackage ($manifest.operationPublicationVersion -eq 7 -and $manifest.operationPublicationBytes -eq 2528 -and $manifest.operationCount -eq 26 -and
-        $manifest.operationExpectedWrites -eq 64 -and $manifest.tweenSourceCount -eq 22 -and $manifest.helperExportCount -eq 88 -and
+        $manifest.operationExpectedWrites -eq 64 -and $manifest.tweenSourceCount -eq 22 -and $manifest.helperExportCount -eq 89 -and
         $manifest.playbackAttestationVersion -eq 1 -and $manifest.playbackAttestationHeaderBytes -eq 120 -and
         $manifest.playbackAttestationRangeBytes -eq 184 -and $manifest.playbackAttestationOriginalCount -eq 28 -and
         $manifest.singleEventCapabilityVersion -eq 1 -and $manifest.singleEventSectionBytes -eq 416 -and
@@ -235,7 +235,7 @@ function Get-EngineTransportProductionCandidatePackage([string]$CandidateDirecto
     Assert-EnginePackage ($operation.kind -ceq 'judge-context-operation-native-build' -and $operation.passed -eq $true -and
         $operation.buildExitCode -eq 0 -and $operation.inputHashesUnchanged -eq $true -and $operation.publicationVersion -eq 7 -and
         $operation.operationCount -eq 26 -and $operation.expectedWrites -eq 64 -and $operation.tweenSourceCount -eq 22 -and
-        @($operation.expectedExports).Count -eq 88 -and $operation.playbackAttestationVersion -eq 1 -and
+        @($operation.expectedExports).Count -eq 89 -and $operation.playbackAttestationVersion -eq 1 -and
         $operation.playbackAttestationHeaderBytes -eq 120 -and $operation.playbackAttestationRangeBytes -eq 184 -and
         $operation.playbackAttestationOriginalCount -eq 28) 'current operation helper and private playback attestation provenance are required.'
     $helperRows=@($operation.files|Where-Object{[IO.Path]::GetFileName($_.path) -ceq 'RizToolbox.JudgeContext.dll'})

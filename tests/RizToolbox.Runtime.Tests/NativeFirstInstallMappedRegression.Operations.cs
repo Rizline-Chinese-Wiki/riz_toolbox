@@ -13,6 +13,39 @@ internal static partial class NativeFirstInstallMappedRegression
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint FirstInfoV7Native(ref NativeFirstInstallInformationV7 info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint OperationInfoNative(uint kind, uint slot, ref NativeOperationBootstrapInformation info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint SourcePublicationNative(ref NativeTweenSourcePublication publication);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint JointPublicationNative(
+        ref NativeFirstInstallInformationV7 info, ref NativeTweenSourcePublication sources);
+
+    private sealed record PublicationReadEvidence(int Pairs, double SeparateMilliseconds, double JointMilliseconds);
+
+    // Alternate order on the very same mapped image. All samples must return
+    // identical packets. The observed wall times are descriptive, never a gate.
+    private static PublicationReadEvidence CheckPublicationReads(IntPtr helper, FirstInfoV7Native read,
+        NativeFirstInstallInformationV7 expected, Action<bool, string> check)
+    {
+        var sources = Export<SourcePublicationNative>(helper, "RizFirstInstall_GetTweenSourceInfoV1");
+        var both = Export<JointPublicationNative>(helper, "RizFirstInstall_ReadPublicationV7");
+        var rows = new NativeTweenSourcePublication { Version = 1, Size = 2032 };
+        check(sources(ref rows) == 0, "Missing source reference for joint audit.");
+        const int pairs = 12;
+        long separate = 0, joint = 0;
+        for (var i = 0; i < pairs; ++i)
+        {
+            for (var j = 0; j < 2; ++j)
+            {
+                var combined = ((i + j) & 1) == 0;
+                var info = new NativeFirstInstallInformationV7 { Listener = new() { Common = new() { Version = 7, Size = 2528 } } };
+                var actual = new NativeTweenSourcePublication { Version = 1, Size = 2032 };
+                var start = Stopwatch.GetTimestamp();
+                var ok = combined ? both(ref info, ref actual) == 0 : read(ref info) == 0 && sources(ref actual) == 0;
+                var elapsed = Stopwatch.GetTimestamp() - start;
+                if (combined) joint += elapsed;
+                else separate += elapsed;
+                check(ok && expected.Equals(info) && rows.Equals(actual), "Joint and standalone publication reads disagree.");
+            }
+        }
+        return new(pairs, separate * 1000d / Stopwatch.Frequency, joint * 1000d / Stopwatch.Frequency);
+    }
 
     private static void CheckLiveSourceOrigins(NativeFirstInstall producer, IntPtr helper, Action<bool, string> check)
     {
@@ -46,7 +79,7 @@ internal static partial class NativeFirstInstallMappedRegression
         int AttachedChannels, int SharedPeerSinks, int LogicalDetachChecks, int RejectedWrongTargets, int RejectedWrongKinds,
         int RejectedConflictingMetadata, bool UnchangedInstructions, bool ZeroEngineInstallCalls, bool MetadataControlled,
         bool ActualGameCallbacksVerified, bool SingleEventPublicationVerified, bool SingleEventMemoryVerified,
-        bool SingleEventReadonlyAdoption, double HoldStopAttachMilliseconds);
+        bool SingleEventReadonlyAdoption, double HoldStopAttachMilliseconds, PublicationReadEvidence PublicationReads);
 
     private static void VerifyOperationAdoptionUnavailable(IntPtr module, NativeFirstInstallImageProfile profile, Action<bool, string> check)
     {
@@ -78,6 +111,7 @@ internal static partial class NativeFirstInstallMappedRegression
             && producer.HasCompleteOperationPublication && publication.Equals(producer.OperationPublication),
             "The actual V7 publication differs from the private production owner or its late Tween admission.");
         CheckLiveSourceOrigins(producer, helper, check);
+        var publicationReads = CheckPublicationReads(helper, read, publication, check);
         var before = CodeSnapshot(module, producer.ImageProfile); var attached = 0; var shared = 0; var detached = 0;
         var wrongTarget = 0; var wrongKind = 0; var metadata = 0;
         double holdStopAttachMilliseconds = 0;
@@ -136,7 +170,7 @@ internal static partial class NativeFirstInstallMappedRegression
         check(engine.InstallCalls == 0 && engine.PrepareCalls == 0 && engine.CommitCalls == 0, "Production operation adoption attempted a second instruction installation.");
         producer.VerifyReady();
         return new(true, 26, 26, attached, shared, detached, wrongTarget, wrongKind, metadata, true, true, true, false, true, true, true,
-            holdStopAttachMilliseconds);
+            holdStopAttachMilliseconds, publicationReads);
     }
 
     // Reuse the real mapped native publication. No IL2CPP call or game input

@@ -32,7 +32,6 @@ internal sealed partial class LocalCatalogRuntimeProbe
         _mountNotice = null;
         _showSongs |= _returnToSongs;
         _restorePlayedChart |= _returnToSongs;
-        _returnToSongs = false;
         // This owner has no panel or authored geometry. All visual controls
         // come from DiscTabControl, the current card and the game's row mask.
         var created = ui.CreateWindow(new("local-catalog", mount.Id, "本地谱",
@@ -43,6 +42,8 @@ internal sealed partial class LocalCatalogRuntimeProbe
         _songMountGeneration = mount.Generation;
         try { _entry = Need(_window.AddDiscTab("open-local", "本地谱", () => Run(() => SwitchPage(!_showSongs)))); }
         catch { CloseWindow(); throw; }
+        _returnToSongs = false;
+        _returnCardChecks = 0;
         Log("WINDOW CREATED", new { _sceneGeneration, scene, mount = mount.Id, surface = "entry", mount.Generation });
     }
 
