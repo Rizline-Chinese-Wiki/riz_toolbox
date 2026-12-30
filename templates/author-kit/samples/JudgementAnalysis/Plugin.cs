@@ -17,9 +17,7 @@ public sealed class Plugin : RizMod
         {
             var prompt = new UiChoicePrompt("report", "上局判定",
                 current?.Summary() ?? "暂无判定记录。请启用判定分析后游玩一局。");
-            IUiChoiceHandle? popup = null;
-            var opened = context.UI.ShowChoice(prompt, _ => popup?.Dispose());
-            popup = opened.Value;
+            var opened = context.Menu.ShowMessage(prompt);
             if (!opened.Success) context.Log.Log(LogLevel.Warning, opened.Error!.Message);
         });
         if (!button.Success && button.Error!.Code != ErrorCode.CapabilityUnavailable)

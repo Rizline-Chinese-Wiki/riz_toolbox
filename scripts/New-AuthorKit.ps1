@@ -31,19 +31,18 @@ $basicSources=@{
 foreach ($sample in Get-ChildItem -LiteralPath "$repo/templates/author-kit/samples" -Directory) {
     $path=Join-Path $kit "samples/$($sample.Name)"
     $null=[IO.Directory]::CreateDirectory($path)
-    foreach ($file in 'Plugin.cs','plugin.json',"$($sample.Name).csproj") {
+    foreach ($file in 'plugin.json',"$($sample.Name).csproj") {
         Copy-Item -LiteralPath (Join-Path $sample.FullName $file) -Destination $path
     }
+    # Include sibling source files, never generated files under bin/ or obj/.
+    foreach ($file in Get-ChildItem -LiteralPath $sample.FullName -Filter '*.cs' -File) {
+        Copy-Item -LiteralPath $file.FullName -Destination $path
+    }
+    if (!(Test-Path -LiteralPath "$path/Plugin.cs" -PathType Leaf)) { throw "Missing Plugin.cs in $($sample.Name)" }
     foreach ($source in $basicSources[$sample.Name]) {
         Copy-Item -LiteralPath "$repo/examples/RizToolbox.BasicPlugins/$source" -Destination $path
     }
 }
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/LocalLibrary/SongManifest.cs" -Destination "$kit/samples/LocalLibrary"
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/ModPage.cs" -Destination "$kit/samples/DeveloperPanel"
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/DependencyPage.cs" -Destination "$kit/samples/DeveloperPanel"
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/ModificationPage.cs" -Destination "$kit/samples/DeveloperPanel"
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/HierarchyPage.cs" -Destination "$kit/samples/DeveloperPanel"
-Copy-Item -LiteralPath "$repo/templates/author-kit/samples/DeveloperPanel/PanelNavigation.cs" -Destination "$kit/samples/DeveloperPanel"
 # Ship source plus a reference assembly. The optional vendor dependencies are local inputs.
 $advanced=Join-Path $kit 'advanced/be789'
 $null=[IO.Directory]::CreateDirectory("$advanced/ref")

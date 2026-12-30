@@ -48,7 +48,7 @@ public sealed class Plugin : RizMod
 
 ### 回看上局判定
 
-启用 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) 后游玩一局，回到主菜单或选曲页，打开「设置 → 上局判定」。关闭日志或结算行仍可回看。示例只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册按钮，点击时才调用 `ctx.UI.ShowChoice`。与 TimingReport 同时启用会重复显示 Fast / Late。
+启用 [JudgementAnalysis](samples/JudgementAnalysis/Plugin.cs) 后游玩一局，回到主菜单或选曲页，打开「设置 → 上局判定」。关闭日志或结算行仍可回看。示例只要求逐音符观察服务。结算、界面、模组设置和场景服务均为可选。用 `ctx.Menu.AddSettingsButton` 注册按钮，点击时才调用 `ctx.Menu.ShowMessage`。与 TimingReport 同时启用会重复显示 Fast / Late。
 
 每局只保留一份汇总，重试时换新，停用时释放。按会话和局次核对来源。
 
@@ -217,7 +217,7 @@ $r.capabilities | Where-Object area -eq '设置' | Format-List id, example, limi
 
 ## 让玩家选择本地 ZIP
 
-在 `plugin.json` 声明 `riz.packages.catalog`，通过 `ctx.Packages` 使用目录服务。参考 [ModManager](samples/ModManager/Plugin.cs) 的 `OpenPackages` 和 `ConfirmRequest`。首次查询会创建 `BepInEx/RizToolbox/Inbox`，初始列表只含文件名、大小和修改时间。当前实现只读取本机文件，不下载或执行插件。
+在 `plugin.json` 声明 `riz.packages.catalog`，通过 `ctx.Packages` 使用目录服务。参考[获取模组](samples/ModManager/Packages.cs)的 `OpenPackages` 和 `ConfirmRequest`。首次查询会创建 `BepInEx/RizToolbox/Inbox`，初始列表只含文件名、大小和修改时间。当前实现只读取本机文件，不下载或执行插件。
 
 | 调用 | 回执 |
 | --- | --- |
@@ -592,7 +592,7 @@ var tab = ctx.Menu.AddSongSelectButton("records", "成绩", () =>
     if (!read.Success || read.Value is not { } song) return;
     var selected = song.Charts.Single(row => row.Chart.Id == song.Selection.ChartId);
     var message = selected.Best?.Score.ToString() ?? "暂无记录";
-    ctx.UI.ShowChoice(new("records-detail", "当前难度最佳成绩", message), _ => { });
+    ctx.Menu.ShowMessage(new("records-detail", "当前难度最佳成绩", message));
 });
 if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 ```
@@ -639,7 +639,16 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 ## 在原版设置中加一个菜单
 
-`ModManager` 和玩家包使用同一个独立项目。先声明 `riz.scenes` 和 `riz.ui.windows`。以下代码放在 `OnEnable` 中，宿主会在主菜单和选曲页的原版设置中创建按钮。切换场景时移除旧按钮，按当前画布重建。
+在 `plugin.json` 声明 `riz.scenes` 和 `riz.ui.windows`。把下面几行放进 `OnEnable`，玩家就能从主菜单或选曲页的「设置」打开原版提示框。
+
+```csharp
+ctx.Menu.AddSettingsButton("about", "关于模组", () =>
+    ctx.Menu.ShowMessage(new("intro", "关于模组", "开局后开始记录判定。")));
+```
+
+需要处理回答时，给 `ShowMessage` 传第二个参数，例如 `answer => Save(answer == UiChoiceAnswer.Confirm)`。框架在执行回调前释放提示框的 ID 和焦点。切换场景或停用模组会清理窗口，不会替玩家作答。需要主动关闭窗口或检查窗口状态时，使用 `ctx.UI.ShowChoice` 并保留它返回的句柄。
+
+需要多个选项时，用原版菜单。按钮由框架随场景重建。
 
 ```csharp
 ctx.Menu.AddSettingsButton("tools", "工具", () =>
@@ -652,6 +661,8 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
 ```
 
 菜单支持 1 至 4 个选项，按上下方向切换或用鼠标点选，再由原版确认键提交。取消返回 `null`，场景切换和停用不会产生玩家回答。上个弹窗仍在播放退出动画时，新请求可能返回 `Conflict`。完整示例用场景作用域等待动画结束，空闲时没有翻页监听。
+
+玩家包使用的 [ModManager](samples/ModManager/Plugin.cs) 把每一行菜单文字和对应操作写在一起。按功能查看[已安装](samples/ModManager/Installed.cs)、[本地内容](samples/ModManager/LocalContent.cs)、[获取模组](samples/ModManager/Packages.cs)和[关于与诊断](samples/ModManager/Diagnostics.cs)。
 
 管理其他托管模组还要声明 `riz.mods.installed`。用 `ctx.InstalledMods.Read()` 取出当前快照，再把其中的一项交给 `RequestActivationAsync(item, enable)`。宿主会显示带有请求方、目标和版本的原版确认框。请在后续帧读取已完成的任务，避免阻塞游戏线程。`Waiting` 表示启用请求已记录，缺少的依赖或能力就绪后才会运行。原版入口不可用时应报告失败。
 

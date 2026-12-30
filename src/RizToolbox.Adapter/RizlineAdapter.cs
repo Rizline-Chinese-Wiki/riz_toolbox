@@ -78,55 +78,26 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         _log = log;
         _slowDiagnostics = new(log);
         Build = capabilities.GameBuild;
-        AdapterCapabilityMetadata.Declare(capabilities);
+        AdapterCapabilityMetadata.Declare(capabilities, LocalContentBuild.HasPlayBackend(Build.Fingerprint));
         _modifications = new(main, log, _state);
         _hooks = new HookDispatcher(main, log) { Performance = events.Performance };
         if (onPluginFault is not null) _hooks.ProviderFaulted += onPluginFault;
-        capabilities.DeclareMetadata(HookCapabilityIds.Observe, new(1, 0), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("observe-exact",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,Array.Empty<string>(),
-                "Build-verified exact GetJudge/Pause/Resume machine entries, read-only before/after delivery. Unsupported mutation policies are rejected.") });
-        capabilities.DeclareMetadata(GameLifecycleCapabilityIds.Lifecycle,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("snapshot-subscribe",OperationThread.MainThread,ObservationMode.Sampled,CleanupResponsibility.EnableScope,false,new[]{"*"},
-                "Shared session/revision/scene generation; atomic initial snapshot and subsequent observed state. Pause requires the live pause flag; unknown result association stays null.",.25) });
-        capabilities.DeclareMetadata(GameLifecycleCapabilityIds.RetryCancellation,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("observe-accepted-retry",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,new[]{"*"},
-                "Exact Retry after-return observation with retained original info activeSelf edge and observed-run token. Other cancellation paths and late results remain separately limited.") });
-        capabilities.DeclareMetadata(GameLifecycleCapabilityIds.BackCancellation,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("observe-accepted-back",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,new[]{"*"},
-                "Exact Back request and matching original Update terminal edge with retained controller/pause identity. The request alone never ends a run; late-result origin remains separately limited.") });
-        capabilities.DeclareMetadata(GameLifecycleCapabilityIds.SkipTermination,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("observe-accepted-skip",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,new[]{"*"},
-                "Exact original Skip returning across the controller skip flag and owned PauseUI disable edge. Ends the current observed run as Skipped without inventing an actual result.") });
-        capabilities.DeclareMetadata(GameLifecycleCapabilityIds.ResultOrigin,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("observe-original-result-origin",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,new[]{"*"},
-                "Original ControllerOver result objects retain their entry run origin. Sampled results close only the matching observed run; missing or withdrawn provenance remains unassociated.") });
-        capabilities.DeclareMetadata(TargetCapabilityIds.Targets,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("resolve",OperationThread.MainThread,ObservationMode.Snapshot,CleanupResponsibility.EnableScope,false,Array.Empty<string>(),
-                "Shared typed registry for independent UI and current-run game appearance providers: canonical generations, aliases and missing/ambiguous matches. The registry stays available when empty; each bounded provider owns discovery, refresh and cleanup of its own targets.") });
-        capabilities.DeclareMetadata(TargetCapabilityIds.Mutations,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("override-color",OperationThread.MainThread,ObservationMode.NotApplicable,CleanupResponsibility.EnableScope,false,Array.Empty<string>(),
-                "Registered ResourceColor/color priority channels for UI and concrete game appearance properties; adopts external baselines and verifies read-back. Provider withdrawal releases only its own channels. No transforms/exclusive strategy is declared for color.") });
-        capabilities.DeclareMetadata(DataCapabilityIds.Read,new(1,0),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("refresh",OperationThread.MainThread,ObservationMode.Snapshot,CleanupResponsibility.None,false,new[]{"*"},
-                "Single synchronous chart/score traversal; immutable bounded revisions. Module refreshes every 2 s; callers may request a fresh capture."),
-            new CapabilityOperationInfo("read-pages",OperationThread.MainThread,ObservationMode.Snapshot,CleanupResponsibility.None,false,new[]{"*"},
-                "Session/revision-bound chart, score, actual-result and verified-setting snapshots; optional sources follow independently probed modules and may be unavailable.") });
+
         var binding = profile.Types[profile.TickType];
         var manager = api.Class(binding.Assembly, binding.Namespace, binding.Name);
         api.Field(manager, "Instance"); api.Method(manager, profile.TickMethod, 0);
         capabilities.SetUnavailable(CapabilityIds.Practice, "No verified practice adapter in this profile.");
         _modules = new(capabilities, new NativeModuleSymbolResolver(api), log, profile.Id, profile.GameAssemblySha256, _slowDiagnostics);
+        var dobbyPath = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll");
         RegisterModule(new ObservationModule(api, profile, main, events, extensions, log, _state, true));
         var runs = new ObservationModule(api, profile, main, events, extensions, log, _state, false);
         RegisterModule(runs);
-        RegisterModule(new ExactResultOriginModule(api, main, log, profile, _state,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll")));
+        RegisterModule(new ExactResultOriginModule(api, main, log, profile, _state, dobbyPath));
         RegisterModule(new RunModificationModule(_modifications));
         _settings = new SettingsModule(api, main, log);
         RegisterModule(_settings);
         RegisterModule(new SettingsOverrideModule(_settings));
-        _playback = new NativePlaybackStockRateHost(api, main, log, _state, profile,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
+        _playback = new NativePlaybackStockRateHost(api, main, log, _state, profile, dobbyPath);
         _gameplay = new GameplayModule(api, main, _state.LifecycleSnapshot, _modifications.Record,
             _state.MatchesCurrentGameplayRun, GameplayModule.SelectStockPlayback(_playback, Environment.GetCommandLineArgs()),
             pumpAfterObservation: true,
@@ -136,6 +107,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             gameAssemblyFingerprint: profile.GameAssemblySha256,
             localAttempt: (controller, information) => _state.ObservedLocalRun?.ReadAttempt(controller, information));
         RegisterModule(_gameplay);
+
         RegisterModule(new DataModule(api, main, log, manager, runs.ReadCurrentResult, _settings.CaptureDataSettings, () =>
         {
             var stamp = _settings.Service?.DataStamp ?? default;
@@ -144,75 +116,22 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         RegisterModule(new UiModule(api, main, log));
         var semanticTargets = new SemanticTargetsModule(main, log);
         RegisterModule(semanticTargets);
-        RegisterModule(new MenuResourceModule(api, main, log, manager,semanticTargets));
-        RegisterModule(new GameAppearanceModule(api, main, log, semanticTargets,profile.GameAssemblySha256,
-            () => _state.LifecycleSnapshot(),_state.MatchesCurrentGameplayRun));
+        RegisterModule(new MenuResourceModule(api, main, log, manager, semanticTargets));
+        RegisterModule(new GameAppearanceModule(api, main, log, semanticTargets, profile.GameAssemblySha256,
+            () => _state.LifecycleSnapshot(), _state.MatchesCurrentGameplayRun));
         RegisterModule(new GameCameraModule(api, main, log, semanticTargets, profile.GameAssemblySha256,
             () => _state.LifecycleSnapshot(), _state.MatchesCurrentGameplayRun));
-        capabilities.DeclareMetadata(GamePostProcessingCapabilityIds.PostProcessing, new(1, 0), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("read-target", OperationThread.MainThread, ObservationMode.Sampled, CleanupResponsibility.EnableScope, false,
-                Array.Empty<string>(), "Current menu main-camera blur target and its integer range."),
-            new CapabilityOperationInfo("override-downsample", OperationThread.MainThread, ObservationMode.NotApplicable, CleanupResponsibility.EnableScope, false,
-                Array.Empty<string>(), "Scoped integer downsampling through the shared mutation coordinator. External changes end the leases and remain in place."),
-            new CapabilityOperationInfo("bind-downsample", OperationThread.MainThread, ObservationMode.Sampled, CleanupResponsibility.EnableScope, false,
-                Array.Empty<string>(), "Scope-owned blur override that follows replacement targets in the explicitly selected scene.") });
         RegisterModule(new GamePostProcessingModule(api, main, log, semanticTargets, profile.GameAssemblySha256));
+        packageDirectoryByPluginId ??= static _ => null;
+        dataDirectoryByPluginId ??= static _ => null;
         var visualBudget = VisualResourceBudget.ProcessShared;
         var visualRetirement = new VisualResourceRetirement(main, log);
         foreach (var kind in new[] { VisualTargetKind.Sprite, VisualTargetKind.Font, VisualTargetKind.Material })
         {
-            var capability = VisualModule.Capability(kind);
-            capabilities.DeclareMetadata(capability, new(1, 0), CapabilityStability.Experimental, new[] {
-                new CapabilityOperationInfo("enumerate", OperationThread.MainThread, ObservationMode.Sampled, CleanupResponsibility.EnableScope, false,
-                    Array.Empty<string>(), "Bounded live game UI targets; independent provider generation and invalidation."),
-                new CapabilityOperationInfo("create-override", OperationThread.MainThread, ObservationMode.NotApplicable, CleanupResponsibility.EnableScope, false,
-                    Array.Empty<string>(), "Scope-owned assets and priority overrides; approved files and shared bounded budget. Material Color/Float parameters require a pinned asset profile and exact reference shader identity; unknown schemas are refused.") });
-            RegisterModule(new VisualModule(api, main, log, kind, packageDirectoryByPluginId ?? (_ => null),
-                dataDirectoryByPluginId ?? (_ => null), visualBudget, visualRetirement));
+            RegisterModule(new VisualModule(api, main, log, kind, packageDirectoryByPluginId,
+                dataDirectoryByPluginId, visualBudget, visualRetirement));
         }
-        capabilities.DeclareMetadata(UiInputCapabilityIds.Windows, new(0, 1), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("create", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "*" },
-                "Scope-owned UGUI windows and controls. Each observed scene boundary retires owned windows."),
-            new CapabilityOperationInfo("read-ui-children", OperationThread.MainThread, ObservationMode.Snapshot,
-                CleanupResponsibility.None, false, new[] { "MainMenu", "FakeMainMenu", "LevelList", "Level", "LevelOver" },
-                "Developer only. Read eight children from a verified UI root. Requires riz.developer.inspect."),
-            new CapabilityOperationInfo("add-song-select-button", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
-                "Steam 27110683 stock disc tabs. Requires scenes. Registration waits for the visible card."),
-            new CapabilityOperationInfo("add-hud-section", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "Level" },
-                "Stock live HUD text. Requires an observed, unpaused normal run and original gameplay labels.", .25),
-            new CapabilityOperationInfo("add-pause-section", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "Level" },
-                "Stock pause menu text. Requires a confirmed pause on an observed normal run.", .25),
-            new CapabilityOperationInfo("add-result-section", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "*" },
-                "One short line on a supported original result surface. Requires observed runs.") });
-        capabilities.DeclareMetadata(UiInputCapabilityIds.Actions, new(0, 1), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("register-observe", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "*" },
-                "Registered keyboard/mouse and declared gamepad button edges captured after verified original input updates; bounded copies dispatch on host FrameUpdate with capture and current focus/context checks. Device presence and mappings are probed independently. Overlapping framework bindings conflict. Game input suppression and analog axes are unsupported; gamepad hardware acceptance remains separate.") });
-        capabilities.DeclareMetadata(UiInputCapabilityIds.Navigation, new(0, 4), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("activate-selected", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "MainMenu", "FakeMainMenu" },
-                "Guarded native MainMenuControl.EnterCurrentButton. Observe the destination independently."),
-            new CapabilityOperationInfo("open-settings", OperationThread.MainThread, ObservationMode.NotApplicable,
-                CleanupResponsibility.None, false, new[] { "LevelList" },
-                "game.level-list.open-settings presses the original Settings button. Wait for actual slider descriptors."),
-            new CapabilityOperationInfo("submit-selected-play", OperationThread.MainThread, ObservationMode.NotApplicable,
-                CleanupResponsibility.None, true, new[] { "LevelList" },
-                "Guarded native Button.OnSubmit on the selected official Play button. Observe the new run independently."),
-            new CapabilityOperationInfo("submit-observed-play", OperationThread.MainThread, ObservationMode.NotApplicable,
-                CleanupResponsibility.None, true, new[] { "LevelList" },
-                "Submit the selected stock Play button if the observed chart, scene, list and card still match.") });
-        capabilities.DeclareMetadata(UiInputCapabilityIds.OfficialChartSelection, new(0, 1), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("read-current", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
-                "Caller-driven official chart ID independent of focus, with separate UGUI and EventSystem facts for a uniquely observed stock Play button."),
-            new CapabilityOperationInfo("read-song-scores", OperationThread.MainThread, ObservationMode.Sampled,
-                CleanupResponsibility.EnableScope, false, new[] { "LevelList" },
-                "Steam 27110683 current song only. On demand, no Play submission, no collection of other songs.") });
+
         var uiInput = new UiInputModule(api, main, log, events, developerDiagnostics, profile,
             () => _audioContent!.LocalContent, runs.AcquireObservedGameplayController)
         {
@@ -221,71 +140,22 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
             HudSnapshot = runs.ReadHudSnapshot
         };
         RegisterModule(uiInput);
-        foreach (var operation in new[] {
-            (AudioContentCapabilityIds.Playback, "load-play", "Bounded synchronous cancellable PCM16 WAV upload and owned AudioSource playback; no streaming or latency promise."),
-            (AudioContentCapabilityIds.Replacement, "replace", "Priority clip replacement on eligible live game AudioSources; no restart, sample alignment or unchanged-results promise."),
-            (AudioContentCapabilityIds.Mix, "override", "Scoped per-source volume/pitch priority overrides; no mixer bus or global mixer control."),
-            (AudioContentCapabilityIds.Clock, "read", "Independent Unity DSP and host-monotonic seconds; no verified chart-time mapping."),
-            (AudioContentCapabilityIds.LocalContent, "register-list", "Atomic host-side validated content registration. Registration alone does not make content game-resolvable; formats and actual game binding are separate operations."),
-            (AudioContentCapabilityIds.LocalContentBatch, "register-batch", "Atomic publication of a bounded group of validated CPU content with versioned dependencies, including forward references within the group. One owned registration withdraws the whole group while existing consumers retain their dependencies. This does not add songs to the game catalog or adapt music/cover resolution."),
-            (AudioContentCapabilityIds.LocalCatalog, "register-read-song", "Bounded LOCAL IDs and exact validated resource revisions with optional provider-authored playback metadata. Withdrawal removes future listing while retained runs keep their resources. Publication alone does not grant native play permission."),
-            (AudioContentCapabilityIds.WorkshopChartReplacement, "bind-existing-workshop-chart", "Experimental exclusive local fileVersion0 chart replacement at a verified WorkshopLevel.LoadChart entry. Only existing workshop IDs; no new library or original-loading-failure bypass. Runtime gameplay/result behavior remains unverified.") })
-            capabilities.DeclareMetadata(operation.Item1, new(1, 0), CapabilityStability.Experimental, new[] {
-                new CapabilityOperationInfo(operation.Item2, OperationThread.MainThread, ObservationMode.Snapshot,
-                    CleanupResponsibility.EnableScope, operation.Item1 is AudioContentCapabilityIds.Replacement or AudioContentCapabilityIds.Mix or AudioContentCapabilityIds.WorkshopChartReplacement,
-                    Array.Empty<string>(), operation.Item3) });
-        capabilities.DeclareMetadata(AudioContentCapabilityIds.LocalCatalogSelection, new(1, 1), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("select-request-play", OperationThread.MainThread, ObservationMode.NotApplicable,
-                CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
-                LocalContentBuild.HasPlayBackend(Build.Fingerprint)
-                    ? "CheckPlaySupport identifies the configured LOCAL backend. RequestPlay independently checks current admission."
-                    : "Browse and select only. LOCAL playback needs a verified LOCAL Player or the verified profile with --riztoolbox-local-play."),
-            new CapabilityOperationInfo("request-play-with-result", OperationThread.MainThread, ObservationMode.NotApplicable,
-                CleanupResponsibility.EnableScope, true, Array.Empty<string>(),
-                "Uses the same admitted LOCAL launch and returns a scoped observation of that one request. Releasing the observation does not cancel gameplay."),
-            new CapabilityOperationInfo("read-request-result", OperationThread.MainThread, ObservationMode.Snapshot,
-                CleanupResponsibility.EnableScope, false, Array.Empty<string>(),
-                "Reads the exact copied LOCAL result when captured. The copy remains available through native retirement in the requesting scope.") });
-        capabilities.DeclareMetadata(LocalRunProtectionModule.Capability, new(0, 1), CapabilityStability.Experimental, new[] {
-            new CapabilityOperationInfo("read-isolation-status", OperationThread.MainThread, ObservationMode.Snapshot,
-                CleanupResponsibility.Process, false, Array.Empty<string>(),
-                "Internal host prerequisite: copied exact-gate counters and admission state. No LOCAL play, unbound result classification, or stock-save isolation acceptance is declared.") });
-        _audioContent = AudioContentModules.Create(api, main, log, packageDirectoryByPluginId ?? (_ => null),
-            dataDirectoryByPluginId ?? (_ => null), profile,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"), _state,
+
+        _audioContent = AudioContentModules.Create(api, main, log, packageDirectoryByPluginId,
+            dataDirectoryByPluginId, profile, dobbyPath, _state,
             new RunEffectRecorder(_modifications.Record, _modifications.BeginEffect, _modifications.BeginObservedRunEffect), uiInput.GetHostUi);
         foreach (var module in _audioContent.Modules) RegisterModule(module);
-        RegisterModule(new ExactGameplayHookModule(api, main, log, profile, _hooks,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll")));
-        capabilities.DeclareMetadata(JudgementCapabilityIds.Observe,new(0,1),CapabilityStability.Experimental,new[] {
-            new CapabilityOperationInfo("subscribe",OperationThread.MainThread,ObservationMode.DirectCallback,CleanupResponsibility.EnableScope,false,
-                Array.Empty<string>(),"Pinned caller note identity, retained observed-run origin and actual inner original-return counter snapshots. Raw timing units and runtime source coverage remain explicit.") });
-        var judgements = new JudgementModule(api,main,log,profile,_state,events,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!,"BepInEx","core","dobby.dll"),
-            Path.Combine(Path.GetDirectoryName(typeof(RizlineAdapter).Assembly.Location)!,"RizToolbox.JudgeContext.dll"));
+        RegisterModule(new ExactGameplayHookModule(api, main, log, profile, _hooks, dobbyPath));
+        var judgements = new JudgementModule(api, main, log, profile, _state, events, dobbyPath,
+            Path.Combine(Path.GetDirectoryName(typeof(RizlineAdapter).Assembly.Location)!, "RizToolbox.JudgeContext.dll"));
         RegisterModule(judgements);
-        _runCancellation = new ExactRunCancellationModule(api, main, log, profile, _state,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
+        _runCancellation = new ExactRunCancellationModule(api, main, log, profile, _state, dobbyPath);
         RegisterModule(_runCancellation);
-        _backCancellation = new ExactBackCancellationModule(api, main, log, profile, _state,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
+        _backCancellation = new ExactBackCancellationModule(api, main, log, profile, _state, dobbyPath);
         RegisterModule(_backCancellation);
-        _skipTermination = new ExactSkipTerminationModule(api, main, log, profile, _state,
-            Path.Combine(Path.GetDirectoryName(Environment.ProcessPath!)!, "BepInEx", "core", "dobby.dll"));
+        _skipTermination = new ExactSkipTerminationModule(api, main, log, profile, _state, dobbyPath);
         RegisterModule(_skipTermination);
-        foreach (var alias in new[] {
-            (AdapterOperationCapabilityIds.CatalogRead, CapabilityIds.Catalog), (AdapterOperationCapabilityIds.ScoresRead, CapabilityIds.Scores),
-            (AdapterOperationCapabilityIds.UiCreate, CapabilityIds.Ui), (AdapterOperationCapabilityIds.ToolTextureOverride, CapabilityIds.Resources),
-            (AdapterOperationCapabilityIds.GameResourceRead, GameCapabilityIds.Resources), (AdapterOperationCapabilityIds.GameResourceOverride, GameCapabilityIds.Resources),
-            (AdapterOperationCapabilityIds.SceneRead, GameCapabilityIds.Scenes), (AdapterOperationCapabilityIds.SceneObserve, GameCapabilityIds.Scenes),
-            (AdapterOperationCapabilityIds.RunRead, GameCapabilityIds.Runs), (AdapterOperationCapabilityIds.RunObserve, GameCapabilityIds.Runs) })
-        {
-            var source = capabilities.Describe(alias.Item2).Value!;
-            var observe = alias.Item1.EndsWith(".observe", StringComparison.Ordinal);
-            var read = alias.Item1.EndsWith(".read", StringComparison.Ordinal);
-            var operations = source.Operations.Where(x => observe ? x.Id == "observe" : read ? x.Id is "read" or "snapshot" or "enumerate" : x.Id != "enumerate").ToArray();
-            capabilities.DeclareMetadata(alias.Item1, source.Version, source.Stability, operations);
-        }
+
         _modules.Tick(0);
         RunModulePhase("playback-startup", _gameplay, static module => module.MaintainPlayback(), hostTickSequence: 0);
         log.TryLog(LogLevel.Info, $"Game adapter initialized: {profile.Id}.");
