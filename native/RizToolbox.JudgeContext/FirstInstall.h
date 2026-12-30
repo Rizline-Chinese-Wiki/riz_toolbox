@@ -142,7 +142,7 @@ struct RizFirstInstallInfoV7 {
     RizFirstInstallOperationV7 operations[26];
     RizTweenSingleEventPublicationV1 singleEvent;
 };
-// The sole publication export requires abiVersion=7 and byteSize=2528.
+// The publication reader requires abiVersion=7 and byteSize=2528.
 // Twenty-six rows and all 64 writes are verified; partial/Unknown retains exact
 // native claims and masks. This read never authorizes a first installation.
 // Common.reserved1 must be zero on input. It is zero on output except when
@@ -152,6 +152,11 @@ RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetInfoV7(RizFirstInstallInfo
 struct RizTweenSourcePublicationV1;
 struct RizTweenSourceMetadataV1;
 struct RizTweenSourceReferencesObserverV1;
+// One fresh V7 audit, also returning the exact V1 source rows it verified.
+// On unavailable/unknown publication return 2, preserve V7 diagnostics, and
+// clear the source output. Invalid input headers or overlap return 1.
+RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_ReadPublicationV7(
+    RizFirstInstallInfoV7* info, RizTweenSourcePublicationV1* sources);
 RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetTweenSourceInfoV1(RizTweenSourcePublicationV1* info);
 RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_BindTweenSourceMetadata(const RizTweenSourceMetadataV1* metadata);
 RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_AttachTweenSourceReferencesV1(const RizTweenSourceReferencesObserverV1* observer);

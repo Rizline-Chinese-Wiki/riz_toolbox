@@ -30,6 +30,8 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     private string? _windowMount;
     private LocalSongSnapshot? _restoreSong;
     private double _nextPoll;
+    private double _nextCardCheck;
+    private int _returnCardChecks;
     private long _sceneGeneration, _lastCatalogRevision = -1;
     private int _page, _lastPublishedCount = -1;
     private bool _preferencesAttempted, _preferencesLoaded, _restorePending = true, _favoritesOnly, _disposed;
@@ -77,15 +79,27 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
             });
             return;
         }
-        if (frame.ElapsedSeconds < _nextPoll) return;
-        _nextPoll = frame.ElapsedSeconds + 1;
+        var returningCard = frame.ElapsedSeconds < _nextPoll;
+        if (returningCard)
+        {
+            // LevelList is reported before LevelList.LoadOver. For this return
+            // only, retry the stock mount for at most one normal poll interval.
+            // Do not repeat score reads, save operations or launch requests.
+            if (!_returnToSongs || _returnCardChecks == 0 || frame.ElapsedSeconds < _nextCardCheck) return;
+            --_returnCardChecks;
+            _nextCardCheck = frame.ElapsedSeconds + 0.05;
+        }
+        else _nextPoll = frame.ElapsedSeconds + 1;
         try
         {
-            // A pause retry no longer visits LevelList. Follow the player's
-            // attempt even while this browser has no mounted window.
-            FollowPlayerRetry();
-            EnsurePreferences();
-            EnsureWindow();
+            if (!returningCard)
+            {
+                // A pause retry no longer visits LevelList. Follow the player's
+                // attempt even while this browser has no mounted window.
+                FollowPlayerRetry();
+                EnsurePreferences();
+            }
+            EnsureWindow(returningCard);
             if (_window?.IsAlive != true) return;
             RefreshCatalog();
             Render();
@@ -93,7 +107,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         catch (Exception error) { SetNotice("Catalog observation failed: " + Limit(error.Message, 180)); Log("OBSERVATION FAILED", error.Message); }
     }
 
-    private void EnsureWindow()
+    private void EnsureWindow(bool returningCard = false)
     {
         if (!_observeResults && _window?.IsAlive == true) return;
         if (!_observeResults) CloseWindow();
@@ -103,7 +117,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         var scene = mounts.FirstOrDefault(x => x.Id == UiMountIds.Overlay)?.Scene;
         if (_observeResults)
         {
-            if (CatalogMount(scene) is not null)
+            if (!returningCard && CatalogMount(scene) is not null)
             {
                 PollResult();
                 MenuScores();
@@ -516,6 +530,8 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
         CloseWindow();
         _sceneGeneration = change.SceneGeneration;
         _nextPoll = 0;
+        _returnCardChecks = _returnToSongs && change.Scene == "LevelList" ? 20 : 0;
+        _nextCardCheck = 0;
         if (_observeResults)
         {
             LeaveCatalog();

@@ -936,19 +936,21 @@ std::uint32_t PublishedCoreFailure(const RizFirstInstallInfoV2& info)
             if (!TableLookup(info, site, offset)) return RizFirstInstallCoreListenerUnwind;
     return 0;
 }
-std::uint64_t PublishedIdentityFailure(const RizFirstInstallInfoV7& info)
+std::uint64_t PublishedIdentityFailure(const RizFirstInstallInfoV7& info,
+    RizTweenSourcePublicationV1* sources = nullptr)
 {
     if (const auto detail = PublishedCoreFailure(info.publication))
         return Failure(RizFirstInstallFailurePublishedCore, detail);
     if (const auto failure = OperationPublishedFailure(info)) return failure;
     if (const auto detail = SinglePublishedIdentityFailure(info)) return Failure(RizFirstInstallFailurePublishedSingleEvent, detail);
     std::uint32_t detail{};
-    if (!RizTweenSourceVerifyPublication(true, &detail)) return Failure(RizFirstInstallFailurePublishedTweenSource, detail);
+    if (!RizTweenSourceVerifyPublication(true, &detail, sources)) return Failure(RizFirstInstallFailurePublishedTweenSource, detail);
     return 0;
 }
-std::uint64_t PublishedIdentityFailureGuarded(const RizFirstInstallInfoV7& info)
+std::uint64_t PublishedIdentityFailureGuarded(const RizFirstInstallInfoV7& info,
+    RizTweenSourcePublicationV1* sources = nullptr)
 {
-    __try { return PublishedIdentityFailure(info); }
+    __try { return PublishedIdentityFailure(info, sources); }
     __except (EXCEPTION_EXECUTE_HANDLER) {
         return Failure(RizFirstInstallFailurePublishedVerificationException, GetExceptionCode());
     }
@@ -1135,7 +1137,7 @@ RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_BeforeIl2CppInit(const void* 
     return result;
 }
 
-RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetInfoV7(RizFirstInstallInfoV7* info)
+static std::uint32_t ReadCurrentPublication(RizFirstInstallInfoV7* info, RizTweenSourcePublicationV1* sources)
 {
     if (!info || info->publication.common.abiVersion != 7 || info->publication.common.byteSize != sizeof(*info)
         || info->publication.common.reserved0 != 0 || info->publication.common.reserved1 != 0
@@ -1143,7 +1145,7 @@ RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetInfoV7(RizFirstInstallInfo
     RizFirstInstallInfoV7 snapshot{};
     AcquireSRWLockShared(&infoLock); CopyV7Locked(&snapshot); ReleaseSRWLockShared(&infoLock);
     if (snapshot.publication.common.phase == RizFirstInstallReady) {
-        if (const auto failure = PublishedIdentityFailureGuarded(snapshot)) MarkUnknown(failure);
+        if (const auto failure = PublishedIdentityFailureGuarded(snapshot, sources)) MarkUnknown(failure);
     }
     AcquireSRWLockShared(&infoLock);
     CopyV7Locked(info);
@@ -1155,6 +1157,32 @@ RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetInfoV7(RizFirstInstallInfo
         info->singleEvent.unknown = 1;
     }
     ReleaseSRWLockShared(&infoLock);
+    return 0;
+}
+
+RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetInfoV7(RizFirstInstallInfoV7* info)
+{
+    return ReadCurrentPublication(info, nullptr);
+}
+
+RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_ReadPublicationV7(
+    RizFirstInstallInfoV7* info, RizTweenSourcePublicationV1* sources)
+{
+    if (!info || !sources) return 1;
+    const auto a = reinterpret_cast<std::uintptr_t>(info), b = reinterpret_cast<std::uintptr_t>(sources);
+    if (a <= b ? b - a < sizeof(*info) : a - b < sizeof(*sources)) return 1;
+    if (sources->abiVersion != 1 || sources->byteSize != sizeof(*sources) || sources->reserved != 0) return 1;
+    RizTweenSourcePublicationV1 verified{};
+    const auto status = ReadCurrentPublication(info, &verified);
+    if (status) return status;
+    // A failed or concurrent first installation cannot lend its rows to a
+    // later Ready observation. Only a successful audit populated verified.
+    if (info->publication.common.phase != RizFirstInstallReady || info->publication.common.unknown != 0
+        || !verified.published || verified.unknown) {
+        *sources = {};
+        return 2;
+    }
+    *sources = verified;
     return 0;
 }
 
@@ -1255,10 +1283,11 @@ RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_GetTweenSourceInfoV1(RizTween
 {
     if (!info || info->abiVersion != 1 || info->byteSize != sizeof(*info) || info->reserved != 0) return 1;
     RizFirstInstallInfoV7 parent{}; parent.publication.common.abiVersion = 7; parent.publication.common.byteSize = sizeof(parent);
-    if (RizFirstInstall_GetInfoV7(&parent) != 0 || parent.publication.common.phase != RizFirstInstallReady
-        || parent.publication.common.unknown != 0) return 2;
-    if (!RizTweenSourceCopyPublication(info)) return 2;
-    return info->prepared == 1 && info->published == 1 && info->unknown == 0 ? 0u : 2u;
+    // The standalone reader leaves the caller's header intact on failure.
+    RizTweenSourcePublicationV1 verified{1, sizeof(verified)};
+    const auto status = RizFirstInstall_ReadPublicationV7(&parent, &verified);
+    if (status == 0) *info = verified;
+    return status;
 }
 RIZFI_EXPORT std::uint32_t __cdecl RizFirstInstall_BindTweenSourceMetadata(const RizTweenSourceMetadataV1* metadata)
 {

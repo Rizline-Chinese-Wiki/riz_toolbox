@@ -148,6 +148,12 @@ internal sealed class LocalRunProtectionHost : ILocalRunProtectionDiagnostics
     }
     // Only an explicit additive load may claim a new result controller.
     private LocalStockResultPage? _resultPage;
+    internal bool IsResultFading(LocalRunSessionRegistry.SessionHandle run)
+    {
+        _main.VerifyAccess();
+        return _resultPage?.IsFadingFor(run) == true;
+    }
+
     internal void AwaitResultPage(LocalStockResultPage owner)
     {
         _main.VerifyAccess();

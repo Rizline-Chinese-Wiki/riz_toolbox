@@ -283,16 +283,22 @@ internal static class LocalRunProtectionHostRegression
             page.Open(); f.Transport.Invoke(LocalBoundaryKind.ResultStart, scene.Controller);
             scene.LoadDone = true; Check(page.TryShow(""));
             scene.Accepted = action; scene.ExitDone = false;
-            scene.OnExit = () => Check(!page.Ready && !page.TryClose());
+            Check(!f.Owner.IsResultFading(run));
+            scene.OnExit = () => Check(!page.Ready && !page.TryClose() && !f.Owner.IsResultFading(run));
             f.Owner.Sessions.BeginReturn(run);
-            Check(!page.TryClose() && !page.TryClose());
+            for (var frame = 0; frame < 4; ++frame)
+            {
+                Check(!page.TryClose() && f.Owner.IsResultFading(run));
+                Check(!f.Owner.Sessions.Read(run).ProtectionRetired);
+                Equal(0, scene.Unloads);
+            }
             Check(!page.Press(LocalRunHostResultAction.Return).Success);
             Check(!page.Accepts(scene.Controller, LocalBoundaryKind.ResultRetry));
             Check(scene.Observed == action); Equal(1, scene.Exits); Equal(0, scene.Unloads);
             scene.Accepted = null; scene.ExitDone = true;
-            Check(!page.TryClose()); Equal(1, scene.Exits); Equal(1, scene.Unloads);
+            Check(!page.TryClose() && !f.Owner.IsResultFading(run)); Equal(1, scene.Exits); Equal(1, scene.Unloads);
             scene.Scene = 0; scene.ButtonsDestroyed = true;
-            Check(page.TryClose() && page.TryClose()); Equal(1, scene.Releases); f.End(run);
+            Check(page.TryClose() && page.TryClose() && !f.Owner.IsResultFading(run)); Equal(1, scene.Releases); f.End(run);
         }
     }
 

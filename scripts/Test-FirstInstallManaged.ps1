@@ -150,6 +150,7 @@ try {
             $value.listenerCallbacksVerified -ne $false -or $value.listenerNativeInvocations -ne 0 -or
             $value.nativeToClrCallbackVerified -ne $false -or $value.transportInvocations -ne 0 -or
             $value.operationAdoption.ProductionV7Verified -ne $true -or $value.operationAdoption.DeclaredChannels -ne 26 -or
+            $value.operationAdoption.PublicationReads.Pairs -ne 12 -or
             $value.operationAdoption.SingleEventPublicationVerified -ne $true -or
             $value.operationAdoption.SingleEventMemoryVerified -ne $true -or
             $value.operationAdoption.SingleEventReadonlyAdoption -ne $true -or

@@ -27,9 +27,11 @@ internal sealed partial class NativeFirstInstall
     private static readonly object Gate = new();
     private static NativeFirstInstall? _owner;
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadNative(ref NativeFirstInstallInformationV7 info);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadPublicationNative(
+        ref NativeFirstInstallInformationV7 info, ref NativeTweenSourcePublication sources);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadListenerNative(uint slot, ref NativeListenerInformation info);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadRuntimeNative(ref NativeRuntimeInvokeInformation info);
-    private readonly ReadNative _read;
+    private readonly ReadPublicationNative _readPublication;
     private readonly ReadListenerNative _readListener;
     private readonly ReadOperationNative _readOperation;
     private readonly ReadRuntimeNative _readRuntime;
@@ -80,17 +82,18 @@ internal sealed partial class NativeFirstInstall
             throw new PlatformNotSupportedException("Native first installation requires Windows x64.");
         return _owner ??= ReadLoadedProducer();
     }
-    private NativeFirstInstall(string path, IntPtr helper, IntPtr module, ReadNative read,
+    private NativeFirstInstall(string path, IntPtr helper, IntPtr module, ReadPublicationNative readPublication,
         ReadListenerNative readListener, ReadOperationNative readOperation, ReadRuntimeNative readRuntime,
         NativeFirstInstallInformationV7 info, NativeFirstInstallImageProfile imageProfile)
     {
-        HelperPath = path; HelperModule = helper; Module = module; _read = read; _readListener = readListener;
+        HelperPath = path; HelperModule = helper; Module = module; _readPublication = readPublication; _readListener = readListener;
         _readOperation = readOperation; _readRuntime = readRuntime;
         _operationPublication = info; _publication = info.Listener; _identity = info.Listener.Common;
         _imageProfile = imageProfile;
     }
     private static NativeFirstInstall ReadLoadedProducer()
     {
+        VerifyTweenSourceLayout();
         if (Marshal.SizeOf<NativeFirstInstallInformation>() != 144 || Marshal.SizeOf<NativeFirstInstallInformationV2>() != 416
             || Marshal.SizeOf<NativeFirstInstallInformationV7>() != 2528 || Marshal.SizeOf<NativeOperationPublicationRow>() != 64
             || Marshal.SizeOf<NativeTweenSingleEventPublication>() != 416
@@ -103,10 +106,13 @@ internal sealed partial class NativeFirstInstall
         if (helper == IntPtr.Zero || module == IntPtr.Zero || !string.Equals(ModulePath(helper), helperPath, StringComparison.OrdinalIgnoreCase))
             throw new UnsupportedSignatureException("The native pre-init producer is not already loaded; no late installation is permitted.");
         if (!NativeLibrary.TryGetExport(helper, "RizFirstInstall_GetInfoV7", out var readAddress)
+            || !NativeLibrary.TryGetExport(helper, "RizFirstInstall_ReadPublicationV7", out var publicationAddress)
             || !NativeLibrary.TryGetExport(helper, "RizListenerContext_GetInfo", out var listenerAddress)
             || !NativeLibrary.TryGetExport(helper, "RizOperationBootstrap_GetInfo", out var operationAddress)
             || !NativeLibrary.TryGetExport(helper, "RizRuntimeInvokeContext_GetInfo", out var runtimeAddress))
             throw new UnsupportedSignatureException("The loaded producer has no complete version 7, 26-operation, 64-write receipt.");
+        HookTargetValidation.VerifyExecutable(publicationAddress, helper);
+        var readPublication = Marshal.GetDelegateForFunctionPointer<ReadPublicationNative>(publicationAddress);
         var read = Marshal.GetDelegateForFunctionPointer<ReadNative>(readAddress);
         var readListener = Marshal.GetDelegateForFunctionPointer<ReadListenerNative>(listenerAddress);
         var readOperation = Marshal.GetDelegateForFunctionPointer<ReadOperationNative>(operationAddress);
@@ -147,7 +153,7 @@ internal sealed partial class NativeFirstInstall
         VerifyListenerMemory(publication, helper, module, imageProfile);
         VerifyOperationMemory(operations, helper, module, readOperation);
         VerifySingleEventMemory(operations, helper, module, imageProfile);
-        return new(helperPath, helper, module, read, readListener, readOperation, readRuntime, operations, imageProfile);
+        return new(helperPath, helper, module, readPublication, readListener, readOperation, readRuntime, operations, imageProfile);
     }
     // A fresh, complete publication audit. Startup/adoption and explicit
     // Developer Tick audits retain this proof; Standard ticks do not borrow a
@@ -162,7 +168,10 @@ internal sealed partial class NativeFirstInstall
             if (GetModuleHandle(HelperPath) != HelperModule || GetModuleHandle("GameAssembly.dll") != Module
                 || !string.Equals(ModulePath(HelperModule), HelperPath, StringComparison.OrdinalIgnoreCase))
                 throw new UnsupportedSignatureException("The published helper or game module changed.");
-            var status = _read(ref info);
+            // The native V7 check already visits every Tween source. Consume
+            // those exact rows in this audit without starting a second one.
+            var sources = new NativeTweenSourcePublication { Version = 1, Size = 2032 };
+            var status = _readPublication(ref info, ref sources);
             if (status != 0 || !NativeOperationPublication.HasShape(info, _imageProfile) || !info.Equals(_operationPublication))
                 throw new UnsupportedSignatureException(DescribePublicationFailure(status, info.Listener.Common));
             var listenerStatus = _readListener(info.Listener.ListenerSlot, ref lane);
@@ -171,7 +180,7 @@ internal sealed partial class NativeFirstInstall
             VerifyListenerMemory(info.Listener, HelperModule, Module, _imageProfile);
             VerifyOperationMemory(info, HelperModule, Module, _readOperation);
             VerifySingleEventMemory(info, HelperModule, Module, _imageProfile);
-            VerifyTweenSourceMemory();
+            VerifyTweenSourceMemory(sources);
         }
         catch (Exception error) { RememberFailure(nameof(VerifyReady), error.Message); throw; }
     }
@@ -180,7 +189,8 @@ internal sealed partial class NativeFirstInstall
     internal static string DescribePublicationFailure(uint status, NativeFirstInstallInformation info)
     {
         var state = $"The native V7 publication differs (status={status}, phase={info.Phase}, unknown={info.Unknown}).";
-        if (status != 0 || info.Phase != 4 || info.Unknown != 1 || info.Reserved1 == 0)
+        // The joint reader returns 2 with a full V7 diagnostic on unavailable sources.
+        if (status is not (0 or 2) || info.Phase != 4 || info.Unknown != 1 || info.Reserved1 == 0)
             return state;
         var reason = (uint)(info.Reserved1 & uint.MaxValue);
         var detail = (uint)(info.Reserved1 >> 32);

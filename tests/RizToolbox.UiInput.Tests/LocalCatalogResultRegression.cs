@@ -189,6 +189,10 @@ internal static partial class LocalCatalogScreenRegression
 
     internal static void NativeSongPage() => WithResultBrowser(browser =>
     {
+        Verify(NativeUiInputBackend.SongCardArtist("RizToolbox", "-", "") == "RizToolbox · 未标等级"
+            && NativeUiInputBackend.SongCardArtist("Artist", "11+", "") == "Artist"
+            && NativeUiInputBackend.SongCardArtist("Artist", "-", "正在加载") == "正在加载",
+            "explain a missing level without changing a rating or hiding a notice");
         for (var count = 1; count <= 128; ++count)
         {
             var offsets = Enumerable.Range(-3, 10);
@@ -286,7 +290,13 @@ internal static partial class LocalCatalogScreenRegression
         browser.Play.Retire();
         Verify(observed.Read().Value is { ChartId: "chart-14" } result && result.Song == song.Snapshot.Song,
             "the provider received chart 15, not the visual slot number");
+        browser.CardReady(false);
         browser.Visit("LevelList");
+        Verify(browser.LiveWindows == 0, "wait for the actual LevelList card without a fallback");
+        browser.CardReady(false, 0.016);
+        browser.CardReady(true, 0.060);
+        Verify(browser.LiveWindows == 1 && browser.Play.Attempts == 1,
+            "restore on the first available mount check without waiting a second or launching again");
         Verify(browser.Selected.Song == song.Snapshot && browser.View.ChartIndex == 14 && browser.View.LastResult == captured,
             "the matching card and result return even without optional persistence");
         browser.Send(new(UiSongCommandKind.Chart, 2));
@@ -672,7 +682,11 @@ internal static partial class LocalCatalogScreenRegression
             _fixture.Service.Tick();
         }
         internal void ReplaceCard() { ++_fixture.Backend.SongCanvasGeneration; }
-        internal void CardReady(bool value) { _fixture.Backend.SongSelectReady = value; Poll(); }
+        internal void CardReady(bool value, double elapsed = 2)
+        {
+            _fixture.Backend.SongSelectReady = value;
+            _fixture.Events.Publish(new FrameUpdate(_seconds += elapsed));
+        }
         internal NativeControl Control(string id) => _fixture.Backend.Last.Controls.Single(control => control.Alive && control.Id == id);
 
         internal void Click(string id)

@@ -576,9 +576,8 @@ std::uint32_t ContextFailure()
     if (info.bindingCount != bindingCount || info.epoch != 1 || info.metadataBound > 1) return SourceContextIdentity;
     return 0;
 }
-bool PacketIdentity()
+bool PacketIdentity(RizTweenSourcePublicationV1& packet)
 {
-    RizTweenSourcePublicationV1 packet{};
     AcquireSRWLockShared(&infoLock); packet = identity; ReleaseSRWLockShared(&infoLock);
     if (packet.abiVersion != 1 || packet.byteSize != sizeof(packet) || packet.prepared || packet.published
         || packet.unknown || packet.siteCount != P::SiteCount || packet.bindingCount != bindingCount
@@ -603,20 +602,29 @@ bool PacketIdentity()
     }
     return true;
 }
-std::uint32_t VerifyFailure(bool requirePublished)
+std::uint32_t VerifyFailure(bool requirePublished, RizTweenSourcePublicationV1* verified = nullptr)
 {
     if (AtomicRead(&prepared) != 1) return SourceIncomplete;
     if (AtomicRead(&unknown) != 0) return SourceUnknown;
     if (requirePublished && AtomicRead(&published) != 1) return SourceIncomplete;
     if (!VerifyImmutable()) return SourceImmutable;
     if (const auto failure = ContextFailure()) return failure;
-    if (!PacketIdentity()) return SourcePacket;
+    RizTweenSourcePublicationV1 packet{};
+    if (!PacketIdentity(packet)) return SourcePacket;
     const auto mask = Mask();
     if ((mask & ~completeMask) || (AtomicRead(&published) == 1 && mask != completeMask)) return SourceMask;
     for (unsigned i = 0; i < P::SiteCount; ++i)
         if (!SourceIdentity(i, (mask & (std::uint64_t{1} << i)) != 0)) return SourceSite + i;
     if (AtomicRead(&unknown) != 0) return SourceUnknown;
-    return requirePublished && mask != completeMask ? SourceMask : 0u;
+    if (requirePublished && mask != completeMask) return SourceMask;
+    // Return exactly the immutable packet we just compared with the live
+    // publication. Never reread a different packet after the audit.
+    if (verified && requirePublished) {
+        packet.prepared = packet.published = 1;
+        packet.publishedMask = mask;
+        *verified = packet;
+    }
+    return 0;
 }
 bool Prepare(void* module)
 {
@@ -690,29 +698,19 @@ bool RizTweenSourceCommitPublication(RizTweenSourceWriteV1 write)
     __finally { if (!result) MarkUnknown(); }
     return result;
 }
-bool RizTweenSourceVerifyPublication(bool requirePublished, std::uint32_t* failureDetail)
+bool RizTweenSourceVerifyPublication(bool requirePublished, std::uint32_t* failureDetail,
+    RizTweenSourcePublicationV1* verified)
 {
     std::uint32_t failure = SourceUnknown;
     bool finished = false;
     __try {
-        failure = VerifyFailure(requirePublished);
+        failure = VerifyFailure(requirePublished, verified);
         const auto first = failure != 0 ? MarkUnknown(failure) : 0u;
         if (failureDetail) *failureDetail = first;
         finished = true;
     }
     __finally { if (!finished) MarkUnknown(); }
     return failure == 0;
-}
-bool RizTweenSourceCopyPublication(RizTweenSourcePublicationV1* output)
-{
-    if (!output || output->abiVersion != 1 || output->byteSize != sizeof(*output)) return false;
-    const auto valid = RizTweenSourceVerifyPublication(AtomicRead(&published) == 1);
-    RizTweenSourcePublicationV1 copy{};
-    AcquireSRWLockShared(&infoLock); copy = identity; ReleaseSRWLockShared(&infoLock);
-    copy.prepared = static_cast<std::uint32_t>(AtomicRead(&prepared));
-    copy.published = static_cast<std::uint32_t>(AtomicRead(&published));
-    copy.unknown = static_cast<std::uint32_t>(AtomicRead(&unknown)); copy.publishedMask = Mask();
-    *output = copy; return valid;
 }
 bool RizTweenSourceGetPublishedPatch(std::uint32_t site, const void** source,
     const unsigned char** bytes, std::size_t* size)

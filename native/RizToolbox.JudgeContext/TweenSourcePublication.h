@@ -31,8 +31,8 @@ using RizTweenSourceWriteV1 = bool(*)(unsigned char*, const unsigned char*, cons
 
 bool RizTweenSourcePreparePublication(void* actualModule);
 bool RizTweenSourceCommitPublication(RizTweenSourceWriteV1 write);
-bool RizTweenSourceVerifyPublication(bool requirePublished, std::uint32_t* failureDetail = nullptr);
-bool RizTweenSourceCopyPublication(RizTweenSourcePublicationV1* output);
+bool RizTweenSourceVerifyPublication(bool requirePublished, std::uint32_t* failureDetail = nullptr,
+    RizTweenSourcePublicationV1* verified = nullptr);
 // Used only to extend the enclosing producer's complete function-body seal.
 bool RizTweenSourceGetPublishedPatch(std::uint32_t site, const void** source,
     const unsigned char** bytes, std::size_t* size);

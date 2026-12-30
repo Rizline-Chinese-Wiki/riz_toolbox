@@ -909,9 +909,9 @@ def validate_operation_package(package, evidence, managed, game_directory, build
     export_block = re.search(r"\$expectedExports\s*=\s*@\((.*?)\n\)", build_script, re.S)
     need(export_block is not None, "The actual compiled helper build has no complete export declaration")
     expected_exports = re.findall(r"'([A-Za-z0-9_]+)'", export_block.group(1))
-    need(expected_exports == build["expectedExports"] and len(expected_exports) == len(set(expected_exports)) == 88,
-         "Native V7 build must freeze all 88 helper exports in its actual build script")
-    actual_exports = helper.exports(expected_exports, 88)
+    need(expected_exports == build["expectedExports"] and len(expected_exports) == len(set(expected_exports)) == 89,
+         "Native V7 build must freeze all 89 helper exports in its actual build script")
+    actual_exports = helper.exports(expected_exports, 89)
     need(PLAYBACK_ATTESTATION_EXPORTS.issubset(actual_exports)
          and PLAYBACK_ATTESTATION_SOURCE_INPUTS.issubset(compiled_sources),
          "The helper or its actual source archive omits the private playback attestation producer")
@@ -931,12 +931,13 @@ def validate_operation_package(package, evidence, managed, game_directory, build
         "RizTweenSourceReferences_GetInfo", "RizTweenSourceReferences_ReadCurrentNotice",
     }
     source_publication_exports = {
+        "RizFirstInstall_ReadPublicationV7",
         "RizFirstInstall_GetTweenSourceInfoV1", "RizFirstInstall_BindTweenSourceMetadata",
         "RizFirstInstall_AttachTweenSourceReferencesV1",
     }
     need({name for name in actual_exports if name.startswith("RizTweenSource")} == source_exports
          and source_publication_exports.issubset(actual_exports),
-         "The five source exports or three FirstInstall source gates are incomplete or expose a configuration bypass")
+         "The five source exports or four FirstInstall source gates are incomplete or expose a configuration bypass")
     displacement = 0x130 if build_id == 27110683 else 0
     single_rvas = tuple(rva + displacement for rva in SINGLE_SPAN_RVAS)
     profile_proof = read_json(evidence / "operation-profile-verification.json")
@@ -1176,6 +1177,7 @@ def validate_operation_package(package, evidence, managed, game_directory, build
         single_memory = archive.read("src/RizToolbox.Runtime/Hooks/NativeFirstInstall.SingleEvent.cs").decode("utf-8-sig")
         single_adoption = archive.read("tests/RizToolbox.Runtime.Tests/NativeFirstInstallMappedRegression.SingleEvent.cs").decode("utf-8-sig")
         need('"RizFirstInstall_GetInfoV7"' in owner and '"RizFirstInstall_GetInfoV6"' not in owner
+             and '"RizFirstInstall_ReadPublicationV7"' in owner
              and "Marshal.SizeOf<NativeFirstInstallInformationV7>() != 2528" in owner
              and owner.count("VerifySingleEventMemory(") >= 2
              and "value.ByteSize != 416" in single_shape and "value.ParentEpoch != parent.Epoch" in single_shape
@@ -1190,7 +1192,7 @@ def validate_operation_package(package, evidence, managed, game_directory, build
     retirement = validate_tween_retirement(evidence, compiled_sources)
     references = validate_tween_references(evidence, compiled_sources)
     return dict(helperSha256=helper_sha, publicationVersion=7, publicationBytes=2528, operationCapabilityVersion=4,
-                operationCount=26, expectedWrites=64, tweenSourceCount=22, helperExportCount=88,
+                operationCount=26, expectedWrites=64, tweenSourceCount=22, helperExportCount=89,
                 playbackAttestation=dict(version=1, headerBytes=120, rangeBytes=184, originals=28,
                                          actualWrites=64, copiedRowsConferAuthority=False, productionAdmission=False),
                 singleEventProfileSpans=single_spans,
@@ -1216,7 +1218,7 @@ def validate_package(directory, game_directory):
     admitted = bool(manifest.get("productionAdmissionGranted", False))
     need(manifest.get("executionWindowProved") is admitted, "Relocated package executionWindowProved must match productionAdmissionGranted")
     need((manifest.get("operationPublicationVersion"), manifest.get("operationPublicationBytes"), manifest.get("operationCount"),
-          manifest.get("operationExpectedWrites"), manifest.get("tweenSourceCount"), manifest.get("helperExportCount")) == (7, 2528, 26, 64, 22, 88)
+          manifest.get("operationExpectedWrites"), manifest.get("tweenSourceCount"), manifest.get("helperExportCount")) == (7, 2528, 26, 64, 22, 89)
          and (manifest.get("playbackAttestationVersion"), manifest.get("playbackAttestationHeaderBytes"),
               manifest.get("playbackAttestationRangeBytes"), manifest.get("playbackAttestationOriginalCount")) == (1, 120, 184, 28)
          and (manifest.get("singleEventCapabilityVersion"), manifest.get("singleEventSectionBytes"),

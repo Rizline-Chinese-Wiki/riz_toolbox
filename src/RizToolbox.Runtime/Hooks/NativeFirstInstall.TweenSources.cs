@@ -33,7 +33,6 @@ internal struct NativeTweenSourceMetadataBinding
 
 internal sealed partial class NativeFirstInstall
 {
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ReadTweenSourcesNative(ref NativeTweenSourcePublication value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint BindTweenSourceMetadataNative(ref NativeTweenSourceMetadataBinding value);
     private readonly object _tweenSourceIssuer = new();
     private NativeTweenSourcePublication? _tweenSourceIdentity;
@@ -215,17 +214,17 @@ internal sealed partial class NativeFirstInstall
     {
         VerifyReady(); return _tweenSourceReady ??= new(this, _tweenSourceIssuer);
     }
-    private NativeTweenSourcePublication ReadTweenSourcePublication()
+    private static void VerifyTweenSourceLayout()
     {
         if (Marshal.SizeOf<NativeTweenPublishedSourceSite>() != 88 || Marshal.SizeOf<NativeTweenSourcePublication>() != 2032
             || Marshal.OffsetOf<NativeTweenSourcePublication>(nameof(NativeTweenSourcePublication.Row0)).ToInt32() != 96
             || Marshal.SizeOf<NativeTweenSourceMetadataBinding>() != 32)
             throw new UnsupportedSignatureException("Actual Tween source publication layout differs.");
-        var address = NativeLibrary.GetExport(HelperModule, "RizFirstInstall_GetTweenSourceInfoV1");
-        HookTargetValidation.VerifyExecutable(address, HelperModule);
-        var value = new NativeTweenSourcePublication { Version = 1, Size = 2032 };
-        if (Marshal.GetDelegateForFunctionPointer<ReadTweenSourcesNative>(address)(ref value) != 0
-            || value.Version != 1 || value.Size != 2032 || value.Prepared != 1 || value.Published != 1 || value.Unknown != 0
+    }
+
+    private void VerifyTweenSourceMemory(NativeTweenSourcePublication value)
+    {
+        if (value.Version != 1 || value.Size != 2032 || value.Prepared != 1 || value.Published != 1 || value.Unknown != 0
             || value.SiteCount != 22 || value.BindingCount != 43 || value.FunctionCount is < 22 or > 128
             || value.Epoch == 0 || value.PublishedMask != (1UL << 22) - 1 || value.ModuleBase != Module
             || value.Allocation == IntPtr.Zero || value.AllocationSize is < 4096 or > 1024 * 1024
@@ -233,12 +232,6 @@ internal sealed partial class NativeFirstInstall
             throw new UnsupportedSignatureException("The actual native producer has no complete Tween source publication.");
         if (_tweenSourceIdentity is { } prior && !prior.Equals(value))
             throw new UnsupportedSignatureException("The actual immutable Tween source publication changed.");
-        return value;
-    }
-
-    private void VerifyTweenSourceMemory()
-    {
-        var value = ReadTweenSourcePublication();
         HookTargetValidation.VerifyExecutable(value.Entry, HelperModule);
         HookTargetValidation.VerifyReadable(value.Allocation, checked((uint)value.AllocationSize));
         VerifyProtection(value.Allocation, 0x20);

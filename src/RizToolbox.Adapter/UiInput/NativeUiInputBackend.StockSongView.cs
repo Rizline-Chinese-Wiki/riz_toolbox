@@ -440,7 +440,12 @@ internal sealed partial class NativeUiInputBackend
             var song = entry?.Song;
             var title = entry is null ? main ? "暂无本地曲目" : "" : entry.Title;
             var artist = entry is null ? "" : song!.Artist;
-            if (main && !string.IsNullOrWhiteSpace(_view!.Notice)) artist = _view.Notice;
+            if (main)
+            {
+                var level = song is not null && (uint)selected < (uint)song.Charts.Count
+                    ? song.Charts[selected].Playback?.DifficultyText : null;
+                artist = SongCardArtist(artist, level, _view!.Notice);
+            }
             Api.Call(row.Title.Target, "set_Text", Api.Str(Line(title)));
             Api.Call(row.Artist.Target, "set_Text", Api.Str(Line(artist)));
             var cover = song is null ? IntPtr.Zero : Cover(song.Cover, used);
@@ -591,6 +596,11 @@ internal sealed partial class NativeUiInputBackend
             default: return null;
         }
     }
+
+    // Keep the narrow stock number slot numeric or "-". Explain a missing
+    // level only on the selected card, behind any transient loading/error text.
+    internal static string SongCardArtist(string artist, string? level, string? notice)
+        => !string.IsNullOrWhiteSpace(notice) ? notice : level == "-" ? artist + " · 未标等级" : artist;
 
     internal static bool SameSongView(UiSongList a, UiSongList b)
         => a.SelectedIndex == b.SelectedIndex && a.ChartIndex == b.ChartIndex &&

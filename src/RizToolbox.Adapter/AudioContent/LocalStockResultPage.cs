@@ -44,6 +44,8 @@ internal sealed class LocalStockResultPage
     private bool _sent;
     internal Func<LocalRunHostResultAction?>? AcceptedAction { get; init; }
     internal bool Ready => _phase == Phase.Visible;
+    internal bool IsFadingFor(LocalRunSessionRegistry.SessionHandle run)
+        => ReferenceEquals(run, _session) && _phase == Phase.Exiting;
     internal long Receiver { get; private set; }
     internal int Scene { get; private set; }
 
