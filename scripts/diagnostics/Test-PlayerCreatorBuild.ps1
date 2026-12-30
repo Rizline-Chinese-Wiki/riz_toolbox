@@ -39,7 +39,7 @@ foreach ($name in 'RizToolbox.Loader.dll','profiles/steam-27110683.json') {
     $row.sha256 = $old
 }
 foreach ($path in 'tools/observer-host/RizToolbox.Sdk.dll','tools/tools.local-catalog/RizToolbox.Examples.dll',
-    'tools/observer-host/RizToolbox.Be789.Settings.dll','samples/PlayKeys/Plugin.cs') {
+    'tools/observer-host/RizToolbox.Be789.Settings.dll','samples/PlayKeys/Plugin.cs','samples/ModManager/Installed.cs') {
     $file = Join-Path $kit $path
     $before = [IO.File]::ReadAllBytes($file)
     [IO.File]::AppendAllText($file,'changed')

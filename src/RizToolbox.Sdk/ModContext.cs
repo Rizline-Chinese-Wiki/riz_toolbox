@@ -29,8 +29,8 @@ public sealed partial class ModContext
     public ModContext(IPluginContext context)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
-        Results = new(context);
-        Menu = new(context);
+        Results = new(this);
+        Menu = new(this);
         Settings = new(this);
     }
     public string Id => _context.PluginId;
@@ -82,9 +82,30 @@ public sealed partial class ModContext
     public IHookService Hooks => Get<IHookService>(HookCapabilityIds.Observe);
     internal T Get<T>(string id) where T : class
     {
-        var result = _context.GetService<T>(id);
+        var result = Optional<T>(id);
         return result.Available && result.Service is not null ? result.Service :
             throw new InvalidOperationException($"Cannot use {id}: {result.Error?.Message ?? "declare the capability in plugin.json"}");
+    }
+
+    // Keep all stock UI lookups lazy. A new scene or provider may change availability.
+    internal ServiceLookup<T> ForUi<T>(string id, string? requires = null) where T : class
+    {
+        if (!MainThread.IsMainThread)
+            return new(false, null, new(ErrorCode.WrongThread, "Use game UI on the main thread."));
+        if (Lifetime.IsCancellationRequested)
+            return new(false, null, new(ErrorCode.ScopeExpired, "Mod disabled."));
+        if (requires != null && _context.GetCapability(requires) is { Available: false } missing)
+            return new(false, null, new(ErrorCode.CapabilityUnavailable,
+                missing.UnavailableReason ?? $"Declare {requires} in plugin.json.", requires));
+        var result = Optional<T>(id);
+        return result is { Available: true, Service: not null } ? result :
+            new(false, null, result.Error ?? new(ErrorCode.CapabilityUnavailable, $"Declare {id} in plugin.json.", id));
+    }
+
+    internal OperationResult<T> WithUi<T>(Func<IOwnedUiService, OperationResult<T>> use, string? requires = null)
+    {
+        var ui = ForUi<IOwnedUiService>(UiInputCapabilityIds.Windows, requires);
+        return ui.Service is { } service ? use(service) : OperationResult<T>.Fail(ui.Error!);
     }
 }
 
@@ -115,15 +136,8 @@ public sealed class ModSettings : IGameSettingsReadService
 
     private OperationResult<T> Register<T>(Func<IInstalledModService, OperationResult<T>> register)
     {
-        if (!_context.MainThread.IsMainThread)
-            return OperationResult<T>.Fail(ErrorCode.WrongThread, "Register settings on the game thread.");
-        if (_context.Lifetime.IsCancellationRequested)
-            return OperationResult<T>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
-        var manager = _context.Optional<IInstalledModService>(ModManagementCapabilityIds.Installed);
-        return manager.Available && manager.Service is not null
-            ? register(manager.Service)
-            : OperationResult<T>.Fail(manager.Error ?? new(ErrorCode.CapabilityUnavailable,
-                "Declare riz.mods.installed in plugin.json.", ModManagementCapabilityIds.Installed));
+        var manager = _context.ForUi<IInstalledModService>(ModManagementCapabilityIds.Installed);
+        return manager.Service is { } service ? register(service) : OperationResult<T>.Fail(manager.Error!);
     }
 
     public Result<IReadOnlyList<GameFloatSettingDescriptor>> Describe() => _context.GameSettings.Describe();
@@ -133,66 +147,51 @@ public sealed class ModSettings : IGameSettingsReadService
 
 public sealed class ModResults
 {
-    private readonly IPluginContext _context;
-    internal ModResults(IPluginContext context) => _context = context;
+    private readonly ModContext _context;
+    internal ModResults(ModContext context) => _context = context;
 
     /// <summary>Register one short line in the stock result area. Requires riz.runs and riz.ui.windows.
     /// The host releases it on disable. The formatter should be fast and side-effect free.</summary>
     public OperationResult<IDisposable> AddSection(string id, Func<RunFinished, string?> format)
-    {
-        if (_context is IScopedPluginContext scope && scope.Lifetime.IsCancellationRequested)
-            return OperationResult<IDisposable>.Fail(ErrorCode.ScopeExpired, "Mod disabled.");
-        if (!_context.MainThread.IsMainThread)
-            return OperationResult<IDisposable>.Fail(ErrorCode.WrongThread, "Register result sections on the main thread.");
-        var runs = _context.GetCapability(GameCapabilityIds.Runs);
-        if (!runs.Available)
-            return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable, runs.UnavailableReason ??
-                "Declare riz.runs in plugin.json.", GameCapabilityIds.Runs);
-        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
-        if (!ui.Available || ui.Service is null)
-            return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
-                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
-        return ui.Service.AddResultSection(id, format);
-    }
+        => _context.WithUi(ui => ui.AddResultSection(id, format), GameCapabilityIds.Runs);
 }
 
 /// <summary>Entry points on original game menus. The host owns their scene lifecycle.</summary>
 public sealed class ModMenu
 {
-    private readonly IPluginContext _context;
-    internal ModMenu(IPluginContext context) => _context = context;
+    private readonly ModContext _context;
+    internal ModMenu(ModContext context) => _context = context;
 
     /// <summary>Read the last known state of buttons registered by this mod, including pending mounts.
     /// Pass includeOtherMods only with riz.developer.inspect in a Developer session.</summary>
     public OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadButtons(bool includeOtherMods = false)
-    {
-        if (!_context.MainThread.IsMainThread)
-            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.WrongThread, "Read menu buttons on the main thread.");
-        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
-        if (!ui.Available || ui.Service is null)
-            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
-                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
-        return ui.Service.ReadMenuButtons(includeOtherMods);
-    }
+        => _context.WithUi(ui => ui.ReadMenuButtons(includeOtherMods));
 
     /// <summary>Register a button in the song selection disc bar. Requires riz.scenes and
     /// riz.ui.windows. Success means registered. The tab appears when LevelList is ready.</summary>
     public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
-        => Add(id, title, clicked, settings: false);
+        => _context.WithUi(ui => ui.AddSongSelectButton(id, title, clicked));
 
     /// <summary>Register a button in the original settings selector on MainMenu, FakeMainMenu and LevelList.
     /// Requires riz.scenes and riz.ui.windows. The game owns opening and closing settings.</summary>
     public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
-        => Add(id, title, clicked, settings: true);
+        => _context.WithUi(ui => ui.AddSettingsButton(id, title, clicked));
 
-    private OperationResult<IDisposable> Add(string id, string title, Action clicked, bool settings)
+    /// <summary>Show a one-shot stock popup. The prompt ID and modal focus are released
+    /// before the optional reply runs. For explicit dismissal or read-back use UI.ShowChoice.</summary>
+    public Result ShowMessage(UiChoicePrompt prompt, Action<UiChoiceAnswer>? answered = null)
     {
-        if (!_context.MainThread.IsMainThread)
-            return OperationResult<IDisposable>.Fail(ErrorCode.WrongThread, "Register song buttons on the main thread.");
-        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows);
-        if (!ui.Available || ui.Service is null)
-            return OperationResult<IDisposable>.Fail(ui.Error ?? new(ErrorCode.CapabilityUnavailable,
-                "Declare riz.ui.windows in plugin.json.", UiInputCapabilityIds.Windows));
-        return settings ? ui.Service.AddSettingsButton(id, title, clicked) : ui.Service.AddSongSelectButton(id, title, clicked);
+        var ui = _context.ForUi<IOwnedUiService>(UiInputCapabilityIds.Windows);
+        if (ui.Service is null) return Result.Fail(ui.Error!);
+
+        IUiChoiceHandle? handle = null;
+        var opened = ui.Service.ShowChoice(prompt, answer =>
+        {
+            handle?.Dispose();
+            answered?.Invoke(answer);
+        });
+        if (!opened.Success) return Result.Fail(opened.Error!);
+        handle = opened.Value;
+        return Result.Ok();
     }
 }

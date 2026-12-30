@@ -2129,6 +2129,36 @@ checks = checks.Append(("The LOCAL browser follows player retries without a cata
 checks = checks.Append(("The standalone LOCAL browser releases replaced and abandoned result observations", LocalCatalogScreenRegression.RunStandardBrowserResultCleanup)).ToArray();
 checks = checks.Concat(new (string Name, Action Run)[]
 {
+    ("One declaration per capability preserves each visual operation and restricts aliases", AdapterCatalogChecks.OneDeclarationPerCapability),
+    ("Menu and LOCAL metadata describe real constraints without activating services", AdapterCatalogChecks.MenuAndPlayback),
+    ("One-shot messages release the stock popup before a reply can reuse its ID", () => {
+        using var f = new Fixture();
+        var menu = new ModContext(f.Contexts["a"]).Menu;
+        var prompt = new UiChoicePrompt("report", "上局判定", "Fast 5   Late 6");
+        Equal(ErrorCode.WrongThread, Task.Run(() => menu.ShowMessage(prompt)).Result.Error!.Code);
+        int replies = 0;
+        Check(menu.ShowMessage(prompt, answer =>
+        {
+            if (answer == UiChoiceAnswer.Confirm && menu.ShowMessage(prompt).Success) replies++;
+        }).Success);
+        var first = f.Backend.Choice!;
+        Equal(ErrorCode.Conflict, menu.ShowMessage(prompt).Error!.Code);
+        first.Submitted = UiChoiceAnswer.Confirm;
+        f.Service.Tick();
+        var second = f.Backend.Choice!;
+        Check(replies == 1 && first.Disposals == 1 && second.Alive && second != first);
+        second.Submitted = UiChoiceAnswer.Cancel;
+        f.Service.Tick();
+        Check(second.Disposals == 1 && f.Input("a").GetFocusStack().Count == 0);
+        Check(menu.ShowMessage(prompt, _ => replies++).Success);
+        var last = f.Backend.Choice!;
+        Check(f.Host.Disable("a").Success);
+        last.Submitted = UiChoiceAnswer.Confirm;
+        f.Service.Tick();
+        Check(replies == 1 && last.Disposals == 1);
+        Equal(ErrorCode.ScopeExpired, menu.ShowMessage(prompt).Error!.Code);
+        Equal(ErrorCode.ScopeExpired, menu.ReadButtons().Error!.Code);
+    }),
     ("A native stock choice has no custom window, accepts one original answer and releases modal focus", () => {
         using var f = new Fixture();
         var ui = f.Ui("a");

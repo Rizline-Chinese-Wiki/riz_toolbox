@@ -13,9 +13,14 @@ internal static class ManagerInboxChecks
         try
         {
             using var f = new Fixture();
-            var manager = f.InstallManagement(out _);
+            var manager = f.InstallManagement(out var scene);
             var inbox = new LocalPackageCatalog(temp.FullName);
-            f.Registry.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog,inbox.ForPlugin);
+            var catalog = new DeferredCatalog();
+            f.Registry.RegisterScoped<IPackageCatalogService>(PackageCapabilityIds.Catalog, context =>
+            {
+                catalog.Inner = inbox.ForPlugin(context);
+                return catalog;
+            });
             if (!f.Host.Register(plugin).Success || !f.Host.Enable(plugin.Manifest.Id).Success)
                 throw new InvalidOperationException("Failed to enable the Creator manager.");
             double elapsed = 0;
@@ -96,7 +101,36 @@ internal static class ManagerInboxChecks
                 Answer("获取模组");
                 Answer("模组",2);
             }
+            // The popup animation timeout must never resubmit accepted work.
+            var slow = new TaskCompletionSource<OperationResult<PackageCatalogSnapshot>>();
+            catalog.Replies.Enqueue(slow.Task);
             tab.QueueActivations();
+            Answer("模组", 2);
+            for (int i = 0; i < 60; i++) Tick();
+            Require(catalog.Queries == 1 && !catalog.Token.IsCancellationRequested, "slow query replayed or cancelled");
+            scene.Scene = "MainMenu";
+            f.Backend.SceneIdentity = $"{++scene.Generation}:{scene.Scene}";
+            f.Events.Publish(new GameSceneChanged("LevelList", scene.Scene));
+            Require(catalog.Token.IsCancellationRequested, "scene left a query active");
+            slow.SetResult(OperationResult<PackageCatalogSnapshot>.Fail(ErrorCode.ContentInvalid, "stale"));
+            Tick(); Tick();
+            Require(!tab.Alive && f.Backend.Choice?.Alive != true, "stale tab or query survived a scene change");
+            tab = f.Backend.Last.Controls.Single();
+            tab.UsesNativeActivation = true;
+
+            // A failed query must return control to the menu without submitting a second request.
+            catalog.Replies.Enqueue(Task.FromCanceled<OperationResult<PackageCatalogSnapshot>>(new CancellationToken(true)));
+            catalog.Replies.Enqueue(Task.FromException<OperationResult<PackageCatalogSnapshot>>(new IOException("offline")));
+            tab.QueueActivations();
+            foreach (var expected in new[] { ErrorCode.Cancelled, ErrorCode.InternalError })
+            {
+                int before = catalog.Queries;
+                Answer("模组", 2);
+                Require(Wait("模组管理").ReadPrompt().Message.Contains(expected.ToString()) &&
+                    catalog.Queries == before + 1, "faulted catalog query replayed or misreported");
+                Answer("模组管理");
+            }
+            Require(Requests().Length == 0, "faulted query wrote a package request");
             Answer("模组",2);
             Answer("获取模组",0);
             Answer("收件箱",0);
@@ -140,5 +174,24 @@ internal static class ManagerInboxChecks
             if (temp.Parent?.FullName == Path.TrimEndingDirectorySeparator(Path.GetTempPath()) &&
                 temp.Name.StartsWith("rtb-manager-inbox-",StringComparison.Ordinal)) temp.Delete(true);
         }
+    }
+
+    private sealed class DeferredCatalog : IPackageCatalogService
+    {
+        internal IPackageCatalogService Inner = null!;
+        internal readonly Queue<Task<OperationResult<PackageCatalogSnapshot>>> Replies = new();
+        internal CancellationToken Token;
+        internal int Queries;
+        public Task<OperationResult<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default)
+        {
+            Queries++;
+            Token = cancellation;
+            return Replies.TryDequeue(out var reply) ? reply : Inner.QueryAsync(cancellation);
+        }
+        public Task<OperationResult<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
+            ManagedModPackage? target = null, CancellationToken cancellation = default)
+            => Inner.RequestAsync(change, archive, target, cancellation);
+        public Task<OperationResult<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default)
+            => Inner.WithdrawAsync(request, cancellation);
     }
 }
