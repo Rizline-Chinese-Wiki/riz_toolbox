@@ -1,7 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/RizToolbox.Adapter/RizToolbox.Adapter.csproj" /></ItemGroup>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
   <ItemGroup>
-    <None Update="LineRingNumeric/single-rounding-goldens.json" CopyToOutputDirectory="PreserveNewest" TargetPath="line-ring-numeric-goldens.json" />
+    <ProjectReference Include="../../src/RizToolbox.Adapter/RizToolbox.Adapter.csproj" />
+    <Compile Include="*.cs" />
+    <Compile Include="SeekNoteFlags/Support/FakeNative*.cs" />
+    <Compile Include="SeekNoteFlags/FakeNative.NoteFlags.cs" />
+    <Compile Include="SeekNoteFlags/NativeJudgementChartLineChecks.cs" />
+    <Compile Include="HoldLifecycle/FakeNative.Hold*.cs" />
+    <Compile Include="HoldLifecycle/HoldLifecycleChecks.cs" />
+    <Compile Include="HoldLifecycle/HoldLifecycleChecks.AliveGuard.cs" />
+    <Compile Include="HoldLifecycle/HoldLifecycleChecks.Discovery.cs" />
+    <Compile Include="HoldLifecycle/HoldLifecycleChecks.SourceGuard.cs" />
   </ItemGroup>
 </Project>

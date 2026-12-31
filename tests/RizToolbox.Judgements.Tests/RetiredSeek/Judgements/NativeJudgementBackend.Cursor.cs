@@ -35,9 +35,9 @@ internal sealed partial class NativeJudgementBackend
             try
             {
                 VerifyOwnerThread();
-                if (owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
+                if (owner._backendDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
                 plan.VerifySource();
-                if (owner._seekDisposed || run.Run != plan.Run)
+                if (owner._backendDisposed || run.Run != plan.Run)
                     throw new InvalidOperationException("The chart plan belongs to another retained run.");
                 _controller = Add(owner._api.RetainExactObject(run.Controller.Target, owner._controller));
                 _controllerAddress = Target(_controller).ToInt64();
@@ -85,7 +85,7 @@ internal sealed partial class NativeJudgementBackend
         {
             VerifyOwnerThread();
             _lifetime?.Invoke();
-            if (_disposed || _owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeNoteCursorAccess));
+            if (_disposed || _owner._backendDisposed) throw new ObjectDisposedException(nameof(NativeNoteCursorAccess));
             if (_faulted) throw new InvalidOperationException("This cursor source was already observed expired.");
             // Constructor setup precedes the first complete run identity. All
             // published operations require the exact managed lifecycle record.

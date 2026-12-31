@@ -2,10 +2,6 @@ using RizToolbox.Adapter.Judgements;
 
 namespace RizToolbox.Adapter.Gameplay;
 
-/// <summary>Progress/game seconds are the ChartTimeToRealTime domain. They are
-/// not raw media/GetTime seconds: native playback subtracts its applied offset
-/// before progress time. No additional chart delay is applied by this plan.</summary>
-internal sealed record SeekTargetCoordinates(double ProgressSeconds, float SyncedSeconds, float ChartCoordinate);
 internal sealed record SeekTargetSourceIdentity(SeekRuntimeNoteSourceIdentity Notes, long NoteJudgeControl);
 internal sealed record SeekTargetWindows(float JudgeTime, float MaxPerfectChallengeTime, float NormalPerfectChallengeTime, float BadTime);
 internal sealed record SeekTargetChallengeInterval(long Reference, float Start, float End);

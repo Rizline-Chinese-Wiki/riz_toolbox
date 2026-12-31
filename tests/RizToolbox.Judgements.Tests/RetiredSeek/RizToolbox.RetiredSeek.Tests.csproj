@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="Adapter/RizToolbox.RetiredAdapter.csproj" />
+    <Compile Include="Program.cs" />
+    <Compile Include="../**/*.cs"
+             Exclude="../Program.cs;../RetiredSeek/**;../**/bin/**;../**/obj/**" />
+    <None Include="../../../src/RizToolbox.Adapter/profiles/*.json" CopyToOutputDirectory="PreserveNewest" TargetPath="profiles/%(Filename)%(Extension)" />
+    <None Include="../LineRingNumeric/single-rounding-goldens.json" CopyToOutputDirectory="PreserveNewest" TargetPath="line-ring-numeric-goldens.json" />
+  </ItemGroup>
+</Project>

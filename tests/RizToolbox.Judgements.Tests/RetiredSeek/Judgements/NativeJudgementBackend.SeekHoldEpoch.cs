@@ -37,7 +37,7 @@ internal sealed partial class NativeJudgementBackend
         internal void VerifySeekEpochOwner(NativeJudgementBackend owner)
         {
             Controller.VerifyOwnerThread();
-            if (_disposed || !ReferenceEquals(_owner, owner) || owner._seekDisposed)
+            if (_disposed || !ReferenceEquals(_owner, owner) || owner._backendDisposed)
                 throw new ObjectDisposedException(nameof(JudgementRunCapture));
         }
     }

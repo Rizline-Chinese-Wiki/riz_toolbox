@@ -88,8 +88,6 @@ sealed partial class FakeNative
             && method.DeclaringType?.Name == "NativeSeekNoteFlagsAccess" && method.Name is "ReadNote" or "Write"))
             ++FlagFullGraphReadsInsideSelected;
     }
-    internal SeekNoteFlagTarget[] FlagValues() => FlagNotes.Select((note, index) => new SeekNoteFlagTarget(
-        note.ToInt64(), FlagValue(index, 0), FlagValue(index, 1), FlagValue(index, 2))).ToArray();
     internal bool FlagValue(int note, int slot) => _gameplayStorage[(FlagNotes[note], _flagFields[slot])][0] != 0;
     internal void FlagForeignValue(int note, int slot, bool value)
         => _gameplayStorage[(FlagNotes[note], _flagFields[slot])] = new[] { value ? (byte)1 : (byte)0 };

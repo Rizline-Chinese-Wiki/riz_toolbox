@@ -114,7 +114,7 @@ internal sealed partial class NativeJudgementBackend
                         if (inventoryRequested)
                         {
                             var reason = managerReadUnavailable ? StockRendererCallbackInventoryReason.ManagerReadNotAllowed
-                                : StockRendererCallbackInventory.MissingPrerequisite(evidence.ExecuteManagerQueues);
+                                : SeekRendererTweenQueues.MissingPrerequisite(evidence.ExecuteManagerQueues);
                             if (reason is { } missing)
                                 evidence = evidence with { CallbackInventoryReason = missing };
                             else
@@ -155,7 +155,7 @@ internal sealed partial class NativeJudgementBackend
                             var secondInventory = CaptureInventory(ref phase);
                             phase = StockRendererCallbackInventoryReason.ManagerReadNotAllowed;
                             return firstInventory.Same(secondInventory)
-                                && StockRendererCallbackInventory.MissingPrerequisite(ReadExecuteQueues(sameWindow, execution, second)) is null
+                                && SeekRendererTweenQueues.MissingPrerequisite(ReadExecuteQueues(sameWindow, execution, second)) is null
                                 ? (secondInventory, StockRendererCallbackInventoryReason.Verified)
                                 : (null, StockRendererCallbackInventoryReason.ChangedDuringRead);
 

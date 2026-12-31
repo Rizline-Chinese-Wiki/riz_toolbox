@@ -2,6 +2,23 @@ namespace RizToolbox.Adapter.Judgements;
 
 internal sealed partial class HoldCoroutineLifecycle
 {
+    internal sealed partial class Record
+    {
+        internal bool SeekStopped;
+    }
+
+    partial void CheckRescheduling(Record record, bool start, ref bool duplicateStart)
+    {
+        if (record.SeekStopped && (!start || !IsSeekRestart(record)))
+            throw new InvalidOperationException("A stopped Hold iterator has no exact controlled rescheduling ticket.");
+        if (IsSeekRestart(record)) duplicateStart = false;
+    }
+
+    partial void OnStartRecorded(Record record)
+    {
+        if (record.SeekStopped) { record.SeekStopped = false; record.StartReturned = false; record.CancellationRequested = false; }
+    }
+
     private Record? _seekRestart;
     private bool IsSeekRestart(Record record) => ReferenceEquals(_seekRestart, record);
     internal Record[] CaptureSeekRecords(NativeJudgementBackend.SeekHoldEpoch epoch)

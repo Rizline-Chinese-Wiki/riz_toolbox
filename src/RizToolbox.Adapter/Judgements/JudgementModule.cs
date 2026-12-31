@@ -16,7 +16,6 @@ internal sealed partial class JudgementModule : IAdapterModule
     private readonly AdapterBuildProfile _profile; private readonly GameEventState _state; private readonly EventHub _events;
     private readonly string _dobby, _helper;
     private ExactHookBroker.Binding? _outer, _inner, _hold, _holdStart;
-    private readonly ExactHookBroker.Binding?[] _holdStops = new ExactHookBroker.Binding?[6];
     private NativeJudgementBackend? _backend;
     private JudgementCoordinator? _coordinator;
     private HoldLifecycleDiagnostics? _holdDiagnostics;
@@ -91,7 +90,7 @@ internal sealed partial class JudgementModule : IAdapterModule
             _holdStart = broker.BindNativeCoroutineObservation(holdStart, NativeCoroutineKind.Start,
                 () => new NativeCoroutineContextBridge(_helper, NativeCoroutineKind.Start, _log),
                 backend.CaptureHoldStart, backend.CompleteHoldStart, backend.ObserveHoldLifecycleFault, holdStartAlias);
-            backend.ConfigureRendererReturnObservation(broker, _main, _holdStart);
+            AttachObservers(backend, broker, _holdStart);
             _inner = broker.BindRetainedJudgeObservation(inner,receiver => _api.ExactHookReceiverMatches(receiver,inner.DeclaringClass),
                 coordinator.CaptureInner,coordinator.CompleteInner);
             _outer = broker.BindNativeJudgeContext(outer,() => new NativeJudgeContextBridge(_helper,_log),
@@ -108,17 +107,10 @@ internal sealed partial class JudgementModule : IAdapterModule
         }
         catch { Release(); throw; }
     }
-    private void ReleaseHoldStops()
-    {
-        List<Exception>? failures = null;
-        for (var index = _holdStops.Length - 1; index >= 0; --index)
-        {
-            try { _holdStops[index]?.Dispose(); }
-            catch (Exception error) { (failures ??= new()).Add(error); }
-            finally { _holdStops[index] = null; }
-        }
-        if (failures is not null) throw new AggregateException("Hold Stop binding withdrawal is unknown.", failures);
-    }
+    // Optional partial observers have no call sites in the player build.
+    partial void AttachObservers(NativeJudgementBackend backend, ExactHookBroker broker, ExactHookBroker.Binding holdStart);
+    partial void TickObservers(NativeJudgementBackend backend);
+    partial void ReleaseObservers();
     private static void ValidateCallSites(IntPtr module, int outerRva, IReadOnlyList<JudgementCallSite> sites)
     {
         foreach (var site in sites)
@@ -136,12 +128,15 @@ internal sealed partial class JudgementModule : IAdapterModule
     {
         if (_coordinator is null) return ModuleProbe.Waiting("Judgement observer is detached.");
         _holdDiagnostics!.Sample(_backend!.HoldLifecycle);
-        _backend.TickHoldLifecycle(); _backend.PumpRendererReturnObservation(); _coordinator.Tick(); return ModuleProbe.Available;
+        _backend.TickHoldLifecycle();
+        TickObservers(_backend);
+        _coordinator.Tick();
+        return ModuleProbe.Available;
     }
     public void Release()
     {
         _main.VerifyAccess(); var coordinator = _coordinator; _coordinator = null; _holdDiagnostics = null; ++_generation;
-        try { ReleaseHoldStops(); }
+        try { ReleaseObservers(); }
         finally { ReleaseJudgementBindings(coordinator); }
     }
     private void ReleaseJudgementBindings(JudgementCoordinator? coordinator)

@@ -17,7 +17,7 @@ internal sealed partial class NativeJudgementBackend
     internal void InitializeHoldLifecycle(IMainThreadDispatcher main)
     {
         ArgumentNullException.ThrowIfNull(main); main.VerifyAccess();
-        if (_seekDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
+        if (_backendDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
         if (_holdLifecycle is not null)
         {
             if (!ReferenceEquals(main, _holdMain)) throw new InvalidOperationException("The hold dispatcher is once-attached.");
@@ -30,7 +30,7 @@ internal sealed partial class NativeJudgementBackend
     private void HoldLocal()
     {
         (_holdMain ?? throw new InvalidOperationException("The hold dispatcher is absent.")).VerifyAccess();
-        if (_seekDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
+        if (_backendDisposed) throw new ObjectDisposedException(nameof(NativeJudgementBackend));
     }
     private void HoldAdmission()
     {
@@ -47,6 +47,11 @@ internal sealed partial class NativeJudgementBackend
     // Worker faults can only set managed state; no native reads or root frees.
     internal void ObserveHoldLifecycleFault(NativeCoroutineFrame frame, string reason)
         => _holdLifecycle?.Fault("Native hold transport: " + reason);
+    // Optional partial observers have no call sites in the player build.
+    partial void PruneHoldCancellationMonitors();
+    partial void EnsureHoldCancellationMonitor(HoldCoroutineIdentity identity);
+    partial void ObserveHoldStart(HoldStartObservation observation);
+
     internal void TickHoldLifecycle()
     {
         HoldLocal();
@@ -80,7 +85,7 @@ internal sealed partial class NativeJudgementBackend
             {
                 EnsureHoldCancellationMonitor(scope.Identity);
                 var observation = new HoldStartObservation(this, frame, capture, scope);
-                _seekHoldEpoch?.ObserveStartCapture(observation);
+                ObserveHoldStart(observation);
                 return observation;
             }
             catch { scope.Dispose(); throw; }

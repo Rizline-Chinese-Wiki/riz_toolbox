@@ -21,7 +21,7 @@ sealed partial class FakeNative
     internal IntPtr HoldMonoBehaviourClass => _holdMonoBehaviourClass;
     internal IntPtr HoldManagedOwnerClass => _holdJudgeClass;
     internal int HoldNativeOwnerReadCount { get; private set; }
-    internal Action<int, IntPtr>? AfterHoldNativeOwnerRead;
+    internal Action<int, IntPtr>? AfterHoldNativeOwnerRead { get; set; }
 
     private void ConfigureHoldNativeOwner(IntPtr judgeType)
     {

@@ -90,7 +90,7 @@ internal sealed partial class NativeJudgementBackend
         {
             VerifyOwnerThread();
             _lifetime?.Invoke();
-            if (_withdrawn || _owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeJudgementCounterAccess));
+            if (_withdrawn || _owner._backendDisposed) throw new ObjectDisposedException(nameof(NativeJudgementCounterAccess));
             if (_faulted) throw new InvalidOperationException("The actual seven-counter source was already observed expired.");
             if (_owner._state.CaptureJudgementRun(_informationAddress, _controllerAddress) != _run
                 || !_owner._state.MatchesCurrentGameplayRun(_informationAddress, _controllerAddress, _run.RunId, _run.SceneGeneration))

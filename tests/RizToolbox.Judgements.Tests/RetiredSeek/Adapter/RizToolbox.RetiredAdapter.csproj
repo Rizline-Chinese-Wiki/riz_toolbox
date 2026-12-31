@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Historical fixtures use the same native ABI checks as the player.
+       Build a separate, non-distributable adapter under this project's output. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>RizToolbox.Adapter</AssemblyName>
+    <PackageId>RizToolbox.RetiredAdapter</PackageId>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/RizToolbox.Sdk/RizToolbox.Sdk.csproj" />
+    <ProjectReference Include="../../../../src/RizToolbox.Core/RizToolbox.Core.csproj" />
+    <ProjectReference Include="../../../../src/RizToolbox.Runtime/RizToolbox.Runtime.csproj" />
+    <Compile Include="../../../../src/RizToolbox.Adapter/**/*.cs"
+             Exclude="../../../../src/RizToolbox.Adapter/bin/**;../../../../src/RizToolbox.Adapter/obj/**"
+             Link="Player/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Gameplay/**/*.cs;../Judgements/**/*.cs;../Native*.cs" />
+    <InternalsVisibleTo Include="RizToolbox.RetiredSeek.Tests" />
+  </ItemGroup>
+</Project>

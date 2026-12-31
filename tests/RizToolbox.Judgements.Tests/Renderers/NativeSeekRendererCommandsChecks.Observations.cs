@@ -168,11 +168,11 @@ internal static partial class NativeSeekRendererCommandsChecks
 
         var execute = new SeekRendererExecuteReturnEvidence(new SeekRendererPlanBorrow(3, 1, 2, 0, 3, 4), 5, 6, 7, 8, 9);
         var queues = new SeekRendererExecuteManagerQueueEvidence(execute, true, true, Array.Empty<SeekRendererTweenQueueOccurrence>());
-        Check(StockRendererCallbackInventory.MissingPrerequisite(queues) is null
-            && StockRendererCallbackInventory.MissingPrerequisite(null) == StockRendererCallbackInventoryReason.ManagerQueuesUnavailable
-            && StockRendererCallbackInventory.MissingPrerequisite(queues with { CurrentlyRegistered = false }) == StockRendererCallbackInventoryReason.ManagerNotRegistered
-            && StockRendererCallbackInventory.MissingPrerequisite(queues with { SiblingsMarkedOver = false }) == StockRendererCallbackInventoryReason.SiblingStillActive
-            && StockRendererCallbackInventory.MissingPrerequisite(queues with
+        Check(SeekRendererTweenQueues.MissingPrerequisite(queues) is null
+            && SeekRendererTweenQueues.MissingPrerequisite(null) == StockRendererCallbackInventoryReason.ManagerQueuesUnavailable
+            && SeekRendererTweenQueues.MissingPrerequisite(queues with { CurrentlyRegistered = false }) == StockRendererCallbackInventoryReason.ManagerNotRegistered
+            && SeekRendererTweenQueues.MissingPrerequisite(queues with { SiblingsMarkedOver = false }) == StockRendererCallbackInventoryReason.SiblingStillActive
+            && SeekRendererTweenQueues.MissingPrerequisite(queues with
             {
                 Occurrences = new[] { new SeekRendererTweenQueueOccurrence(7, SeekRendererTweenQueueKind.Playing, 5, 1, false) }
             }) == StockRendererCallbackInventoryReason.SiblingStillQueued, "A manager prerequisite lost its specific inventory refusal.");

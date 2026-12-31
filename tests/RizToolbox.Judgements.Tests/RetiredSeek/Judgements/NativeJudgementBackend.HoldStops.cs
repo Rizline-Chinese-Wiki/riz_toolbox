@@ -42,7 +42,7 @@ internal sealed partial class NativeJudgementBackend
             RetainResponsibility(); Provider.Fault(reason);
         }
     }
-    private void EnsureHoldCancellationMonitor(HoldCoroutineIdentity identity)
+    partial void EnsureHoldCancellationMonitor(HoldCoroutineIdentity identity)
     {
         HoldLocal();
         var provider = HoldLifecycle.GetCancellationProvider(identity.Run, identity.Owner);
@@ -55,7 +55,7 @@ internal sealed partial class NativeJudgementBackend
     }
     private void PublishHoldStopFaultMonitors()
         => Volatile.Write(ref _holdStopFaultMonitors, _holdStopMonitors.Values.ToArray());
-    private void PruneHoldCancellationMonitors()
+    partial void PruneHoldCancellationMonitors()
     {
         _holdMain!.VerifyAccess();
         foreach (var monitor in _holdStopMonitors.Values.ToArray())

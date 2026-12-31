@@ -40,6 +40,16 @@ internal sealed record SeekRendererTweenQueueEvidence(long Child, long GameObjec
 
 internal static class SeekRendererTweenQueues
 {
+    internal static StockRendererCallbackInventoryReason? MissingPrerequisite(SeekRendererExecuteManagerQueueEvidence? manager)
+        => manager switch
+        {
+            null => StockRendererCallbackInventoryReason.ManagerQueuesUnavailable,
+            { CurrentlyRegistered: false } => StockRendererCallbackInventoryReason.ManagerNotRegistered,
+            { SiblingsMarkedOver: false } => StockRendererCallbackInventoryReason.SiblingStillActive,
+            { Occurrences.Count: > 0 } => StockRendererCallbackInventoryReason.SiblingStillQueued,
+            _ => null
+        };
+
     internal static SeekRendererTweenQueueEvidence Match(long child, long gameObject, IReadOnlyList<long> siblings,
         IReadOnlyList<long> registeredManagers, IReadOnlyList<SeekRendererTweenQueue> queues)
     {
