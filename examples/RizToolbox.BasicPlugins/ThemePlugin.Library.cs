@@ -9,6 +9,7 @@ public sealed partial class ThemePlugin
     private ThemeLibrary? _library;
     private Task<Result<ThemeLibrary?>>? _load;
     private IPluginScope? _assets;
+    private bool _needImages, _needFonts;
 
     private void LoadLibrary(PluginRuntime runtime)
     {
@@ -114,14 +115,19 @@ public sealed partial class ThemePlugin
 
     private void BindAssets(PluginRuntime runtime,ThemeContent pack)
     {
-        if (_assets is { IsActive:true }) return;
-        var images = pack.Images.Where(x=>x.Scene==runtime.Scene).ToArray();
-        var fonts = pack.Fonts.Where(x=>x.Scene==runtime.Scene).ToArray();
-        if (images.Length+fonts.Length==0) return;
-        var scope = _assets = runtime.Context.CreateScope("theme-assets", ScopeLifetime.Scene);
-        if (images.Length>0 && runtime.Service<IVisualResourceService>(scope,VisualCapabilityIds.Sprites,"theme-images") is { } sprites)
+        if (_assets is not { IsActive:true } scope)
         {
-            foreach(var group in images.GroupBy(x=>x.Png,StringComparer.Ordinal))
+            _needImages = pack.Images.Any(x => x.Scene == runtime.Scene);
+            _needFonts = pack.Fonts.Any(x => x.Scene == runtime.Scene);
+            if (!_needImages && !_needFonts) return;
+            scope = _assets = runtime.Context.CreateScope("theme-assets", ScopeLifetime.Scene);
+        }
+        // A first discovery can fail while the scene is loading. The existing pulse
+        // retries only missing services, never an asset that already acquired a lease.
+        if (_needImages && runtime.Service<IVisualResourceService>(scope, VisualCapabilityIds.Sprites, "theme-images") is { } sprites)
+        {
+            _needImages = false;
+            foreach (var group in pack.Images.Where(x => x.Scene == runtime.Scene).GroupBy(x => x.Png, StringComparer.Ordinal))
             {
                 var texture = sprites.LoadPng(new(VisualFileArea.PluginData,pack.ImagePath(group.Key)));
                 if (!texture.Success) { runtime.Fail("theme-png", texture.Error); continue; }
@@ -130,9 +136,10 @@ public sealed partial class ThemePlugin
                 foreach(var image in group) Bind(sprites,sprite.Value!,"sprite",image.Name);
             }
         }
-        if (fonts.Length>0 && runtime.Service<IVisualResourceService>(scope,VisualCapabilityIds.Fonts,"theme-fonts") is { } text)
+        if (_needFonts && runtime.Service<IVisualResourceService>(scope, VisualCapabilityIds.Fonts, "theme-fonts") is { } text)
         {
-            foreach(var group in fonts.GroupBy(x=>x.Builtin,StringComparer.Ordinal))
+            _needFonts = false;
+            foreach (var group in pack.Fonts.Where(x => x.Scene == runtime.Scene).GroupBy(x => x.Builtin, StringComparer.Ordinal))
             {
                 var font = text.LoadBuiltinFont(group.Key);
                 if (!font.Success) { runtime.Fail("theme-font",font.Error); continue; }

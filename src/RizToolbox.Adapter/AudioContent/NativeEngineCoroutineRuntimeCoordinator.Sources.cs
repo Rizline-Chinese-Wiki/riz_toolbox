@@ -142,9 +142,9 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             _subscription?.Dispose(); _subscription = null; Verify();
             _schedulerBinding?.Dispose(); _schedulerBinding = null; Verify();
             _waitBinding?.Dispose(); _waitBinding = null; Verify();
+            // The preceding exit check is also the next entry check. Only local array reads intervene.
             for (var index = _roots.Length - 1; index >= 0; --index)
             {
-                Verify();
                 if (_roots[index] is not { } root || _activeRootFreeAttempted[index])
                     throw new InvalidOperationException("The exact engine receiver root is absent or its one free was already attempted.");
                 _activeRootFreeAttempted[index] = true; root.Dispose(); _roots[index] = null;

@@ -195,8 +195,6 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
                     && !node.FinalCleanupObserved).ToArray();
                 if (nodes.Length == 1) nativeOwner = nodes[0].NativeOwner;
             }
-            if (frame.Kind == NativeEngineNodeKind.Start && AdapterSlowDiagnostics.LocalTimingsEnabled && _activeSourceClosure is null)
-                _owner.SampleStart(frame, _wait!, _runtime, _pairs);
             string? detail = null;
             if (frame.Kind == NativeEngineNodeKind.Start && _receivers!.MatchesConfirmedDeaths(_pairs)
                 && TryCaptureReplacement(frame, out detail) is { } foreign)
@@ -225,12 +223,18 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     // identity. Only a *different live wrapper* on this very Start can take it.
     private NativeEngineCoroutineIdentityLedger.Call? TryCaptureReplacement(NativeEngineNodeFrame frame, out string detail)
     {
-        detail = "no protected, drained return";
         var module = IntPtr.Zero;
-        bool Returning() => !_activeCloseAttempted && _activeSourceClosure is { Production: true } seal
-            && _owner.IsDrainedReturn(this, seal, out module) && ReceiverSourcesClosed()
-            && _wait!.OnlyUnboundStart(frame) && PreviousNodesRetired() && _runtime.OnlyActiveStart();
-        if (!Returning()) return null;
+        string? Blocked()
+        {
+            if (_activeCloseAttempted) return "closing";
+            if (_activeSourceClosure is not { Production: true } seal) return "without-seal";
+            if (!_owner.IsDrainedReturn(this, seal, out module)) return "return-not-drained";
+            if (!ReceiverSourcesClosed()) return "sources";
+            if (!_wait!.OnlyUnboundStart(frame)) return "wait-boundary";
+            if (!PreviousNodesRetired()) return "nodes";
+            return _runtime.OnlyActiveStart() ? null : "runtime-overlap";
+        }
+        if (Blocked() is { } why) { detail = why; return null; }
         detail = "no matching managed enumerator Start";
         if (!frame.IsValid || frame.Arg2 != IntPtr.Zero
             || ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1) is not { } start) return null;
@@ -242,7 +246,9 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             live = _api.ReadUnityCoroutineOwner(root, start.Receiver.ToInt64(), RequireKnown);
         if (live.NativeOwner != frame.Arg0.ToInt64()) return null;
         VerifyReceivers();
-        if (!Returning() || !ReferenceEquals(ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1), start)
+        if (Blocked() is { } later) { detail = "again-" + later; return null; }
+        detail = "managed invocation no longer sole or already claimed";
+        if (!ReferenceEquals(ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1), start)
             || !start.TryClaim()) return null;
         return _identities!.CaptureReplacement(frame, new(live.ManagedReceiver, live.NativeOwner));
     }

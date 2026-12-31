@@ -60,7 +60,7 @@ internal static class NativeEngineRuntimeSubscriptionLifetimeTests
         internal nuint Token;
         internal Physical(NativeEngineNodeFrame frame) => Frame = frame;
     }
-    private sealed class SideBridge : INativeEngineInlineContextBridge
+    internal sealed class SideBridge : INativeEngineInlineContextBridge
     {
         private Action<NativeEngineInlineFrame>? _observe;
         internal int Attaches;
@@ -71,7 +71,9 @@ internal static class NativeEngineRuntimeSubscriptionLifetimeTests
             new() { SitePc = new(0x5010), RelayReturnPc = new(0x6010) },
             new() { SitePc = new(0x5020), RelayReturnPc = new(0x6020) });
         public void Attach(Action<NativeEngineInlineFrame> observe) { Check(++Attaches == 1); _observe = observe; }
-        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() => new(0, true);
+        internal long NativeInFlight;
+        internal int Reads;
+        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() { Reads++; return new(NativeInFlight, true); }
         internal void Send(NativeEngineInlineFrame frame) => _observe!(frame);
     }
     private sealed class Fixture

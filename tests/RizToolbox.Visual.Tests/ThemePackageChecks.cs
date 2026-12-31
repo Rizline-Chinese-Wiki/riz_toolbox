@@ -65,7 +65,12 @@ internal static class ThemePackageChecks
             caps.RegisterScoped<IPluginStorageService>(StorageCapabilityIds.Storage,storage.ForPlugin);
             caps.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services,c=>services.ForPlugin(c));
             caps.RegisterScoped<IVisualResourceService>(VisualCapabilityIds.Sprites,sprites.Service.ForPlugin);
-            caps.RegisterScoped<IVisualResourceService>(VisualCapabilityIds.Fonts,fonts.Service.ForPlugin);
+            var fontRequests = 0;
+            caps.RegisterScoped<IVisualResourceService>(VisualCapabilityIds.Fonts, context =>
+            {
+                if (++fontRequests == 1) throw new IOException("First scene discovery interrupted.");
+                return fonts.Service.ForPlugin(context);
+            });
             using var host=new PluginHost(caps,main,events,log,temp.FullName);
             var consumer=new Consumer();
             Check(host.Register(consumer).Success);
@@ -88,6 +93,12 @@ internal static class ThemePackageChecks
                 var data=peer.Invoke(new("list"));
                 return data.Success && data.Value!.Value=="sky" && data.Value.Fields?.Count==2;
             },TimeSpan.FromSeconds(4)));
+            Check(background.Current != background.Original && title.Current == title.Original);
+            Equal(1, fontRequests);
+            events.Publish(new FrameUpdate(frame + 0.5));
+            Equal(1, fontRequests);
+            Tick();
+            Equal(2, fontRequests);
             Check(background.Current!=background.Original && title.Current==fonts.Backend.Font);
             Check(wrong.Writes==0 && left.Writes==0 && right.Writes==0 && colors.Current is null);
             Equal(2,sprites.Backend.Created.Count); // one shared texture + one sprite

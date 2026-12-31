@@ -471,19 +471,27 @@ internal sealed class NativeEngineRuntimeCoordinator
         }
     }
 
-    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity()
+    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity() => ReadActivity(out _);
+
+    internal bool OnlyActiveStart()
+    {
+        var total = ReadActivity(out var singleStart);
+        return total is { Known: true, InFlight: 4 } && singleStart;
+    }
+
+    private ExactHookBroker.ManagedBoundaryActivity ReadActivity(out bool singleStart)
     {
         try
         {
             return _publicationOwner is NativeEngineTransportFirstInstall publication
-                ? publication.ReadVerifiedActivity(this) : ReadActivityCore();
+                ? publication.ReadVerifiedActivity(this, out singleStart) : ReadActivityCore(out singleStart);
         }
-        catch { MarkUnknown(); return new(0, false); }
+        catch { MarkUnknown(); singleStart = false; return new(0, false); }
     }
 
     // Called only by the concrete V5 owner's synchronous activity reader. It
     // performs actual dispatcher/GetInfo reads, never a caller-supplied action.
-    internal ExactHookBroker.ManagedBoundaryActivity ReadPublishedActivityCore(NativeEngineTransportFirstInstall actualOwner)
+    internal ExactHookBroker.ManagedBoundaryActivity ReadPublishedActivityCore(NativeEngineTransportFirstInstall actualOwner, out bool singleStart)
     {
         if (!ReferenceEquals(_publicationOwner, actualOwner) || Unknown)
         {
@@ -491,55 +499,40 @@ internal sealed class NativeEngineRuntimeCoordinator
             throw new UnsupportedSignatureException("V5 activity coordinator does not own this exact retained publication.");
         }
         actualOwner.RequireActivityReader(this);
-        return ReadActivityCore();
+        return ReadActivityCore(out singleStart);
     }
 
-    // V5 enters the native node, the inline Start and the native + managed
-    // wait boundary before CaptureFrame. Each must belong to this sole Start.
-    internal bool OnlyActiveStart()
-        => ReadActivity() is { Known: true, InFlight: 4 }
-            && _dispatchers[(int)NativeEngineNodeKind.Start]?.ReadActivity() is { Known: true, InFlight: 1 }
-            && _inline?.ReadActivity() is { Known: true, InFlight: 1 }
-            && _wait?.ReadActivity() is { Known: true, InFlight: 2 };
-
-    private ExactHookBroker.ManagedBoundaryActivity ReadActivityCore()
+    // Read each physical channel once inside the same verified V5 boundary.
+    // Start needs one node and one inline call, plus both sides of its wait boundary.
+    private ExactHookBroker.ManagedBoundaryActivity ReadActivityCore(out bool singleStart)
     {
-        long count = 0; var known = !Unknown;
+        long count = 0;
+        var known = !Unknown;
+        var matches = _inline is not null && _wait is not null;
+        void Add(ExactHookBroker.ManagedBoundaryActivity activity, int expected)
+        {
+            if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
+                known = false;
+            else
+                count += activity.InFlight;
+            matches &= activity.InFlight == expected;
+        }
+
         try
         {
             _publicationOwner?.VerifyReady();
-            foreach (var dispatcher in _dispatchers)
+            for (var i = 0; i < _dispatchers.Length; i++)
             {
-                if (dispatcher is null) { known = false; continue; }
-                var activity = dispatcher.ReadActivity();
-                if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
-                    known = false;
-                else count += activity.InFlight;
+                if (_dispatchers[i] is not { } dispatcher) { known = false; continue; }
+                Add(dispatcher.ReadActivity(), i == (int)NativeEngineNodeKind.Start ? 1 : 0);
             }
-            if (_inline is not null)
-            {
-                var activity = _inline.ReadActivity();
-                if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
-                    known = false;
-                else count += activity.InFlight;
-            }
-            if (_scheduler is not null)
-            {
-                var activity = _scheduler.ReadActivity();
-                if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
-                    known = false;
-                else count += activity.InFlight;
-            }
-            if (_wait is not null)
-            {
-                var activity = _wait.ReadActivity();
-                if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
-                    known = false;
-                else count += activity.InFlight;
-            }
+            if (_inline is not null) Add(_inline.ReadActivity(), 1);
+            if (_scheduler is not null) Add(_scheduler.ReadActivity(), 0);
+            if (_wait is not null) Add(_wait.ReadActivity(), 2);
         }
         catch { known = false; }
         if (!known) MarkUnknown();
+        singleStart = known && matches;
         return new(count, known && !Unknown);
     }
     private void MarkUnknown() { Interlocked.Exchange(ref _unknown, 1); _publicationOwner?.MarkUnknown(); }
