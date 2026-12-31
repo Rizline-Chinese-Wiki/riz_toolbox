@@ -79,7 +79,7 @@ internal sealed partial class NativePlaybackEnginePitchPatchPair
             => Verify(null);
         internal void VerifyOperation(ExactHookBroker.PlaybackSourceOwner owner)
         {
-            if (GetCurrentThreadId() != _pair._thread)
+            if (NativeThread.GetCurrentThreadId() != _pair._thread)
                 throw new UnsupportedSignatureException("The running native pair belongs to its actual original thread.");
             lock (Gate)
                 if (_pair._failed || !Retained.TryGetValue(_pair.Module, out var actual) || !ReferenceEquals(actual, _pair))

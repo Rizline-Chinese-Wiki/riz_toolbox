@@ -276,7 +276,7 @@ internal static class NativeTweenChildEventTests
             _play = Work.CaptureOperation(NativeTweenOperation.Play, frame)!;
             var row = new NativeTweenSourceRecord { Version = 1, Size = 192, Site = NativeTweenSourceSite.PlayOnStart,
                 Stage = NativeTweenSourceStage.Before, Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched,
-                ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Depth = 1, Operation = NativeTweenSourceOperation.Play,
+                ThreadId = NativeThread.CurrentId, Depth = 1, Operation = NativeTweenSourceOperation.Play,
                 Epoch = 7, UpdateSequence = frame.Sequence, Transaction = ++_transaction, Occurrence = _transaction,
                 SourcePc = new(0x3957e8), RelayReturnPc = new(0x50000 + (long)_transaction * 32), Tween = new(1001), Container = new(201),
                 SourceIndex = -1, DestinationIndex = -1, CountBefore = -1, CountAfter = -1, CapacityBefore = -1, CapacityAfter = -1, VersionBefore = -1, VersionAfter = -1 };

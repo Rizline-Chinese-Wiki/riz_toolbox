@@ -40,7 +40,11 @@ internal sealed partial class NativeTweenSingleEventBridge
         }
         finally { Volatile.Write(ref _graphRead, null); }
 
-        void VerifyExit() { _producer.VerifyTweenObservationChannels(); scope.RequireKnown(); }
+        void VerifyExit()
+        {
+            try { scope.Fields.VerifyExit(); }
+            finally { _producer.VerifyTweenObservationChannels(); scope.RequireKnown(); }
+        }
     }
 
     internal sealed class GraphRead
@@ -51,8 +55,9 @@ internal sealed partial class NativeTweenSingleEventBridge
         private readonly NativeTweenSingleEventBridge _bridge;
         private readonly NativeFirstInstall _producer;
         private readonly int _managedThread = Environment.CurrentManagedThreadId;
-        private readonly uint _osThread = NativeTweenSourceReferences.CurrentThreadId();
+        private readonly uint _osThread = NativeThread.CurrentId;
         private readonly Action _verifyLive;
+        internal NativeRuntime.FieldScan Fields { get; } = new();
         private ReadSourceActivity _source = null!;
         private ulong _sourceEpoch;
         private uint? _metadataBound;
@@ -107,7 +112,7 @@ internal sealed partial class NativeTweenSingleEventBridge
         private void VerifyOwner(NativeTweenSingleEventBridge bridge)
         {
             if (!ReferenceEquals(_bridge, bridge) || !ReferenceEquals(Volatile.Read(ref _bridge._graphRead), this)
-                || _managedThread != Environment.CurrentManagedThreadId || _osThread != NativeTweenSourceReferences.CurrentThreadId())
+                || _managedThread != Environment.CurrentManagedThreadId || _osThread != NativeThread.CurrentId)
                 throw new UnsupportedSignatureException("The Tween graph scan escaped its exact synchronous owner.");
         }
 

@@ -36,7 +36,7 @@ internal sealed partial class NativeLocalTweenWorkOwner
         PollSourceJournal();
         var matches = _inlineSourceEvents.Where(value => ReferenceEquals(value.Operation.Context, current)
             && value.Before.Container == frame.Self && value.Before.RelayReturnPc.ToInt64() + 5 == frame.Caller.ToInt64()
-            && value.Before.ThreadId == NativeEngineInlinePlatform.CurrentOsThreadId && value.AfterSequence == 0
+            && value.Before.ThreadId == NativeThread.CurrentId && value.AfterSequence == 0
             && value.Operation.PairOrder.LastOrDefault() == value.Before.Transaction && value.Operation.Pairs.ContainsKey(value.Before.Transaction)).ToArray();
         if (matches.Length == 0) return null;
         if (matches.Length != 1 || matches[0].InvokeOwner is not null) throw new InvalidOperationException("Controlled actual source CALL has ambiguous or reused child association.");

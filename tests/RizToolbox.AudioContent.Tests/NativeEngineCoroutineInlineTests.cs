@@ -78,7 +78,7 @@ internal static class NativeEngineCoroutineInlineTests
         internal int Attaches;
         public NativeEngineInlineChannelIdentity Identity { get; }
         internal SideBridge(NativeEngineNodeChannelIdentity start, uint slot = 11) => Identity = new(slot, 19,
-            NativeEngineInlinePlatform.CurrentOsThreadId, new(0x4000), start,
+            NativeThread.CurrentId, new(0x4000), start,
             new() { SitePc = new(0x5000), RelayReturnPc = new(0x6000) },
             new() { SitePc = new(0x5010), RelayReturnPc = new(0x6010) },
             new() { SitePc = new(0x5020), RelayReturnPc = new(0x6020) });
@@ -157,7 +157,7 @@ internal static class NativeEngineCoroutineInlineTests
             var frame = _begins.TryGetValue(start.Frame.Sequence, out var begin) && kind != NativeEngineInlineKind.StartEntered ? begin : default;
             frame.Version = 1; frame.Size = 144; frame.Kind = kind; frame.Flags |= NativeEngineInlineFlags.ParentMatched;
             frame.StartSlot = Bridges[0].Identity.Slot; frame.ProbeSlot = Side.Identity.Slot;
-            frame.ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId; frame.Depth = depth ?? checked((uint)starts.Length);
+            frame.ThreadId = NativeThread.CurrentId; frame.Depth = depth ?? checked((uint)starts.Length);
             frame.Epoch = Side.Identity.Epoch; frame.StartSequence = start.Frame.Sequence;
             frame.ParentStartSequence = parent ?? (starts.Length > 1 ? starts[^2].Frame.Sequence : 0);
             frame.EventSequence = ++_nextEvent; frame.Owner = start.Frame.Arg0;

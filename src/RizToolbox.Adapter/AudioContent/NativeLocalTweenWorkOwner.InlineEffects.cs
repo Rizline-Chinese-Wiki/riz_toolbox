@@ -26,7 +26,7 @@ internal sealed partial class NativeLocalTweenWorkOwner
         PollSourceJournal();
         var sources = _inlineSourceEvents.Where(value => ReferenceEquals(value.Operation.Context, current)
             && value.Before.Container.ToInt64() == receiver && value.AfterSequence == 0 && value.InvokeOwner is null
-            && value.Before.ThreadId == NativeEngineInlinePlatform.CurrentOsThreadId
+            && value.Before.ThreadId == NativeThread.CurrentId
             && value.Operation.PairOrder.LastOrDefault() == value.Before.Transaction
             && value.Operation.Pairs.ContainsKey(value.Before.Transaction)).ToArray();
         if (sources.Length > 1)
@@ -106,7 +106,7 @@ internal sealed partial class NativeLocalTweenWorkOwner
             // preserving-entry return. Its real child caller lives in relay
             // code; SourcePc remains the original publication-bound site.
             && value.Before.RelayReturnPc.ToInt64() + 5 == frame.Caller.ToInt64()
-            && value.Before.ThreadId == NativeEngineInlinePlatform.CurrentOsThreadId
+            && value.Before.ThreadId == NativeThread.CurrentId
             && value.Operation.PairOrder.LastOrDefault() == value.Before.Transaction
             && value.Operation.Pairs.ContainsKey(value.Before.Transaction)).ToArray();
         if (candidates.Length == 0) return null;

@@ -49,7 +49,7 @@ internal sealed partial class NativeVoidContextBridge : INativeVoidAdmissionBrid
         private readonly NativeVoidContextBridge _owner;
         internal AdmissionProtocol(NativeVoidContextBridge owner) => _owner = owner;
         public uint Slot => _owner._slot;
-        public uint CurrentOsThreadId => GetCurrentThreadId();
+        public uint CurrentOsThreadId => NativeThread.GetCurrentThreadId();
         public bool Ready => _owner._configured && Volatile.Read(ref _owner._unknown) == 0;
         public uint Close(uint timeoutMilliseconds, ref NativeVoidAdmissionReceipt receipt)
             => _owner._admissionClose(_owner._slot, timeoutMilliseconds, ref receipt);
@@ -62,5 +62,4 @@ internal sealed partial class NativeVoidContextBridge : INativeVoidAdmissionBrid
         }
         public void ReportUnknown(string failure) => Interlocked.Exchange(ref _owner._unknown, 1);
     }
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

@@ -134,7 +134,8 @@ internal sealed partial class NativeFirstInstall
         // reference also arrives with an independently checked native TLS
         // notice. Check the actual source and relay for every use, without
         // rescanning all other lanes and sites on each row or notification.
-        private NativeTweenPublishedSourceSite VerifyLiveSourceSite(uint site, out ulong epoch)
+        private NativeTweenPublishedSourceSite VerifyLiveSourceSite(uint site, out ulong epoch,
+            ref HookTargetValidation.ExecutableRegion targets)
         {
             try
             {
@@ -142,7 +143,7 @@ internal sealed partial class NativeFirstInstall
                 var packet = _producer._tweenSourceIdentity
                     ?? throw new UnsupportedSignatureException("The source producer lost its retained publication identity.");
                 epoch = packet.Epoch;
-                return _producer.VerifyTweenSourceSiteMemory(packet, site);
+                return _producer.VerifyTweenSourceSiteMemory(packet, site, ref targets);
             }
             catch (Exception error)
             {
@@ -153,10 +154,11 @@ internal sealed partial class NativeFirstInstall
             }
         }
 
-        internal void VerifyAvailableRecordBinding(NativeTweenSourceRecord record, NativeTweenSource.AvailableRead scope)
+        internal void VerifyAvailableRecordBinding(NativeTweenSourceRecord record, NativeTweenSource.AvailableRead scope,
+            ref HookTargetValidation.ExecutableRegion targets)
         {
             scope.VerifyRecordOwner(this);
-            var row = VerifyLiveSourceSite((uint)record.Site, out var epoch);
+            var row = VerifyLiveSourceSite((uint)record.Site, out var epoch, ref targets);
             VerifyRecordIdentity(record, epoch, row);
         }
 
@@ -233,8 +235,7 @@ internal sealed partial class NativeFirstInstall
         if (_tweenSourceIdentity is { } prior && !prior.Equals(value))
             throw new UnsupportedSignatureException("The actual immutable Tween source publication changed.");
         HookTargetValidation.VerifyExecutable(value.Entry, HelperModule);
-        HookTargetValidation.VerifyReadable(value.Allocation, checked((uint)value.AllocationSize));
-        VerifyProtection(value.Allocation, 0x20);
+        HookTargetValidation.VerifyRelayRange(value.Allocation, checked((uint)value.AllocationSize));
         HookTargetValidation.VerifyReadable(value.FunctionTable, checked(value.FunctionCount * 12));
         // Only share a live Windows region inside this one audit. Every
         // site still checks its entire body, protection and unwind record.

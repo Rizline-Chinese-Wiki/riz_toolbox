@@ -56,6 +56,17 @@ internal static class HookTargetValidation
             throw new UnsupportedSignatureException("Native metadata memory is unreadable or crosses an uncommitted region.");
         return info;
     }
+    // QueryReadable guarantees the whole interval fits in one committed
+    // region. Both end points therefore have the same protection and owner.
+    internal static void VerifyRelayRange(IntPtr address, nuint length, bool requirePrivateBase = false)
+    {
+        var region = QueryReadable(address, length);
+        if (length == 0 || region.Protect != 0x20)
+            throw new UnsupportedSignatureException("A relay must occupy a nonempty read-execute region.");
+        if (requirePrivateBase && (region.Type != 0x20000 || region.AllocationBase != address))
+            throw new UnsupportedSignatureException("The relay no longer starts at its private allocation base.");
+    }
+
     internal static void VerifyExecutable(IntPtr address, IntPtr module)
         => _ = QueryExecutable(address, module, 1);
 

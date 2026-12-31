@@ -322,8 +322,8 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             BitConverter.SingleToInt32Bits(Value<float>(tween, _tweenFields["duration"], verification)),
             BitConverter.SingleToInt32Bits(Value<float>(tween, _tweenFields["delay"], verification)),
             BitConverter.SingleToInt32Bits(Value<float>(tween, _tweenFields["nowTime"], verification)),
-            Native(() => _api.ReadTweenInt32EnumField(Root(tween), _tweenFields["easeType"]), verification),
-            Native(() => _api.ReadTweenInt32EnumField(Root(tween), _tweenFields["tweenType"]), verification),
+            Native(() => _api.ReadTweenInt32EnumField(Root(tween), _tweenFields["easeType"], verification?.Fields), verification),
+            Native(() => _api.ReadTweenInt32EnumField(Root(tween), _tweenFields["tweenType"], verification?.Fields), verification),
             Value<bool>(tween, _tweenFields["useOnStart"], verification), Value<bool>(tween, _tweenFields["useOnComplete"], verification),
             Value<bool>(tween, _tweenFields["isOver"], verification), effects);
     }
@@ -340,11 +340,11 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     {
         long result = 0; RequireKnown(verification);
         _api.PublishExactReferenceField(Root(owner), field,
-            pointer => result = Hold(pointer, IntPtr.Zero, nullable, published: true, verification));
+            pointer => result = Hold(pointer, IntPtr.Zero, nullable, published: true, verification), verification?.Fields);
         RequireKnown(verification); return result;
     }
     private T Value<T>(long owner, NativeExactReadField field, GraphRead? verification) where T : struct
-        => Native(() => _api.ReadExactField<T>(Root(owner), field), verification);
+        => Native(() => _api.ReadExactField<T>(Root(owner), field, verification?.Fields), verification);
     private long Hold(IntPtr pointer, IntPtr expected, bool nullable = false, bool published = true, GraphRead? verification = null)
     {
         _main.VerifyAccess(); RequireRetirementRootsReadable(); if (!published) RequireKnown(verification);

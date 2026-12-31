@@ -242,7 +242,7 @@ internal sealed partial class ExactHookBroker
             private readonly PlaybackSourceInstallGroup _group;
             private readonly IMainThreadDispatcher _main;
             private readonly int _managedThread = Environment.CurrentManagedThreadId;
-            private readonly uint _osThread = NativeTweenSourceReferences.CurrentThreadId();
+            private readonly uint _osThread = NativeThread.CurrentId;
             private Step[] _steps;
             private Step[]? _commitSteps;
             private int _next;
@@ -369,7 +369,7 @@ internal sealed partial class ExactHookBroker
                 _main.VerifyAccess();
                 if (!ReferenceEquals(this, _registered) || !ReferenceEquals(this, _group._currentPreparation)
                     || _managedThread != Environment.CurrentManagedThreadId
-                    || _osThread != NativeTweenSourceReferences.CurrentThreadId())
+                    || _osThread != NativeThread.CurrentId)
                     throw new UnsupportedSignatureException("Playback preparation belongs to its original managed and OS thread.");
                 if (_insideStep) throw new UnsupportedSignatureException("A playback installation step cannot be interrupted or reentered.");
             }

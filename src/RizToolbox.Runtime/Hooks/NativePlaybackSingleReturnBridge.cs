@@ -186,7 +186,7 @@ internal sealed partial class NativePlaybackSingleReturnBridge
         try
         {
             var frame = *(NativePlaybackSingleReturnFrame*)pointer;
-            if (user != _owner || !frame.IsValid || frame.ThreadId != NativeTweenSourceReferences.CurrentThreadId())
+            if (user != _owner || !frame.IsValid || frame.ThreadId != NativeThread.CurrentId)
                 throw new InvalidOperationException("Native Single physical entry is invalid.");
             _before?.Invoke(frame); return checked((nuint)frame.Sequence);
         }
@@ -198,7 +198,7 @@ internal sealed partial class NativePlaybackSingleReturnBridge
         {
             var frame = *(NativePlaybackSingleReturnFrame*)framePointer;
             var completion = *(NativePlaybackSingleReturnCompletion*)completionPointer;
-            if (user != _owner || !frame.IsValid || frame.ThreadId != NativeTweenSourceReferences.CurrentThreadId()
+            if (user != _owner || !frame.IsValid || frame.ThreadId != NativeThread.CurrentId
                 || completion.Version != 1 || completion.Size != 48 || completion.Sequence != frame.Sequence
                 || completion.PolicyGeneration != frame.PolicyGeneration || completion.Disposition > 11
                 || ((uint)completion.Flags & ~31u) != 0

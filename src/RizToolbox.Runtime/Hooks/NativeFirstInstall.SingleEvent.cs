@@ -25,12 +25,7 @@ internal sealed partial class NativeFirstInstall
                 throw new UnsupportedSignatureException("A Single event entry differs from its native publication.");
             HookTargetValidation.VerifyExecutable(entry.Item2, helper);
         }
-        HookTargetValidation.VerifyReadable(value.Allocation, 4096);
-        VerifyProtection(value.Allocation, 0x20);
-        VerifyProtection(IntPtr.Add(value.Allocation, 4095), 0x20);
-        if (VirtualQuery(value.Allocation, out var allocation, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0
-            || allocation.AllocationBase != value.Allocation || allocation.State != 0x1000 || allocation.Type != 0x20000)
-            throw new UnsupportedSignatureException("The Single event allocation lost its retained private memory identity.");
+        HookTargetValidation.VerifyRelayRange(value.Allocation, 4096, requirePrivateBase: true);
 
         // Reconstruct every byte independently, including CC padding. Reading
         // only code headers would miss altered xdata, RF rows or unused bytes.
@@ -74,12 +69,11 @@ internal sealed partial class NativeFirstInstall
         var actual = new byte[4096]; Marshal.Copy(value.Allocation, actual, 0, actual.Length);
         if (!actual.SequenceEqual(expected))
             throw new UnsupportedSignatureException("The retained Single event block changed code, xdata, RF or padding bytes.");
+        var targets = new HookTargetValidation.ExecutableRegion();
         for (var index = 0; index < 7; ++index)
         {
             var span = NativeSingleEventPublication.Span(value, index);
-            HookTargetValidation.VerifyReadable(span.Pc, span.Width);
-            VerifyProtection(span.Pc, span.Protection);
-            VerifyProtection(IntPtr.Add(span.Pc, checked((int)span.Width - 1)), span.Protection);
+            targets.Verify(span.Pc, module, span.Width, span.Protection);
             var patch = Enumerable.Repeat((byte)0x90, checked((int)span.Width)).ToArray();
             var call = index == 0 || index % 2 == 1;
             // Six-byte original memory CALLs retain their exact source+6

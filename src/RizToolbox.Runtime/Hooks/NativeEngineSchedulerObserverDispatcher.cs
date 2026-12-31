@@ -124,7 +124,7 @@ internal sealed class NativeEngineSchedulerObserverDispatcher
         var identity=_identities[kind];
         return _bridges[kind].Identity==identity && frame.IsValid && (int)frame.Kind==kind && frame.Slot==identity.Slot
             && frame.Epoch==identity.Epoch && frame.ThreadId==identity.MainThreadId
-            && frame.ThreadId==NativeEngineInlinePlatform.CurrentOsThreadId
+            && frame.ThreadId==NativeThread.CurrentId
             && (frame.Flags&(NativeEngineSchedulerFlags.MainThread|NativeEngineSchedulerFlags.ParentMatched))
                 ==(NativeEngineSchedulerFlags.MainThread|NativeEngineSchedulerFlags.ParentMatched);
     }

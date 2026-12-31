@@ -93,10 +93,3 @@ internal interface INativeEngineInlineContextBridge
     void Attach(Action<NativeEngineInlineFrame> observe);
     ExactHookBroker.ManagedBoundaryActivity ReadActivity();
 }
-
-internal static class NativeEngineInlinePlatform
-{
-    internal static uint CurrentOsThreadId => OperatingSystem.IsWindows() ? GetCurrentThreadId()
-        : unchecked((uint)Environment.CurrentManagedThreadId); // Controlled transports only off Windows.
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-}

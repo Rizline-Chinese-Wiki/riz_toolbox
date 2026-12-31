@@ -53,7 +53,7 @@ internal sealed class NativeEngineNodeObserverDispatcher
                 || call.Thread != Environment.CurrentManagedThreadId || !call.Frame.IsValid
                 || call.Frame.Kind != NativeEngineNodeKind.Start || Identity.Kind != NativeEngineNodeKind.Start
                 || frame.StartSlot != Identity.Slot || frame.StartSequence != call.Frame.Sequence
-                || frame.ThreadId != NativeEngineInlinePlatform.CurrentOsThreadId
+                || frame.ThreadId != NativeThread.CurrentId
                 || !_owner._invocations.Values.Any(value => ReferenceEquals(value, call))) return false;
             uint depth = 1; ulong parentSequence = 0;
             for (var at = call.Parent; at is not null; at = at.Parent)

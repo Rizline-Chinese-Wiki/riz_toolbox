@@ -103,7 +103,7 @@ internal sealed class NativeEngineWaitObserverDispatcher
     internal CallbackClaim? TryClaimCallback(NativeEngineSchedulerObserverDispatcher.Observation receipt)=>CallbackClaim.Issue(this,receipt);
     private bool Matches(NativeEngineWaitFrame frame)=>ReferenceEquals(_bridge.Identity,Identity)&&frame.IsValid&&!frame.HasFault
         &&frame.Slot==Identity.Slot&&frame.Epoch==Identity.Epoch&&frame.ThreadId==Identity.MainThreadId
-        &&frame.ThreadId==NativeEngineInlinePlatform.CurrentOsThreadId&&frame.Target==Identity.Target(frame.Kind)
+        &&frame.ThreadId==NativeThread.CurrentId&&frame.Target==Identity.Target(frame.Kind)
         &&(frame.Flags&(NativeEngineWaitFlags.MainThread|NativeEngineWaitFlags.ParentMatched))==(NativeEngineWaitFlags.MainThread|NativeEngineWaitFlags.ParentMatched);
     private nuint Enter(NativeEngineWaitFrame frame)
     {

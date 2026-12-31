@@ -50,7 +50,7 @@ internal static class NativeEngineSchedulerRowTests
         public NativeEngineSchedulerChannelIdentity Identity{get;}
         internal Bridge(int kind)
         {
-            Identity=new((NativeEngineSchedulerKind)kind,4,(ulong)kind+10,NativeEngineInlinePlatform.CurrentOsThreadId,
+            Identity=new((NativeEngineSchedulerKind)kind,4,(ulong)kind+10,NativeThread.CurrentId,
                 new(0x10000+kind*0x100),new(0x20000+kind*0x100),new(0x30000+kind*0x100),new(0x40000),
                 kind==4?new(){SitePc=new(0x50000),RelayReturnPc=new(0x60000)}:default,
                 kind==4?new(){SitePc=new(0x50010),RelayReturnPc=new(0x60010)}:default);

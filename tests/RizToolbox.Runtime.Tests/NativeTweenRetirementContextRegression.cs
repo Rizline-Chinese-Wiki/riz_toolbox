@@ -202,7 +202,7 @@ internal static class NativeTweenRetirementContextRegression
         public uint Acquire(ref NativeTweenRetirementRequest request, NativeTweenRetirementClaim[] claims, ref NativeTweenRetirementCutReceipt cut)
         {
             ++Acquires; if (Busy) return 3;
-            cut = new() { Version = 1, Size = 88, ThreadId = NativeTweenSourceReferences.CurrentThreadId(), Phase = 1,
+            cut = new() { Version = 1, Size = 88, ThreadId = NativeThread.CurrentId, Phase = 1,
                 Token = 1, Generation = 1, ConfigurationEpoch = request.ConfigurationEpoch, SourceEpoch = request.SourceEpoch,
                 JournalCutoff = request.JournalCutoff, ReferenceObserverEpoch = request.ReferenceObserverEpoch,
                 ReferenceDeliveryCutoff = request.ReferenceDeliveryCutoff, ReferenceReaderGeneration = request.ReferenceReaderGeneration,

@@ -124,7 +124,7 @@ internal static class NativeEngineSchedulerManagedIntegration
                 && descriptor.Size == 216 && descriptor.Scenario == scenario && descriptor.Slot == 27 && descriptor.NodeSlot == 27
                 && descriptor.Configured == 1 && descriptor.Checks > 0 && descriptor.Failures == 0 && descriptor.Reserved == 0
                 && descriptor.Image == fixture && descriptor.Kernel == helper && descriptor.Relay != IntPtr.Zero
-                && descriptor.MainThread == NativeEngineInlinePlatform.CurrentOsThreadId,
+                && descriptor.MainThread == NativeThread.CurrentId,
                 "The owned DLL did not configure exact untouched node/scheduler channels on this actual thread.");
             if (mode == "address-reuse")
                 Check(descriptor.EntryReservation != IntPtr.Zero

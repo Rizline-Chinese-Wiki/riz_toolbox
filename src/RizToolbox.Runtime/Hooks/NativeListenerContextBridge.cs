@@ -134,7 +134,7 @@ internal sealed class NativeListenerContextBridge
     {
         if (!identity.IsComplete || frame.Version != 1 || frame.Size != 176 || frame.Slot != identity.Slot || frame.Site > 2
             || frame.Epoch != identity.Epoch || frame.ParentSequence == 0 || frame.ChildSequence == 0 || frame.OsThreadId == 0
-            || frame.OsThreadId != GetCurrentThreadId() || frame.Reserved0 != 0 || frame.Reserved1 != 0
+            || frame.OsThreadId != NativeThread.GetCurrentThreadId() || frame.Reserved0 != 0 || frame.Reserved1 != 0
             || frame.Event == IntPtr.Zero || frame.List == IntPtr.Zero || frame.Invokable == IntPtr.Zero || frame.SourceRsp == 0
             || frame.ArgRcx != frame.Invokable || (frame.SourceRsp & 15) != 0
             || frame.Site == 0 && frame.ActualTarget != identity.Direct0 || frame.Site == 1 && frame.ActualTarget != identity.Direct1
@@ -198,5 +198,4 @@ internal sealed class NativeListenerContextBridge
         try { _log.Log(LogLevel.Error, reason, error); } catch { }
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string path);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

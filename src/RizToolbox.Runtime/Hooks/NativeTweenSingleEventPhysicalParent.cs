@@ -38,7 +38,7 @@ internal sealed partial class ExactHookBroker
                 throw new InvalidOperationException("Single subscriber enrollment requires its exact actual pre-original Capture observer.");
             var token = _entry.OperationInvocations.Single(pair => ReferenceEquals(pair.Value, call)).Key;
             var key = new NativeTweenSingleParentKey(singleEpoch, native.Identity.Epoch, frame.Sequence, unchecked((ulong)token),
-                frame.Self, frame.Method, frame.Caller, frame.ScalarBits, SingleCaptureThreadId());
+                frame.Self, frame.Method, frame.Caller, frame.ScalarBits, NativeThread.GetCurrentThreadId());
             var result = new SingleCaptureAuthority(SingleCaptureIssuer, call, _sink, key); result.VerifyCurrent(); return result;
         }
         // Reads only the actual direct Single broker parent. A null/foreign/nested physical parent
@@ -77,6 +77,4 @@ internal sealed partial class ExactHookBroker
             try { _sink.OperationFault?.Invoke(frame, reason); } catch { }
         }
     }
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "GetCurrentThreadId")]
-    private static extern uint SingleCaptureThreadId();
 }

@@ -221,7 +221,7 @@ internal sealed partial class TweenCompletionFixture : IDisposable
         for (var parent = context.Parent; parent is not null; parent = parent.Parent)
             if (parent.Operation is NativeTweenOperation.Update or NativeTweenOperation.Play or NativeTweenOperation.ExecuteTween) parents.Add(parent);
         return new() { Version = 1, Size = 192, Site = site, Stage = NativeTweenSourceStage.Before,
-            Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId,
+            Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched, ThreadId = NativeThread.CurrentId,
             Depth = (uint)parents.Count + 1, Operation = context.Operation == NativeTweenOperation.Play ? NativeTweenSourceOperation.Play
                 : context.Operation == NativeTweenOperation.Update ? NativeTweenSourceOperation.Update : NativeTweenSourceOperation.Execute,
             Epoch = 7, UpdateSequence = context.Frame.Sequence, ParentUpdateSequence = parents.FirstOrDefault()?.Frame.Sequence ?? 0,
@@ -244,7 +244,7 @@ internal sealed partial class TweenCompletionFixture : IDisposable
         => PublishUnpolledPair(101, 105);
     private void PublishUnpolledPair(long tween, long receiver)
     { var row = new NativeTweenSourceRecord { Version = 1, Size = 192, Site = NativeTweenSourceSite.PlayOnStart,
-        Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId,
+        Flags = NativeTweenSourceFlags.Known | NativeTweenSourceFlags.ParentMatched, ThreadId = NativeThread.CurrentId,
         Depth = 1, Operation = NativeTweenSourceOperation.Play, Epoch = 7, UpdateSequence = ++_sequence, Transaction = ++_transaction,
         SourcePc = new(0x10000), RelayReturnPc = new(0x20000), Container = new(receiver), Tween = new(tween),
         SourceIndex = -1, DestinationIndex = -1, CountBefore = -1, CountAfter = -1, CapacityBefore = -1, CapacityAfter = -1, VersionBefore = -1, VersionAfter = -1 };
@@ -344,7 +344,7 @@ internal sealed partial class TweenCompletionFixture : IDisposable
             {
                 var mid = new NativeTweenSingleEventFrame {
                     Version = 1, Size = 200, Stage = NativeTweenSingleEventStage.Mid, Site = 3,
-                    ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId, Epoch = 9, ParentEpoch = 11,
+                    ThreadId = NativeThread.CurrentId, Epoch = 9, ParentEpoch = 11,
                     ParentManagedToken = 13, ParentSequence = seq, Event = new(107), List = new(3001),
                     ParentMethod = frame.Method, ParentCaller = frame.Caller, ValueBits = frame.ScalarBits,
                     SourceRsp = 0x10000

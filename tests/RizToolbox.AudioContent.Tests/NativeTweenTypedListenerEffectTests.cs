@@ -38,7 +38,7 @@ internal static class NativeTweenTypedListenerEffectTests
             fixture.Backend.PlayConsumer = new(4001, 5001, 101, 700, 0x1803956f0, 0x1803956f0, 101);
         }
         internal NativeTweenSingleEventFrame Frame(NativeTweenSingleEventStage stage, int index = 0) => new() {
-            Version = 1, Size = 200, Stage = stage, Site = 1, ThreadId = NativeEngineInlinePlatform.CurrentOsThreadId,
+            Version = 1, Size = 200, Stage = stage, Site = 1, ThreadId = NativeThread.CurrentId,
             Epoch = 9, ParentEpoch = 11, ParentManagedToken = 13, ParentSequence = Parent.Sequence,
             Event = Parent.Self, List = new(3001), ParentMethod = Parent.Method, ParentCaller = Parent.Caller,
             ValueBits = Parent.ScalarBits, ChildSequence = stage == NativeTweenSingleEventStage.Mid ? 0UL : (ulong)(201 + index),

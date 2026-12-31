@@ -328,14 +328,12 @@ internal sealed partial class NativeFirstInstall
         VerifyRelay(publication.PreRelay, publication.PreEntry);
         VerifyRelay(publication.PostRelay, publication.PostEntry);
         HookTargetValidation.VerifyReadable(publication.FunctionTable, 36);
+        var targets = new HookTargetValidation.ExecutableRegion();
         for (uint index = 0; index < 3; ++index)
         {
             var site = NativeListenerPublication.Site(publication, index);
-            HookTargetValidation.VerifyExecutable(site.SourcePc, module);
-            HookTargetValidation.VerifyExecutable(site.SourceReturnPc, module);
-            HookTargetValidation.VerifyReadable(site.SourcePc, site.SourceWidth);
-            HookTargetValidation.VerifyReadable(site.SourceReturnPc, site.PostWidth);
-            VerifyProtection(site.SourcePc, site.SourceProtection); VerifyProtection(site.SourceReturnPc, site.PostProtection);
+            targets.Verify(site.SourcePc, module, site.SourceWidth, site.SourceProtection);
+            targets.Verify(site.SourceReturnPc, module, site.PostWidth, site.PostProtection);
             var call = index == 2 ? IntPtr.Add(site.SourcePc, 1) : site.SourcePc;
             if ((index == 2 && Marshal.ReadByte(site.SourcePc) != 0x90) || !RelativeBranch(call, 0xe8, publication.PreRelay)
                 || !RelativeBranch(site.SourceReturnPc, 0xe9, site.PostStub))
@@ -343,7 +341,7 @@ internal sealed partial class NativeFirstInstall
             for (var offset = 5; offset < site.PostWidth; ++offset)
                 if (Marshal.ReadByte(site.SourceReturnPc, offset) != 0x90)
                     throw new UnsupportedSignatureException("The actual listener post region lost its complete padded publication.");
-            HookTargetValidation.VerifyReadable(site.PostStub, 14); VerifyProtection(site.PostStub, 0x20);
+            HookTargetValidation.VerifyRelayRange(site.PostStub, 14);
             if (site.PostTransportReturnPc != IntPtr.Add(site.PostStub, 5) || !RelativeBranch(site.PostStub, 0xe8, publication.PostRelay)
                 || Marshal.ReadByte(site.PostStub, 5) != 0xff || Marshal.ReadByte(site.PostStub, 6) != 0xc3
                 || Marshal.ReadByte(site.PostStub, 7) != 0x8b || Marshal.ReadByte(site.PostStub, 8) != 0xc3
@@ -377,16 +375,10 @@ internal sealed partial class NativeFirstInstall
         => Marshal.ReadByte(instruction) == opcode && IntPtr.Add(instruction, 5 + Marshal.ReadInt32(instruction, 1)) == target;
     private static void VerifyRelay(IntPtr address, IntPtr target)
     {
-        HookTargetValidation.VerifyReadable(address, 14); VerifyProtection(address, 0x20);
+        HookTargetValidation.VerifyRelayRange(address, 14);
         if (Marshal.ReadByte(address) != 0xff || Marshal.ReadByte(address, 1) != 0x25 || Marshal.ReadInt32(address, 2) != 0
             || Marshal.ReadIntPtr(address, 6) != target)
             throw new UnsupportedSignatureException("A retained listener relay changed its exact tail target.");
-    }
-    private static void VerifyProtection(IntPtr address, uint expected)
-    {
-        if (VirtualQuery(address, out var info, (nuint)Marshal.SizeOf<MemoryInformation>()) == 0 || info.Protect != expected
-            || !NativeListenerPublication.ExecutableProtection(info.Protect))
-            throw new UnsupportedSignatureException("A listener publication's native page protection changed.");
     }
     private static uint ImageSize(IntPtr module)
     {
@@ -403,9 +395,6 @@ internal sealed partial class NativeFirstInstall
         => NativePlaybackExecutableSeal.ModulePath(module);
     private static void VerifyExecutable(IntPtr address)
         => HookTargetValidation.VerifyExecutableAddress(address);
-    [StructLayout(LayoutKind.Sequential)] private struct MemoryInformation
-    { internal IntPtr BaseAddress, AllocationBase; internal uint AllocationProtect; internal ushort PartitionId; internal nuint RegionSize; internal uint State, Protect, Type; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
-    [DllImport("kernel32.dll")] private static extern nuint VirtualQuery(IntPtr address, out MemoryInformation info, nuint length);
     [DllImport("kernel32.dll")] private static extern IntPtr RtlLookupFunctionEntry(ulong controlPc, out ulong imageBase, IntPtr historyTable);
 }
