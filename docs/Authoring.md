@@ -4,13 +4,13 @@
 
 ## 从 Creator 开始
 
-只需要在保存时检查编译结果，可以对新建的 Fast/Late 模组运行 `riz dev TimingDemo --offline`。它与[连接游戏时的重载](../templates/author-kit/README.md#开发中替换托管代码)共用文件监听和构建步骤。 Creator 的 `riz dev --once` 已在同版隔离游戏中验证代码替换、旧 DLL 备份、相同 DLL 跳过、原版设置读回和本地曲卡重建。详见[验证记录](validation/steam-27110683-creator-reload-20261221/)。离线模式忽略游戏路径，修改清单会结束监听。要在独立进程运行可信项目并查看两局模拟结算，使用 `riz dev TimingDemo --offline --preview --once`。详见[预览两次结算](../templates/author-kit/README.md#预览两次结算)。
+只需要在保存时检查编译结果，可以对新建的 Fast/Late 模组运行 `riz dev TimingDemo --offline`。它与[连接游戏时的重载](../templates/author-kit/guides/Development.md#开发中替换托管代码)共用文件监听和构建步骤。 Creator 的 `riz dev --once` 已在同版隔离游戏中验证代码替换、旧 DLL 备份、相同 DLL 跳过、原版设置读回和本地曲卡重建。详见[验证记录](validation/steam-27110683-creator-reload-20261221/)。离线模式忽略游戏路径，修改清单会结束监听。要在独立进程运行可信项目并查看两局模拟结算，使用 `riz dev TimingDemo --offline --preview --once`。详见[预览两次结算](../templates/author-kit/guides/Development.md#预览两次结算)。
 
-制作自制谱可直接阅读[三难度曲包教程](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)。`riz new my-song --template song --charts easy,hard,insane --audio "D:\Music\demo.ogg"` 生成可编辑的曲目目录。谱师只需修改清单和素材，使用 `riz pack my-song` 生成单曲 ZIP。
+制作自制谱可直接阅读[三难度曲包教程](../templates/author-kit/guides/Content.md#用自己的音乐制作三难度曲包)。`riz new my-song --template song --charts easy,hard,insane --audio "D:\Music\demo.ogg"` 生成可编辑的曲目目录。谱师只需修改清单和素材，使用 `riz pack my-song` 生成单曲 ZIP。
 
 第一次开发建议先完成[原版 Fast/Late 结算教程](../templates/author-kit/README.md)，使用 `riz new`、`riz check` 和 `riz pack`。成品 ZIP 可通过 [Player](Player.md) 导入。下方保留底层脚本用法，适合已有工程。
 
-用 [`riz doctor --package`](../templates/author-kit/README.md#交付前检查包) 可离线检查模组、单曲和主题 ZIP。加 `--json` 可获取包类型、ID、SHA-256 和拒绝原因。命令不执行模组代码，已安装的依赖与冲突由 Player 在导入时核对。
+用 [`riz doctor --package`](../templates/author-kit/guides/Development.md#交付前检查包) 可离线检查模组、单曲和主题 ZIP。加 `--json` 可获取包类型、ID、SHA-256 和拒绝原因。命令不执行模组代码，已安装的依赖与冲突由 Player 在导入时核对。
 
 解压 `RizToolbox-Creator-1.8.0-Steam27110683.zip`，安装 .NET SDK 8 和 PowerShell 7.2 或更高版本。进入解压目录，执行下列命令即可得到一个读取场景的独立插件。
 
@@ -85,6 +85,6 @@ $r | Format-List Succeeded, Outcome, Receipt
 pwsh -File ./scripts/Test-SdkDistribution.ps1
 ```
 
-该脚本保留生成源码、还原锁文件和结果于新的 `artifacts/sdk-distribution-<ID>/`，不会启动游戏。完整构建也执行此检查。`Pack-Sdk.ps1` 对 SDK 8 生成的未签名 NuGet 包统一 ZIP 时间、OPC 属性路径和关系 ID；DLL 内容不变，拒绝处理已有签名的包。相同引用输入的两次全新 pack 已验证哈希一致，见 [复打包证据](validation/distribution-sdk-20261020/repack-reproducibility.json)。
+该脚本保留生成源码、还原锁文件和结果于新的 `artifacts/sdk-distribution-<ID>/`，不会启动游戏。完整构建也执行此检查。`Pack-Sdk.ps1` 对 SDK 8 生成的未签名 NuGet 包统一 ZIP 时间、OPC 属性路径和关系 ID；DLL 内容不变，拒绝处理已有签名的包。要复核打包结果，请运行[独立 SDK 分发检查](../scripts/Test-SdkDistribution.ps1)，并对照两次构建生成的包摘要。
 
 统一编译启用确定性输出及源码路径映射；不同 SDK、依赖或源码仍可能产生不同结果。相同输入复打包不代表已证明任意机器上的完整游戏包可复现，干净宿主构建和升级矩阵仍需独立验收。

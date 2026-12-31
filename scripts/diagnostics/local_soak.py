@@ -4,7 +4,7 @@ import json
 import wave
 from pathlib import Path
 
-from official_resume import finite_number, integer, require, timestamp
+from official_resume import finite_number, integer, obj, require, timestamp
 
 
 def extend(project, dense_tail=False, *, both=False):
@@ -62,6 +62,51 @@ def validate_tail(result, dense_tail):
     require(complete or failed, "Declared LOCAL note count and observed end state disagree.")
     return dict(scheduledTaps=total, tapsPerSecond=8 if dense_tail else 1, observedMisses=misses,
                 endReason=result["endReason"])
+
+
+def summarize_returns(rows, visits, pid, session):
+    """Compare resource ownership on the same screen after every completed song."""
+    require(len(rows) == len(visits) * 2 and len(visits) >= 2, "Missing LOCAL scene observations.")
+    keys = ("Scopes", "RetainedOwnedResources", "CachedServiceViews")
+    process_keys = ("managedBytes", "workingSetBytes", "privateBytes", "handleCount", "gen2Collections")
+    active, build = rows[0].get("active"), rows[0].get("fingerprint")
+    require(isinstance(active, list) and active and all(isinstance(p, str) and p for p in active)
+            and len(active) == len(set(active)) and isinstance(build, str) and len(build) == 64,
+            "Missing LOCAL mod list or Player fingerprint.")
+    returns, tick, generation = {}, 0, 0
+    for index, row in enumerate(rows):
+        n, returning = divmod(index, 2)
+        scene, stage = ("LevelList", "list") if returning else ("Level", "playing")
+        require(row.get("processId") == pid and row.get("session") == session and row.get("mode") == "Standard"
+                and row.get("fingerprint") == build and row.get("active") == active
+                and row.get("stage") == f"{stage}-{n+1}" and row.get("scene") == scene
+                and integer(row.get("tick"), tick + 1) and integer(row.get("generation"), generation + 1),
+                f"Mixed or reordered LOCAL scene observation {index+1}.")
+        tick, generation = row["tick"], row["generation"]
+        if not returning:
+            continue
+        usage, resources = obj(row.get("process")), row.get("resources")
+        require(generation == visits[n]["listGeneration"] and usage.get("processId") == pid
+                and all(integer(usage.get(k), 0) for k in process_keys) and isinstance(resources, list)
+                and len(resources) == len(active)
+                and all(obj(r).get("PluginId") in active and all(integer(r.get(k), 0) for k in keys)
+                        for r in resources)
+                and {r["PluginId"] for r in resources} == set(active),
+                f"Incomplete resource evidence on LOCAL return {n+1}.")
+        song = visits[n]["result"]["Song"]["Id"]
+        returns.setdefault(song, []).append((usage, {r["PluginId"]: r for r in resources}))
+
+    # A process can retain a heap or a song cache. Report process trends and
+    # changed ownership separately without turning a high-water mark into a leak.
+    groups = {}
+    for song, samples in returns.items():
+        first, last = samples[0][1], samples[-1][1]
+        changes = {p: {k: last[p][k] - first[p][k] for k in keys if last[p][k] != first[p][k]}
+                   for p in active}
+        groups[song] = dict(samples=len(samples),
+                            process={k: [u[k] for u, _ in samples] for k in process_keys},
+                            ownershipDelta={p: diff for p, diff in changes.items() if diff})
+    return dict(fingerprint=build, mods=len(active), bySong=groups)
 
 
 def summarize(samples, pid, session, run, *, packed=False, dense=False):

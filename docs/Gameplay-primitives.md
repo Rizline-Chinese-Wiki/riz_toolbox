@@ -4,7 +4,7 @@
 
 ### 单次请求
 
-只执行一次暂停、继续、重试、跳过或返回时，按[示例](../templates/author-kit/README.md#排队调用原版暂停)向 `Request` 提交当前快照。确认控制权、当前局次和本地保护后才允许调用原版。使用显式租约的 `Submit` 同样可以等待 `command.Completion`，租约仍由调用者释放。
+只执行一次暂停、继续、重试、跳过或返回时，按[示例](../templates/author-kit/guides/SDK.md#排队调用原版暂停)向 `Request` 提交当前快照。确认控制权、当前局次和本地保护后才允许调用原版。使用显式租约的 `Submit` 同样可以等待 `command.Completion`，租约仍由调用者释放。
 
 `Completion` 完成后读取 `State`。`Succeeded` 表示原版调用按约定返回。`Receipt.ImmediatePostconditionObserved` 记录当场读回的结果，`null` 表示未取得即时确认。重试等跨场景动作要继续观察生命周期。`Unknown` 表示可能已经有副作用，请重新读取游戏状态，避免自动重发。
 

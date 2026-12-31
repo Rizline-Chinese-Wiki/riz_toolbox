@@ -1,0 +1,531 @@
+{
+  "version": "0.4.0",
+  "sdk": "1.8.0",
+  "preview": "RC266",
+  "steam": 27110683,
+  "dateUtc": "2026-12-31",
+  "player": {
+    "fingerprint": "011ed1417d96835adc0900978d335fca70f24813cf752509391b8226bfc13e7d",
+    "source": "e164fff3e338085ac98028d355bdbdcc4311d1e9",
+    "archive": "d0d6b275c71c749b412cc5f78aa4400acc3005a3b85c5a3475e110cb635b75a7"
+  },
+  "creator": {
+    "archive": "BB7926648CE30BABD6225CC995142CF3A8818E113F11274091F1A4B70DBDF70D",
+    "declaredFiles": 165,
+    "unchangedFiles": 159,
+    "changed": [
+      "README.md",
+      "guides/Advanced.md",
+      "guides/Content.md",
+      "guides/Development.md",
+      "guides/Diagnostics.md",
+      "guides/SDK.md"
+    ]
+  },
+  "tutorial": {
+    "archive": "BB7926648CE30BABD6225CC995142CF3A8818E113F11274091F1A4B70DBDF70D",
+    "new": true,
+    "doctor": true,
+    "sampleMatches": true,
+    "reference": "RizToolbox.Sdk",
+    "version": "1.8.0",
+    "folder": "Chinese and spaces",
+    "officialAndLocalPreviews": 2,
+    "translatedLabels": true,
+    "absentTimingReadBack": true,
+    "plugin": "wiki.timing",
+    "pluginSha256": "5D6C66DA2BDB7A790A34999DB63E0622282ACB4C53A8A2F9A0686BA23E27FB0C",
+    "payloadFiles": 2
+  },
+  "installation": {
+    "before": 248,
+    "after": 154,
+    "groups": {
+      "developer": 18,
+      "catalog": 45,
+      "player": 91
+    },
+    "duplicatesRemoved": 94,
+    "assertionsPreserved": true
+  },
+  "liveTutorial": {
+    "Player": {
+      "phase": "Player",
+      "creator": "BB7926648CE30BABD6225CC995142CF3A8818E113F11274091F1A4B70DBDF70D",
+      "PlayerFingerprint": "011ed1417d96835adc0900978d335fca70f24813cf752509391b8226bfc13e7d",
+      "pluginSha256": "5D6C66DA2BDB7A790A34999DB63E0622282ACB4C53A8A2F9A0686BA23E27FB0C",
+      "importedByteIdentical": true,
+      "runs": 2,
+      "officialScores": 471,
+      "sameOfficialScores": true,
+      "stockResultPages": 2,
+      "stockLabelReadback": "LevelOverControl.SetDetails",
+      "originalResultCalls": 0,
+      "sectionReports": [],
+      "returnTo": "LevelList",
+      "proposalAppliedAfterExit": true,
+      "originalProfileAndNineModsRestored": true,
+      "physicalLayout": false,
+      "cleanExit": true,
+      "sourceReport": "AEBA2A2365FD71F141A855B62874B1520BE0D933A5DC9B41FBB123E1DD04E21E"
+    },
+    "Creator": {
+      "phase": "Creator",
+      "creator": "BB7926648CE30BABD6225CC995142CF3A8818E113F11274091F1A4B70DBDF70D",
+      "PlayerFingerprint": "011ed1417d96835adc0900978d335fca70f24813cf752509391b8226bfc13e7d",
+      "pluginSha256": "5D6C66DA2BDB7A790A34999DB63E0622282ACB4C53A8A2F9A0686BA23E27FB0C",
+      "importedByteIdentical": true,
+      "runs": 2,
+      "officialScores": 471,
+      "sameOfficialScores": true,
+      "stockResultPages": 2,
+      "stockLabelReadback": "LevelOverControl.SetDetails",
+      "originalResultCalls": 0,
+      "sectionReports": [
+        1,
+        1,
+        0
+      ],
+      "returnTo": "LevelList",
+      "proposalAppliedAfterExit": true,
+      "originalProfileAndNineModsRestored": true,
+      "physicalLayout": false,
+      "cleanExit": true,
+      "sourceReport": "6BA78E47470A0796C965A85722489012630C16F59745F691C1B6A7CB0AAB822D"
+    }
+  },
+  "cycles": {
+    "oneProcess": true,
+    "visits": 21,
+    "switches": 20,
+    "distinctRuns": 21,
+    "verifiedReturns": 21,
+    "stockResultPages": 21,
+    "verifiedSurface": "LevelOverControl.SetDetails",
+    "officialSummaries": 471,
+    "unchanged": true,
+    "originalResultCalls": 0,
+    "latencyMs": {
+      "requestToAccepted": {
+        "samples": 21,
+        "min": 1409,
+        "median": 1560.58,
+        "p95": 1778.43,
+        "max": 4569.9,
+        "first": 4569.9,
+        "last": 1730.64
+      },
+      "returnToListScene": {
+        "samples": 21,
+        "min": 2228.38,
+        "median": 2512.01,
+        "p95": 2755.58,
+        "max": 2806.99,
+        "first": 2736.15,
+        "last": 2516.84
+      },
+      "returnToVerifiedList": {
+        "samples": 21,
+        "min": 9894.47,
+        "median": 10196.38,
+        "p95": 10597.53,
+        "max": 10637.74,
+        "first": 10445.96,
+        "last": 10143.62
+      }
+    },
+    "bySong": {
+      "tide-signal-long": {
+        "samples": 11,
+        "missPerRun": 14,
+        "managedMiB": {
+          "samples": 11,
+          "min": 115.91,
+          "median": 139.07,
+          "p95": 154.83,
+          "max": 154.83,
+          "first": 115.91,
+          "last": 153.35
+        },
+        "privateMiB": {
+          "samples": 11,
+          "min": 1186.01,
+          "median": 1271.49,
+          "p95": 1325.41,
+          "max": 1325.41,
+          "first": 1186.01,
+          "last": 1325.41
+        },
+        "workingSetMiB": {
+          "samples": 11,
+          "min": 788.39,
+          "median": 869.19,
+          "p95": 934.03,
+          "max": 934.03,
+          "first": 788.39,
+          "last": 934.03
+        },
+        "handleCount": {
+          "samples": 11,
+          "min": 2649,
+          "median": 2679,
+          "p95": 2691,
+          "max": 2691,
+          "first": 2661,
+          "last": 2688
+        },
+        "gen2": [
+          8,
+          42
+        ],
+        "ownershipDelta": {
+          "fixture.local-catalog": {
+            "Scopes": -1,
+            "RetainedOwnedResources": -15,
+            "CachedServiceViews": -7
+          }
+        }
+      },
+      "tide-signal": {
+        "samples": 10,
+        "missPerRun": 1,
+        "managedMiB": {
+          "samples": 10,
+          "min": 88.08,
+          "median": 161.16,
+          "p95": 175.38,
+          "max": 175.38,
+          "first": 136.52,
+          "last": 112.81
+        },
+        "privateMiB": {
+          "samples": 10,
+          "min": 1228.18,
+          "median": 1281.52,
+          "p95": 1317.17,
+          "max": 1317.17,
+          "first": 1228.18,
+          "last": 1279.1
+        },
+        "workingSetMiB": {
+          "samples": 10,
+          "min": 810.61,
+          "median": 878.67,
+          "p95": 926.9,
+          "max": 926.9,
+          "first": 820.66,
+          "last": 883.86
+        },
+        "handleCount": {
+          "samples": 10,
+          "min": 2655,
+          "median": 2682,
+          "p95": 2698,
+          "max": 2698,
+          "first": 2667,
+          "last": 2695
+        },
+        "gen2": [
+          8,
+          40
+        ],
+        "ownershipDelta": {}
+      }
+    },
+    "phases": {
+      "requestToAccepted": {
+        "initial-bridges": {
+          "n": 1,
+          "medianMs": 1101.4,
+          "p95Ms": 1101.4,
+          "medianAllocatedMiB": 4.02
+        },
+        "tween": {
+          "n": 21,
+          "medianMs": 589.13,
+          "p95Ms": 728.34,
+          "medianAllocatedMiB": 6.47
+        },
+        "engine-coordinator": {
+          "n": 21,
+          "medianMs": 396.53,
+          "p95Ms": 442.98,
+          "medianAllocatedMiB": 4.34
+        },
+        "bundle": {
+          "n": 21,
+          "medianMs": 107.34,
+          "p95Ms": 175.47,
+          "medianAllocatedMiB": 2.63
+        },
+        "unity-events": {
+          "n": 21,
+          "medianMs": 100.52,
+          "p95Ms": 180.29,
+          "medianAllocatedMiB": 2.25
+        },
+        "terminal-coroutines": {
+          "n": 1,
+          "medianMs": 79.03,
+          "p95Ms": 79.03,
+          "medianAllocatedMiB": 4.31
+        },
+        "cutout-coroutines": {
+          "n": 1,
+          "medianMs": 41.95,
+          "p95Ms": 41.95,
+          "medianAllocatedMiB": 1.75
+        },
+        "cancel-observers": {
+          "n": 21,
+          "medianMs": 39.41,
+          "p95Ms": 47.15,
+          "medianAllocatedMiB": 0.1
+        },
+        "activation": {
+          "n": 21,
+          "medianMs": 30.61,
+          "p95Ms": 39.84,
+          "medianAllocatedMiB": 3.21
+        },
+        "reserve": {
+          "n": 21,
+          "medianMs": 28.17,
+          "p95Ms": 49.84,
+          "medianAllocatedMiB": 0.1
+        },
+        "initial-coroutines": {
+          "n": 1,
+          "medianMs": 27.87,
+          "p95Ms": 27.87,
+          "medianAllocatedMiB": 0.88
+        },
+        "cutout-events": {
+          "n": 1,
+          "medianMs": 22.21,
+          "p95Ms": 22.21,
+          "medianAllocatedMiB": 0.13
+        },
+        "menu": {
+          "n": 1,
+          "medianMs": 19.39,
+          "p95Ms": 19.39,
+          "medianAllocatedMiB": 0.23
+        },
+        "parameters": {
+          "n": 2,
+          "medianMs": 17.11,
+          "p95Ms": 23.83,
+          "medianAllocatedMiB": 0.14
+        },
+        "destruction": {
+          "n": 1,
+          "medianMs": 13.09,
+          "p95Ms": 13.09,
+          "medianAllocatedMiB": 0.15
+        },
+        "inactive-controller": {
+          "n": 21,
+          "medianMs": 12.94,
+          "p95Ms": 22.09,
+          "medianAllocatedMiB": 0.19
+        }
+      },
+      "returnToVerifiedList": {
+        "retire-observers": {
+          "n": 21,
+          "medianMs": 837.77,
+          "p95Ms": 987.01,
+          "medianAllocatedMiB": 39.19
+        },
+        "retire-menu-and-globals": {
+          "n": 21,
+          "medianMs": 294.33,
+          "p95Ms": 365.44,
+          "medianAllocatedMiB": 13.58
+        },
+        "retire-graph": {
+          "n": 21,
+          "medianMs": 67.99,
+          "p95Ms": 82.2,
+          "medianAllocatedMiB": 3.43
+        },
+        "retire-factory": {
+          "n": 21,
+          "medianMs": 65.05,
+          "p95Ms": 80.76,
+          "medianAllocatedMiB": 2.8
+        },
+        "retire-return": {
+          "n": 21,
+          "medianMs": 12.73,
+          "p95Ms": 17.87,
+          "medianAllocatedMiB": 0.59
+        },
+        "retire-prefab": {
+          "n": 7,
+          "medianMs": 11.1,
+          "p95Ms": 13.68,
+          "medianAllocatedMiB": 0.44
+        },
+        "validate-retired": {
+          "n": 7,
+          "medianMs": 10.98,
+          "p95Ms": 18.56,
+          "medianAllocatedMiB": 0.44
+        },
+        "validate-observers": {
+          "n": 20,
+          "medianMs": 10.96,
+          "p95Ms": 14.45,
+          "medianAllocatedMiB": 0.44
+        }
+      }
+    },
+    "baselineRestored": true,
+    "listGenerations": [
+      5,
+      7,
+      9,
+      11,
+      13,
+      15,
+      17,
+      19,
+      21,
+      23,
+      25,
+      27,
+      29,
+      31,
+      33,
+      35,
+      37,
+      39,
+      41,
+      43,
+      45
+    ],
+    "resources": {
+      "Scopes": {
+        "samples": 21,
+        "min": 15,
+        "median": 16,
+        "p95": 16,
+        "max": 16,
+        "first": 16,
+        "last": 15
+      },
+      "RetainedOwnedResources": {
+        "samples": 21,
+        "min": 77,
+        "median": 92,
+        "p95": 94,
+        "max": 94,
+        "first": 92,
+        "last": 77
+      },
+      "CachedServiceViews": {
+        "samples": 21,
+        "min": 28,
+        "median": 35,
+        "p95": 36,
+        "max": 36,
+        "first": 35,
+        "last": 28
+      }
+    },
+    "ledgers": {
+      "catalogSha256": "AEF399D0BCC8AB77C11AB5564538B0BCE232FD68197422BFC08FCE9C47DBCF4E",
+      "closureSha256": "108AE01C6C43F473D492A1AFD6A4251D89623E817789791559AE038B156ECA51",
+      "summarySha256": "2BD90458E4B203DE9807A15384B81AFC32648B9FD7EDF121320371C3468BA995",
+      "modSamplesSha256": "B8D45625C2337CA21218506863A65D13F694581B2B36B2F1417C6B7DBE63D113"
+    },
+    "adjacentAllocation": {
+      "short": {
+        "intervalMiB": {
+          "samples": 10,
+          "min": 2855.5,
+          "median": 2963.38,
+          "p95": 3090.2,
+          "max": 3090.2,
+          "first": 2955.57,
+          "last": 2902.03
+        },
+        "toPlayingSampleMiB": {
+          "samples": 10,
+          "min": 431.52,
+          "median": 449.32,
+          "p95": 532.19,
+          "max": 532.19,
+          "first": 452.31,
+          "last": 453.2
+        },
+        "throughResultAndReturnMiB": {
+          "samples": 10,
+          "min": 2323.31,
+          "median": 2514.07,
+          "p95": 2616.98,
+          "max": 2616.98,
+          "first": 2503.26,
+          "last": 2448.83
+        },
+        "gen0": 1857,
+        "gen2": 4
+      },
+      "long": {
+        "intervalMiB": {
+          "samples": 10,
+          "min": 12160.16,
+          "median": 12749.57,
+          "p95": 13220.51,
+          "max": 13220.51,
+          "first": 12715.11,
+          "last": 12784.04
+        },
+        "toPlayingSampleMiB": {
+          "samples": 10,
+          "min": 433.14,
+          "median": 447.05,
+          "p95": 573.46,
+          "max": 573.46,
+          "first": 452.84,
+          "last": 433.14
+        },
+        "throughResultAndReturnMiB": {
+          "samples": 10,
+          "min": 11721.02,
+          "median": 12306.58,
+          "p95": 12663.42,
+          "max": 12663.42,
+          "first": 12262.26,
+          "last": 12350.9
+        },
+        "gen0": 7985,
+        "gen2": 30
+      }
+    },
+    "sameScene": {
+      "from": 3,
+      "to": 19,
+      "stablePluginCounters": true,
+      "deltaPrivateMiB": 102.98,
+      "deltaManagedMiB": 23.65,
+      "deltaHandles": 27
+    }
+  },
+  "limits": {
+    "humanInput": false,
+    "officialGameplay": false,
+    "timingUnitVerified": false,
+    "steadyStateProven": false,
+    "physicalLayout": false,
+    "audioReview": false
+  },
+  "authorChecks": {
+    "baseScriptSha256": "E135C63167E19D3E4E0F3724DB893DC6E8A53418502A8F047E9E2EEBB233D985",
+    "previewWatch": "Passed on rerun with the original 120-second guard after a two-build timeout",
+    "unchangedResumeSegmentSha256": "A736C7BA1B7A9E5AA81AAAD84FA5D3DA41A74FD16AA0E282C2CE5B6A9829FF55",
+    "allStepsCovered": true
+  }
+}

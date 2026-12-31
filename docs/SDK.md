@@ -2,7 +2,7 @@
 
 当前基线为 Windows x64、Steam 27110683、框架 0.4.0 和 SDK 1.8.0。新作者推荐继承 `RizMod`，只在 `plugin.json` 中填写 ID、版本和能力。运行时由宿主绑定清单，`OnEnable(ModContext ctx)` 提供强类型入口。下文的 `IRizPlugin` 是较底层的显式接口，直接使用时仍要让 `Manifest` 和磁盘清单一致。
 
-[Fast/Late 教程](../templates/author-kit/README.md) · [离线预览结算](../templates/author-kit/README.md#预览两次结算) · [调试模组依赖](../templates/author-kit/README.md#查看模组依赖与冲突) · [模板与构建](Authoring.md) · [玩家安装](Player.md) · [当前开发清单和能力查询](ROADMAP-0.4.md)
+[Fast/Late 教程](../templates/author-kit/README.md) · [离线预览结算](../templates/author-kit/guides/Development.md#预览两次结算) · [调试模组依赖](../templates/author-kit/guides/Diagnostics.md#查看模组依赖与冲突) · [模板与构建](Authoring.md) · [玩家安装](Player.md) · [当前开发清单和能力查询](ROADMAP-0.4.md)
 
 ## SDK 1.8.0
 
@@ -20,21 +20,21 @@
 
 热重载适用于已声明 `reloadable` 的单 DLL 模组。更新清单、增加依赖或修改入口时需要重新安装并重启游戏。通过安装器导入的 ZIP 由 Player 管理，请用独立的开发 ID 调试。详见[选曲页热重载记录](validation/steam-27110683-creator-reload-20261221/)。
 
-[请求一次原版操作](../templates/author-kit/README.md#排队调用原版暂停)可用 `ctx.Gameplay.Request`。暂停、继续、重试、跳过和返回共享宿主的控制权。`command.Completion` 给出派发终态，后续场景与新局通过游戏事件确认。需要连续持有控制权时使用 `Acquire` 并显式释放。
+[请求一次原版操作](../templates/author-kit/guides/SDK.md#排队调用原版暂停)可用 `ctx.Gameplay.Request`。暂停、继续、重试、跳过和返回共享宿主的控制权。`command.Completion` 给出派发终态，后续场景与新局通过游戏事件确认。需要连续持有控制权时使用 `Acquire` 并显式释放。
 
 SDK 分发目录包含 `API.md` 和 `sdk-contracts.json`。前者按用途列出能力、C# 查询表达式、限制及公开成员，后者可供开发工具检索。两者由打包后的引用程序集和[能力目录](../src/RizToolbox.Sdk/CapabilityGuide.json)生成。Player 和 Creator 使用同一份目录。[离线检查模组声明](Authoring.md)与[查询游戏运行状态](ROADMAP-0.4.md)分别使用 `-SdkDirectory` 和 `-GameDirectory`。
 
 ### 与 BepInEx 插件一起调试
 
-[Creator 的 be.789 流程](../templates/author-kit/README.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。默认用相同的两局模拟事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
+[Creator 的 be.789 流程](../templates/author-kit/guides/Advanced.md#离线调试-bepinex-插件)可同时编译一个 BasePlugin 和一个 SDK 模组。默认用相同的两局模拟事件。SDK 一侧使用正常清单和 PluginHost，适合在接入游戏前核对局次关联、回调次数和配置。当前不提供 Unity 对象，也不会把进阶开发包安装为普通玩家模组。
 
-收到 [be.789 开发 ZIP](../templates/author-kit/README.md#试跑收到的插件-zip) 后，用 `riz doctor --package <ZIP> --from <BepInEx> --json` 检查包内声明、入口、依赖和 DLL 指纹。确认来源可信后，可用 `riz dev <ZIP> --offline --from <BepInEx>` 在独立进程试跑。原生库需要逐次指定 `--allow-native`。试跑结束后不保留配置。
+收到 [be.789 开发 ZIP](../templates/author-kit/guides/Advanced.md#试跑收到的插件-zip) 后，用 `riz doctor --package <ZIP> --from <BepInEx> --json` 检查包内声明、入口、依赖和 DLL 指纹。确认来源可信后，可用 `riz dev <ZIP> --offline --from <BepInEx>` 在独立进程试跑。原生库需要逐次指定 `--allow-native`。试跑结束后不保留配置。
 
-重试后出现重复回调或漏记结算时，使用 [`--replay <会话目录>`](../templates/author-kit/README.md#用游戏记录回放一次重试)。SDK 的 `dev --offline --preview` 和 be.789 的 `dev --offline --from` 都能按原顺序回放已保存的 `GameSceneChanged`、`RunStarted` 和 `RunFinished`。只传递这三类事件，保留局次编号和可空的判定统计。逐帧数据、输入和实际画面仍需在游戏中验证。
+重试后出现重复回调或漏记结算时，使用 [`--replay <会话目录>`](../templates/author-kit/guides/Advanced.md#用游戏记录回放一次重试)。SDK 的 `dev --offline --preview` 和 be.789 的 `dev --offline --from` 都能按原顺序回放已保存的 `GameSceneChanged`、`RunStarted` 和 `RunFinished`。只传递这三类事件，保留局次编号和可空的判定统计。逐帧数据、输入和实际画面仍需在游戏中验证。
 
-游戏仍在运行时，用 [`riz dev <项目> --follow <游戏目录>`](../templates/author-kit/README.md#边玩边查看回调) 观察当前这一次启动。Standard 和 Developer 均可使用。模组在 Creator 的独立进程中接收上述三类事件，游戏退出后观察结束。观察接口只提供事件快照，不提供 Unity 对象或写入成绩的操作。
+游戏仍在运行时，用 [`riz dev <项目> --follow <游戏目录>`](../templates/author-kit/guides/Advanced.md#边玩边查看回调) 观察当前这一次启动。Standard 和 Developer 均可使用。模组在 Creator 的独立进程中接收上述三类事件，游戏退出后观察结束。观察接口只提供事件快照，不提供 Unity 对象或写入成绩的操作。
 
-可以用 [Creator 的 C++ 模板](../templates/author-kit/README.md#调用自己的-c-库)在独立进程中调试带 Windows x64 私有 DLL 的 BasePlugin。普通 SDK 模组、Player 和热重载均不加载此类开发包。
+可以用 [Creator 的 C++ 模板](../templates/author-kit/guides/Advanced.md#调用自己的-c-库)在独立进程中调试带 Windows x64 私有 DLL 的 BasePlugin。普通 SDK 模组、Player 和热重载均不加载此类开发包。
 
 ### 查找原版能力
 
@@ -63,7 +63,7 @@ $report.plugin.required | Format-Table id,state,verification,reason
 - 请求 `riz.runs.read`，通过 `IGameStateService.GetSnapshot().Value?.Live` 读取实时值。仅首次读取时访问该采样周期的原版对象。切换局次、对象失效或未开局时可以为空。左右显示保留原版文本和枚举值。ComboScore 只是连击分，RawPercent 不能直接当准确率。完整分数使用关联的 `RunFinished.Score`。
 - 暂停菜单可提交 `GameplayControlAction.Back`。该操作使用原版 PauseUIControl.Back，确认离开需观察后续生命周期。Retry 在暂停菜单使用，Skip 在游玩中使用。三者都会释放独占操作租约。命令行探针同样接受 `back`、`retry`、`skip`。
 - `Send-HostCommand.ps1 -Action enable -PluginId <id> -WaitSeconds 30 -AwaitActivation` 可等按需模块就绪，原始命令回执保留在 Receipt。没有该开关时 waiting 只表示已接受启用意图。
-- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。[开发面板](Ui-input-navigation.md#按需查看原版界面层级)按需读取原版层级。用 [`riz new HudDemo --template hud --id studio.live`](../templates/author-kit/README.md#在游玩和暂停时显示连击) 创建 LiveInfo 项目，执行 `riz dev HudDemo --offline --preview --once` 即可检查 HUD、暂停和结算文字的排版。LiveInfo 用 [`ctx.UI.AddHudSection` 和 `AddPauseSection`](Ui-input-navigation.md#游玩-hud-和暂停菜单) 显示同一局的原版计数，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。SongBrowser 和 Theme 复用基础模组源码，分别演示原版选曲和颜色恢复。作者包构建会一同复制所需源文件。示例均为可选安装。
+- 只引用 SDK 的项目见[独立示例](../templates/author-kit/samples/)。[开发面板](Ui-input-navigation.md#按需查看原版界面层级)按需读取原版层级。用 [`riz new HudDemo --template hud --id studio.live`](../templates/author-kit/guides/SDK.md#在游玩和暂停时显示连击) 创建 LiveInfo 项目，执行 `riz dev HudDemo --offline --preview --once` 即可检查 HUD、暂停和结算文字的排版。LiveInfo 用 [`ctx.UI.AddHudSection` 和 `AddPauseSection`](Ui-input-navigation.md#游玩-hud-和暂停菜单) 显示同一局的原版计数，JudgementAnalysis 按真实单位筛选偏差，HookMonitor 配对原版调用，PlayKeys 使用 F6 暂停与恢复、F7 从暂停菜单重试。SongBrowser 和 Theme 复用基础模组源码，分别演示原版选曲和颜色恢复。作者包构建会一同复制所需源文件。示例均为可选安装。
 - 在 `LevelList` 上通过 `IGameNavigationService.SelectOfficialEasy(chartId)` 请求选曲。用 `IOfficialChartSelectionService.ReadCurrent()` 核对原版卡片，玩家确认后再调用 `PlaySelectedOfficialEasy(chartId)`。仅支持当前曲包内的官方 EASY，返回成功只确认原版处理函数已接收。见[查询与选曲](Basic-plugins.md#查成绩和切换官方谱面)。
 - 当全部游玩观察者停用后，重新观察相同场景、相同曲目的播放状态会发出 `SnapshotChanged` 并分配新的观察标识。旧标识不能继续发送控制命令。监听 `IGameLifecycleService` 时先读 `InitialSnapshot`，再接收后续变化。
 
@@ -73,16 +73,16 @@ SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可
 
 以下接口和预览命令可用于排查模组在游戏中的实际表现。
 
-- 用 `ctx.Developer.ReadVolumes()` [查看四项原版音量的当前值、基线和覆盖来源](../templates/author-kit/README.md#查看原版音量和覆盖来源)。仅限开发模式的主线程。读取不会重新应用覆盖。
+- 用 `ctx.Developer.ReadVolumes()` [查看四项原版音量的当前值、基线和覆盖来源](../templates/author-kit/guides/Diagnostics.md#查看原版音量和覆盖来源)。仅限开发模式的主线程。读取不会重新应用覆盖。
 - 用 `ctx.Menu.ReadButtons()` [查看原版菜单按钮状态](Ui-input-navigation.md#查看原版菜单按钮状态)。注册被受理后仍可能在等待选曲页加载。开发模式下可在 F10 的「界面」页按模组查看。
-- 两个模组共用 HUD、暂停或结算区域时，使用 [`riz dev --offline --preview --with`](../templates/author-kit/README.md#一起预览两个模组) 同时加载两个 SDK 项目，按模组 ID 检查每段文字的显示状态和行数。
-- 通过 [`--setting wiki.timing/showTiming=false`](../templates/author-kit/README.md#离线预览模组设置) 测试玩家切换选项后的文字。预览只使用临时配置。普通 SDK 与 be.789 项目按 SDK 包指纹[共用还原缓存](../templates/author-kit/README.md#构建缓存放在哪里)。
+- 两个模组共用 HUD、暂停或结算区域时，使用 [`riz dev --offline --preview --with`](../templates/author-kit/guides/Development.md#一起预览两个模组) 同时加载两个 SDK 项目，按模组 ID 检查每段文字的显示状态和行数。
+- 通过 [`--setting wiki.timing/showTiming=false`](../templates/author-kit/guides/Development.md#离线预览模组设置) 测试玩家切换选项后的文字。预览只使用临时配置。普通 SDK 与 be.789 项目按 SDK 包指纹[共用还原缓存](../templates/author-kit/guides/Development.md#构建缓存放在哪里)。
 - 用 `ctx.UI.ReadTextSections()` [检查原版界面上的文字](Ui-input-navigation.md#查看文字挂载状态)。按模组、位置和注册 ID 查看游玩 HUD、暂停菜单和结算区域最近一次排版的结果，区分未显示、行数被压缩、格式错误和空间不足。
 - 用 `ILocalCatalogSelectionService.CheckPlaySupport()` 判断当前宿主是否提供本地开局，再读取 `LocalSongChartSnapshot.HasPlaybackContent` 检查谱面内容。Steam 27110683 普通包返回 `OperationUnsupported`，仍可注册和选择。
 - 玩家点击某个目录项时，把当时显示的曲目快照和谱面 ID 传给 `ILocalCatalogSelectionService.SelectRevision`。曲目在此期间更新时，按返回的错误刷新目录。实际开局看选中项的 `RequestPlay` 回执。
 - 显示游玩控制按钮时，读取该动作的 `GameplayControlAvailability.StateReadiness`。有成功的就绪采样时可以启用按钮，采样失败时可以显示具体原因；空值表示尚无该项采样。执行时仍需处理场景或控制器变化。
 
-- 「本地谱入口」通过 `riz.services` 发布 `ILocalSongBrowser`。从 `ctx.Mods.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query)` 解析并核对提供者。`ReadScore` 读最佳和最近成绩，`ShowChart` 在原版选曲页定位，不申请游玩。可参考[读取本地成绩](../templates/author-kit/README.md#在自己的模组读取本地成绩)。
+- 「本地谱入口」通过 `riz.services` 发布 `ILocalSongBrowser`。从 `ctx.Mods.Lookup<ILocalSongBrowser>(LocalSongBrowser.Query)` 解析并核对提供者。`ReadScore` 读最佳和最近成绩，`ShowChart` 在原版选曲页定位，不申请游玩。可参考[读取本地成绩](../templates/author-kit/guides/Content.md#在自己的模组读取本地成绩)。
 - 自定义本地曲卡可用 `IUiWindowHandle.CheckSongListAccess()` 检查焦点。返回 `Conflict` 时保留曲卡，稍后刷新。`UiSongList.LocalRecord` 必须与所选难度的 `ScoreKey` 匹配。`LastResult` 仍只表示本次精确版本的游玩回执。
 
 模块和接口的实机验收进度见[开发清单](ROADMAP-0.4.md)。
@@ -178,7 +178,7 @@ BepInEx/RizToolbox/mods/wiki.hello/
 
 代码对应 `Dependencies: new[] { new PluginDependency("wiki.base", new Version(0, 2, 0), new Version(1, 0, 0)) }`。插件依赖控制版本与生命周期，不共享该插件的私有程序集。
 
-每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载。Developer 模式下可显式重载已停用的单 DLL 模组，见[作者包重载流程](../templates/author-kit/README.md#开发中替换托管代码)。其他包改动后需要重启游戏。
+每包有独立加载上下文，私有依赖只从本包解析，允许不同包携带同名不同版本库。宿主共享 SDK，其程序集身份必须与编译引用精确匹配；包内不要复制 SDK、Core、Loader、Runtime、Adapter、Hosting 或 .NET 框架 DLL。私有 DLL 的名称、版本与引用必须相符。旧平铺 DLL 不加载。Developer 模式下可显式重载已停用的单 DLL 模组，见[作者包重载流程](../templates/author-kit/guides/Development.md#开发中替换托管代码)。其他包改动后需要重启游戏。
 
 ## 生命周期、线程与清理
 

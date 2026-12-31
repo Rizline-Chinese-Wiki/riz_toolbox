@@ -70,7 +70,7 @@ if (!binding.Success) throw new InvalidOperationException(binding.Error?.Message
 
 ## 一起登记谱面、音乐和封面
 
-只制作文件夹曲包时，直接使用作者包的 [New-RizSong.ps1](../templates/author-kit/README.md#检查和打包自己的曲目)。需要编写自己的曲库模组时，可按下面的表选择音频登记方式。
+只制作文件夹曲包时，直接使用作者包的 [New-RizSong.ps1](../templates/author-kit/guides/Content.md#检查和打包自己的曲目)。需要编写自己的曲库模组时，可按下面的表选择音频登记方式。
 
 | 音频登记方式 | 登记时保留什么 | 源文件要求 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ v2 登记时完整读取一次文件以计算摘要，随后关闭文件。请�
 
 开局仍需创建完整的 Unity 音频剪辑。框架每次最多转换 262,144 个浮点采样值，以采样帧为单位调用 `AudioClip.SetData`。播放期间不从磁盘流式解码。每局音频与曲绘的上传预算为 64 MiB，估算值为 PCM16 数据字节数的两倍加曲绘像素数的四倍，再加 1,024 字节。大曲绘会压缩可用的音频空间。
 
-从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/README.md#直接放入自制谱)
+从新曲包开始时，可使用作者包里的 `dotnet new riz-song` 模板。模板读取插件包内的 `assets/chart.json`、`assets/song.wav` 和 `assets/cover.png`，并把三者随 Release 构建输出到同一目录。曲包负责发布曲目，目录界面或其他消费插件负责选曲与请求播放。[曲包作者入门](../templates/author-kit/guides/Content.md#直接放入自制谱)
 
 ### 后台导入文件夹
 
@@ -279,6 +279,6 @@ private Result FollowPlayerRetry()
 
 在 27110683 上，`NormalMode.LoadWorkshopLevel` 仍在 `0x3C1138` 调用 `WorkshopLevel.LoadChart`，目标已移至 `0x3E0E30`。使用 [本地内容校验脚本](../scripts/diagnostics/verify_local_steam_profile.py) 比较两份只读游戏文件和两份导出目录中的类型、方法、调用位置及关键方法体。静态核对不证明游戏中替换或结算隔离成功。
 
-[旧版静态证据](validation/audio-content-20261020/static-boundary.json)记录了早期版本的调用位置。NormalMode.LoadWorkshopLevel 在 RVA `0x3C1138` 直接调用 WorkshopLevel.LoadChart `0x3E0D00`，随后在 `0x3C1251` 调用 InsideLevelParams 构造。`SetInsideLevelParams@0x36B0E0` 只有共享写字段/写屏障指令，因此没有把它当作已证实的解析挂点。
+[旧版静态证据](validation/audio-content-20261020/README.md)记录了早期版本的调用位置。NormalMode.LoadWorkshopLevel 在 RVA `0x3C1138` 直接调用 WorkshopLevel.LoadChart `0x3E0D00`，随后在 `0x3C1251` 调用 InsideLevelParams 构造。`SetInsideLevelParams@0x36B0E0` 只有共享写字段/写屏障指令，因此没有把它当作已证实的解析挂点。
 
 这证明存在编译后的直接调用路径，不证明某个运行会话实际经过挂点。真实挂接、加载本地图、两插件交错、局中撤回、结果差异、音乐和封面同步及帧耗时矩阵仍待验。复查脚本需要本机 Python 的 pefile/capstone，命令和范围见 [证据说明](validation/audio-content-20261020/README.md)。

@@ -41,7 +41,7 @@ var shown = ui.ShowChoice(new("replay", "游玩结束", "再来一次？"), answ
 
 2026-10-21 源码更新：采集按键时和 Host 派发时都核对焦点、模态与文本编辑，关闭弹窗或失焦不重放先前被挡住的快捷键；每个回调前还复核动作代次，阻止回调内重绑接收别人的旧按键。见[回归与限制](validation/input-focus-capture-20261021/README.md)。这批变更尚无新包实机证据；以下 644 实体 F8 仍只属于当时的包。
 
-B14 提供三个实验契约和实际原生 backend，旧 `IUiService` 不变。最新定向检查 **70/70**，包含新增手柄数字输入路径的11项回归，见[范围和证据](validation/gamepad-input-20261021/README.md)。[644包实体F8证据](validation/runtime-input-capture-fix-20261020/physical-key-proof.json)只验证当时真实输入更新后采集、Host帧排空、插件回调各一次。队列按invocation/updateCount去重，只复制已注册动作，采集和派发均核对焦点/上下文；溢出明确撤回采集。此前overlay、输入框、自有按钮和原菜单导航证据保留。原始Mouse.current被游戏禁用时报告SymbolVerified并跳过控件读取，自有UGUI按钮独立工作。新手柄硬件、双插件实际焦点/挂载、手动更新和完整场景矩阵仍缺，B14未完成。
+B14 提供三个实验契约和实际原生 backend，旧 `IUiService` 不变。最新定向检查 **70/70**，包含新增手柄数字输入路径的11项回归，见[范围和证据](validation/gamepad-input-20261021/README.md)。[644包实体F8证据](validation/runtime-input-capture-fix-20261020/README.md)只验证当时真实输入更新后采集、Host帧排空、插件回调各一次。队列按invocation/updateCount去重，只复制已注册动作，采集和派发均核对焦点/上下文；溢出明确撤回采集。此前overlay、输入框、自有按钮和原菜单导航证据保留。原始Mouse.current被游戏禁用时报告SymbolVerified并跳过控件读取，自有UGUI按钮独立工作。新手柄硬件、双插件实际焦点/挂载、手动更新和完整场景矩阵仍缺，B14未完成。
 
 ## 创建自己的窗口和控件
 
@@ -220,7 +220,7 @@ var current = selection.Service?.ReadCurrent();
 
 ## 按需查看原版界面层级
 
-开发会话中，可使用 `ctx.UI.ReadUiChildren()` 查看已适配的根节点。需要 `riz.ui.windows` 与 `riz.developer.inspect`。在主线程调用，返回值不包含原生指针、控件的文本内容或输入值。开发面板的[层级浏览](../templates/author-kit/README.md#查看原版控件)使用相同的接口。
+开发会话中，可使用 `ctx.UI.ReadUiChildren()` 查看已适配的根节点。需要 `riz.ui.windows` 与 `riz.developer.inspect`。在主线程调用，返回值不包含原生指针、控件的文本内容或输入值。开发面板的[层级浏览](../templates/author-kit/guides/Diagnostics.md#查看原版控件)使用相同的接口。
 
 ```csharp
 var ui = ctx.UI;
@@ -242,7 +242,7 @@ if (roots.Value is { Children.Count: > 0 } scene)
 
 ## 游玩 HUD 和暂停菜单
 
-在 `Level` 中，`ctx.UI.AddHudSection` 只处理明确处于游玩的快照，`ctx.UI.AddPauseSection` 只处理原版控制器确认暂停的快照。两者使用 `riz.ui.windows`，同时需要 `riz.runs.read` 或 `riz.runs`。详见 [Creator 示例](../templates/author-kit/README.md#在游玩和暂停时显示连击)。
+在 `Level` 中，`ctx.UI.AddHudSection` 只处理明确处于游玩的快照，`ctx.UI.AddPauseSection` 只处理原版控制器确认暂停的快照。两者使用 `riz.ui.windows`，同时需要 `riz.runs.read` 或 `riz.runs`。详见 [Creator 示例](../templates/author-kit/guides/SDK.md#在游玩和暂停时显示连击)。
 
 - 注册成功表示宿主接受了回调。只有本局、场景和原版控件都匹配才会显示。无活跃注册时不会为该区域读取局内统计。
 - 两个画布同名。游玩时通过左右计分栏找到游戏界面，暂停时从当前控制器的暂停菜单找到曲名。各自复制曲师文字，沿用原有字体和层级，禁用富文本和射线命中。暂停页保留原有导航顺序。
@@ -288,7 +288,7 @@ dotnet run --project tests/RizToolbox.UiInput.Tests/RizToolbox.UiInput.Tests.csp
 
 2026-10-20：**39/39 通过**。检查使用真正的 UiInputService、InputActionBroker、PluginHost 和 scoped DispatchProxy；仅 native backend 为 fake。覆盖双插件局部 ID、双挂载点的可用/缺失拒绝、独立设备拒绝、冲突所有者、重绑原子性、嵌套焦点和文本抑制、回调重入/故障、鼠标窗口层级、场景和对象重建、清理异常、重复释放、坐标/布局、模块帧订阅，以及精确 Vector3 ABI 和任意同形结构拒绝。新增 6 项覆盖原生激活队列的一次性消费、几何去重、旧窗口/场景隔离、模态丢弃、回调中打开模态及队列上限。
 
-元数据候选、工具限制及 Evidence→Finding→Path 见 [初次实现证据](validation/ui-input-20261020/metadata-evidence.md)及[原生按钮静态证据](validation/runtime-unified-20261020/owned-button-static-proof.json)。最新实机证据单独绑定包清单。剩余真实验收包括两个插件在 actual menu Canvas 与 overlay 上共存、焦点归还、游戏原生弹层与所有独立设备范围、分辨率/DPI、20 轮场景与启停资源趋势。没有完整证据，不勾选 B14。
+元数据候选、工具限制及 Evidence→Finding→Path 见 [初次实现证据](validation/ui-input-20261020/metadata-evidence.md)及[原生按钮验收记录](validation/runtime-unified-20261020/README.md)。最新实机证据单独绑定包清单。剩余真实验收包括两个插件在 actual menu Canvas 与 overlay 上共存、焦点归还、游戏原生弹层与所有独立设备范围、分辨率/DPI、20 轮场景与启停资源趋势。没有完整证据，不勾选 B14。
 
 ## 原版设置和列表弹窗
 

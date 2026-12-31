@@ -18,6 +18,10 @@ Copy-Item -LiteralPath "$root/package/author" -Destination $kit -Recurse
 foreach ($file in 'README.md','NuGet.Config','New-RizMod.ps1','New-RizSong.ps1') {
     Copy-Item -LiteralPath "$repo/templates/author-kit/$file" -Destination $kit
 }
+$guides=New-Item -ItemType Directory -Path "$kit/guides"
+foreach ($guide in 'Development','SDK','Content','Diagnostics','Advanced') {
+    Copy-Item -LiteralPath "$repo/templates/author-kit/guides/$guide.md" -Destination $guides.FullName
+}
 Copy-Item -LiteralPath "$repo/LICENSE","$PSScriptRoot/Send-HostCommand.ps1","$PSScriptRoot/Get-RizCapabilities.ps1" -Destination $kit
 Copy-Item -LiteralPath "$PSScriptRoot/Get-RizRunReport.ps1" -Destination $kit
 $null=New-Item -ItemType Directory -Path "$kit/diagnostics"
@@ -59,7 +63,8 @@ foreach ($id in 'Settings','Sessions','Summary') {
 }
 # Creator's separate managed test process; be.789 binaries come from the author at run time.
 $observerHost=Join-Path $kit 'tools/observer-host'
-& dotnet publish "$repo/tools/RizToolbox.ObserverHost/RizToolbox.ObserverHost.csproj" -c Release --no-self-contained -m:2 -o $observerHost -p:DebugType=None -p:GenerateDocumentationFile=false --nologo | Out-Host
+# Keep the same Release settings as Player for all shared assemblies.
+& dotnet publish "$repo/tools/RizToolbox.ObserverHost/RizToolbox.ObserverHost.csproj" -c Release --no-self-contained -m:2 -o $observerHost -p:GenerateDocumentationFile=false --nologo | Out-Host
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath "$observerHost/RizToolbox.Creator.ObserverHost.dll")) {throw 'Creator observer host failed to publish.'}
 if (@(Get-ChildItem -LiteralPath $observerHost -File | Where-Object { $_.Name -cnotlike 'RizToolbox.*' }).Count) {throw 'Unexpected vendor files in observer host.'}
 foreach ($template in 'Observer', 'NativeScore') {

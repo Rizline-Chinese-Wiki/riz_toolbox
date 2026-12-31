@@ -18,11 +18,12 @@
     <ProjectReference Include="../../src/RizToolbox.Compatibility.Samples/Summary/Summary.csproj" />
     <Compile Include="../../src/RizToolbox.Loader/Be789Files.cs" Link="Be789Files.cs" />
   </ItemGroup>
-  <!-- Only the managed UI path is used. The offline host never needs game profiles. -->
-  <Target Name="ExcludeGameProfiles" AfterTargets="ComputeFilesToPublish">
+  <!-- Publish only the managed observer. Keep shared projects on the Player build settings. -->
+  <Target Name="ExcludeObserverDevelopmentFiles" AfterTargets="ComputeFilesToPublish">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
-                              Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('profiles/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('profiles\'))" />
+                              Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb' Or
+                                         $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('profiles/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('profiles\'))" />
     </ItemGroup>
   </Target>
 </Project>

@@ -47,7 +47,7 @@
 
 在下次启动游戏前，用记事本打开游戏目录中的 `BepInEx/RizToolbox/toolbox.log`，搜索 `F7 诊断`。同一次启用期间，按下 F7 后的相关记录共用一个短编号。用相同编号核对受理、派发和同谱新局三项记录。新局通知有时会早于派发回执。看到新局记录后若画面仍只有背景气泡，请把时间、这几行记录和画面一起反馈。没有记录时，先核对快捷键是否开启、日志级别和分卷。
 
-请一同保留 `toolbox.log.1` 至 `toolbox.log.3` 中已有的分卷。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/README.md#排查-f6-和-f7)，也可将日志放在 `logs` 文件夹，执行 `./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary`。摘要分别列出最近按键和最近新局，两者可能来自不同请求。逐次查看请用 `./Get-RizRunReport.ps1 -LogDirectory ./logs -PlayKeys`，在同一条 F7 记录里核对 `state`、`dispatched`、`nextRunId`、`nextRunMs` 和 `sameChart`。注册成功只能说明快捷键已绑定。请另外确认 HUD、音符和音乐是否恢复。
+请一同保留 `toolbox.log.1` 至 `toolbox.log.3` 中已有的分卷。使用 Creator 的作者可在结算前[读取按键报告](../templates/author-kit/guides/Diagnostics.md#排查-f6-和-f7)，也可将日志放在 `logs` 文件夹，执行 `./Get-RizRunReport.ps1 -LogDirectory ./logs -RetrySummary`。摘要分别列出最近按键和最近新局，两者可能来自不同请求。逐次查看请用 `./Get-RizRunReport.ps1 -LogDirectory ./logs -PlayKeys`，在同一条 F7 记录里核对 `state`、`dispatched`、`nextRunId`、`nextRunMs` 和 `sameChart`。注册成功只能说明快捷键已绑定。请另外确认 HUD、音符和音乐是否恢复。
 
 ## 查看上局判定
 
@@ -130,7 +130,7 @@
 
 玩家安装时无需打开开发面板。作者关闭游戏后，在同版 Creator 目录执行 `.\riz.cmd dev --panel on --game "游戏目录"`。下次启动按 F10，或在主菜单、选曲页的「设置」中点「开发」。退出游戏后把 `on` 改为 `off` 即可还原。开发面板和运行配置的恢复记录在 `.riz-toolbox/developer.json`，请保留这个文件。
 
-开发面板的「模组」页可在主菜单或选曲页申请启停，开发副本还可[重载托管 DLL](../templates/author-kit/README.md#在-f10-面板重载自己的模组)。普通玩家请通过安装器更新 ZIP。
+开发面板的「模组」页可在主菜单或选曲页申请启停，开发副本还可[重载托管 DLL](../templates/author-kit/guides/Diagnostics.md#在-f10-面板重载自己的模组)。普通玩家请通过安装器更新 ZIP。
 
 Creator 另带三个可选的 BepInEx 观察示例。普通安装默认关闭。启用后可在 F10 面板的「模组」页核对加载结果。关闭游戏后执行 `.\riz.cmd dev --bepinex off` 可移除它们，示例配置会保留。具体步骤见 Creator 中的「BepInEx 只读示例」。
 

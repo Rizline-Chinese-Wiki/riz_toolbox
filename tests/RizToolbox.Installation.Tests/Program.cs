@@ -115,12 +115,39 @@ try
         Console.WriteLine($"{checks} be.789 installer and host checks passed. source={(fast ? "targeted" : "player-zip")}");
         return;
     }
-    Assert(Reject(() => Fixture("1", variant:"LOCAL").Dispose()), "LOCAL needs a verified startup payload");
-    Assert(Reject(() => Fixture("1", marker:true).Dispose()), "regular Player cannot ship a LOCAL request");
     using var first = Fixture("1");
     using var second = Fixture("2");
     var one = new PlayerInstaller(first);
     var two = new PlayerInstaller(second);
+    // The Player job covers maintenance once. Creator jobs exercise only their
+    // own package in a fresh installation, even when run on their own.
+    switch (args)
+    {
+        case ["--creator-catalog-package", var catalog]:
+            var catalogRoot = directory.CreateSubdirectory("managed packages").FullName;
+            one.ApplyFiles(catalogRoot, null, false, false);
+            PackageChecks.Run(catalogRoot, one, catalog, Assert);
+            break;
+        case ["--creator-developer-package", var panelPackage]:
+            CheckDeveloperPanel(one, two, panelPackage);
+            break;
+        default:
+            CheckMaintenance(one, two, first.Fingerprint);
+            if (args.Length > 0) CheckReleasedPlayer(args);
+            break;
+    }
+    Console.WriteLine($"{checks} installation checks passed.");
+}
+finally
+{
+    if (directory.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetTempPath()) &&
+        directory.Name.StartsWith("riz-installer-tests-",StringComparison.Ordinal)) directory.Delete(true);
+}
+
+void CheckMaintenance(PlayerInstaller one, PlayerInstaller two, string originalFingerprint)
+{
+    Assert(Reject(() => Fixture("1", variant:"LOCAL").Dispose()), "LOCAL needs a verified startup payload");
+    Assert(Reject(() => Fixture("1", marker:true).Dispose()), "regular Player cannot ship a LOCAL request");
     var root = directory.CreateSubdirectory("portable game").FullName;
     var steam = directory.CreateSubdirectory("Steam").FullName;
     var library = directory.CreateSubdirectory("Second game library").FullName;
@@ -156,7 +183,7 @@ try
     Assert(one.Inspect(root).Choices[mod] && Get(root,code)=="demo 1", "fresh default and owned files");
     Put(root,Data+"runtime.json","settings by user");
     var inspected = PlayerInstaller.InspectBuild(root);
-    Assert(inspected.Variant=="Runtime" && inspected.Fingerprint==first.Fingerprint && !inspected.ObserversInstalled &&
+    Assert(inspected.Variant=="Runtime" && inspected.Fingerprint==originalFingerprint && !inspected.ObserversInstalled &&
         inspected.Runtime[PlayerBundle.Loader]==Digest("loader 1") && !inspected.Runtime.ContainsKey(code) &&
         Get(root,Data+"runtime.json")=="settings by user" && Hash(Under(root,Owner))==before,
         "read-only build check preserves configuration and separates mods");
@@ -271,371 +298,360 @@ try
     Put(failed,"winhttp.dll","external");
     Assert(Reject(()=>one.Recover(failed)) && Get(failed,"winhttp.dll")=="external" &&
         Get(failed,Transaction.Journal)!=null,"third-party write during recovery retained");
-
-    if (args.Length == 2 && args[0] == "--creator-catalog-package")
-    {
-        var catalogRoot = directory.CreateSubdirectory("managed packages").FullName;
-        one.ApplyFiles(catalogRoot,null,false,false);
-        PackageChecks.Run(catalogRoot,one,args[1],Assert);
-    }
-    else if (args.Length == 2 && args[0] == "--creator-developer-package")
-    {
-        string rootDev = Directory.CreateDirectory(Path.Combine(directory.FullName, "panel-test")).FullName;
-        const string panelId = "riz.developer-panel";
-        const string dll = Data + "mods/" + panelId + "/DeveloperPanel.dll";
-        const string runtime = Data + "runtime.json";
-        void SetPanel(bool enabled, int stop = 0) =>
-            PlayerInstaller.SetDeveloperPanel(rootDev, enabled ? args[1] : null,
-                n => { if (n == stop) throw new IOException("interrupted developer change"); });
-        one.ApplyFiles(rootDev,null,false,false);
-        var activation = new PluginActivationStore(Under(rootDev,Activation));
-        PluginActivationIntent? Choice(string id) => activation.Inspect().Value!.SingleOrDefault(x => x.Id == id);
-        var factory = Get(rootDev,runtime);
-        var choicesBeforePanel = Get(rootDev,Activation);
-        for (int stop=1; stop<=5; ++stop)
-        {
-            Assert(Reject(() => SetPanel(true, stop)) &&
-                Get(rootDev,Activation)==choicesBeforePanel && Get(rootDev,runtime)==factory &&
-                Get(rootDev,DeveloperReceipt)==null && !File.Exists(Under(rootDev,dll)),
-                $"interrupted developer activation restores all files after write {stop}");
-        }
-        foreach (var invalid in new[] { """{"mode":"Developer","enableProofPlugins":true}""",
-            """{"mode":"Standard","mode":"Developer"}""", """{"logLevel":"Debug"}""" })
-        {
-            Put(rootDev,runtime,invalid);
-            Assert(Reject(()=>SetPanel(true)) && Get(rootDev,runtime)==invalid &&
-                !File.Exists(Under(rootDev,dll)), "invalid or proof runtime was not replaced");
-        }
-        string custom = "{\r\n  \"mode\": \"Standard\", \"logLevel\": \"Warning\"\r\n}";
-        Put(rootDev,runtime,custom);
-        Assert(activation.Save([new(mod,true),new(panelId,false,true)]).Success,"custom activation setup");
-        SetPanel(true);
-        var applied = Get(rootDev,runtime);
-        Assert(applied!.Contains("Developer") && applied.Contains("Warning") &&
-            Choice(panelId)?.DesiredEnabled==true && Get(rootDev,DeveloperReceipt)!=null, "panel activated with user's log preference");
-        SetPanel(true);
-        Assert(activation.Save([new(mod,false,true), new(panelId,true)]).Success, "unrelated activation changed");
-        Put(rootDev,runtime,"{}");
-        Assert(Reject(()=>SetPanel(false)) && Get(rootDev,runtime)=="{}" && File.Exists(Under(rootDev,dll)),
-            "external configuration edit preserved");
-        Put(rootDev,runtime,applied);
-        var originalPanel = File.ReadAllBytes(Under(rootDev,dll));
-        Put(rootDev,dll,"external file");
-        Assert(Reject(()=>SetPanel(false)) && Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="external file",
-            "foreign DLL blocks replacement and removal");
-        File.WriteAllBytes(Under(rootDev,dll),originalPanel);
-        Assert(Reject(()=>SetPanel(false,3)) && Get(rootDev,runtime)==applied &&
-            Choice(panelId)?.DesiredEnabled==true && File.Exists(Under(rootDev,dll)), "interrupted removal keeps the installed panel");
-        SetPanel(false);
-        SetPanel(false);
-        Assert(Get(rootDev,runtime)==custom && Choice(mod)?.ExplicitlyDisabled==true &&
-            Choice(panelId)?.ExplicitlyDisabled==true && !File.Exists(Under(rootDev,dll)) &&
-            Get(rootDev,DeveloperReceipt)==null, "repeated off restores original bytes and only panel activation");
-        Put(rootDev,dll,"foreign");
-        Assert(Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="foreign", "foreign mod is preserved");
-        File.Delete(Under(rootDev,dll));
-        Put(rootDev,runtime,factory!);
-        SetPanel(true);
-        two.ApplyFiles(rootDev,null,false,false);
-        two.Uninstall(rootDev);
-        Assert(Get(rootDev,runtime)==null && Get(rootDev,DeveloperReceipt)==null &&
-            !File.Exists(Under(rootDev,dll)), "upgrading and removing Player with an active panel retires factory settings");
-        one.ApplyFiles(rootDev,null,false,false);
-        Put(rootDev,runtime,custom);
-        SetPanel(true);
-        one.Uninstall(rootDev);
-        Assert(Get(rootDev,runtime)==custom && !File.Exists(Under(rootDev,dll)) &&
-            Get(rootDev,DeveloperReceipt)==null, "uninstall restores a prior custom configuration");
-    }
-    else if (args.Length >= 1)
-    {
-        using var real = new PlayerBundle(File.OpenRead(args[0]));
-        real.Verify();
-        var target = directory.CreateSubdirectory("Player").FullName;
-        var installer = new PlayerInstaller(real);
-        if (args.Length >= 2 && args[1] != "-")
-        {
-            File.Copy(args[1],Under(target,"GameAssembly.dll"));
-            Put(target,"Rizline.exe","inert test marker");
-            if (real.Manifest.Variant=="LOCAL")
-            {
-                var input = Path.GetDirectoryName(Path.GetFullPath(args[1]))!;
-                Assert(!installer.Inspect(target).Supported && Reject(()=>installer.Apply(target)) &&
-                    !File.Exists(Under(target,"winhttp.dll")), "LOCAL refuses a different host before writing");
-                // Copy only the two additional PE inputs into this temporary test root.
-                // No executable in this directory is ever started.
-                File.Copy(Under(input,"Rizline.exe"),Under(target,"Rizline.exe"),true);
-                Assert(!installer.Inspect(target).Supported, "LOCAL needs the matching Unity player");
-                File.Copy(Under(input,"UnityPlayer.dll"),Under(target,"UnityPlayer.dll"));
-                if (args.Length >= 7)
-                {
-                    const string oldKernel = "BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll";
-                    using var basicBundle = new PlayerBundle(File.OpenRead(args[6]));
-                    var basicInstaller = new PlayerInstaller(basicBundle);
-                    basicInstaller.Apply(target);
-                    var previous = File.ReadAllBytes(Under(target,oldKernel));
-                    Put(target,oldKernel,"foreign");
-                    Assert(installer.InspectForMaintenance(target).MaintenanceBlock != null &&
-                        Reject(()=>installer.Apply(target)) && Get(target,oldKernel)=="foreign" &&
-                        !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
-                        "LOCAL upgrade rejects modified kernel and leaves both roots alone");
-                    File.WriteAllBytes(Under(target,oldKernel),previous);
-                    Assert(installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 },
-                        "intact Runtime to LOCAL upgrade is not flagged as file damage");
-                    var beforeUpgrade = Get(target,Activation);
-                    Assert(Reject(()=>installer.ApplyFiles(target,null,false,false,n=>
-                    {
-                        if (n==3) throw new IOException("offline interrupted LOCAL migration");
-                    })), "simulate interrupted migration to LOCAL");
-                    installer.Recover(target);
-                    Assert(basicBundle.Manifest.Files.All(i => Hash(Under(target,i.Path))==i.Sha256) &&
-                        Get(target,Activation)==beforeUpgrade && !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
-                        "interrupted LOCAL migration returns the complete original Player");
-                }
-            }
-            installer.Apply(target);
-        }
-        else installer.ApplyFiles(target,null,false,false);
-        Assert(real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),"installed Player matches every packaged byte");
-        if (args.Length >= 2 && args[1] != "-")
-        {
-            // Use the actual Player payload, but only damage the disposable installation.
-            var bundled = real.Manifest.Files.First(f => f.Path.StartsWith(Data + "mods/", StringComparison.Ordinal)
-                && f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Path;
-            var activationBefore = Get(target, Activation);
-            var receiptBefore = Hash(Under(target, Owner));
-            File.Delete(Under(target, PlayerBundle.Sdk));
-            Put(target, bundled, "locally edited copy");
-            var maintenance = installer.InspectForMaintenance(target);
-            Assert(maintenance is { Installed:true, Supported:true, MaintenanceBlock:null, RepairFiles.Count:2 } &&
-                maintenance.RepairFiles.Contains(new RepairFile(PlayerBundle.Sdk, true)) &&
-                maintenance.RepairFiles.Contains(new RepairFile(bundled, false)) &&
-                Reject(() => installer.Apply(target)) && Hash(Under(target, Owner)) == receiptBefore &&
-                !File.Exists(Under(target, PlayerBundle.Sdk)) && Get(target, bundled) == "locally edited copy",
-                "public maintenance preview and ordinary update leave the damaged installation unchanged");
-            var fixedPlayer = installer.Apply(target, repair:true);
-            Assert(fixedPlayer.Updated == 2 && Get(fixedPlayer.BackupPath!, bundled) == "locally edited copy" &&
-                Get(target, Activation) == activationBefore &&
-                installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 } &&
-                real.Manifest.Files.All(f => Hash(Under(target, f.Path)) == f.Sha256),
-                "public repair backs up the replaced mod, restores the SDK and keeps all Player selections");
-        }
-        if (real.Manifest.Variant=="LOCAL")
-        {
-            Assert(RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,true) &&
-                !RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,false) &&
-                File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
-                File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
-                !File.Exists(Under(target,"BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll")),
-                "installed Player includes the exact LOCAL request and bootstrap pair");
-            if (args.Length >= 7)
-            {
-                using var regular = new PlayerBundle(File.OpenRead(args[6]));
-                var ordinary = new PlayerInstaller(regular);
-                Assert(regular.Manifest.Variant=="Runtime" && ordinary.InspectForMaintenance(target).MaintenanceBlock != null &&
-                    Reject(() => ordinary.Apply(target)) &&
-                    real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),
-                    "ordinary repair cannot silently downgrade a LOCAL Player");
-            }
-        }
-        var packaged = real.Manifest.Mods.Select(m => RizToolbox.Hosting.PluginPackageLoader.InspectDirectory(
-            Under(target, Data+"mods/"+m.Id)).Metadata.Manifest.Id).ToArray();
-        Assert(packaged.SequenceEqual(real.Manifest.Mods.Select(m=>m.Id)) &&
-            real.Manifest.Mods.All(m=>installer.Inspect(target).Choices[m.Id]==m.Enabled),
-            "stock mod identities and activation match");
-        if (args.Length >= 4)
-        {
-            var archive = PlayerInstaller.InspectArchive(args[2]);
-            var song = PlayerInstaller.InspectArchive(args[3]);
-            Assert(archive.IsMod && !song.IsMod, "Creator mod and song identification");
-            string Import(OfflineItem i) => args[1] == "-" ? installer.ImportFiles(target,i) : installer.Import(target,i);
-            Assert(Reject(()=>Import(archive with { Sha256 = new string('0',64) })),
-                "changed archive is refused before import");
-            var third = Import(archive);
-            Assert(File.Exists(Path.Combine(third,"plugin.json")) && installer.Inspect(target).Choices[archive.Id],
-                "offline SDK mod imported and enabled");
-            Assert(Reject(()=>Import(archive)), "duplicate mod ID cannot replace an installed mod");
-            var track = Import(song);
-            var copy = Import(song);
-            Assert(File.Exists(Path.Combine(track,"song.json")) && copy==track+"-2" &&
-                File.Exists(Path.Combine(copy,"song.json")), "keep both LOCAL charts");
-            using (var zip = ZipFile.OpenRead(song.Archive))
-            {
-                bool MatchesImportedSong(string path)
-                {
-                    var entries = zip.Entries.Where(e => e.Name.Length != 0).ToArray();
-                    if (Directory.GetFiles(path).Length != entries.Length) return false;
-                    foreach (var entry in entries)
-                    {
-                        using var input = entry.Open();
-                        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
-                        if (!expected.Equals(Hash(Path.Combine(path, entry.Name)), StringComparison.OrdinalIgnoreCase))
-                            return false;
-                    }
-                    return true;
-                }
-                Assert(MatchesImportedSong(track) && MatchesImportedSong(copy),
-                    "Player preserves every difficulty, audio, cover and manifest across duplicate imports");
-            }
-            string ThemeArchive(string name,params (string Path,byte[] Data)[] payload)
-            {
-                var path=Path.Combine(directory.FullName,name+".zip");
-                using var zip=ZipFile.Open(path,ZipArchiveMode.Create);
-                foreach(var row in payload)
-                {
-                    using var file=zip.CreateEntry(row.Path).Open();
-                    file.Write(row.Data);
-                }
-                return path;
-            }
-            var color=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"winter\",\"targetSteamBuildId\":27110683,\"name\":\"冬\",\"color\":\"#4168CD99\",\"menuButtons\":true}");
-            var theme=PlayerInstaller.InspectArchive(ThemeArchive("winter",("theme.json",color)));
-            Assert(theme.IsTheme && !theme.IsMod && theme.Id=="winter" && theme.Title=="冬","recognize a data-only theme");
-            Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("extra-code",("theme.json",color),("bad.dll",color)))) &&
-                   Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("two-manifests",("theme.json",color),("theme.json",color)))) &&
-                   Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("traversal",("theme.json",color),("../other.png",color)))),
-                "reject executable, duplicate and traversal theme entries");
-            Assert(Reject(()=>Import(theme with{Sha256=new string('0',64)})) && !installer.Inspect(target).Choices["basic.theme"],
-                "changed theme cannot enable its host");
-            var index=Import(theme);
-            var firstTheme=Hash(index);
-            Assert(File.Exists(index) && installer.Inspect(target).Choices["basic.theme"] &&
-                JsonDocument.Parse(File.ReadAllText(index)).RootElement.GetProperty("selected").GetString()=="winter",
-                "theme and explicit host activation commit together");
-            Assert(Reject(()=>Import(theme)) && Hash(index)==firstTheme,"duplicate theme ID preserves the active library");
-            var skin=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"sky\",\"name\":\"冬\",\"targetSteamBuildId\":27110683,\"background\":{\"scene\":\"MainMenu\",\"name\":\"Background\",\"png\":\"sky.png\"}}");
-            Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("bad-image",("theme.json",skin),("sky.png",color)))) &&
-                Hash(index)==firstTheme,"invalid PNG cannot affect the active theme");
-            var png=File.ReadAllBytes(Path.Combine(track,"cover.png"));
-            var picture=PlayerInstaller.InspectArchive(ThemeArchive("sky",("theme.json",skin),("sky.png",png)));
-            var image=Path.Combine(Path.GetDirectoryName(index)!,"sky","sky.png");
-            using (var tx = new Transaction(target,count=>{if(count==2)throw new IOException("injected theme interruption");}))
-            {
-                var prepared=ThemePackage.FromFolder(CreateThemeSource(directory.FullName,skin,png));
-                prepared.Stage(target,tx);
-                Assert(Reject(tx.Commit) && Hash(index)==firstTheme && !File.Exists(image),
-                    "a failed theme transaction restores the original choice and files");
-            }
-            Import(picture);
-            using var activeThemes=JsonDocument.Parse(File.ReadAllText(index));
-            Assert(File.ReadAllBytes(image).SequenceEqual(png) &&
-                activeThemes.RootElement.GetProperty("selected").GetString()=="sky" &&
-                activeThemes.RootElement.GetProperty("items").GetArrayLength()==2,"same title with distinct IDs preserves both themes");
-            if (args[1]!="-" && args.Length>=6)
-            {
-                CatalogFlow.CheckPlayer(installer, target, song, copy, Assert);
-                string cli=args[5];
-                string project=Path.Combine(directory.FullName,"creator-sample");
-                int RunCreator(params string[] arguments)
-                {
-                    var info=new System.Diagnostics.ProcessStartInfo("dotnet"){ UseShellExecute=false, CreateNoWindow=true };
-                    info.ArgumentList.Add(cli);
-                    foreach(var arg in arguments) info.ArgumentList.Add(arg);
-                    using var child=System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("Creator startup failed.");
-                    child.WaitForExit();
-                    return child.ExitCode;
-                }
-                var devProject = Path.Combine(directory.FullName, "TimingStudio");
-                const string devId = "studio.dev-timing";
-                string devMod = Under(target,Data+"mods/"+devId+"/TimingStudio.dll");
-                string devManifest = Under(target,Data+"mods/"+devId+"/plugin.json");
-                Assert(RunCreator("new",devProject,"--template","timing","--id",devId)==0 &&
-                    RunCreator("install",devProject,"--game",target)==0 && File.Exists(devMod) &&
-                    Hash(devManifest)==Hash(Path.Combine(devProject,"plugin.json")) &&
-                    !Reject(()=>PlayerInstaller.EnsureDeveloperTarget(target,devId)),
-                    "Creator installs a reloadable SDK project separately from Player-owned mods");
-                var devHash = Hash(devMod);
-                Assert(RunCreator("dev",devProject,"--game",target,"--once")!=0 &&
-                    RunCreator("dev",devProject,"--game",target,"--stage")!=0 &&
-                    Hash(devMod)==devHash && !Directory.Exists(Under(target,Data+"creator-backups/"+devId)),
-                    "No live host means no reload, staged DLL or backup");
-                Assert(RunCreator("install",devProject,"--game",target)!=0 && Hash(devMod)==devHash,
-                    "Creator refuses to overwrite an installed development build");
-                Assert(RunCreator("new",project,"--template","theme")==0 &&
-                    RunCreator("install",project,"--game",target)==0 &&
-                    JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",
-                    "Creator CLI installs through the Player transaction in an isolated root");
-                string sourceSong = Path.Combine(directory.FullName, "creator-three");
-                string installedSong = Path.Combine(Path.GetDirectoryName(track)!, "creator-three");
-                Assert(RunCreator("new", sourceSong, "--template", "song", "--charts", "easy,hard,insane") == 0 &&
-                    RunCreator("install", sourceSong, "--game", target) == 0 &&
-                    File.Exists(Path.Combine(installedSong, "insane.json")),
-                    "Creator installs three difficulties in one LOCAL folder");
-                var authored = Hash(Path.Combine(installedSong, "song.wav"));
-                Assert(RunCreator("install", sourceSong, "--game", target) != 0 &&
-                    RunCreator("install", sourceSong, "--game", target, "--keep-both") == 0 &&
-                    Directory.GetFiles(sourceSong).All(input =>
-                        Hash(input) == Hash(Path.Combine(installedSong + "-2", Path.GetFileName(input)))) &&
-                    Hash(Path.Combine(installedSong, "song.wav")) == authored,
-                    "Creator refuses duplicate installation unless both complete songs can be retained");
-                var settingsBefore=Get(target,Data+"runtime.json");
-                Assert(RunCreator("dev","--game",target,"--panel","on")==0 &&
-                    Get(target,Data+"runtime.json")!.Contains("Developer") &&
-                    File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
-                    installer.Inspect(target).Choices["riz.developer-panel"], "Creator CLI arms the panel on the installed Player");
-                var observerReceipt=Under(target, RizToolbox.Loader.Be789Files.Receipt);
-                Assert(RunCreator("dev","--game",target,"--bepinex","on","--from",Path.Combine(args[4],"BepInEx"))==0 &&
-                    File.Exists(observerReceipt), "Creator CLI installs only the verified be.789 observers");
-                var marked = Hash(observerReceipt);
-                Assert(RunCreator("doctor","--game",target)==0 && marked==Hash(observerReceipt),
-                    "Creator doctor verifies the installed Player and observer receipt without changing it");
-                Assert(RunCreator("dev","--game",target,"--panel","off","--bepinex","off")!=0 &&
-                    File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)), "Creator rejects combined switches");
-                Assert(RunCreator("dev","--game",target,"--bepinex","off")==0 &&
-                    !File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)),
-                    "Creator CLI removes observers separately from the panel");
-                Assert(RunCreator("dev","--panel","off","--game",target)==0 &&
-                    Get(target,Data+"runtime.json")==settingsBefore &&
-                    !File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
-                    !File.Exists(Under(target,DeveloperReceipt)), "Creator CLI drops the panel and restores mode");
-                var afterCli=Hash(index);
-                Assert(RunCreator("install",project,"--game",target)!=0 && Hash(index)==afterCli,
-                    "Creator install refuses to overwrite the same theme ID");
-            }
-            installer.Uninstall(target);
-            Assert(File.Exists(index) && File.Exists(image),"uninstall preserves user themes");
-            Assert(File.Exists(Path.Combine(third,"plugin.json")) && File.Exists(Path.Combine(copy,"song.json")),
-                "removal preserves imported content");
-        }
-        else installer.Uninstall(target);
-        Assert(!File.Exists(Under(target,"winhttp.dll")),"remove the packaged Player");
-        if (real.Manifest.Variant=="LOCAL")
-            Assert(!File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
-                !File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
-                !File.Exists(Under(target,Data+"local-play.json")) &&
-                (args[1]=="-" || installer.Inspect(target).Supported), "LOCAL uninstall preserves all three host inputs");
-        if (args.Length >= 5)
-        {
-            // Original be.789 files in a disposable directory. Nothing is executed.
-            string original = Path.GetFullPath(args[4]);
-            var snapshot = new Dictionary<string,string?>();
-            foreach (var path in new[] { "doorstop_config.ini", "winhttp.dll", ".doorstop_version", chain,
-                        "BepInEx/core/dobby.dll", "dotnet/coreclr.dll" })
-            {
-                var dest = Under(target,path);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                File.Copy(Under(original,path),dest);
-                snapshot.Add(path,Hash(dest));
-            }
-            Put(target,"BepInEx/plugins/Old/Preserved.dll","not executed");
-            Put(target,"BepInEx/config/Old.cfg","old settings");
-            Assert(installer.Inspect(target).CanMigrate,"official be.789 startup configuration recognized");
-            if (args[1]=="-") installer.ApplyFiles(target,null,true,false);
-            else installer.Apply(target,migrate:true);
-            Assert(installer.Inspect(target).PreservedBepInEx &&
-                Get(target,"doorstop_config.ini")!.Contains("RizToolbox.Loader.dll") &&
-                Get(target,"BepInEx/plugins/Old/Preserved.dll")=="not executed" &&
-                Get(target,"BepInEx/config/Old.cfg")=="old settings","one entry after migration, old files intact");
-            installer.Uninstall(target);
-            Assert(snapshot.All(p=>Hash(Under(target,p.Key))==p.Value) &&
-                !File.Exists(Under(target,PlayerBundle.Loader)) && installer.Inspect(target).CanMigrate,
-                "original be.789 files restored byte for byte");
-        }
-    }
-    Console.WriteLine($"{checks} installation checks passed.");
 }
-finally
+
+void CheckDeveloperPanel(PlayerInstaller one, PlayerInstaller two, string package)
 {
-    if (directory.Parent?.FullName==Path.TrimEndingDirectorySeparator(Path.GetTempPath()) &&
-        directory.Name.StartsWith("riz-installer-tests-",StringComparison.Ordinal)) directory.Delete(true);
+    string rootDev = Directory.CreateDirectory(Path.Combine(directory.FullName, "panel-test")).FullName;
+    const string panelId = "riz.developer-panel";
+    const string dll = Data + "mods/" + panelId + "/DeveloperPanel.dll";
+    const string runtime = Data + "runtime.json";
+    void SetPanel(bool enabled, int stop = 0) =>
+        PlayerInstaller.SetDeveloperPanel(rootDev, enabled ? package : null,
+            n => { if (n == stop) throw new IOException("interrupted developer change"); });
+    one.ApplyFiles(rootDev,null,false,false);
+    var activation = new PluginActivationStore(Under(rootDev,Activation));
+    PluginActivationIntent? Choice(string id) => activation.Inspect().Value!.SingleOrDefault(x => x.Id == id);
+    var factory = Get(rootDev,runtime);
+    var choicesBeforePanel = Get(rootDev,Activation);
+    for (int stop=1; stop<=5; ++stop)
+    {
+        Assert(Reject(() => SetPanel(true, stop)) &&
+            Get(rootDev,Activation)==choicesBeforePanel && Get(rootDev,runtime)==factory &&
+            Get(rootDev,DeveloperReceipt)==null && !File.Exists(Under(rootDev,dll)),
+            $"interrupted developer activation restores all files after write {stop}");
+    }
+    foreach (var invalid in new[] { """{"mode":"Developer","enableProofPlugins":true}""",
+        """{"mode":"Standard","mode":"Developer"}""", """{"logLevel":"Debug"}""" })
+    {
+        Put(rootDev,runtime,invalid);
+        Assert(Reject(()=>SetPanel(true)) && Get(rootDev,runtime)==invalid &&
+            !File.Exists(Under(rootDev,dll)), "invalid or proof runtime was not replaced");
+    }
+    string custom = "{\r\n  \"mode\": \"Standard\", \"logLevel\": \"Warning\"\r\n}";
+    Put(rootDev,runtime,custom);
+    Assert(activation.Save([new(mod,true),new(panelId,false,true)]).Success,"custom activation setup");
+    SetPanel(true);
+    var applied = Get(rootDev,runtime);
+    Assert(applied!.Contains("Developer") && applied.Contains("Warning") &&
+        Choice(panelId)?.DesiredEnabled==true && Get(rootDev,DeveloperReceipt)!=null, "panel activated with user's log preference");
+    SetPanel(true);
+    Assert(activation.Save([new(mod,false,true), new(panelId,true)]).Success, "unrelated activation changed");
+    Put(rootDev,runtime,"{}");
+    Assert(Reject(()=>SetPanel(false)) && Get(rootDev,runtime)=="{}" && File.Exists(Under(rootDev,dll)),
+        "external configuration edit preserved");
+    Put(rootDev,runtime,applied);
+    var originalPanel = File.ReadAllBytes(Under(rootDev,dll));
+    Put(rootDev,dll,"external file");
+    Assert(Reject(()=>SetPanel(false)) && Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="external file",
+        "foreign DLL blocks replacement and removal");
+    File.WriteAllBytes(Under(rootDev,dll),originalPanel);
+    Assert(Reject(()=>SetPanel(false,3)) && Get(rootDev,runtime)==applied &&
+        Choice(panelId)?.DesiredEnabled==true && File.Exists(Under(rootDev,dll)), "interrupted removal keeps the installed panel");
+    SetPanel(false);
+    SetPanel(false);
+    Assert(Get(rootDev,runtime)==custom && Choice(mod)?.ExplicitlyDisabled==true &&
+        Choice(panelId)?.ExplicitlyDisabled==true && !File.Exists(Under(rootDev,dll)) &&
+        Get(rootDev,DeveloperReceipt)==null, "repeated off restores original bytes and only panel activation");
+    Put(rootDev,dll,"foreign");
+    Assert(Reject(()=>SetPanel(true)) && Get(rootDev,dll)=="foreign", "foreign mod is preserved");
+    File.Delete(Under(rootDev,dll));
+    Put(rootDev,runtime,factory!);
+    SetPanel(true);
+    two.ApplyFiles(rootDev,null,false,false);
+    two.Uninstall(rootDev);
+    Assert(Get(rootDev,runtime)==null && Get(rootDev,DeveloperReceipt)==null &&
+        !File.Exists(Under(rootDev,dll)), "upgrading and removing Player with an active panel retires factory settings");
+    one.ApplyFiles(rootDev,null,false,false);
+    Put(rootDev,runtime,custom);
+    SetPanel(true);
+    one.Uninstall(rootDev);
+    Assert(Get(rootDev,runtime)==custom && !File.Exists(Under(rootDev,dll)) &&
+        Get(rootDev,DeveloperReceipt)==null, "uninstall restores a prior custom configuration");
+}
+
+void CheckReleasedPlayer(string[] inputs)
+{
+    using var real = new PlayerBundle(File.OpenRead(inputs[0]));
+    real.Verify();
+    var target = directory.CreateSubdirectory("Player").FullName;
+    var installer = new PlayerInstaller(real);
+    if (inputs.Length >= 2 && inputs[1] != "-")
+    {
+        File.Copy(inputs[1],Under(target,"GameAssembly.dll"));
+        Put(target,"Rizline.exe","inert test marker");
+        if (real.Manifest.Variant=="LOCAL")
+        {
+            var input = Path.GetDirectoryName(Path.GetFullPath(inputs[1]))!;
+            Assert(!installer.Inspect(target).Supported && Reject(()=>installer.Apply(target)) &&
+                !File.Exists(Under(target,"winhttp.dll")), "LOCAL refuses a different host before writing");
+            // Copy only the two additional PE inputs into this temporary test root.
+            // No executable in this directory is ever started.
+            File.Copy(Under(input,"Rizline.exe"),Under(target,"Rizline.exe"),true);
+            Assert(!installer.Inspect(target).Supported, "LOCAL needs the matching Unity player");
+            File.Copy(Under(input,"UnityPlayer.dll"),Under(target,"UnityPlayer.dll"));
+            if (inputs.Length >= 7)
+            {
+                const string oldKernel = "BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll";
+                using var basicBundle = new PlayerBundle(File.OpenRead(inputs[6]));
+                var basicInstaller = new PlayerInstaller(basicBundle);
+                basicInstaller.Apply(target);
+                var previous = File.ReadAllBytes(Under(target,oldKernel));
+                Put(target,oldKernel,"foreign");
+                Assert(installer.InspectForMaintenance(target).MaintenanceBlock != null &&
+                    Reject(()=>installer.Apply(target)) && Get(target,oldKernel)=="foreign" &&
+                    !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
+                    "LOCAL upgrade rejects modified kernel and leaves both roots alone");
+                File.WriteAllBytes(Under(target,oldKernel),previous);
+                Assert(installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 },
+                    "intact Runtime to LOCAL upgrade is not flagged as file damage");
+                var beforeUpgrade = Get(target,Activation);
+                Assert(Reject(()=>installer.ApplyFiles(target,null,false,false,n=>
+                {
+                    if (n==3) throw new IOException("offline interrupted LOCAL migration");
+                })), "simulate interrupted migration to LOCAL");
+                installer.Recover(target);
+                Assert(basicBundle.Manifest.Files.All(i => Hash(Under(target,i.Path))==i.Sha256) &&
+                    Get(target,Activation)==beforeUpgrade && !File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")),
+                    "interrupted LOCAL migration returns the complete original Player");
+            }
+        }
+        installer.Apply(target);
+    }
+    else installer.ApplyFiles(target,null,false,false);
+    Assert(real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),"installed Player matches every packaged byte");
+    if (inputs.Length >= 2 && inputs[1] != "-")
+    {
+        // Use the actual Player payload, but only damage the disposable installation.
+        var bundled = real.Manifest.Files.First(f => f.Path.StartsWith(Data + "mods/", StringComparison.Ordinal)
+            && f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Path;
+        var activationBefore = Get(target, Activation);
+        var receiptBefore = Hash(Under(target, Owner));
+        File.Delete(Under(target, PlayerBundle.Sdk));
+        Put(target, bundled, "locally edited copy");
+        var maintenance = installer.InspectForMaintenance(target);
+        Assert(maintenance is { Installed:true, Supported:true, MaintenanceBlock:null, RepairFiles.Count:2 } &&
+            maintenance.RepairFiles.Contains(new RepairFile(PlayerBundle.Sdk, true)) &&
+            maintenance.RepairFiles.Contains(new RepairFile(bundled, false)) &&
+            Reject(() => installer.Apply(target)) && Hash(Under(target, Owner)) == receiptBefore &&
+            !File.Exists(Under(target, PlayerBundle.Sdk)) && Get(target, bundled) == "locally edited copy",
+            "public maintenance preview and ordinary update leave the damaged installation unchanged");
+        var fixedPlayer = installer.Apply(target, repair:true);
+        Assert(fixedPlayer.Updated == 2 && Get(fixedPlayer.BackupPath!, bundled) == "locally edited copy" &&
+            Get(target, Activation) == activationBefore &&
+            installer.InspectForMaintenance(target) is { MaintenanceBlock:null, RepairFiles.Count:0 } &&
+            real.Manifest.Files.All(f => Hash(Under(target, f.Path)) == f.Sha256),
+            "public repair backs up the replaced mod, restores the SDK and keeps all Player selections");
+    }
+    if (real.Manifest.Variant=="LOCAL")
+    {
+        Assert(RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,true) &&
+            !RizToolbox.Adapter.AudioContent.LocalPlayerOptIn.FromPlayer(target,false) &&
+            File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
+            File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
+            !File.Exists(Under(target,"BepInEx/plugins/RizToolbox/RizToolbox.EngineNodeKernel.dll")),
+            "installed Player includes the exact LOCAL request and bootstrap pair");
+        if (inputs.Length >= 7)
+        {
+            using var regular = new PlayerBundle(File.OpenRead(inputs[6]));
+            var ordinary = new PlayerInstaller(regular);
+            Assert(regular.Manifest.Variant=="Runtime" && ordinary.InspectForMaintenance(target).MaintenanceBlock != null &&
+                Reject(() => ordinary.Apply(target)) &&
+                real.Manifest.Files.All(i=>Hash(Under(target,i.Path))==i.Sha256),
+                "ordinary repair cannot silently downgrade a LOCAL Player");
+        }
+    }
+    var packaged = real.Manifest.Mods.Select(m => RizToolbox.Hosting.PluginPackageLoader.InspectDirectory(
+        Under(target, Data+"mods/"+m.Id)).Metadata.Manifest.Id).ToArray();
+    Assert(packaged.SequenceEqual(real.Manifest.Mods.Select(m=>m.Id)) &&
+        real.Manifest.Mods.All(m=>installer.Inspect(target).Choices[m.Id]==m.Enabled),
+        "stock mod identities and activation match");
+    if (inputs.Length >= 4)
+    {
+        var archive = PlayerInstaller.InspectArchive(inputs[2]);
+        var song = PlayerInstaller.InspectArchive(inputs[3]);
+        Assert(archive.IsMod && !song.IsMod, "Creator mod and song identification");
+        string Import(OfflineItem i) => inputs[1] == "-" ? installer.ImportFiles(target,i) : installer.Import(target,i);
+        Assert(Reject(()=>Import(archive with { Sha256 = new string('0',64) })),
+            "changed archive is refused before import");
+        var third = Import(archive);
+        Assert(File.Exists(Path.Combine(third,"plugin.json")) && installer.Inspect(target).Choices[archive.Id],
+            "offline SDK mod imported and enabled");
+        Assert(Reject(()=>Import(archive)), "duplicate mod ID cannot replace an installed mod");
+        var track = Import(song);
+        var copy = Import(song);
+        Assert(File.Exists(Path.Combine(track,"song.json")) && copy==track+"-2" &&
+            File.Exists(Path.Combine(copy,"song.json")), "keep both LOCAL charts");
+        using (var zip = ZipFile.OpenRead(song.Archive))
+        {
+            bool MatchesImportedSong(string path)
+            {
+                var entries = zip.Entries.Where(e => e.Name.Length != 0).ToArray();
+                if (Directory.GetFiles(path).Length != entries.Length) return false;
+                foreach (var entry in entries)
+                {
+                    using var input = entry.Open();
+                    var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input));
+                    if (!expected.Equals(Hash(Path.Combine(path, entry.Name)), StringComparison.OrdinalIgnoreCase))
+                        return false;
+                }
+                return true;
+            }
+            Assert(MatchesImportedSong(track) && MatchesImportedSong(copy),
+                "Player preserves every difficulty, audio, cover and manifest across duplicate imports");
+        }
+        string ThemeArchive(string name,params (string Path,byte[] Data)[] payload)
+        {
+            var path=Path.Combine(directory.FullName,name+".zip");
+            using var zip=ZipFile.Open(path,ZipArchiveMode.Create);
+            foreach(var row in payload)
+            {
+                using var file=zip.CreateEntry(row.Path).Open();
+                file.Write(row.Data);
+            }
+            return path;
+        }
+        var color=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"winter\",\"targetSteamBuildId\":27110683,\"name\":\"冬\",\"color\":\"#4168CD99\",\"menuButtons\":true}");
+        var theme=PlayerInstaller.InspectArchive(ThemeArchive("winter",("theme.json",color)));
+        Assert(theme.IsTheme && !theme.IsMod && theme.Id=="winter" && theme.Title=="冬","recognize a data-only theme");
+        Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("extra-code",("theme.json",color),("bad.dll",color)))) &&
+               Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("two-manifests",("theme.json",color),("theme.json",color)))) &&
+               Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("traversal",("theme.json",color),("../other.png",color)))),
+            "reject executable, duplicate and traversal theme entries");
+        Assert(Reject(()=>Import(theme with{Sha256=new string('0',64)})) && !installer.Inspect(target).Choices["basic.theme"],
+            "changed theme cannot enable its host");
+        var index=Import(theme);
+        var firstTheme=Hash(index);
+        Assert(File.Exists(index) && installer.Inspect(target).Choices["basic.theme"] &&
+            JsonDocument.Parse(File.ReadAllText(index)).RootElement.GetProperty("selected").GetString()=="winter",
+            "theme and explicit host activation commit together");
+        Assert(Reject(()=>Import(theme)) && Hash(index)==firstTheme,"duplicate theme ID preserves the active library");
+        var skin=Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"id\":\"sky\",\"name\":\"冬\",\"targetSteamBuildId\":27110683,\"background\":{\"scene\":\"MainMenu\",\"name\":\"Background\",\"png\":\"sky.png\"}}");
+        Assert(Reject(()=>PlayerInstaller.InspectArchive(ThemeArchive("bad-image",("theme.json",skin),("sky.png",color)))) &&
+            Hash(index)==firstTheme,"invalid PNG cannot affect the active theme");
+        var png=File.ReadAllBytes(Path.Combine(track,"cover.png"));
+        var picture=PlayerInstaller.InspectArchive(ThemeArchive("sky",("theme.json",skin),("sky.png",png)));
+        var image=Path.Combine(Path.GetDirectoryName(index)!,"sky","sky.png");
+        using (var tx = new Transaction(target,count=>{if(count==2)throw new IOException("injected theme interruption");}))
+        {
+            var prepared=ThemePackage.FromFolder(CreateThemeSource(directory.FullName,skin,png));
+            prepared.Stage(target,tx);
+            Assert(Reject(tx.Commit) && Hash(index)==firstTheme && !File.Exists(image),
+                "a failed theme transaction restores the original choice and files");
+        }
+        Import(picture);
+        using var activeThemes=JsonDocument.Parse(File.ReadAllText(index));
+        Assert(File.ReadAllBytes(image).SequenceEqual(png) &&
+            activeThemes.RootElement.GetProperty("selected").GetString()=="sky" &&
+            activeThemes.RootElement.GetProperty("items").GetArrayLength()==2,"same title with distinct IDs preserves both themes");
+        if (inputs[1]!="-" && inputs.Length>=6)
+        {
+            CatalogFlow.CheckPlayer(installer, target, song, copy, Assert);
+            string cli=inputs[5];
+            string project=Path.Combine(directory.FullName,"creator-sample");
+            int RunCreator(params string[] arguments)
+            {
+                var info=new System.Diagnostics.ProcessStartInfo("dotnet"){ UseShellExecute=false, CreateNoWindow=true };
+                info.ArgumentList.Add(cli);
+                foreach(var arg in arguments) info.ArgumentList.Add(arg);
+                using var child=System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("Creator startup failed.");
+                child.WaitForExit();
+                return child.ExitCode;
+            }
+            var devProject = Path.Combine(directory.FullName, "TimingStudio");
+            const string devId = "studio.dev-timing";
+            string devMod = Under(target,Data+"mods/"+devId+"/TimingStudio.dll");
+            string devManifest = Under(target,Data+"mods/"+devId+"/plugin.json");
+            Assert(RunCreator("new",devProject,"--template","timing","--id",devId)==0 &&
+                RunCreator("install",devProject,"--game",target)==0 && File.Exists(devMod) &&
+                Hash(devManifest)==Hash(Path.Combine(devProject,"plugin.json")) &&
+                !Reject(()=>PlayerInstaller.EnsureDeveloperTarget(target,devId)),
+                "Creator installs a reloadable SDK project separately from Player-owned mods");
+            var devHash = Hash(devMod);
+            Assert(RunCreator("dev",devProject,"--game",target,"--once")!=0 &&
+                RunCreator("dev",devProject,"--game",target,"--stage")!=0 &&
+                Hash(devMod)==devHash && !Directory.Exists(Under(target,Data+"creator-backups/"+devId)),
+                "No live host means no reload, staged DLL or backup");
+            Assert(RunCreator("install",devProject,"--game",target)!=0 && Hash(devMod)==devHash,
+                "Creator refuses to overwrite an installed development build");
+            Assert(RunCreator("new",project,"--template","theme")==0 &&
+                RunCreator("install",project,"--game",target)==0 &&
+                JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",
+                "Creator CLI installs through the Player transaction in an isolated root");
+            string sourceSong = Path.Combine(directory.FullName, "creator-three");
+            string installedSong = Path.Combine(Path.GetDirectoryName(track)!, "creator-three");
+            Assert(RunCreator("new", sourceSong, "--template", "song", "--charts", "easy,hard,insane") == 0 &&
+                RunCreator("install", sourceSong, "--game", target) == 0 &&
+                File.Exists(Path.Combine(installedSong, "insane.json")),
+                "Creator installs three difficulties in one LOCAL folder");
+            var authored = Hash(Path.Combine(installedSong, "song.wav"));
+            Assert(RunCreator("install", sourceSong, "--game", target) != 0 &&
+                RunCreator("install", sourceSong, "--game", target, "--keep-both") == 0 &&
+                Directory.GetFiles(sourceSong).All(input =>
+                    Hash(input) == Hash(Path.Combine(installedSong + "-2", Path.GetFileName(input)))) &&
+                Hash(Path.Combine(installedSong, "song.wav")) == authored,
+                "Creator refuses duplicate installation unless both complete songs can be retained");
+            var settingsBefore=Get(target,Data+"runtime.json");
+            Assert(RunCreator("dev","--game",target,"--panel","on")==0 &&
+                Get(target,Data+"runtime.json")!.Contains("Developer") &&
+                File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
+                installer.Inspect(target).Choices["riz.developer-panel"], "Creator CLI arms the panel on the installed Player");
+            var observerReceipt=Under(target, RizToolbox.Loader.Be789Files.Receipt);
+            Assert(RunCreator("dev","--game",target,"--bepinex","on","--from",Path.Combine(inputs[4],"BepInEx"))==0 &&
+                File.Exists(observerReceipt), "Creator CLI installs only the verified be.789 observers");
+            var marked = Hash(observerReceipt);
+            Assert(RunCreator("doctor","--game",target)==0 && marked==Hash(observerReceipt),
+                "Creator doctor verifies the installed Player and observer receipt without changing it");
+            Assert(RunCreator("dev","--game",target,"--panel","off","--bepinex","off")!=0 &&
+                File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)), "Creator rejects combined switches");
+            Assert(RunCreator("dev","--game",target,"--bepinex","off")==0 &&
+                !File.Exists(observerReceipt) && File.Exists(Under(target,DeveloperReceipt)),
+                "Creator CLI removes observers separately from the panel");
+            Assert(RunCreator("dev","--panel","off","--game",target)==0 &&
+                Get(target,Data+"runtime.json")==settingsBefore &&
+                !File.Exists(Under(target,Data+"mods/riz.developer-panel/DeveloperPanel.dll")) &&
+                !File.Exists(Under(target,DeveloperReceipt)), "Creator CLI drops the panel and restores mode");
+            var afterCli=Hash(index);
+            Assert(RunCreator("install",project,"--game",target)!=0 && Hash(index)==afterCli,
+                "Creator install refuses to overwrite the same theme ID");
+        }
+        installer.Uninstall(target);
+        Assert(File.Exists(index) && File.Exists(image),"uninstall preserves user themes");
+        Assert(File.Exists(Path.Combine(third,"plugin.json")) && File.Exists(Path.Combine(copy,"song.json")),
+            "removal preserves imported content");
+    }
+    else installer.Uninstall(target);
+    Assert(!File.Exists(Under(target,"winhttp.dll")),"remove the packaged Player");
+    if (real.Manifest.Variant=="LOCAL")
+        Assert(!File.Exists(Under(target,"RizToolbox.EngineBootstrap.dll")) &&
+            !File.Exists(Under(target,"RizToolbox.EngineNodeKernel.dll")) &&
+            !File.Exists(Under(target,Data+"local-play.json")) &&
+            (inputs[1]=="-" || installer.Inspect(target).Supported), "LOCAL uninstall preserves all three host inputs");
+    if (inputs.Length >= 5)
+    {
+        // Original be.789 files in a disposable directory. Nothing is executed.
+        string original = Path.GetFullPath(inputs[4]);
+        var snapshot = new Dictionary<string,string?>();
+        foreach (var path in new[] { "doorstop_config.ini", "winhttp.dll", ".doorstop_version", chain,
+                    "BepInEx/core/dobby.dll", "dotnet/coreclr.dll" })
+        {
+            var dest = Under(target,path);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(Under(original,path),dest);
+            snapshot.Add(path,Hash(dest));
+        }
+        Put(target,"BepInEx/plugins/Old/Preserved.dll","not executed");
+        Put(target,"BepInEx/config/Old.cfg","old settings");
+        Assert(installer.Inspect(target).CanMigrate,"official be.789 startup configuration recognized");
+        if (inputs[1]=="-") installer.ApplyFiles(target,null,true,false);
+        else installer.Apply(target,migrate:true);
+        Assert(installer.Inspect(target).PreservedBepInEx &&
+            Get(target,"doorstop_config.ini")!.Contains("RizToolbox.Loader.dll") &&
+            Get(target,"BepInEx/plugins/Old/Preserved.dll")=="not executed" &&
+            Get(target,"BepInEx/config/Old.cfg")=="old settings","one entry after migration, old files intact");
+        installer.Uninstall(target);
+        Assert(snapshot.All(p=>Hash(Under(target,p.Key))==p.Value) &&
+            !File.Exists(Under(target,PlayerBundle.Loader)) && installer.Inspect(target).CanMigrate,
+            "original be.789 files restored byte for byte");
+    }
 }
