@@ -10,6 +10,7 @@ internal static class NativeEngineWaitTests
 {
     internal static readonly(string Name,Action Test)[] Cases={
         ("Wait independent scalar layouts and source offsets match ABI1",Layout),
+        ("Wait isolates exactly one unbound physical replacement Start without granting retirement",ReplacementBoundary),
         ("Wait four-phase publication remains a per-node obligation without Unknown",Publication),
         ("Wait partial publication and missing old-reference stage retain duty",PartialPublication),
         ("Wait owner null still requires real cleanup and outer Dispatch Dispose",OwnerNullCleanup),
@@ -302,6 +303,30 @@ internal static class NativeEngineWaitTests
         Check(Marshal.OffsetOf<NativeEngineWaitFrame>(nameof(NativeEngineWaitFrame.ExternalSequence)).ToInt32()==64
             &&Marshal.OffsetOf<NativeEngineWaitFrame>(nameof(NativeEngineWaitFrame.Tuple)).ToInt32()==192
             &&Marshal.OffsetOf<NativeEngineWaitPhaseFrame>(nameof(NativeEngineWaitPhaseFrame.SourceExternalSequence)).ToInt32()==280);}
+    private static void ReplacementBoundary()
+    {
+        using var f = new F();
+        var physical = f.Frame(NativeEngineWaitKind.NodeStart, external: 90);
+        physical.Arg0 = new(F.Owner); physical.Arg1 = new(2020); physical.Arg3 = new(0xe000);
+        var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
+            Sequence = 90, Arg0 = physical.Arg0, Arg1 = physical.Arg1, Arg3 = physical.Arg3, Caller = physical.Caller };
+        Check(!f.Ledger.OnlyUnboundStart(start));
+        var scope = f.Begin(physical);
+        Check(f.Ledger.OnlyUnboundStart(start) && f.Ledger.HasPendingWork());
+        var stale = start; stale.Sequence--;
+        Check(!f.Ledger.OnlyUnboundStart(stale));
+        var other = start; other.Arg1 = new(2021);
+        Check(!f.Ledger.OnlyUnboundStart(other));
+        void Finish(Physical call) => f.End(call, 1,
+            (uint)(NativeEngineNodeExitFlags.Returned | NativeEngineNodeExitFlags.ReturnByteValid), 1,
+            outputFlags: (uint)(NativeEngineNodeOutputFlags.Requested | NativeEngineNodeOutputFlags.Read));
+        var nested = f.Begin(f.Frame(NativeEngineWaitKind.NodeStart, external: 91));
+        Check(!f.Ledger.OnlyUnboundStart(start));
+        Finish(nested);
+        Check(f.Ledger.OnlyUnboundStart(start));
+        Finish(scope);
+        Check(!f.Ledger.OnlyUnboundStart(start) && !f.Ledger.HasPendingWork());
+    }
     private static void Publication()
     {using var f=new F();Check(!f.Ledger.HasPendingWork()); f.Publish();var value=f.Ledger.Read();Check(f.Ledger.HasPendingWork()&&!value.Unknown&&value.Pending&&value.Records.Single() is{Committed:true,ReferenceReturned:false,State:NativeEngineWaitState.Published});
         Check(!f.Ledger.MayRetireNodeGeneration(f.Identities.Read().Identities.Single())&&!value.EngineCancelled&&!value.FutureClosed);}

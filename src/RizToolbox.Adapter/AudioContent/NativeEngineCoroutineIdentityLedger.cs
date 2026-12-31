@@ -35,6 +35,8 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     private readonly Dictionary<(long Node, long Generation), IdentityRecord> _bindings = new();
     private long[] _knownNodes = Array.Empty<long>();
     private Call? _top;
+    private NativeEngineCoroutineNodeLedger? _replacements;
+    internal int ReusedReceiverNodes => _replacements?.Read().Nodes.Count ?? 0;
     private int _unknown;
     private long _untracked, _nextIdentity, _capturedCalls;
     private int _physicalDepth;
@@ -233,7 +235,46 @@ internal sealed class NativeEngineCoroutineIdentityLedger
             || frame.Node != IntPtr.Zero && Volatile.Read(ref _knownNodes).Contains(frame.Node.ToInt64())) Fault(reason);
     }
 
-    internal Call Capture(NativeEngineNodeFrame frame)
+    // Keep replacement generations out of LOCAL ownership. Reuse the same
+    // node checks for synchronous Execute, Start output and final Release.
+    internal Call CaptureReplacement(NativeEngineNodeFrame frame, NativeEngineCoroutineOwnerPair live)
+    {
+        _main.VerifyAccess(); RequireKnown();
+        if (!frame.IsValid || frame.Kind != NativeEngineNodeKind.Start || frame.Arg1 == IntPtr.Zero
+            || frame.Arg2 != IntPtr.Zero || frame.Arg3 == IntPtr.Zero || _top is not null || _reading
+            || !IsOwnedReceiver(frame.Arg0.ToInt64()) || live.NativeOwner != frame.Arg0.ToInt64()
+            || live.ManagedReceiver == 0 || _pairs.Any(p => p.ManagedReceiver == live.ManagedReceiver)
+            || _knownNodes.Length != 0 || _identities.Any(i => i.Enumerator == frame.Arg1.ToInt64()
+                || i.Node?.CanObserveNewGeneration != true) || _providers.Any(p => p.Read().Count != 0))
+            throw new InvalidOperationException("Replacement Start conflicts with a retained LOCAL identity.");
+        RequireKnown();
+        return CaptureCore(frame, _replacements ??= new(_main));
+    }
+
+    internal bool IsForeignNode(long owner, long enumerator, long node, ulong handle)
+        => _replacements is { Unknown: false } live && live.LatestAt(node) is
+                { FinalCleanup: false, InlineCleanupUnproven: false } row
+            && row.NativeOwner == owner && row.Enumerator == enumerator && row.Handle == handle;
+
+    // The owner address alone still goes through RequireNewOwnedEntry. A
+    // later Start must prove its own managed parent, even at the same address.
+    internal Call? TryCaptureReplacementNode(NativeEngineNodeFrame frame)
+    {
+        if (_replacements is not { Unknown: false } live || frame.Kind == NativeEngineNodeKind.Start) return null;
+        _main.VerifyAccess(); RequireKnown();
+        if (!frame.IsValid || frame.Node == IntPtr.Zero || frame.EnumeratorType != 2 || frame.EnumeratorHandle == 0
+            || _knownNodes.Length != 0) return null;
+        var first = frame.Kind == NativeEngineNodeKind.Execute
+            && _top is { Relevant: false, Completed: false, Disposed: false, Frame.Kind: NativeEngineNodeKind.Start } parent
+            && ReferenceEquals(parent.NodeCall?.Owner, live) && parent.NodeCall.StartedNodes.Count == 0
+            && frame.Owner == parent.Frame.Arg0 && frame.EnumeratorCache == parent.Frame.Arg1;
+        return first || IsForeignNode(frame.Owner.ToInt64(), frame.EnumeratorCache.ToInt64(), frame.Node.ToInt64(), frame.EnumeratorHandle)
+            ? CaptureCore(frame, live) : null;
+    }
+
+    internal Call Capture(NativeEngineNodeFrame frame) => CaptureCore(frame, null);
+
+    private Call CaptureCore(NativeEngineNodeFrame frame, NativeEngineCoroutineNodeLedger? replacement)
     {
         _main.VerifyAccess();
         if (_physicalOverflow || _physicalDepth == MaximumPhysicalDepth)
@@ -248,9 +289,16 @@ internal sealed class NativeEngineCoroutineIdentityLedger
         }
         var nearest = NearestStart(_top);
         var known = frame.Kind != NativeEngineNodeKind.Start && Volatile.Read(ref _knownNodes).Contains(frame.Node.ToInt64());
-        var relevant = IsRelevantFrame(frame);
+        var relevant = replacement is null && IsRelevantFrame(frame);
         var call = new Call(this, frame, relevant); _top = call; ++_physicalDepth;
-        if (!relevant) return call; // A foreign Start still occupies the exact physical parent stack.
+        if (!relevant)
+        {
+            if (replacement is null) return call; // Foreign Starts still mask the physical parent.
+            call.NodeCall = replacement.Capture(frame);
+            if (replacement.Unknown || frame.Kind != NativeEngineNodeKind.Start && call.NodeCall.Node is null)
+                Fault(replacement.FirstFailure ?? "Replacement call lost its exact node generation.");
+            return call;
+        }
         if (_calls.Count == MaximumCalls)
         { ++_untracked; Fault("Engine/tracker physical record capacity exhausted."); return call; }
         _calls.Add(call); // Before node/provider callbacks, including their partial failure.
@@ -334,12 +382,13 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     {
         _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(call);
         if (!Exact(call, frame) || call.Completed || call.Disposed)
-        { if (call.Relevant || HasRelevantParent(_top)) Fault("Engine/tracker completion crossed its exact frame, thread or parent."); return; }
+        { if (call.Relevant || call.NodeCall is not null || HasRelevantParent(_top)) Fault("Engine/tracker completion crossed its exact frame, thread or parent."); return; }
         call.Completed = true;
         if (call.NodeCall is not null)
         {
-            _nodes.Complete(call.NodeCall, frame, completion);
-            if (_nodes.Unknown) Fault("Native node completion is Unknown.");
+            var ledger = call.NodeCall.Owner;
+            ledger.Complete(call.NodeCall, frame, completion);
+            if (ledger.Unknown) Fault(ledger.FirstFailure ?? "Native node completion is Unknown.");
         }
         if (!call.Relevant) return;
         if (!completion.IsValidFor(frame.Kind) || (completion.Flags & (NativeEngineNodeExitFlags.Abnormal | NativeEngineNodeExitFlags.EnterFaulted)) != 0)
@@ -350,11 +399,11 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     {
         _main.VerifyAccess();
         if (!Exact(call, call.Frame) || !call.Completed || call.Disposed)
-        { if (call.Relevant || HasRelevantParent(_top)) Fault("Engine/tracker cleanup has no exact completed scope."); return; }
+        { if (call.Relevant || call.NodeCall is not null || HasRelevantParent(_top)) Fault("Engine/tracker cleanup has no exact completed scope."); return; }
         if (call.NodeCall is not null)
         {
             call.NodeCall.Dispose();
-            if (!call.NodeCall.Disposed || _nodes.Unknown) Fault("Native node scope cleanup is unconfirmed.");
+            if (!call.NodeCall.Disposed || call.NodeCall.Owner.Unknown) Fault("Native node scope cleanup is unconfirmed.");
         }
         call.Disposed = true; _top = call.Parent; --_physicalDepth;
         if (!call.Relevant) return;

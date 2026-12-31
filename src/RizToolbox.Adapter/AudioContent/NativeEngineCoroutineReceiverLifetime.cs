@@ -97,12 +97,13 @@ internal sealed class NativeEngineCoroutineReceiverLifetime
         if (!observed.Alive) _death[1] = true;
     }
 
-    internal void RequireNewOwnedEntry(long nativeOwner)
+    internal void RequireNewOwnedEntry(long nativeOwner, string? detail = null)
     {
         Guard(); var index = Array.FindIndex(_retained, value => value.NativeOwner == nativeOwner);
         if (index < 0) Reject("An owned engine entry has no exact retained native owner role.");
         if (_zero[index] || _death[index])
-            Reject("A new owned engine entry arrived after receiver death observation; no late-entry contract is admitted.");
+            Reject("A new owned engine entry arrived after receiver death observation; no late-entry contract is admitted. "
+                + $"role={(NativeEngineCoroutineReceiverRole)index}, zero={_zero[index]}, destroyed={_death[index]}, source={detail ?? "unverified"}.");
     }
 
     // Root retirement checks both roles before and after releasing each owner.

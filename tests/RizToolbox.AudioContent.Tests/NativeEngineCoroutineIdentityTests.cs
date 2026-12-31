@@ -12,6 +12,7 @@ internal static class NativeEngineCoroutineIdentityTests
         ("Engine identity binds actual terminal tracker slot generation independently from engine node generation", Terminal),
         ("Engine identity binds actual cutout tracker during synchronous Start without extra backend reads or roots", Cutout),
         ("Engine identity keeps managed receiver native owner and independently reused tracker engine generations separate", Generations),
+        ("Receiver recycling isolates only the new iterator node and preserves the previous LOCAL generation", Replacement),
         ("Engine identity ignores global foreign coroutines and nearest foreign Start masks outer node association", Foreign),
         ("Engine identity rejects unknown owned Enumerators and duplicate provider matches with retained physical responsibility", UnknownAndDuplicates),
         ("Engine identity registers responsibility before provider faults and freezes input tables and previous snapshots", ProviderFaults),
@@ -124,6 +125,56 @@ internal static class NativeEngineCoroutineIdentityTests
             &&rows[1].EngineGeneration==2&&rows[0].Tracker.Generation==9&&rows[1].Tracker.Generation==10&&old.Tracker.Generation==9);
         f.Ledger.RefreshTrackedIdentities();Check(!f.Ledger.Unknown&&f.Ledger.Read().Pending&&!f.Ledger.Read().EngineCancelled);
     }
+    private static void Replacement()
+    {
+        using var f = new Harness();
+        var fresh = new NativeEngineCoroutineOwnerPair(202, Harness.NativeOwner);
+        var start = f.Start(enumerator: 2002);
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(start, fresh)); // live provider
+        f.Begin();
+        f.Provider.Rows[0] = f.Provider.Rows[0] with { StartReturned = true, ObservedHandle = 5001, HandleConfirmed = true };
+        f.Ledger.RefreshTrackedIdentities();
+        f.Provider.Rows.Clear();
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(start, fresh)); // live old node
+        f.Return(f.Ledger.Capture(f.Node(NativeEngineNodeKind.Release)), raw: 0);
+        var before = f.Ledger.Read();
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(f.Start(), fresh)); // previous iterator
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(start, new(101, Harness.NativeOwner)));
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(start, new(202, 999)));
+        var named = start; named.Arg2 = new(9);
+        Throws<InvalidOperationException>(() => f.Ledger.CaptureReplacement(named, fresh));
+        var first = f.Ledger.CaptureReplacement(f.Start(enumerator: 2002), fresh);
+        Check(!first.Relevant && first.Identity is null && first.NodeCall is not null && !ReferenceEquals(first.NodeCall.Owner, f.Nodes));
+        var nested = f.Ledger.Capture(f.Start(222, 123));
+        Check(f.Ledger.TryCaptureReplacementNode(f.Node(enumerator: 2002, handle: 402)) is null);
+        f.Return(nested);
+        var execute = f.Ledger.TryCaptureReplacementNode(f.Node(enumerator: 2002, handle: 402));
+        Check(execute is { Relevant: false, NodeCall.Node: not null });
+        f.Return(execute!);
+        f.Return(first, output: 301);
+        Check(f.Ledger.ReusedReceiverNodes == 1 && f.Ledger.IsForeignNode(Harness.NativeOwner, 2002, 301, 402));
+        Check(f.Ledger.IsRelevantFrame(f.Start(enumerator: 2002)) && f.Ledger.IsRelevantFrame(f.Node())
+            && f.Ledger.TryCaptureReplacementNode(f.Node(node: 302, enumerator: 2002, handle: 402)) is null
+            && f.Ledger.TryCaptureReplacementNode(f.Node(enumerator: 2002, handle: 403)) is null
+            && f.Ledger.TryCaptureReplacementNode(f.Node(enumerator: 2003, handle: 402)) is null);
+        var cleanup = f.Ledger.TryCaptureReplacementNode(f.Node(NativeEngineNodeKind.Release, enumerator: 2002, handle: 402));
+        Check(cleanup is { Relevant: false });
+        f.Return(cleanup!, raw: 0);
+        Check(f.Ledger.TryCaptureReplacementNode(f.Node(enumerator: 2002, handle: 402)) is null
+            && !f.Ledger.IsForeignNode(Harness.NativeOwner, 2002, 301, 402));
+        var after = f.Ledger.Read();
+        Check(!after.Unknown && after.Calls == before.Calls && after.Nodes.Calls == before.Nodes.Calls
+            && after.Identities.Single() == before.Identities.Single() && after.Outstanding == 0);
+
+        using var mismatch = new Harness(false);
+        var wrong = mismatch.Ledger.CaptureReplacement(mismatch.Start(enumerator: 2002), fresh);
+        mismatch.Return(mismatch.Ledger.TryCaptureReplacementNode(mismatch.Node(enumerator: 2002, handle: 402))!);
+        mismatch.Return(wrong, output: 302);
+        Check(mismatch.Ledger.Unknown);
+        f.Ledger.ObserveFault(f.Node(), "late LOCAL cleanup");
+        Check(f.Ledger.Unknown);
+    }
+
     private static void Foreign()
     {
         using(var f=new Harness()) {

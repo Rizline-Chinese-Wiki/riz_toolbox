@@ -145,6 +145,23 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (!NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current))
             throw new InvalidOperationException("The exact active return is no longer protected or has a different result generation.");
     }
+    // This read is only a prerequisite for classifying a foreign Start
+    // between ticks. It cannot issue a release, close the run or unprotect it.
+    internal bool IsDrainedReturn(NativeEngineCoroutineRuntimeCoordinator engine, NativeLocalActiveSourceClosureSeal sources, out IntPtr module)
+    {
+        _main.VerifyAccess(); module = _module;
+        if (_busy || _phase != NativeLocalRunLaunchPhase.AwaitingFactoryRetirement
+            || !ReferenceEquals(engine, _engineCoroutines) || !ReferenceEquals(sources, _activeSourceClosure)
+            || _activeReturnRequest is not { } request || _activeConsumerAssessment is not { } last
+            || _session is null || _controller is null || _reservation is null) return false;
+        sources.ValidateFor(_reservation.State, _controller);
+        var current = _host.Sessions.Read(_session);
+        return current.ProviderWithdrawn && NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current)
+            && last.Checks.All(row => row.State == NativeLocalActiveConsumerProofState.Proven
+                || row.State == NativeLocalActiveConsumerProofState.Pending
+                    && row.Obligation is NativeLocalActiveConsumerObligation.UnityEventConsumers or NativeLocalActiveConsumerObligation.AsyncConsumers);
+    }
+
     internal bool IsIssuedActiveConsumersVerifier(NativeLocalActiveConsumersEndedVerifier verifier,
         LocalRunProtectionHost host, LocalRunSessionRegistry.SessionHandle session, object issuer,
         LocalRunRetirementRequest request)

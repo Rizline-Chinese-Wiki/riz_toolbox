@@ -86,6 +86,23 @@ internal sealed class NativeEngineWaitLedger
         }
         catch(Exception error){call.Failed=true;Fault(error.Message,call.Frame);}return call;
     }
+    private static bool MatchesNode(NativeEngineWaitFrame current, NativeEngineNodeFrame node)
+        => current.Kind == (NativeEngineWaitKind)((uint)node.Kind + 3) && current.ExternalSequence == node.Sequence
+            && current.Arg0 == node.Arg0 && current.Arg1 == node.Arg1 && current.Arg2 == node.Arg2
+            && current.Arg3 == node.Arg3 && current.Caller == node.Caller;
+
+    // Before the node observer runs the wait bridge has already entered.
+    // This is never an idle/retirement proof: normal Close still requires zero.
+    internal bool OnlyUnboundStart(NativeEngineNodeFrame frame)
+    {
+        _main.VerifyAccess();
+        return frame.Kind == NativeEngineNodeKind.Start && frame.IsValid && !Unknown && _untracked == 0
+            && _calls.Count == 1 && _top is { Parent: null, Failed: false, Completed: false, Disposed: false } call
+            && ReferenceEquals(_calls[0], call) && ReferenceEquals(_dispatcher.CurrentBoundaryScope, call.Scope)
+            && call._nodeCall is null && call._operations.Count == 0 && MatchesNode(call.Frame, frame)
+            && _records.All(row => row.Retired);
+    }
+
     // Invoked immediately after the old actual identity Capture, while its
     // NodeCall is the exact live stack top. Start may not have a node yet.
     internal void BindNodeCall(NativeEngineCoroutineNodeLedger.Call call)
@@ -93,10 +110,8 @@ internal sealed class NativeEngineWaitLedger
         _main.VerifyAccess();ArgumentNullException.ThrowIfNull(call);
         try
         {
-            var current=RequireBoundary();var expected=(NativeEngineWaitKind)((uint)call.Frame.Kind+3);
-            if(current.Frame.Kind!=expected||current.Frame.ExternalSequence!=call.Frame.Sequence||!_nodes.IsCurrentCall(call)
-                ||!ReferenceEquals(call.Owner,_nodes)||current.Frame.Arg0!=call.Frame.Arg0||current.Frame.Arg1!=call.Frame.Arg1
-                ||current.Frame.Arg2!=call.Frame.Arg2||current.Frame.Arg3!=call.Frame.Arg3||current.Frame.Caller!=call.Frame.Caller
+            var current=RequireBoundary();
+            if(!MatchesNode(current.Frame, call.Frame) || !_nodes.IsCurrentCall(call) || !ReferenceEquals(call.Owner, _nodes)
                 ||current._nodeCall is{} prior&&!ReferenceEquals(prior,call))throw new InvalidOperationException("Wait boundary is not the actual captured node call.");
             current._nodeCall=call;
         }

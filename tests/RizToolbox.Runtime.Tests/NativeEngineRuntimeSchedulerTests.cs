@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -7,6 +8,7 @@ using RizToolbox.Sdk;
 internal static class NativeEngineRuntimeSchedulerTests
 {
     internal static readonly (string Name, Action Run)[] Cases = {
+        ("Wait and scheduler callbacks compare the full native frame without reflection", TypedFrameEquality),
         ("Engine runtime scheduler shares six physical attachments and one actual dispatcher", SharedSixChannels),
         ("Engine runtime scheduler freezes the initial bridge members against caller list mutation", FrozenBridgeMembers),
         ("Engine runtime scheduler rejects late and replacement responsibility without extra Attach", RefuseLateAndReplacement),
@@ -21,6 +23,31 @@ internal static class NativeEngineRuntimeSchedulerTests
     };
     private static void Check(bool value, string reason = "Engine runtime scheduler regression failed.")
     { if (!value) throw new InvalidOperationException(reason); }
+    private static void TypedFrameEquality()
+    {
+        Verify<NativeEngineWaitTuple>(32);
+        Verify<NativeEngineWaitFrame>(240);
+        Verify<NativeEngineSchedulerRecord>(64);
+        Verify<NativeEngineSchedulerFrame>(256);
+
+        static void Verify<T>(int size) where T : unmanaged
+        {
+            Check(typeof(IEquatable<T>).IsAssignableFrom(typeof(T)), $"{typeof(T).Name} needs typed equality.");
+            T value = default;
+            var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref value, 1));
+            Check(bytes.Length == size && Marshal.SizeOf<T>() == size, "Native layout changed.");
+            var comparer = EqualityComparer<T>.Default;
+            Check(comparer.Equals(value, default));
+            // The four ABI layouts have no padding. Even reserved bytes are part of a receipt.
+            for (var i = 0; i < size; i++)
+            {
+                bytes[i] = 1;
+                Check(!comparer.Equals(value, default), $"{typeof(T).Name} ignored byte {i}.");
+                bytes[i] = 0;
+            }
+        }
+    }
+
     private static void Refuse(Action action)
     {
         try { action(); }

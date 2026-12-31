@@ -156,7 +156,8 @@ internal sealed class NativeEngineSchedulerRowLedger
             if (last.CanObserveNewGeneration && HasRecord(snapshot.Flags)
                 && record.Callback == _callback && record.Cleanup == _cleanup
                 && snapshot.NodeFlags == 3 && snapshot.Type == 2 && snapshot.Owner != 0
-                && !_identities.IsOwnedReceiver(snapshot.Owner) && snapshot.Handle != 0
+                && snapshot.Handle != 0 && (!_identities.IsOwnedReceiver(snapshot.Owner)
+                    || _identities.IsForeignNode(snapshot.Owner, snapshot.Enumerator, pointer, snapshot.Handle))
                 && snapshot.Enumerator != 0 && snapshot.Enumerator != last.Enumerator
                 && !_rows.Any(row => ReferenceEquals(row.Node, last) && row.State != NativeEngineSchedulerRowState.Retired))
                 return false;

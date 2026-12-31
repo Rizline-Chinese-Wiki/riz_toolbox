@@ -5,6 +5,7 @@ internal static class CoroutineObservationTests
 {
     internal static readonly (string Name, Action Run)[] Cases = {
         ("Coroutine transport prepares before publication and agrees on exact Start aliases", Publication),
+        ("Coroutine receiver requires one live enumerator original with exact argument and physical depth", CurrentStart),
         ("Coroutine invalid ABI aliases and managed-first patches are rejected before a second bridge", Rejections),
         ("Coroutine original failure releases contexts without successful after or exception replacement", OriginalFault),
         ("Coroutine observer faults retain unknown activity and preserve healthy peers", ObserverFaults),
@@ -72,6 +73,43 @@ internal static class CoroutineObservationTests
         Check(order.SequenceEqual(new[] { "prepare", "configure", "commit" }) && captures == 7 && f.Engine.Prepares == 1 && f.Engine.Commits == 1);
         Reject(() => Bind(f, target, bridge), "agree");
     }
+    private static void CurrentStart()
+    {
+        using var f = new Fixture();
+        var module = new IntPtr(0x33000000);
+        var image = NativeFirstInstallImageProfile.Updated;
+        var target = Target() with { Address = IntPtr.Add(module, image.CoroutineStartRva(false)) };
+        var alias = target with { MethodInfo = new(0x124) };
+        var frame = Frame(alias);
+        var bridge = new Bridge(); var named = new Bridge();
+        var other = Target() with { Address = IntPtr.Add(module, image.CoroutineStartRva(true)) };
+        ExactHookBroker.StartInvocation? Read() => ExactHookBroker.CurrentEnumeratorStart(f.Main, module, frame.Enumerator);
+        bool before = false, after = false;
+        using var first = Bind(f, target, bridge, _ => { before = Read() is null; return new(); },
+            (_, _, _) => after = Read() is null, alias: alias);
+        using var second = Bind(f, other, named);
+        var inOriginal = 0;
+        named.Original = _ => { Check(Read() is null); return 1; };
+        bridge.Original = input =>
+        {
+            if (++inOriginal > 1) { Check(Read() is null); return 1; }
+            var current = Read();
+            Check(current?.Receiver == input.Self && ExactHookBroker.CurrentEnumeratorStart(f.Main, module, new(1234)) is null);
+            named.Invoke(Frame(other));
+            bridge.Invoke(frame);
+            var invalid = frame; invalid.Method = new IntPtr(0x707);
+            bridge.Invoke(invalid); // No token for the inner Start.
+            Check(ReferenceEquals(Read(), current) && current!.TryClaim() && !current.TryClaim());
+            return 1;
+        };
+        Check(Read() is null && bridge.Invoke(frame) == 1 && before && after && inOriginal == 3 && Read() is null);
+        named.Invoke(Frame(other));
+        Check(ExactHookBroker.CurrentEnumeratorStart(f.Main, IntPtr.Zero, frame.Enumerator) is null);
+        bridge.Original = _ => throw new IOException("Start interrupted");
+        Reject(() => bridge.Invoke(frame), "interrupted");
+        Check(Read() is null);
+    }
+
     private static void Rejections()
     {
         using var f = new Fixture(); var target = Target(); var bridge = new Bridge();

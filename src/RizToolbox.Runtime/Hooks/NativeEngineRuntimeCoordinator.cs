@@ -494,6 +494,14 @@ internal sealed class NativeEngineRuntimeCoordinator
         return ReadActivityCore();
     }
 
+    // V5 enters the native node, the inline Start and the native + managed
+    // wait boundary before CaptureFrame. Each must belong to this sole Start.
+    internal bool OnlyActiveStart()
+        => ReadActivity() is { Known: true, InFlight: 4 }
+            && _dispatchers[(int)NativeEngineNodeKind.Start]?.ReadActivity() is { Known: true, InFlight: 1 }
+            && _inline?.ReadActivity() is { Known: true, InFlight: 1 }
+            && _wait?.ReadActivity() is { Known: true, InFlight: 2 };
+
     private ExactHookBroker.ManagedBoundaryActivity ReadActivityCore()
     {
         long count = 0; var known = !Unknown;

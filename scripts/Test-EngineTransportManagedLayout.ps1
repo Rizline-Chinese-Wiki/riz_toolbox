@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repo = Split-Path -Parent $PSScriptRoot
 $dotnet = (Get-RizDotnetPath)
-$generatedProfile = 'C:/Users/71957/riz-build-cache/engine-production-r5-20261026/NativeEngineProductionProfile.Generated.cs'
+$generatedProfile = Join-Path $HOME 'riz-build-cache/engine-production-r5-20261026/NativeEngineProductionProfile.Generated.cs'
 $environmentName = 'RIZ_ENGINE_TRANSPORT_LAYOUT_JSON'
 function Absolute([string]$Path) {
     if (-not [IO.Path]::IsPathFullyQualified($Path)) { throw 'Absolute output and native receipt paths are required.' }
@@ -109,7 +109,7 @@ try {
     $modes = @(
         [ordered]@{name='layout';mode='--engine-transport-layout-checks';count=7;prefix='Engine transport layout checks:'},
         [ordered]@{name='publication';mode='--engine-transport-publication-checks';count=6;prefix='Engine transport publication checks:'},
-        [ordered]@{name='coordinator';mode='--engine-runtime-coordinator-checks';count=28;prefix='Engine managed checks:'},
+        [ordered]@{name='coordinator';mode='--engine-runtime-coordinator-checks';count=29;prefix='Engine managed checks:'},
         [ordered]@{name='receiver';mode='--unity-coroutine-owner-checks';count=10;prefix='Engine managed checks:'}
     )
     foreach ($run in $modes) {
@@ -176,4 +176,4 @@ try {
     }
 }
 if (-not $manifest.passed -or -not $manifest.sourceHashesUnchanged) { throw $manifest.failure }
-Write-Output "V5 native/managed layout 7/7, publication boundaries 5/5, coordinator 28/28, receiver 10/10; missing evidence refused: $output"
+Write-Output "V5 native/managed layout 7/7, publication boundaries 5/5, coordinator 29/29, receiver 10/10; missing evidence refused: $output"

@@ -11,8 +11,47 @@ internal sealed partial class ExactHookBroker
             Path.Combine(Path.GetDirectoryName(typeof(ExactHookBroker).Assembly.Location)!, "RizToolbox.JudgeContext.dll"), kind, _log),
             capture, after, fault, automaticAlias);
 
-    internal sealed record CoroutineInvocation(long Sequence, Sink[]? Ordinary,
+    internal record CoroutineInvocation(long Sequence, Sink[]? Ordinary,
         List<(Sink Sink, IDisposable Context, bool Native)> Contexts);
+
+    // Borrow the arguments only for the duration of this original. MoveNext
+    // and factories do not carry an extra frame. Only the first claimant wins.
+    internal sealed record StartInvocation(long Sequence, List<(Sink Sink, IDisposable Context, bool Native)> Contexts,
+        IntPtr Receiver, IntPtr Enumerator) : CoroutineInvocation(Sequence, null, Contexts)
+    {
+        private bool _claimed;
+        internal bool TryClaim()
+        {
+            if (_claimed) return false;
+            return _claimed = true;
+        }
+    }
+
+    // Logical observers may already be gone. Consult the two physical Start
+    // entries for this image, including calls rejected before obtaining a token.
+    internal static StartInvocation? CurrentEnumeratorStart(IMainThreadDispatcher main, IntPtr module, IntPtr enumerator)
+    {
+        main.VerifyAccess();
+        if (module == IntPtr.Zero || enumerator == IntPtr.Zero) return null;
+        Entry? Original(bool named)
+        {
+            var address = IntPtr.Add(module, NativeFirstInstallImageProfile.Updated.CoroutineStartRva(named));
+            return Entries.TryGetValue(address, out var entry) && ReferenceEquals(entry.NativeMain, main)
+                && entry.NativeInstallFailure is null && entry.Target.Abi == ExactHookAbi.CoroutineStartReference1
+                && (entry.CoroutineMethodAlias == IntPtr.Zero) == named
+                && entry.CoroutineBridge is { Kind: NativeCoroutineKind.Start } bridge
+                && ReadCoroutineActivity(entry, bridge) is { Known: true } activity
+                && activity.InFlight == (named ? 0 : 1) && activity.InFlight == entry.CoroutineInvocations.Count
+                    ? entry : null;
+        }
+        lock (Gate)
+        {
+            return Original(false) is { } current && Original(true) is { } other
+                && current.Target.DeclaringClass == other.Target.DeclaringClass
+                && current.CoroutineInvocations.Values.Single() is StartInvocation start
+                && start.Enumerator == enumerator ? start : null;
+        }
+    }
 
     internal sealed partial class Binding
     {
@@ -175,7 +214,9 @@ internal sealed partial class ExactHookBroker
                             }
                             catch (Exception error) { Interlocked.Exchange(ref entry.CoroutineUnknown, 1); SafeLog(sink, "Coroutine shared Boolean capture failed.", error); }
             }
-            entry.CoroutineInvocations.Add(token, new(sequence, ordinary, contexts));
+            entry.CoroutineInvocations.Add(token, frame.Kind == NativeCoroutineKind.Start
+                ? new StartInvocation(sequence, contexts, frame.Self, frame.Enumerator)
+                : new CoroutineInvocation(sequence, ordinary, contexts));
             if (ordinary is not null) foreach (var sink in ordinary) SafeDeliver(sink, HookPhase.Before, sequence, 0, 0);
             return token;
         }

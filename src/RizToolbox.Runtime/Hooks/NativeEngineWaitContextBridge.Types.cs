@@ -11,13 +11,13 @@ internal enum NativeEngineWaitPhase:uint
 { PublishBegin,OldReferenceDecision,OldReferenceReturned,PublishCommitted,DetachOwnerBegin,DetachNestedOwnerBegin,ReleaseClearBegin,ReleaseFieldsCleared,ReleaseReferenceReturned,StartClearBegin,StartFieldsCleared,StartReferenceReturned,DispatchOwnerResult,DispatchCallbackArmed,DispatchCleanupDecision,DispatchClearReached,BatchObjectBegin,BatchObjectEnd,Abnormal }
 [Flags]internal enum NativeEngineWaitStageFlags:uint
 { BeforeWrite=1,FieldsWritten=2,SharedReferenceReturned=4,OwnerNull=8,CallbackClaimed=16,CallbackCompleted=32,CleanupClaimed=64,CleanupCompleted=128,CallbackSlotClearReached=256,ZeroOldReference=512,Committed=1024,MissingRequiredPhase=2048 }
-[StructLayout(LayoutKind.Sequential)] internal struct NativeEngineWaitTuple
+[StructLayout(LayoutKind.Sequential)] internal record struct NativeEngineWaitTuple
 {
     internal IntPtr Callback,Cleanup,Payload;internal uint OwnerId,Reserved;
     internal bool IsValid=>Reserved==0;
     internal bool Empty=>Callback==IntPtr.Zero&&Cleanup==IntPtr.Zero&&Payload==IntPtr.Zero&&OwnerId==0;
 }
-[StructLayout(LayoutKind.Sequential)] internal struct NativeEngineWaitFrame
+[StructLayout(LayoutKind.Sequential)] internal record struct NativeEngineWaitFrame
 {
     internal uint Version,Size;internal NativeEngineWaitKind Kind;internal NativeEngineWaitFlags Flags;
     internal uint Slot,ThreadId,Depth,Reserved;
