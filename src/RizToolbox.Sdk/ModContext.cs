@@ -41,6 +41,9 @@ public sealed partial class ModContext
     public IPluginConfiguration Configuration => _context.Configuration;
     public CancellationToken Lifetime => (_context as IScopedPluginContext)?.Lifetime ?? CancellationToken.None;
     public T Own<T>(T value) where T : IDisposable => _context.Own(value);
+    /// <summary>Require a successful registration and release its handle when the mod stops.
+    /// Inspect the result first for optional features that can fail without disabling the mod.</summary>
+    public T Own<T>(Result<T> registration) where T : IDisposable => Own(registration.OrThrow());
     public ServiceLookup<T> Optional<T>(string id) where T : class => _context.GetService<T>(id);
     /// <summary>Existing SDK scope for a shared component that accepts IPluginContext.
     /// Carries this mod's identity, declared services and cleanup lifetime.</summary>
@@ -102,10 +105,10 @@ public sealed partial class ModContext
             new(false, null, result.Error ?? new(ErrorCode.CapabilityUnavailable, $"Declare {id} in plugin.json.", id));
     }
 
-    internal OperationResult<T> WithUi<T>(Func<IOwnedUiService, OperationResult<T>> use, string? requires = null)
+    internal Result<T> WithUi<T>(Func<IOwnedUiService, Result<T>> use, string? requires = null)
     {
         var ui = ForUi<IOwnedUiService>(UiInputCapabilityIds.Windows, requires);
-        return ui.Service is { } service ? use(service) : OperationResult<T>.Fail(ui.Error!);
+        return ui.Service is { } service ? use(service) : Result<T>.Fail(ui.Error!);
     }
 }
 
@@ -126,18 +129,18 @@ public sealed class ModSettings : IGameSettingsReadService
 
     /// <summary>Requires riz.mods.installed. A missing manager leaves optional features free
     /// to use their own defaults. Only the owning mod can register a control under its ID.</summary>
-    public OperationResult<IModToggle> AddToggle(string id, string label, bool defaultValue = false)
+    public Result<IModToggle> AddToggle(string id, string label, bool defaultValue = false)
         => Register(manager => manager.AddToggle(id, label, defaultValue));
 
     /// <summary>Register a persistent two-to-four item choice in the original settings menu.
     /// Requires riz.mods.installed. Read the returned handle's Value when using the setting.</summary>
-    public OperationResult<IModChoice> AddChoice(string id, string label, string defaultValue, params ModChoiceItem[] items)
+    public Result<IModChoice> AddChoice(string id, string label, string defaultValue, params ModChoiceItem[] items)
         => Register(manager => manager.AddChoice(id, label, defaultValue, items));
 
-    private OperationResult<T> Register<T>(Func<IInstalledModService, OperationResult<T>> register)
+    private Result<T> Register<T>(Func<IInstalledModService, Result<T>> register)
     {
         var manager = _context.ForUi<IInstalledModService>(ModManagementCapabilityIds.Installed);
-        return manager.Service is { } service ? register(service) : OperationResult<T>.Fail(manager.Error!);
+        return manager.Service is { } service ? register(service) : Result<T>.Fail(manager.Error!);
     }
 
     public Result<IReadOnlyList<GameFloatSettingDescriptor>> Describe() => _context.GameSettings.Describe();
@@ -152,7 +155,7 @@ public sealed class ModResults
 
     /// <summary>Register one short line in the stock result area. Requires riz.runs and riz.ui.windows.
     /// The host releases it on disable. The formatter should be fast and side-effect free.</summary>
-    public OperationResult<IDisposable> AddSection(string id, Func<RunFinished, string?> format)
+    public Result<IDisposable> AddSection(string id, Func<RunFinished, string?> format)
         => _context.WithUi(ui => ui.AddResultSection(id, format), GameCapabilityIds.Runs);
 }
 
@@ -164,17 +167,17 @@ public sealed class ModMenu
 
     /// <summary>Read the last known state of buttons registered by this mod, including pending mounts.
     /// Pass includeOtherMods only with riz.developer.inspect in a Developer session.</summary>
-    public OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadButtons(bool includeOtherMods = false)
+    public Result<IReadOnlyList<MenuButtonSnapshot>> ReadButtons(bool includeOtherMods = false)
         => _context.WithUi(ui => ui.ReadMenuButtons(includeOtherMods));
 
     /// <summary>Register a button in the song selection disc bar. Requires riz.scenes and
     /// riz.ui.windows. Success means registered. The tab appears when LevelList is ready.</summary>
-    public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+    public Result<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
         => _context.WithUi(ui => ui.AddSongSelectButton(id, title, clicked));
 
     /// <summary>Register a button in the original settings selector on MainMenu, FakeMainMenu and LevelList.
     /// Requires riz.scenes and riz.ui.windows. The game owns opening and closing settings.</summary>
-    public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+    public Result<IDisposable> AddSettingsButton(string id, string title, Action clicked)
         => _context.WithUi(ui => ui.AddSettingsButton(id, title, clicked));
 
     /// <summary>Show a one-shot stock popup. The prompt ID and modal focus are released

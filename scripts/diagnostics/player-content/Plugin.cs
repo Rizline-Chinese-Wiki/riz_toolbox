@@ -40,7 +40,7 @@ public sealed class Plugin : RizMod
     {
         if (!ok) throw new InvalidOperationException(reason);
     }
-    private static T Done<T>(Task<OperationResult<T>> task) where T : class
+    private static T Done<T>(Task<Result<T>> task) where T : class
     {
         var reply = task.GetAwaiter().GetResult();
         return reply.Success && reply.Value != null ? reply.Value :

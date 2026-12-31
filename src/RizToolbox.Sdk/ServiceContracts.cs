@@ -15,19 +15,19 @@ public sealed record MessageChannel<T>(string Id, Version Version);
 public interface IPluginServices
 {
     /// <summary>Registers one provider for this ID. Registration is owned by this enable scope.</summary>
-    OperationResult<IServiceRegistration> Publish<T>(string id, Version version, T provider) where T : class;
+    Result<IServiceRegistration> Publish<T>(string id, Version version, T provider) where T : class;
     ServiceResolution<T> Lookup<T>(ServiceQuery query) where T : class;
     /// <summary>Delivers an initial snapshot and subsequent availability changes on the main thread.</summary>
     IDisposable Watch(ServiceQuery query, Action<ServiceAvailability> changed);
     /// <summary>Immutable data messages run synchronously on the main thread. Higher priority then registration order.</summary>
-    OperationResult<IDisposable> SubscribeMessage<T>(MessageChannel<T> channel, Action<T> handler, int priority = 0);
-    OperationResult PublishMessage<T>(MessageChannel<T> channel, T message);
+    Result<IDisposable> SubscribeMessage<T>(MessageChannel<T> channel, Action<T> handler, int priority = 0);
+    Result PublishMessage<T>(MessageChannel<T> channel, T message);
 }
 
 /// <summary>A general shared SDK contract suitable for simple optional integrations.</summary>
 public interface IPluginDataService
 {
-    OperationResult<ServiceData> Invoke(ServiceRequest request);
+    Result<ServiceData> Invoke(ServiceRequest request);
 }
 public sealed record ServiceRequest(string Operation, IReadOnlyDictionary<string, string>? Arguments = null);
 public sealed record ServiceData(string Value, IReadOnlyDictionary<string, string>? Fields = null);

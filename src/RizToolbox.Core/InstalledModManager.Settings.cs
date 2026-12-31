@@ -1,7 +1,7 @@
 using RizToolbox.Sdk;
-using ToggleResult = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.IModToggle>;
-using ChoiceResult = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.IModChoice>;
-using Rows = RizToolbox.Sdk.OperationResult<System.Collections.Generic.IReadOnlyList<RizToolbox.Sdk.ModSettingSnapshot>>;
+using ToggleResult = RizToolbox.Sdk.Result<RizToolbox.Sdk.IModToggle>;
+using ChoiceResult = RizToolbox.Sdk.Result<RizToolbox.Sdk.IModChoice>;
+using Rows = RizToolbox.Sdk.Result<System.Collections.Generic.IReadOnlyList<RizToolbox.Sdk.ModSettingSnapshot>>;
 
 namespace RizToolbox.Core;
 
@@ -78,18 +78,18 @@ public sealed partial class InstalledModManager
                 expected.State == InstalledModState.Enabled).Select(x => x.Row).ToArray());
         }
 
-        public Task<OperationResult<ModToggleSnapshot>> RequestToggleAsync(ModToggleSnapshot expected)
+        public Task<Result<ModToggleSnapshot>> RequestToggleAsync(ModToggleSnapshot expected)
             => RequestSetting<Toggle, ModToggleSnapshot>(expected, (toggle, row, before) =>
                 _owner.Confirm(this, before, Prompt(row, row.Value ? "开 → 关" : "关 → 开"),
                     () => toggle.Save(row, row.Value, !row.Value,
                         row with { Value = !row.Value, Revision = checked(row.Revision + 1) }), toggle));
 
-        public Task<OperationResult<ModChoiceSnapshot>> RequestChoiceAsync(ModChoiceSnapshot expected, string itemId)
+        public Task<Result<ModChoiceSnapshot>> RequestChoiceAsync(ModChoiceSnapshot expected, string itemId)
             => RequestSetting<Choice, ModChoiceSnapshot>(expected, (choice, row, before) =>
             {
                 var selected = row.Items.SingleOrDefault(item => item.Id == itemId);
                 if (selected is null || selected.Id == row.Value)
-                    return Task.FromResult(OperationResult<ModChoiceSnapshot>.Fail(ErrorCode.InvalidArgument,
+                    return Task.FromResult(Result<ModChoiceSnapshot>.Fail(ErrorCode.InvalidArgument,
                         "Select a different registered option."));
                 string prior = row.Items.Single(item => item.Id == row.Value).Label;
                 return _owner.Confirm(this, before, Prompt(row, $"{prior} → {selected.Label}"),
@@ -100,12 +100,12 @@ public sealed partial class InstalledModManager
         private UiChoicePrompt Prompt(ModSettingSnapshot row, string change) => new("setting-confirm", "确认更改设置",
             $"{row.PluginId}    {row.Id}\n{row.Label}    {change}\n请求来自 {Context.PluginId}");
 
-        private Task<OperationResult<TRow>> RequestSetting<TSetting, TRow>(TRow expected,
-            Func<TSetting, TRow, IReadOnlyList<InstalledMod>, Task<OperationResult<TRow>>> request)
+        private Task<Result<TRow>> RequestSetting<TSetting, TRow>(TRow expected,
+            Func<TSetting, TRow, IReadOnlyList<InstalledMod>, Task<Result<TRow>>> request)
             where TRow : ModSettingSnapshot where TSetting : Setting
         {
             Context.MainThread.VerifyAccess();
-            if (Expired) return Task.FromResult(OperationResult<TRow>.Fail(ErrorCode.ScopeExpired, "Mod disabled."));
+            if (Expired) return Task.FromResult(Result<TRow>.Fail(ErrorCode.ScopeExpired, "Mod disabled."));
             // Check the host row first. Never display a caller's label or accept
             // its choice list as the source of allowed values.
             if (expected is not null && ValidId(expected.Id) &&
@@ -116,7 +116,7 @@ public sealed partial class InstalledModManager
                 if (before.Any(x => x.State == InstalledModState.Enabled && x.Id == row.PluginId))
                     return request(setting, row, before);
             }
-            return Task.FromResult(OperationResult<TRow>.Fail(ErrorCode.TargetExpired, "The selected option changed."));
+            return Task.FromResult(Result<TRow>.Fail(ErrorCode.TargetExpired, "The selected option changed."));
         }
 
         internal void Remove(Setting option)
@@ -162,19 +162,19 @@ public sealed partial class InstalledModManager
         protected Setting(View owner, string storageKey, TRow row, T defaultValue)
             : base(owner, row) => (_storageKey, _defaultValue) = (storageKey, defaultValue);
 
-        internal OperationResult<TRow> Save(TRow expected, T priorValue, T value, TRow next)
+        internal Result<TRow> Save(TRow expected, T priorValue, T value, TRow next)
         {
             if (!IsActive || !ReferenceEquals(Row, expected))
-                return OperationResult<TRow>.Fail(ErrorCode.TargetExpired, "Option changed before confirmation.");
+                return Result<TRow>.Fail(ErrorCode.TargetExpired, "Option changed before confirmation.");
             var config = Owner.Context.Configuration;
             var prior = config.Load(_storageKey, () => _defaultValue);
-            if (!prior.Success) return OperationResult<TRow>.Fail(prior.Error!);
+            if (!prior.Success) return Result<TRow>.Fail(prior.Error!);
             if (!EqualityComparer<T>.Default.Equals(prior.Value, priorValue))
-                return OperationResult<TRow>.Fail(ErrorCode.Conflict, "Saved option changed. Reload the mod.");
+                return Result<TRow>.Fail(ErrorCode.Conflict, "Saved option changed. Reload the mod.");
             var saved = config.Save(_storageKey, value);
-            if (!saved.Success) return OperationResult<TRow>.Fail(saved.Error!);
+            if (!saved.Success) return Result<TRow>.Fail(saved.Error!);
             Row = next;
-            return OperationResult<TRow>.Ok(next);
+            return Result<TRow>.Ok(next);
         }
     }
 

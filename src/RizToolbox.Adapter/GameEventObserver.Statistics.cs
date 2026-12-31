@@ -14,14 +14,14 @@ internal sealed partial class GameEventObserver
     private long _statisticsRevision;
     private bool _sampling;
 
-    public OperationResult<GameStateSnapshot> GetSnapshot()
+    public Result<GameStateSnapshot> GetSnapshot()
     {
         _main.VerifyAccess();
-        if (_disposed) return OperationResult<GameStateSnapshot>.Fail(
+        if (_disposed) return Result<GameStateSnapshot>.Fail(
             new(ErrorCode.TargetExpired, "Run observer was withdrawn."));
         var state = _state.Snapshot();
         if (!RunsAvailable || state.RunId is null || !_state.GameplayObservationBoundary().CurrentRun || _sampling)
-            return OperationResult<GameStateSnapshot>.Ok(state);
+            return Result<GameStateSnapshot>.Ok(state);
         if (state.RunId != _statisticsRun || _statisticsRevision != state.Revision)
         {
             _sampling = true;
@@ -47,8 +47,8 @@ internal sealed partial class GameEventObserver
             finally { _sampling = false; }
         }
         if (_disposed || _state.Revision != state.Revision || _state.RunId != state.RunId)
-            return OperationResult<GameStateSnapshot>.Fail(new(ErrorCode.TargetExpired, "Observed run changed during sample."));
-        return OperationResult<GameStateSnapshot>.Ok(state with { Live = _statistics });
+            return Result<GameStateSnapshot>.Fail(new(ErrorCode.TargetExpired, "Observed run changed during sample."));
+        return Result<GameStateSnapshot>.Ok(state with { Live = _statistics });
     }
     private bool _reportedStatisticsError;
 

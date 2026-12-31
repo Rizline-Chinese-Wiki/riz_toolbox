@@ -5,7 +5,7 @@ using RizToolbox.Core.Diagnostics;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 using static Helpers;
-using Reload = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.ModReloadReceipt>;
+using Reload = RizToolbox.Sdk.Result<RizToolbox.Sdk.ModReloadReceipt>;
 
 internal static class PanelReloadChecks
 {
@@ -134,7 +134,7 @@ internal static class PanelReloadChecks
         public string Scene = "LevelList";
         public long Generation;
         public Popup? Dialog;
-        public OperationResult<GameStateSnapshot> GetSnapshot() => OperationResult<GameStateSnapshot>.Ok(
+        public Result<GameStateSnapshot> GetSnapshot() => Result<GameStateSnapshot>.Ok(
             new(Scene,null,null,false) { SceneGeneration=Generation, SessionId="panel" });
         public Result<IUiChoiceHandle> ShowChoice(UiChoicePrompt prompt, Action<UiChoiceAnswer> answer) =>
             Result<IUiChoiceHandle>.Ok(Dialog = new(prompt, answer));

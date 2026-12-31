@@ -9,23 +9,23 @@ internal sealed class SharedContractPolicy
 {
     private readonly HashSet<Assembly> _approved = new() { typeof(IPluginServices).Assembly };
 
-    public OperationResult Allow<T>(string sha256) where T : class
+    public Result Allow<T>(string sha256) where T : class
     {
         var assembly = typeof(T).Assembly;
-        if (assembly == typeof(IPluginServices).Assembly) return OperationResult.Ok();
+        if (assembly == typeof(IPluginServices).Assembly) return Result.Ok();
         if (AssemblyLoadContext.GetLoadContext(assembly) != AssemblyLoadContext.Default)
-            return OperationResult.Fail(ErrorCode.ContractIdentityMismatch, "Extra contract assemblies must be explicitly host-shared in the default load context.", InterPluginCapabilityIds.Services, typeof(T).FullName);
+            return Result.Fail(ErrorCode.ContractIdentityMismatch, "Extra contract assemblies must be explicitly host-shared in the default load context.", InterPluginCapabilityIds.Services, typeof(T).FullName);
         if (assembly.GetName().Version is null || string.IsNullOrEmpty(assembly.Location))
-            return OperationResult.Fail(ErrorCode.ContractIdentityMismatch, "A versioned contract assembly with a file location is required.", InterPluginCapabilityIds.Services, typeof(T).FullName);
-        if (sha256?.Length != 64 || !sha256.All(Uri.IsHexDigit)) return OperationResult.Fail(ErrorCode.ContractIdentityMismatch, "A SHA-256 contract pin is required.", InterPluginCapabilityIds.Services, typeof(T).FullName);
+            return Result.Fail(ErrorCode.ContractIdentityMismatch, "A versioned contract assembly with a file location is required.", InterPluginCapabilityIds.Services, typeof(T).FullName);
+        if (sha256?.Length != 64 || !sha256.All(Uri.IsHexDigit)) return Result.Fail(ErrorCode.ContractIdentityMismatch, "A SHA-256 contract pin is required.", InterPluginCapabilityIds.Services, typeof(T).FullName);
         var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly.Location)));
-        if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase)) return OperationResult.Fail(ErrorCode.ContractIdentityMismatch, "Contract assembly hash does not match its host pin.", InterPluginCapabilityIds.Services, typeof(T).FullName);
+        if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase)) return Result.Fail(ErrorCode.ContractIdentityMismatch, "Contract assembly hash does not match its host pin.", InterPluginCapabilityIds.Services, typeof(T).FullName);
         var alreadyApproved = _approved.Contains(assembly);
         _approved.Add(assembly);
         var error = Contract(typeof(T));
-        if (error is null) return OperationResult.Ok();
+        if (error is null) return Result.Ok();
         if (!alreadyApproved) _approved.Remove(assembly);
-        return OperationResult.Fail(error);
+        return Result.Fail(error);
     }
 
     public OperationError? Contract(Type contract)

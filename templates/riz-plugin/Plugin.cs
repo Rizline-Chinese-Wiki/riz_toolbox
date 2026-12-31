@@ -7,9 +7,8 @@ public sealed class Plugin : RizMod
 {
     public override void OnEnable(ModContext ctx)
     {
-        var state = ctx.Game.GetSnapshot();
-        if (!state.Success || state.Value is null) throw new InvalidOperationException(state.Error?.Message);
-        ctx.Log.Log(LogLevel.Info, $"{ctx.Id}: current scene {state.Value.Scene}");
+        var scene = ctx.Game.GetSnapshot().OrThrow().Scene;
+        ctx.Log.Log(LogLevel.Info, $"{ctx.Id}: current scene {scene}");
         ctx.Events.Subscribe<GameSceneChanged>(change =>
             ctx.Log.Log(LogLevel.Info, $"{ctx.Id}: scene {change.PreviousScene} -> {change.Scene}"));
     }

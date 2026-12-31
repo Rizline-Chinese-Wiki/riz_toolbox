@@ -54,34 +54,33 @@ public static class DistributionProbe
         if (rejected.Success || rejected.Error?.Code != ErrorCode.ContractIdentityMismatch)
             throw new InvalidOperationException("A private package contract was accepted.");
         PrivateContractFailure = rejected.Error;
-        var published = Services.Publish<IPluginDataService>(context.Id + ".errors", new(1, 0), new Provider());
-        if (!published.Success) throw new InvalidOperationException(published.Error?.Message);
+        Services.Publish<IPluginDataService>(context.Id + ".errors", new(1, 0), new Provider()).OrThrow();
     }
 
     private sealed class Provider : IPluginDataService
     {
-        public OperationResult<ServiceData> Invoke(ServiceRequest request)
+        public Result<ServiceData> Invoke(ServiceRequest request)
         {
             ProviderCalls++;
             return request.Operation switch
             {
                 // Deliberately misleading text: the declared code must survive.
-                "known" => OperationResult<ServiceData>.Fail(new(ErrorCode.Conflict,
+                "known" => Result<ServiceData>.Fail(new(ErrorCode.Conflict,
                     "TargetMissing: a translated explanation", "test.structured", "note/7", true)),
-                "future" => OperationResult<ServiceData>.Fail(new((ErrorCode)987654,
+                "future" => Result<ServiceData>.Fail(new((ErrorCode)987654,
                     "A future failure", "test.future", "track/9", true)),
                 "fault" => throw new InvalidOperationException("Independent provider failed."),
-                _ => OperationResult<ServiceData>.Ok(new(request.Operation,
+                _ => Result<ServiceData>.Ok(new(request.Operation,
                     new Dictionary<string, string> { ["calls"] = ProviderCalls.ToString() }))
             };
         }
     }
 
     // Public shape and portable DTOs do not grant shared assembly identity.
-    public interface IPrivateContract { OperationResult<ServiceData> Invoke(ServiceRequest request); }
+    public interface IPrivateContract { Result<ServiceData> Invoke(ServiceRequest request); }
     private sealed class PrivateProvider : IPrivateContract
     {
-        public OperationResult<ServiceData> Invoke(ServiceRequest request) => OperationResult<ServiceData>.Ok(new(request.Operation));
+        public Result<ServiceData> Invoke(ServiceRequest request) => Result<ServiceData>.Ok(new(request.Operation));
     }
 }
 '@
@@ -91,9 +90,12 @@ foreach ($entry in @(@{Name='AuthorOne';Id='author.one'},@{Name='AuthorTwo';Id='
     if ($LASTEXITCODE -ne 0) { throw "Template generation failed: $($entry.Name)." }
     $pluginPath = Join-Path $directory 'Plugin.cs'
     $pluginSource = [IO.File]::ReadAllText($pluginPath)
-    $entrySeam = 'var state = ctx.Game.GetSnapshot();'
-    if ($pluginSource.Split(@($entrySeam),[StringSplitOptions]::None).Count -ne 2) { throw 'The template probe entry seam changed.' }
-    [IO.File]::WriteAllText($pluginPath,$pluginSource.Replace($entrySeam,"DistributionProbe.Enable(ctx);`n        " + $entrySeam),[Text.UTF8Encoding]::new($false))
+    # Attach this package's independent provider at the public entry point.
+    # The starter's local variables and scene-reading example may change freely.
+    $entryPoint = [regex]'\bOnEnable\s*\(\s*ModContext\s+(\w+)\s*\)\s*\{'
+    if ($entryPoint.Matches($pluginSource).Count -ne 1) { throw 'Expected a single OnEnable(ModContext) in the generated template.' }
+    $instrumented = $entryPoint.Replace($pluginSource, '$&' + "`n        " + 'DistributionProbe.Enable($1);')
+    [IO.File]::WriteAllText($pluginPath,$instrumented,[Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $directory 'DistributionProbe.cs'),$errorProbe.Replace('DistributionProbeNamespace',$entry.Name),[Text.UTF8Encoding]::new($false))
     $project = Join-Path $directory ($entry.Name + '.csproj')
     & dotnet restore $project --configfile (Join-Path $proofRoot 'NuGet.config') --use-lock-file --verbosity minimal

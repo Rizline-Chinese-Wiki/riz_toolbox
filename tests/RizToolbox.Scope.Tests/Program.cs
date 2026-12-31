@@ -329,7 +329,7 @@ sealed class Fixture : IDisposable
         Host.Register(new Probe(context => Context = (IScopedPluginContext)context));
         CheckActivation(Host.Enable("probe"));
     }
-    private static void CheckActivation(OperationResult result) { if (!result.Success) throw new InvalidOperationException(result.Error?.Message); }
+    private static void CheckActivation(Result result) { if (!result.Success) throw new InvalidOperationException(result.Error?.Message); }
     public void Dispose() { Host.Dispose(); Dispatcher.Dispose(); }
 }
 sealed class Probe : IRizPlugin
@@ -358,13 +358,13 @@ public sealed class StructuredProbe : IStructuredProbe
 sealed class Ui : IUiService
 {
     public int Released;
-    public OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition) => OperationResult<IPanelHandle>.Ok(new Panel(definition.Id, () => Released++));
+    public Result<IPanelHandle> CreatePanel(PanelDefinition definition) => Result<IPanelHandle>.Ok(new Panel(definition.Id, () => Released++));
 }
 sealed class Panel : IPanelHandle
 {
     private Action? _release;
     public Panel(string id, Action release) { Id = id; _release = release; }
     public string Id { get; }
-    public OperationResult SetText(string text) => _release is not null ? OperationResult.Ok() : OperationResult.Fail(ErrorCode.ScopeExpired,"Panel scope expired.");
+    public Result SetText(string text) => _release is not null ? Result.Ok() : Result.Fail(ErrorCode.ScopeExpired,"Panel scope expired.");
     public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
 }

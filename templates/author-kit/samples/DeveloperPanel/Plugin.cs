@@ -122,31 +122,25 @@ public sealed partial class Plugin : RizMod
             }
             _openFailure = null;
             var window = created.Value!;
-            _summary = Need(window.AddLabel(new("summary", "正在读取宿主状态…", new(22, 56, 904, 46))));
+            _summary = window.AddLabel(new("summary", "正在读取宿主状态…", new(22, 56, 904, 46))).OrThrow();
             for (int i=0; i<Pages.Length; i++)
             {
                 int tab = i;
-                Need(window.AddButton(new("page" + i, Pages[i], new(18+i*98,108,91,46)), () =>
-                {
-                    SelectTab(tab);
-                }));
+                window.AddButton(new("page" + i, Pages[i], new(18+i*98,108,91,46)), () => SelectTab(tab)).OrThrow();
             }
-            _body = Need(window.AddLabel(new("body", "…", new(22, 174, 902, 346))));
-            _footer = Need(window.AddLabel(new("footer", "", new(22,550,250,46))));
-            _previous = Need(window.AddButton(new("prev", "上一页", new(278,548,108,50)), () => Move(-1)));
-            _next = Need(window.AddButton(new("next", "下一页", new(398,548,108,50)), () => Move(1)));
-            _primary = Need(window.AddButton(new("activation", "模组", new(518,548,116,50)), Activation));
-            _secondary = Need(window.AddButton(new("refresh", "刷新", new(646,548,124,50)), Refresh));
-            Need(window.AddButton(new("close", "收起 F10", new(782,548,142,50)), Toggle));
+            _body = window.AddLabel(new("body", "…", new(22, 174, 902, 346))).OrThrow();
+            _footer = window.AddLabel(new("footer", "", new(22,550,250,46))).OrThrow();
+            _previous = window.AddButton(new("prev", "上一页", new(278,548,108,50)), () => Move(-1)).OrThrow();
+            _next = window.AddButton(new("next", "下一页", new(398,548,108,50)), () => Move(1)).OrThrow();
+            _primary = window.AddButton(new("activation", "模组", new(518,548,116,50)), Activation).OrThrow();
+            _secondary = window.AddButton(new("refresh", "刷新", new(646,548,124,50)), Refresh).OrThrow();
+            window.AddButton(new("close", "收起 F10", new(782,548,142,50)), Toggle).OrThrow();
             _window = window;
             _page = scope;
             return true;
         }
         finally { if (_page is null) { scope.Dispose(); _summary = _body = _footer = null; } }
     }
-
-    private static IUiControlHandle Need(Result<IUiControlHandle> result)
-        => result.Success ? result.Value! : throw new InvalidOperationException(result.Error!.Message);
 
     public override void OnDisable()
     {

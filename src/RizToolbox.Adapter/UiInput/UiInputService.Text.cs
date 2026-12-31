@@ -17,14 +17,14 @@ internal sealed partial class UiInputService
 
     internal sealed partial class View
     {
-        public OperationResult<IReadOnlyList<UiTextSectionSnapshot>> ReadTextSections(bool includeOtherMods = false)
+        public Result<IReadOnlyList<UiTextSectionSnapshot>> ReadTextSections(bool includeOtherMods = false)
         {
-            if (Check() is { } error) return OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Fail(error);
+            if (Check() is { } error) return Result<IReadOnlyList<UiTextSectionSnapshot>>.Fail(error);
             if (includeOtherMods && !_context.GetCapability(DeveloperCapabilityIds.Inspect).Available)
-                return OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.CapabilityUnavailable,
+                return Result<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.CapabilityUnavailable,
                     "Reading other mods' text status requires a Developer session.", DeveloperCapabilityIds.Inspect);
             if (_owner._readingHud || _owner._formatting)
-                return OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.NotReady,
+                return Result<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.NotReady,
                     "Read section status after the current UI update.");
 
             var rows = new List<UiTextSectionSnapshot>();
@@ -38,7 +38,7 @@ internal sealed partial class UiInputService
                 rows.Add(state.Copy(item.PluginId, item.Id, _owner._localText is null
                     ? UiTextLocation.Result : UiTextLocation.LocalResult));
             }
-            return OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Ok(rows.AsReadOnly());
+            return Result<IReadOnlyList<UiTextSectionSnapshot>>.Ok(rows.AsReadOnly());
 
             void AddHud(Dictionary<string, HudSection> items, UiTextLocation location)
             {

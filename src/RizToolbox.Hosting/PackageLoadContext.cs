@@ -50,7 +50,10 @@ internal sealed class PackageLoadContext : AssemblyLoadContext
         {
             if (reference.Name == SdkName)
             {
-                if (!ExactIdentity(reference, SharedSdk.GetName())) throw new PackageException("sdk-identity", $"'{assembly.Identity.Name}' requires incompatible SDK assembly '{reference}'.");
+                if (!ExactIdentity(reference, SharedSdk.GetName()))
+                    throw new PackageException("sdk-identity",
+                        $"'{assembly.Identity.Name}' requires incompatible SDK assembly '{reference}'. " +
+                        $"Rebuild the mod and its dependencies against {SharedSdk.GetName().FullName}.");
                 continue;
             }
             if (IsProtected(reference.Name)) throw new PackageException("host-reference", $"'{assembly.Identity.Name}' references host implementation '{reference.Name}'; plugins may reference SDK only.");

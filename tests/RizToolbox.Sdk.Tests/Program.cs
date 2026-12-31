@@ -7,8 +7,10 @@ using RizToolbox.Sdk;
 var tests = new (string Name, Action Run)[]
 {
     ("structured results preserve success values and complete failure metadata", ResultInvariants),
-    ("public operation results permit only consistent states and preserve declared failures", OperationResultInvariants),
-    ("public operation result JSON preserves nested values and errors and refuses contradictory states", OperationResultTransport),
+    ("result factories reject inconsistent states and preserve future error codes", ResultFactories),
+    ("required results preserve nullable success and the original structured failure", RequiredResults),
+    ("failed required registration rolls back the host scope exactly once", RequiredRegistrations),
+    ("result JSON preserves nested values and errors and refuses contradictory states", ResultTransport),
     ("public service views preserve provider errors and reject expired and wrong thread access before entry", PublicServiceFailures),
     ("unknown error numeric values retain raw value and degrade safely", UnknownError),
     ("capability metadata snapshots copy inputs and report precise semantics", MetadataSnapshot),
@@ -55,54 +57,93 @@ static void UnknownError()
     Check(ErrorCodes.Normalize(ErrorCode.SdkIncompatible) == ErrorCode.SdkIncompatible, "Known error code changed.");
 }
 
-static void OperationResultInvariants()
+static void ResultFactories()
 {
-    var error = new OperationError(ErrorCode.NotReady, "Still loading", "test.catalog", "chart/1", true);
-    var failure = OperationResult<int>.Fail(error); var empty = OperationResult.Fail(error);
-    Check(!failure.Success && failure.Value == default && ReferenceEquals(failure.Error, error)
-        && !empty.Success && ReferenceEquals(empty.Error, error), "An operation failure replaced its declared error or retained a value.");
-    var success = OperationResult<int>.Ok(42); var nullable = OperationResult<string?>.Ok(null);
-    Check(success.Success && success.Value == 42 && success.Error is null && nullable.Success && nullable.Value is null && nullable.Error is null,
-        "Success/null-value invariants changed.");
-    Check(OperationResult.Ok().Success && OperationResult.Ok().Error is null, "Void success retained an error.");
-    Check(typeof(OperationResult).GetConstructors().Length == 0 && typeof(OperationResult<int>).GetConstructors().Length == 0,
+    Check(typeof(Result).GetConstructors().Length == 0 && typeof(Result<int>).GetConstructors().Length == 0,
         "A public constructor can fabricate contradictory result state.");
-    foreach (var type in new[] { typeof(OperationResult), typeof(OperationResult<int>) })
+    foreach (var type in new[] { typeof(Result), typeof(Result<int>) })
         Check(type.GetMethods().Where(method => method.Name == "Fail").All(method => method.GetParameters()[0].ParameterType != typeof(string)),
             "A text-only failure overload remains.");
-    Throws<ArgumentNullException>(() => OperationResult.Fail((OperationError)null!));
-    Throws<ArgumentNullException>(() => OperationResult<int>.Fail((OperationError)null!));
-    Throws<ArgumentException>(() => OperationResult.Fail(ErrorCode.InvalidArgument, " "));
-    Throws<ArgumentException>(() => OperationResult<int>.Fail(ErrorCode.InvalidArgument, null!));
-    var future = OperationResult.Fail((ErrorCode)987654, "Future error", "test.cap", "target/1", true);
+    Throws<ArgumentException>(() => Result.Fail(ErrorCode.InvalidArgument, " "));
+    Throws<ArgumentException>(() => Result<int>.Fail(ErrorCode.InvalidArgument, null!));
+    var future = Result.Fail((ErrorCode)987654, "Future error", "test.cap", "target/1", true);
     Check((int)future.Error!.Code == 987654 && future.Error.KnownCode == ErrorCode.Unknown && future.Error.Message == "Future error"
         && future.Error.CapabilityId == "test.cap" && future.Error.TargetId == "target/1" && future.Error.Retryable,
         "An unknown numeric error was parsed or discarded.");
 }
 
-static void OperationResultTransport()
+static void RequiredResults()
+{
+    Result.Ok().OrThrow();
+    Check(Result<int>.Ok(42).OrThrow() == 42 && Result<string?>.Ok(null).OrThrow() is null,
+        "A required result must preserve both a value and an explicit null.");
+    var reason = new OperationError(ErrorCode.Conflict, "Slot taken", "test.example", "panel", true);
+    foreach (var action in new Action[] { Result.Fail(reason).OrThrow, () => Result<int>.Fail(reason).OrThrow() })
+    {
+        try { action(); throw new Exception("Failure was silently accepted."); }
+        catch (OperationFailedException ex)
+        {
+            Check(ReferenceEquals(ex.Error, reason) && ex.Message == reason.Message, "Required result lost the original structured error.");
+        }
+    }
+}
+
+static void RequiredRegistrations()
+{
+    using var tree = new TempTree();
+    using var dispatch = new MainThreadDispatcher();
+    var log = new TestLog();
+    var events = new EventHub(log);
+    var registry = new CapabilityRegistry(new("fixture", "fixture", "test", "current-sdk"));
+    using var host = new PluginHost(registry, dispatch, events, log, tree.Path);
+    var resource = new CountedRegistration();
+    var callbacks = 0;
+    var attempted = false;
+    var plugin = new TestPlugin(CurrentManifest("required.registration"), context =>
+    {
+        var mod = new ModContext(context);
+        var handle = mod.Own(Result<CountedRegistration>.Ok(mod.Own(resource)));
+        Check(ReferenceEquals(handle, resource), "Own replaced the registration.");
+        mod.Events.Subscribe<FrameUpdate>(_ => callbacks++);
+        var missing = Result<IDisposable>.Fail(ErrorCode.Conflict, "In use.");
+        Check(!missing.Success && missing.Error.Code == ErrorCode.Conflict, "Optional failures must remain inspectable.");
+        attempted = true;
+        mod.Own(missing);
+    });
+    Check(host.Register(plugin).Success, "Required registration test could not register.");
+    var enabled = host.Enable(plugin.Manifest.Id);
+    events.Publish(new FrameUpdate(1));
+    Check(attempted && !enabled.Success && resource.Disposed == 1 && callbacks == 0,
+        "Failed setup must release an already-owned handle once and remove the earlier subscription.");
+}
+
+static void ResultTransport()
 {
     var error = new OperationError(ErrorCode.Conflict, "Declared conflict", "test.contract", "target/7", true);
     foreach (var options in new[] { new JsonSerializerOptions(), new JsonSerializerOptions(JsonSerializerDefaults.Web) })
     {
-        var failed = JsonSerializer.Deserialize<OperationResult<int>>(JsonSerializer.Serialize(OperationResult<int>.Fail(error), options), options)!;
+        var failed = JsonSerializer.Deserialize<Result<int>>(JsonSerializer.Serialize(Result<int>.Fail(error), options), options)!;
         Check(!failed.Success && failed.Value == 0 && failed.Error == error, "Transport lost structured failure metadata.");
+        var noValue = JsonSerializer.Deserialize<Result>(JsonSerializer.Serialize(Result.Fail(error), options), options)!;
+        Check(!noValue.Success && noValue.Error == error, "Void failure lost structured metadata.");
+        var complete = JsonSerializer.Deserialize<Result>(JsonSerializer.Serialize(Result.Ok(), options), options)!;
+        Check(complete.Success && complete.Error is null, "Void success gained a failure.");
         var future = error with { Code = (ErrorCode)987654 };
-        var futureCopy = JsonSerializer.Deserialize<OperationResult<int>>(JsonSerializer.Serialize(OperationResult<int>.Fail(future), options), options)!;
+        var futureCopy = JsonSerializer.Deserialize<Result<int>>(JsonSerializer.Serialize(Result<int>.Fail(future), options), options)!;
         Check(futureCopy.Error == future && futureCopy.Error!.KnownCode == ErrorCode.Unknown, "Transport lost an unknown numeric code or its failure metadata.");
         var domain = JsonSerializer.Deserialize<Result<ServiceData>>(JsonSerializer.Serialize(Result<ServiceData>.Fail(error), options), options)!;
         Check(!domain.Success && domain.Value is null && domain.Error == error, "Existing domain results lost their shared failure contract.");
-        var nullable = JsonSerializer.Deserialize<OperationResult<string?>>(JsonSerializer.Serialize(OperationResult<string?>.Ok(null), options), options)!;
+        var nullable = JsonSerializer.Deserialize<Result<string?>>(JsonSerializer.Serialize(Result<string?>.Ok(null), options), options)!;
         Check(nullable.Success && nullable.Value is null && nullable.Error is null, "Nullable success changed during transport.");
-        var envelope = new ResultEnvelope(OperationResult<ServiceData>.Ok(new("value", new Dictionary<string, string> { ["field"] = "copied" })));
+        var envelope = new ResultEnvelope(Result<ServiceData>.Ok(new("value", new Dictionary<string, string> { ["field"] = "copied" })));
         var copied = JsonSerializer.Deserialize<ResultEnvelope>(JsonSerializer.Serialize(envelope, options), options)!;
         Check(copied.Operation.Success && copied.Operation.Value!.Fields!["field"] == "copied" && copied.Operation.Error is null,
             "A result nested in a shared DTO could not be deserialized.");
     }
-    Throws<JsonException>(() => JsonSerializer.Deserialize<OperationResult>("{\"Success\":false}"));
-    Throws<JsonException>(() => JsonSerializer.Deserialize<OperationResult>("{\"Success\":true,\"Error\":{\"Code\":15,\"Message\":\"conflict\"}}"));
-    Throws<JsonException>(() => JsonSerializer.Deserialize<OperationResult<int>>("{\"Success\":false,\"Value\":42,\"Error\":{\"Code\":15,\"Message\":\"conflict\"}}"));
-    Throws<JsonException>(() => JsonSerializer.Deserialize<OperationResult<string?>>("{\"Success\":true}"));
+    Throws<JsonException>(() => JsonSerializer.Deserialize<Result>("{\"Success\":false}"));
+    Throws<JsonException>(() => JsonSerializer.Deserialize<Result>("{\"Success\":true,\"Error\":{\"Code\":15,\"Message\":\"conflict\"}}"));
+    Throws<JsonException>(() => JsonSerializer.Deserialize<Result<int>>("{\"Success\":false,\"Value\":42,\"Error\":{\"Code\":15,\"Message\":\"conflict\"}}"));
+    Throws<JsonException>(() => JsonSerializer.Deserialize<Result<string?>>("{\"Success\":true}"));
 }
 
 static void PublicServiceFailures()
@@ -242,6 +283,12 @@ static void Throws<T>(Action action) where T : Exception
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
 }
 
+sealed class CountedRegistration : IDisposable
+{
+    public int Disposed { get; private set; }
+    public void Dispose() => Disposed++;
+}
+
 sealed class TestPlugin : IRizPlugin
 {
     private readonly Action<IPluginContext>? _enable;
@@ -261,10 +308,10 @@ sealed class TestUi : IUiService
 {
     public int Created, Disposed, TextUpdates;
     public string LastText = "";
-    public OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition)
+    public Result<IPanelHandle> CreatePanel(PanelDefinition definition)
     {
         Created++;
-        return OperationResult<IPanelHandle>.Ok(new Panel(this, definition.Id));
+        return Result<IPanelHandle>.Ok(new Panel(this, definition.Id));
     }
     private sealed class Panel : IPanelHandle
     {
@@ -272,19 +319,19 @@ sealed class TestUi : IUiService
         private bool _disposed;
         public Panel(TestUi owner, string id) => (_owner, Id) = (owner, id);
         public string Id { get; }
-        public OperationResult SetText(string text) { if (_disposed) return OperationResult.Fail(ErrorCode.TargetExpired, "Disposed", CapabilityIds.Ui, Id); _owner.TextUpdates++; _owner.LastText = text; return OperationResult.Ok(); }
+        public Result SetText(string text) { if (_disposed) return Result.Fail(ErrorCode.TargetExpired, "Disposed", CapabilityIds.Ui, Id); _owner.TextUpdates++; _owner.LastText = text; return Result.Ok(); }
         public void Dispose() { if (_disposed) return; _disposed = true; _owner.Disposed++; }
     }
 }
 
-public interface IPublicFailureProbe { OperationResult<int> Read(); }
+public interface IPublicFailureProbe { Result<int> Read(); }
 sealed class PublicFailureProvider : IPublicFailureProbe
 {
     public readonly OperationError Error = new(ErrorCode.NotReady, "Provider is preparing data.", "test.public", "target/3", true);
     public int Calls;
-    public OperationResult<int> Read() { Calls++; return OperationResult<int>.Fail(Error); }
+    public Result<int> Read() { Calls++; return Result<int>.Fail(Error); }
 }
-sealed record ResultEnvelope(OperationResult<ServiceData> Operation);
+sealed record ResultEnvelope(Result<ServiceData> Operation);
 
 sealed class TempTree : IDisposable
 {

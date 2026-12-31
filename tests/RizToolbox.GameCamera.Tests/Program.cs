@@ -168,7 +168,7 @@ static class CameraChecks
     internal static void Check(bool condition) { if (!condition) throw new InvalidOperationException("Assertion failed."); }
     internal static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new InvalidOperationException($"Expected {expected}; actual {actual}."); }
     internal static T Need<T>(Result<T> value) => value.Success ? value.Value! : throw new InvalidOperationException(value.Error?.ToString());
-    internal static T NeedOp<T>(OperationResult<T> value) => value.Success ? value.Value! : throw new InvalidOperationException(value.Error?.ToString());
+    internal static T NeedOp<T>(Result<T> value) => value.Success ? value.Value! : throw new InvalidOperationException(value.Error?.ToString());
     internal static void Failure<T>(Result<T> value, ErrorCode code, bool retryable = false)
     { Check(!value.Success); Equal(code, value.Error!.Code); Equal(GameCameraCapabilityIds.Camera, value.Error.CapabilityId); Equal(retryable, value.Error.Retryable); }
     internal static void Throws<T>(Action action) where T : Exception { try { action(); } catch (T) { return; } throw new InvalidOperationException("Expected " + typeof(T).Name); }

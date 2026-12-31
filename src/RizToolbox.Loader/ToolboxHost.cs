@@ -418,11 +418,11 @@ internal sealed partial class ToolboxHost
         void RecordIntent() => intentRecorded = true;
 
         var writesAllowed = _configuration.AllowOptionalWrites;
-        OperationResult result;
+        Result result;
         if (!writesAllowed)
-            result = OperationResult.Fail(_configuration.ConfigurationError! with { TargetId = id });
+            result = Result.Fail(_configuration.ConfigurationError! with { TargetId = id });
         else if (id is null)
-            result = OperationResult.Fail(ErrorCode.InvalidArgument, "Unknown command or missing pluginId.");
+            result = Result.Fail(ErrorCode.InvalidArgument, "Unknown command or missing pluginId.");
         else
         {
             if (commandId is not null) _plugins.ActivationIntentsChanged += RecordIntent;

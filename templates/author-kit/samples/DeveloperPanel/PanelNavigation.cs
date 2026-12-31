@@ -22,18 +22,18 @@ public sealed partial class Plugin
     {
         private readonly Plugin _owner;
         internal Navigation(Plugin owner) => _owner = owner;
-        public OperationResult<ServiceData> Invoke(ServiceRequest request) => _owner.Navigate(request);
+        public Result<ServiceData> Invoke(ServiceRequest request) => _owner.Navigate(request);
     }
 
-    private OperationResult<ServiceData> Navigate(ServiceRequest request)
+    private Result<ServiceData> Navigate(ServiceRequest request)
     {
-        OperationResult<ServiceData> Status()
+        Result<ServiceData> Status()
         {
             var state = !_open ? "closed" : _window?.IsAlive == true && _presentedTab == _tab ? "ready" : "pending";
             var fields = new Dictionary<string, string> { ["page"] = VolumePage ? "volumes" : PageIds[_tab] };
             if (VolumePage && state == "ready")
                 fields["volumeCount"] = _volumeCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return OperationResult<ServiceData>.Ok(new(state, fields));
+            return Result<ServiceData>.Ok(new(state, fields));
         }
 
         var target = request is { Operation: "show", Arguments: { Count: 1 } args } &&
@@ -41,11 +41,11 @@ public sealed partial class Plugin
         var volumes = target == "volumes";
         int tab = volumes ? ModificationTab : Array.IndexOf(PageIds, target);
         if (tab < 0 && request is not { Operation: "status" or "close", Arguments: null or { Count: 0 } })
-            return OperationResult<ServiceData>.Fail(ErrorCode.InvalidArgument, "Unknown panel command, page or arguments.");
+            return Result<ServiceData>.Fail(ErrorCode.InvalidArgument, "Unknown panel command, page or arguments.");
         if (request.Operation == "status") return Status();
         if (_queued != null || _activation != null || _replacement != null ||
             _input.GetFocusStack().Any(x => x.Modal || x.TextEditing))
-            return OperationResult<ServiceData>.Fail(ErrorCode.Conflict, "Finish the current dialog or text edit first.", retryable: true);
+            return Result<ServiceData>.Fail(ErrorCode.Conflict, "Finish the current dialog or text edit first.", retryable: true);
 
         if (tab < 0)
         {

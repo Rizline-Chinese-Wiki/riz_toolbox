@@ -15,7 +15,7 @@
 
 - 在 `Enable(IPluginContext)` 中获取服务和订阅事件。在 Unity 主线程调用游戏服务。后台工作只处理已复制的数据。
 - 订阅和资源交给插件作用域管理。停用或提供者撤回后，重新查询服务。旧句柄不会随新一轮启用恢复。
-- SDK 1.x 统一使用程序集标识 `RizToolbox.Sdk, Version=1.0.0.0`。清单中填写 `minSdk` 为 `1.8.0` 和不包含在范围内的上限 `maxSdkExclusive` 为 `2.0.0`。
+- 当前 SDK 的程序集版本为 `1.8.0.0`。引用旧预览版的模组和依赖需要一起重新编译。清单填写 `minSdk: 1.8.0` 和 `maxSdkExclusive: 2.0.0`。
 - 查询失败时根据 `Error.Code` 或 `KnownCode` 处理，保留 `CapabilityId`、`TargetId` 和 `Retryable`。向用户显示 `Message`。
 - 在原版选曲页，可调用 `SelectOfficialEasy` 请求选中当前曲包中的 EASY 谱面。读回卡片、取得玩家确认后再调用 `PlaySelectedOfficialEasy`。开局以实际的 `RunStarted` 事件为准。
 - 本地谱开局前调用 `ILocalCatalogSelectionService.CheckPlaySupport()`。普通预览包可浏览，缺少引擎支持时不提供本地开局。

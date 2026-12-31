@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
+
 namespace RizToolbox.Sdk;
 
 /// <summary>Stable numeric codes. Consumers must handle Unknown and future numeric values.</summary>
@@ -65,25 +68,49 @@ public sealed record OperationError(
     public ErrorCode KnownCode => ErrorCodes.Normalize(Code);
 }
 
-/// <summary>An operation either succeeds or carries a structured error. A nullable value alone does not signal failure.</summary>
-[System.Text.Json.Serialization.JsonConverter(typeof(OperationResultJsonConverter))]
+/// <summary>Thrown only by an explicit OrThrow call. Error retains the provider's structured failure.</summary>
+public sealed class OperationFailedException : InvalidOperationException
+{
+    public OperationError Error { get; }
+    internal OperationFailedException(OperationError error) : base(error.Message) => Error = error;
+}
+
+/// <summary>A completed operation without a return value.</summary>
+[JsonConverter(typeof(ResultJsonConverter))]
 public sealed class Result
 {
-    public bool Success { get; }
+    [MemberNotNullWhen(false, nameof(Error))]
+    public bool Success => Error is null;
     public OperationError? Error { get; }
-    private Result(bool success, OperationError? error) => (Success, Error) = (success, error);
-    public static Result Ok() => new(true, null);
-    public static Result Fail(OperationError error) => new(false, ErrorCodes.RequireError(error));
+
+    private Result(OperationError? error) => Error = error;
+    public static Result Ok() => new(null);
+    public static Result Fail(OperationError error) => new(ErrorCodes.RequireError(error));
+    public static Result Fail(ErrorCode code, string message, string? capabilityId = null, string? targetId = null, bool retryable = false)
+        => Fail(new(code, message, capabilityId, targetId, retryable));
+
+    /// <summary>Stop setup on a required failure. For optional work, inspect Success and Error instead.</summary>
+    public void OrThrow()
+    {
+        if (Error is { } error) throw new OperationFailedException(error);
+    }
 }
 
-[System.Text.Json.Serialization.JsonConverter(typeof(OperationResultJsonConverter))]
+/// <summary>A successful value may be null. Only a failure has an Error.</summary>
+[JsonConverter(typeof(ResultJsonConverter))]
 public sealed class Result<T>
 {
-    public bool Success { get; }
+    [MemberNotNullWhen(false, nameof(Error))]
+    public bool Success => Error is null;
     public T? Value { get; }
     public OperationError? Error { get; }
-    private Result(bool success, T? value, OperationError? error) => (Success, Value, Error) = (success, value, error);
-    public static Result<T> Ok(T value) => new(true, value, null);
-    public static Result<T> Fail(OperationError error) => new(false, default, ErrorCodes.RequireError(error));
-}
 
+    private Result(T? value, OperationError? error) => (Value, Error) = (value, error);
+    public static Result<T> Ok(T value) => new(value, null);
+    public static Result<T> Fail(OperationError error) => new(default, ErrorCodes.RequireError(error));
+    public static Result<T> Fail(ErrorCode code, string message, string? capabilityId = null, string? targetId = null, bool retryable = false)
+        => Fail(new(code, message, capabilityId, targetId, retryable));
+
+    /// <summary>Return the declared value, including a successful null. Throws OperationFailedException on failure.</summary>
+    public T OrThrow() => Success ? Value! : throw new OperationFailedException(Error);
+}

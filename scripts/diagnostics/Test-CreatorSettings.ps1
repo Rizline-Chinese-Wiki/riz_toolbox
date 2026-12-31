@@ -39,25 +39,32 @@ try {
         $manifest=Get-Content -LiteralPath "$folder/plugin.json" -Raw | ConvertFrom-Json -AsHashtable
         $manifest.optionalCapabilities=@('riz.mods.installed')
         [IO.File]::WriteAllText("$folder/plugin.json",($manifest | ConvertTo-Json -Depth 6))
-        $file="$folder/Plugin.cs"
-        $src=[IO.File]::ReadAllText($file)
-        $start=$src.IndexOf('var registration = ctx.Results.AddSection(', [StringComparison]::Ordinal)
-        $end=$src.IndexOf('if (!registration.Success)', [StringComparison]::Ordinal)
-        if ($start -lt 0 -or $end -lt $start) { throw 'Timing template changed.' }
-        $replacement=@'
-var show = ctx.Settings.AddToggle("showTiming", "Show timing", true).Value!;
+        # Test the public SDK, independently of how the tutorial formats OnEnable.
+        if ($manifest.entryType -cnotmatch '^([A-Za-z_][A-Za-z0-9_]*)\.Plugin$') { throw 'Unexpected template entry type.' }
+        $namespace=$Matches[1]
+        $code=@"
+using RizToolbox.Sdk;
+
+namespace $namespace;
+
+public sealed class Plugin : RizMod
+{
+    public override void OnEnable(ModContext ctx)
+    {
+        var show = ctx.Settings.AddToggle("showTiming", "Show timing", true).OrThrow();
         var style = ctx.Settings.AddChoice("format", "Format", "long",
-            new("long", "Long"), new("brief", "Brief")).Value!;
+            new("long", "Long"), new("brief", "Brief")).OrThrow();
         if (ctx.Id == "studio.other")
         {
             // A saved value changed after registration. The second confirmation must fail.
-            _ = ctx.Settings.AddToggle("stale", "Stale switch", true).Value!;
+            ctx.Settings.AddToggle("stale", "Stale switch", true).OrThrow();
             ctx.Configuration.Save("toggle-stale", false);
         }
-        var registration = ctx.Results.AddSection("timing", _ =>
-            show.Value ? ctx.Id + "-" + style.Value : null);
-'@
-        [IO.File]::WriteAllText($file,$src.Substring(0,$start)+$replacement+[char]10+'        '+$src.Substring($end))
+        ctx.Results.AddSection("timing", _ => show.Value ? ctx.Id + "-" + style.Value : null).OrThrow();
+    }
+}
+"@
+        [IO.File]::WriteAllText("$folder/Plugin.cs",$code)
     }
     $preview=@('--offline','--preview','--once')
     Invoke-SettingPreview @('--offline','--setting','studio.options/format=brief') 'Use --setting only' -Reject

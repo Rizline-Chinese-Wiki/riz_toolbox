@@ -9,10 +9,8 @@ public sealed class Plugin : RizMod
     public override void OnEnable(ModContext context)
     {
         var library = new Library(context, context.Storage);
-        var events = context.Lifecycle
-            .Subscribe(change => library.Enter(change.Snapshot));
-        if (!events.Success || events.Value is null) throw new InvalidOperationException(events.Error?.Message);
-        library.Enter(events.Value.InitialSnapshot);
+        var events = context.Lifecycle.Subscribe(change => library.Enter(change.Snapshot)).OrThrow();
+        library.Enter(events.InitialSnapshot);
     }
 
     private sealed record Published(PluginStorageEntry[] Files, LocalSongRequest Request, IPluginScope Assets,

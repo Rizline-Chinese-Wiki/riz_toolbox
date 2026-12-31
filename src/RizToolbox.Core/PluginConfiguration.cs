@@ -18,29 +18,29 @@ internal sealed class PluginConfiguration : IPluginConfiguration
         _verifyActive = verifyActive;
     }
 
-    public OperationResult<T> Load<T>(string name, Func<T> defaults)
+    public Result<T> Load<T>(string name, Func<T> defaults)
     {
         var denied = Guard(name);
-        if (denied is not null) return OperationResult<T>.Fail(denied);
+        if (denied is not null) return Result<T>.Fail(denied);
         lock (_gate)
         {
             try
             {
-                if (defaults is null) return OperationResult<T>.Fail(ErrorCode.InvalidArgument, "Configuration defaults factory is required.", targetId: name);
+                if (defaults is null) return Result<T>.Fail(ErrorCode.InvalidArgument, "Configuration defaults factory is required.", targetId: name);
                 var path = GetPath(name);
                 VerifyNoLinks(path);
                 if (!File.Exists(path))
                 {
                     var fallback = defaults();
                     denied = Guard(name);
-                    return denied is null ? OperationResult<T>.Ok(fallback) : OperationResult<T>.Fail(denied);
+                    return denied is null ? Result<T>.Ok(fallback) : Result<T>.Fail(denied);
                 }
                 // A converter or a plugin property setter can take longer than the disk read.
                 // Release the handle before deserializing so the CLI can publish the next request.
                 byte[] bytes;
                 using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    if (input.Length > MaximumBytes) return OperationResult<T>.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
+                    if (input.Length > MaximumBytes) return Result<T>.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
                     bytes = new byte[(int)input.Length];
                     input.ReadExactlyCompat(bytes);
                 }
@@ -49,17 +49,17 @@ internal sealed class PluginConfiguration : IPluginConfiguration
                 if (payload.StartsWith(System.Text.Encoding.UTF8.Preamble)) payload = payload[3..];
                 var value = JsonSerializer.Deserialize<T>(payload, JsonOptions);
                 denied = Guard(name);
-                if (denied is not null) return OperationResult<T>.Fail(denied);
-                return value is null ? OperationResult<T>.Fail(ErrorCode.ConfigInvalid, "Configuration document contains null.", targetId: name) : OperationResult<T>.Ok(value);
+                if (denied is not null) return Result<T>.Fail(denied);
+                return value is null ? Result<T>.Fail(ErrorCode.ConfigInvalid, "Configuration document contains null.", targetId: name) : Result<T>.Ok(value);
             }
-            catch (Exception ex) { return OperationResult<T>.Fail(Guard(name) ?? Error(ex, "Cannot load configuration", name)); }
+            catch (Exception ex) { return Result<T>.Fail(Guard(name) ?? Error(ex, "Cannot load configuration", name)); }
         }
     }
 
-    public OperationResult Save<T>(string name, T value)
+    public Result Save<T>(string name, T value)
     {
         var denied = Guard(name);
-        if (denied is not null) return OperationResult.Fail(denied);
+        if (denied is not null) return Result.Fail(denied);
         lock (_gate)
         {
             string? temporary = null;
@@ -69,8 +69,8 @@ internal sealed class PluginConfiguration : IPluginConfiguration
                 VerifyNoLinks(path);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
                 denied = Guard(name);
-                if (denied is not null) return OperationResult.Fail(denied);
-                if (bytes.Length > MaximumBytes) return OperationResult.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
+                if (denied is not null) return Result.Fail(denied);
+                if (bytes.Length > MaximumBytes) return Result.Fail(ErrorCode.QuotaExceeded, "Configuration exceeds the 1 MiB limit.", targetId: name);
                 Directory.CreateDirectory(_directory);
                 VerifyNoLinks(path);
                 temporary = Path.Combine(_directory, ".write-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -81,9 +81,9 @@ internal sealed class PluginConfiguration : IPluginConfiguration
                 }
                 VerifyNoLinks(path);
                 File.Move(temporary, path, true);
-                return OperationResult.Ok();
+                return Result.Ok();
             }
-            catch (Exception ex) { return OperationResult.Fail(Guard(name) ?? Error(ex, "Cannot save configuration", name)); }
+            catch (Exception ex) { return Result.Fail(Guard(name) ?? Error(ex, "Cannot save configuration", name)); }
             finally
             {
                 if (temporary is not null)

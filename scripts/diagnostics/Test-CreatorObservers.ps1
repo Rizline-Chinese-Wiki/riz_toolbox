@@ -68,7 +68,7 @@ public sealed class Plugin : RizMod
     {
         ctx.Events.Subscribe<RunStarted>(start =>
         {
-            var state = ctx.Game.GetSnapshot().Value!;
+            var state = ctx.Game.GetSnapshot().OrThrow();
             if (state.RunId != start.RunId || state.SessionId != start.SessionId || !state.IsPlaying ||
                 state.Revision != start.Revision || state.SceneGeneration != start.SceneGeneration)
                 throw new InvalidOperationException("Mismatched snapshot");

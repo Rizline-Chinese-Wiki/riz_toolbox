@@ -118,16 +118,16 @@ public sealed partial class PluginHost : IDisposable
     }
 
     /// <summary>Validates the complete snapshot before applying it. Unknown IDs are retained for packages registered later.</summary>
-    public OperationResult RestoreActivationIntents(IEnumerable<PluginActivationIntent> intents, bool enableUnspecified = false)
+    public Result RestoreActivationIntents(IEnumerable<PluginActivationIntent> intents, bool enableUnspecified = false)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
-        if (_transitioning || _reconciling) return OperationResult.Fail(ErrorCode.Conflict, "Cannot restore activation intents during a lifecycle transition.");
+        if (_disposed) return Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
+        if (_transitioning || _reconciling) return Result.Fail(ErrorCode.Conflict, "Cannot restore activation intents during a lifecycle transition.");
         PluginActivationIntent[] snapshot;
         try { snapshot = intents.ToArray(); }
-        catch (Exception ex) { return OperationResult.Fail(ErrorCode.ConfigInvalid, "Activation intents are invalid: " + ex.Message); }
+        catch (Exception ex) { return Result.Fail(ErrorCode.ConfigInvalid, "Activation intents are invalid: " + ex.Message); }
         var error = PluginActivationStore.Validate(snapshot);
-        if (error is not null) return OperationResult.Fail(ErrorCode.ConfigInvalid, error);
+        if (error is not null) return Result.Fail(ErrorCode.ConfigInvalid, error);
         _savedIntents.Clear();
         foreach (var intent in snapshot) _savedIntents.Add(intent.Id, intent);
         _enableUnspecified = enableUnspecified;
@@ -138,23 +138,23 @@ public sealed partial class PluginHost : IDisposable
             entry.ExplicitlyDisabled = intent?.ExplicitlyDisabled ?? false;
         }
         Reconcile();
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
-    public OperationResult<PluginDependencyStatus> GetDependencyStatus(string pluginId, string dependencyId)
+    public Result<PluginDependencyStatus> GetDependencyStatus(string pluginId, string dependencyId)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult<PluginDependencyStatus>.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", PluginLifecycleCapabilityIds.Dependencies, pluginId);
-        if (!_plugins.TryGetValue(pluginId, out var owner)) return OperationResult<PluginDependencyStatus>.Fail(ErrorCode.TargetMissing, $"Plugin '{pluginId}' is not registered.", PluginLifecycleCapabilityIds.Dependencies, pluginId);
+        if (_disposed) return Result<PluginDependencyStatus>.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", PluginLifecycleCapabilityIds.Dependencies, pluginId);
+        if (!_plugins.TryGetValue(pluginId, out var owner)) return Result<PluginDependencyStatus>.Fail(ErrorCode.TargetMissing, $"Plugin '{pluginId}' is not registered.", PluginLifecycleCapabilityIds.Dependencies, pluginId);
         var hard = owner.Manifest.Dependencies!.FirstOrDefault(x => x.Id == dependencyId);
         var optional = owner.Manifest.OptionalDependencies!.FirstOrDefault(x => x.Id == dependencyId);
         var dependency = hard ?? optional;
-        if (dependency is null) return OperationResult<PluginDependencyStatus>.Fail(ErrorCode.InvalidArgument, $"'{dependencyId}' is not a declared dependency of '{pluginId}'.", PluginLifecycleCapabilityIds.Dependencies, dependencyId);
+        if (dependency is null) return Result<PluginDependencyStatus>.Fail(ErrorCode.InvalidArgument, $"'{dependencyId}' is not a declared dependency of '{pluginId}'.", PluginLifecycleCapabilityIds.Dependencies, dependencyId);
         _plugins.TryGetValue(dependencyId, out var provider);
         bool compatible = provider is not null && Compatible(provider.Manifest.Version, dependency);
         var reason = provider is null ? "Dependency is not installed." : !compatible ? "Installed dependency version is outside the declared range." :
             provider.State != PluginState.Enabled ? provider.Error?.Message ?? "Dependency is not enabled." : null;
-        return OperationResult<PluginDependencyStatus>.Ok(new(dependencyId, hard is null, provider is not null, compatible,
+        return Result<PluginDependencyStatus>.Ok(new(dependencyId, hard is null, provider is not null, compatible,
             provider?.State == PluginState.Enabled, provider?.Manifest.Version, reason));
     }
 
@@ -162,7 +162,7 @@ public sealed partial class PluginHost : IDisposable
     {
         private readonly PluginHost _host; private readonly string _id;
         public DependencyView(PluginHost host, string id) => (_host, _id) = (host, id);
-        public OperationResult<PluginDependencyStatus> Query(string dependencyId) => _host.GetDependencyStatus(_id, dependencyId);
+        public Result<PluginDependencyStatus> Query(string dependencyId) => _host.GetDependencyStatus(_id, dependencyId);
         public IReadOnlyList<PluginDependencyStatus> GetAll()
         {
             _host._dispatcher.VerifyAccess();
@@ -250,18 +250,18 @@ public sealed partial class PluginHost : IDisposable
         return new(Array.AsReadOnly(rows.ToArray()), truncated + _plugins.Count - rows.Count);
     }
 
-    public OperationResult Register(IRizPlugin plugin)
+    public Result Register(IRizPlugin plugin)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
-        if (_transitioning) return OperationResult.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.");
-        if (plugin is null) return OperationResult.Fail(ErrorCode.InvalidArgument, "Plugin is null.");
+        if (_disposed) return Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
+        if (_transitioning) return Result.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.");
+        if (plugin is null) return Result.Fail(ErrorCode.InvalidArgument, "Plugin is null.");
         PluginManifest manifest;
         try
         {
             var source = plugin.Manifest;
             var error = ValidateManifest(source);
-            if (error is not null) return OperationResult.Fail(ErrorCode.InvalidArgument, error, targetId: source?.Id);
+            if (error is not null) return Result.Fail(ErrorCode.InvalidArgument, error, targetId: source?.Id);
             // Freeze lists so subsequent plugin mutation cannot change the resolved dependency graph.
             manifest = source with
             {
@@ -273,30 +273,30 @@ public sealed partial class PluginHost : IDisposable
                 LoadAfter = source.LoadAfter?.ToArray() ?? Array.Empty<string>()
             };
         }
-        catch (Exception ex) { return OperationResult.Fail(ErrorCode.InvalidArgument, $"Cannot read plugin manifest: {ex.Message}"); }
-        if (_plugins.ContainsKey(manifest.Id)) return OperationResult.Fail(ErrorCode.Conflict, $"Duplicate plugin ID '{manifest.Id}'.", targetId: manifest.Id);
+        catch (Exception ex) { return Result.Fail(ErrorCode.InvalidArgument, $"Cannot read plugin manifest: {ex.Message}"); }
+        if (_plugins.ContainsKey(manifest.Id)) return Result.Fail(ErrorCode.Conflict, $"Duplicate plugin ID '{manifest.Id}'.", targetId: manifest.Id);
         _savedIntents.TryGetValue(manifest.Id, out var saved);
         _plugins.Add(manifest.Id, new() { Plugin = plugin, Manifest = manifest, State = PluginState.Disabled,
             DesiredEnabled = saved?.DesiredEnabled ?? _enableUnspecified, ExplicitlyDisabled = saved?.ExplicitlyDisabled ?? false });
         Reconcile();
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
     // Only the trusted loader calls this after matching the original package and
     // manifest. No activation callbacks, dependency changes or persistence writes.
-    internal OperationResult CheckReplacement(string id, IRizPlugin expected)
+    internal Result CheckReplacement(string id, IRizPlugin expected)
     {
         _dispatcher.VerifyAccess();
         if (_disposed || !_plugins.TryGetValue(id, out var entry) || !ReferenceEquals(entry.Plugin, expected))
-            return OperationResult.Fail(ErrorCode.TargetExpired, "The original plugin is no longer registered.", targetId: id);
+            return Result.Fail(ErrorCode.TargetExpired, "The original plugin is no longer registered.", targetId: id);
         if (_transitioning || _reconciling || entry.State != PluginState.Disabled || entry.DesiredEnabled ||
             !entry.ExplicitlyDisabled || entry.Scope is not null || _pendingFaults.ContainsKey(id) ||
             _enabledOrder.Contains(id) || entry.CleanupFailed)
-            return OperationResult.Fail(ErrorCode.Conflict, "Explicitly disable the plugin and confirm successful cleanup before reload.", targetId: id);
-        return OperationResult.Ok();
+            return Result.Fail(ErrorCode.Conflict, "Explicitly disable the plugin and confirm successful cleanup before reload.", targetId: id);
+        return Result.Ok();
     }
 
-    internal OperationResult ReplaceDisabled(string id, IRizPlugin expected, IRizPlugin replacement)
+    internal Result ReplaceDisabled(string id, IRizPlugin expected, IRizPlugin replacement)
     {
         ArgumentNullException.ThrowIfNull(replacement);
         var ready = CheckReplacement(id, expected);
@@ -309,16 +309,16 @@ public sealed partial class PluginHost : IDisposable
     }
 
     /// <summary>Explicit enable intent also permits retrying this plugin after a fault.</summary>
-    public OperationResult Enable(string id) => SetDesiredEnabled(id, true);
+    public Result Enable(string id) => SetDesiredEnabled(id, true);
 
-    public OperationResult Disable(string id) => SetDesiredEnabled(id, false);
+    public Result Disable(string id) => SetDesiredEnabled(id, false);
 
-    public OperationResult SetDesiredEnabled(string id, bool enabled)
+    public Result SetDesiredEnabled(string id, bool enabled)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
-        if (_transitioning) return OperationResult.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.", targetId: id);
-        if (!_plugins.TryGetValue(id, out var entry)) return OperationResult.Fail(ErrorCode.TargetMissing, $"Plugin '{id}' is not registered.", targetId: id);
+        if (_disposed) return Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
+        if (_transitioning) return Result.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.", targetId: id);
+        if (!_plugins.TryGetValue(id, out var entry)) return Result.Fail(ErrorCode.TargetMissing, $"Plugin '{id}' is not registered.", targetId: id);
         entry.DesiredEnabled = enabled;
         entry.ExplicitlyDisabled = !enabled;
         _savedIntents[id] = new(id, enabled, !enabled);
@@ -326,21 +326,21 @@ public sealed partial class PluginHost : IDisposable
         Reconcile();
         RaiseIntentChanged();
         return !enabled || entry.State == PluginState.Enabled
-            ? OperationResult.Ok() : OperationResult.Fail(entry.Error ?? new(ErrorCode.NotReady, $"Plugin '{id}' is waiting to activate.", TargetId: id, Retryable: true));
+            ? Result.Ok() : Result.Fail(entry.Error ?? new(ErrorCode.NotReady, $"Plugin '{id}' is waiting to activate.", TargetId: id, Retryable: true));
     }
 
-    private OperationResult Activate(string id)
+    private Result Activate(string id)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
-        if (_transitioning) return OperationResult.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.", targetId: id);
+        if (_disposed) return Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
+        if (_transitioning) return Result.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.", targetId: id);
         var order = new List<Entry>();
         var error = Resolve(id, new(StringComparer.Ordinal), new(StringComparer.Ordinal), order);
-        if (error is not null) return OperationResult.Fail(error);
-        if (_plugins[id].State == PluginState.Enabled) return OperationResult.Ok();
+        if (error is not null) return Result.Fail(error);
+        if (_plugins[id].State == PluginState.Enabled) return Result.Ok();
 
         var started = new List<Entry>();
-        OperationResult result = OperationResult.Ok();
+        Result result = Result.Ok();
         _transitioning = true;
         try
         {
@@ -365,7 +365,7 @@ public sealed partial class PluginHost : IDisposable
                     if (entry.State == PluginState.Faulted)
                     {
                         for (int i = started.Count - 1; i >= 0; i--) StopEntry(started[i], false);
-                        result = OperationResult.Fail(entry.Error ?? new(ErrorCode.InternalError, $"Plugin '{entry.Manifest.Id}' faulted during activation.", TargetId: entry.Manifest.Id));
+                        result = Result.Fail(entry.Error ?? new(ErrorCode.InternalError, $"Plugin '{entry.Manifest.Id}' faulted during activation.", TargetId: entry.Manifest.Id));
                         break;
                     }
                     // A service factory or adapter callback can withdraw a capability during Enable.
@@ -376,7 +376,7 @@ public sealed partial class PluginHost : IDisposable
                         entry.Error = changedRequirements;
                         StopEntry(entry, false);
                         for (int i = started.Count - 1; i >= 0; i--) StopEntry(started[i], false);
-                        result = OperationResult.Fail(changedRequirements);
+                        result = Result.Fail(changedRequirements);
                         break;
                     }
                     entry.State = PluginState.Enabled;
@@ -388,7 +388,7 @@ public sealed partial class PluginHost : IDisposable
                     entry.Error = RecordLifecycleFailure(entry.Manifest.Id, ex);
                     StopEntry(entry, true);
                     for (int i = started.Count - 1; i >= 0; i--) StopEntry(started[i], false);
-                    result = OperationResult.Fail(entry.Error);
+                    result = Result.Fail(entry.Error);
                     _log.Log(LogLevel.Error, result.Error!.Message, ex);
                     break;
                 }
@@ -398,11 +398,11 @@ public sealed partial class PluginHost : IDisposable
         return result;
     }
 
-    public IReadOnlyList<OperationResult> EnableAll()
+    public IReadOnlyList<Result> EnableAll()
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return new[] { OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.") };
-        if (_transitioning) return new[] { OperationResult.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.") };
+        if (_disposed) return new[] { Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.") };
+        if (_transitioning) return new[] { Result.Fail(ErrorCode.Conflict, "Plugin lifecycle transition is already in progress.") };
         foreach (var entry in _plugins.Values)
         {
             entry.DesiredEnabled = true;
@@ -415,13 +415,13 @@ public sealed partial class PluginHost : IDisposable
     }
 
     /// <summary>Reconciles all desired plugins. Faulted plugins require an explicit Enable before they can run again.</summary>
-    public IReadOnlyList<OperationResult> Reconcile()
+    public IReadOnlyList<Result> Reconcile()
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return new[] { OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.") };
+        if (_disposed) return new[] { Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.") };
         _capabilityDemandDirty = true;
-        if (_transitioning || _reconciling) { _reconcilePending = true; return Array.Empty<OperationResult>(); }
-        var results = new List<OperationResult>();
+        if (_transitioning || _reconciling) { _reconcilePending = true; return Array.Empty<Result>(); }
+        var results = new List<Result>();
         _reconciling = true;
         try
         {
@@ -567,17 +567,17 @@ public sealed partial class PluginHost : IDisposable
             (rule.MaxVersionExclusive is null || other.Version < rule.MaxVersionExclusive);
 
     /// <summary>Reports an attributed adapter/service callback fault using the normal dependency-aware stop path.</summary>
-    public OperationResult ReportPluginFault(string id, Exception error)
+    public Result ReportPluginFault(string id, Exception error)
     {
         _dispatcher.VerifyAccess();
-        if (_disposed) return OperationResult.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
+        if (_disposed) return Result.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.", targetId: id);
         if (string.IsNullOrWhiteSpace(id) || !_plugins.TryGetValue(id, out var entry))
-            return OperationResult.Fail(ErrorCode.TargetMissing, $"Plugin '{id}' is not registered.", targetId: id);
-        if (error is null) return OperationResult.Fail(ErrorCode.InvalidArgument, "A plugin fault exception is required.", targetId: id);
+            return Result.Fail(ErrorCode.TargetMissing, $"Plugin '{id}' is not registered.", targetId: id);
+        if (error is null) return Result.Fail(ErrorCode.InvalidArgument, "A plugin fault exception is required.", targetId: id);
         if (entry.State is not (PluginState.Enabled or PluginState.Enabling))
-            return OperationResult.Fail(ErrorCode.ScopeExpired, $"Plugin '{id}' has no active scope to fault.", targetId: id);
+            return Result.Fail(ErrorCode.ScopeExpired, $"Plugin '{id}' has no active scope to fault.", targetId: id);
         OnFault(id, error);
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
     private void OnFault(string id, Exception error)

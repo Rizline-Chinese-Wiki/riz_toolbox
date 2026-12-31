@@ -154,14 +154,14 @@ internal static class ControllerHookChecks
         Check(fixture.Host.Enable("hook-c").Success, "enable");
         var point = GameHookPoints.Skip;
         var lease = new BackTestLease();
-        OperationResult<IDisposable> Watch() => service.Subscribe(point, HookPhase.After, _ => { });
+        Result<IDisposable> Watch() => service.Subscribe(point, HookPhase.After, _ => { });
         OperationError? nested = null;
         Check(hooks.Declare(point, "skip", "image", "fixture", () =>
         {
             nested = Watch().Error;
             hooks.Withdraw(point.Id);
             hooks.Declare(point, "skip", "image", "fixture");
-            return OperationResult<HookDispatcher.Source>.Ok(new(lease, () => new(point.Id,0,0,0,0,0,0,0)));
+            return Result<HookDispatcher.Source>.Ok(new(lease, () => new(point.Id,0,0,0,0,0,0,0)));
         }).Success, "declare");
         Check(Watch().Error?.Code == ErrorCode.CapabilityUnavailable && nested?.Code == ErrorCode.Conflict &&
             lease.Disposals == 1 && hooks.GetDiagnostics().Single().Subscribers == 0, "withdraw while attaching");

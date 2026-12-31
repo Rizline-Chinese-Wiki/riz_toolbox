@@ -59,7 +59,7 @@ public sealed record GameStateSnapshot(string Scene, string? RunId, string? Char
 }
 public interface IGameStateService
 {
-    OperationResult<GameStateSnapshot> GetSnapshot();
+    Result<GameStateSnapshot> GetSnapshot();
 }
 
 public static class GameExtensionPoints
@@ -76,6 +76,6 @@ public sealed record GameColorOverrideRequest(string ResourceKey, ResourceColor 
 /// <summary>Adapter-discovered real game targets. All methods require the plugin's main thread.</summary>
 public interface IGameResourceService
 {
-    OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets();
-    OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request);
+    Result<IReadOnlyList<GameResourceTarget>> GetTargets();
+    Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request);
 }

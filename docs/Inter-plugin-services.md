@@ -24,7 +24,7 @@ capabilities.RegisterScoped<IPluginServices>(InterPluginCapabilityIds.Services,
 
 ## 提供一个 SDK 契约
 
-首版附带普通共享契约 `IPluginDataService.Invoke(ServiceRequest) -> OperationResult<ServiceData>`。请求包含 Operation 和可选只读字符串字典，响应包含 Value 和可选只读字符串字典。
+首版附带普通共享契约 `IPluginDataService.Invoke(ServiceRequest) -> Result<ServiceData>`。请求包含 Operation 和可选只读字符串字典，响应包含 Value 和可选只读字符串字典。
 
 ```csharp
 // 以下位于 IRizPlugin.Enable(IPluginContext context)。
@@ -37,10 +37,10 @@ if (!result.Success) throw new InvalidOperationException(result.Error?.Message);
 // 以下类型位于插件程序集。
 sealed class NotesService : IPluginDataService
 {
-    public OperationResult<ServiceData> Invoke(ServiceRequest request)
+    public Result<ServiceData> Invoke(ServiceRequest request)
         => request.Operation == "read"
-            ? OperationResult<ServiceData>.Ok(new ServiceData("shared result"))
-            : OperationResult<ServiceData>.Fail(ErrorCode.OperationUnsupported, "Unknown operation.",
+            ? Result<ServiceData>.Ok(new ServiceData("shared result"))
+            : Result<ServiceData>.Fail(ErrorCode.OperationUnsupported, "Unknown operation.",
                 InterPluginCapabilityIds.Services, "example.notes");
 }
 ```
@@ -65,7 +65,7 @@ if (result.Available)
 
 Watch 同步提供一次初始快照，之后仅在可用状态、提供者代次或版本描述变化时通知。订阅自动归属当前作用域。Lookup 使用最小版本包含、最大版本排除；未就绪、版本不兼容或撤回返回 `ServiceUnavailable`。接口类型必须与登记时的 `Type` 完全相同。
 
-`ServiceResolution<T>.Error` 与 `ServiceAvailability.Error` 均为 `OperationError`；`Available == false` 时按代码判断失败，`Message` 用于显示。尚未出现或刚撤回的服务可以带 `Retryable == true`，版本或类型不匹配需要调整请求。提供者显式返回的失败不触发提供者故障；五个错误字段经过响应快照后保持一致。`OperationResult<T>.Ok(null)` 是合法的空成功值，消费者仍应检查具体契约是否允许空内容。
+`ServiceResolution<T>.Error` 与 `ServiceAvailability.Error` 均为 `OperationError`；`Available == false` 时按代码判断失败，`Message` 用于显示。尚未出现或刚撤回的服务可以带 `Retryable == true`，版本或类型不匹配需要调整请求。提供者显式返回的失败不触发提供者故障；五个错误字段经过响应快照后保持一致。`Result<T>.Ok(null)` 是合法的空成功值，消费者仍应检查具体契约是否允许空内容。
 
 每次发布分配新 Generation。提供者撤回后，缓存代理立即失效；同 ID 再发布不会让旧代理复活，消费者应重新 Lookup。代理也检查消费者作用域，消费者停用后不能继续调用。
 

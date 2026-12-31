@@ -7,10 +7,10 @@ var nullSuccess = RoundTrip(Result<string?>.Ok(null));
 Require(nullSuccess.Success && nullSuccess.Value is null && nullSuccess.Error is null, "Null success contract");
 
 var unknown = new OperationError((ErrorCode)9001, "Synthetic error", Retryable: true);
-var result = RoundTrip(OperationResult<int>.Fail(unknown));
+var result = RoundTrip(Result<int>.Fail(unknown));
 Require(!result.Success && result.Error == unknown && result.Error.KnownCode == ErrorCode.Unknown, "Unknown numeric error round-trip");
 Require(RoundTrip(Result.Ok()).Success, "Non-generic success round-trip");
-Require(RoundTrip(OperationResult<int>.Ok(42)).Value == 42, "Generic success value round-trip");
+Require(RoundTrip(Result<int>.Ok(42)).Value == 42, "Generic success value round-trip");
 
 try
 {

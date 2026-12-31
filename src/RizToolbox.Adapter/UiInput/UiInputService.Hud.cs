@@ -40,33 +40,33 @@ internal sealed partial class UiInputService
 
     internal sealed partial class View
     {
-        public OperationResult<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
+        public Result<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
             => RegisterSection(id, format, false);
-        public OperationResult<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
+        public Result<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
             => RegisterSection(id, format, true);
-        private OperationResult<IDisposable> RegisterSection(string id, Func<GameStateSnapshot, string?> format, bool paused)
+        private Result<IDisposable> RegisterSection(string id, Func<GameStateSnapshot, string?> format, bool paused)
         {
-            if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
+            if (Check() is { } error) return Result<IDisposable>.Fail(error);
             if (!UiLocalIds.IsValid(id) || format is null)
-                return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local HUD ID and formatter.");
+                return Result<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local HUD ID and formatter.");
             if (_owner.HudRun is null || _owner.HudSnapshot is null ||
                 _owner._backend is not IStockHudBackend { SupportsHudSections: true })
-                return OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "No verified gameplay HUD for this build.");
+                return Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "No verified gameplay HUD for this build.");
             if (!_context.GetCapability(AdapterOperationCapabilityIds.RunRead).Available &&
                 !_context.GetCapability(GameCapabilityIds.Runs).Available)
-                return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable,
+                return Result<IDisposable>.Fail(ErrorCode.CapabilityUnavailable,
                     "Declare riz.runs.read or riz.runs for gameplay statistics.", AdapterOperationCapabilityIds.RunRead);
             string key = UiLocalIds.Qualify(PluginId, id);
             var entries = paused ? _owner._pauseSections : _owner._hudSections;
             if (entries.ContainsKey(key))
-                return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "HUD section ID already in use.");
+                return Result<IDisposable>.Fail(ErrorCode.Conflict, "HUD section ID already in use.");
             if (entries.Count >= 4)
-                return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The gameplay HUD has four lines.");
+                return Result<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The gameplay HUD has four lines.");
             var section = Own(new HudSection(this, _owner, key, id, format, paused));
             entries.Add(key, section);
             _owner._hudRevision++;
             if (_owner._hudRun?.Paused == paused) _owner._nextHud = 0;
-            return OperationResult<IDisposable>.Ok(section);
+            return Result<IDisposable>.Ok(section);
         }
     }
 

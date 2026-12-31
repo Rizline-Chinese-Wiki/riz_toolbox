@@ -24,15 +24,15 @@ public interface IMutationLease<T> : IDisposable
     MutationKey<T> Key { get; }
     bool IsActive { get; }
     /// <summary>Updates an override or exclusive value. Transform leases reject SetValue.</summary>
-    OperationResult SetValue(T value);
+    Result SetValue(T value);
 }
 
 /// <summary>Only adapter-declared, generation-specific properties can be mutated. All returned leases are scope-owned.</summary>
 public interface IMutationService
 {
-    OperationResult<IMutationLease<T>> Override<T>(MutationKey<T> key, T value, int priority = 0);
+    Result<IMutationLease<T>> Override<T>(MutationKey<T> key, T value, int priority = 0);
     /// <summary>Pure transforms run by ascending order, then registration order. Never mutate the input snapshot.</summary>
-    OperationResult<IMutationLease<T>> Transform<T>(MutationKey<T> key, Func<T, T> transform, int order = 0);
-    OperationResult<IMutationLease<T>> AcquireExclusive<T>(MutationKey<T> key, T initialValue);
-    OperationResult<MutationSnapshot<T>> Describe<T>(MutationKey<T> key);
+    Result<IMutationLease<T>> Transform<T>(MutationKey<T> key, Func<T, T> transform, int order = 0);
+    Result<IMutationLease<T>> AcquireExclusive<T>(MutationKey<T> key, T initialValue);
+    Result<MutationSnapshot<T>> Describe<T>(MutationKey<T> key);
 }

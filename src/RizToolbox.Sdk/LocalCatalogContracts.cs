@@ -61,10 +61,10 @@ public sealed record LocalScoreRecord(string ScoreKey, int Clears, LocalScore? B
 public interface ILocalSongBrowser
 {
     /// <summary>Use the current chart's ScoreKey. Successful null means no matching LOCAL record.</summary>
-    OperationResult<LocalScoreRecord?> ReadScore(string scoreKey);
+    Result<LocalScoreRecord?> ReadScore(string scoreKey);
     /// <summary>Present the exact published revision on the song-selection page.
     /// Requires explicit user intent. Never requests play, changes mods or writes official data.</summary>
-    OperationResult ShowChart(LocalContentId song, long revision, string chartId);
+    Result ShowChart(LocalContentId song, long revision, string chartId);
 }
 
 public static class LocalSongBrowser

@@ -6,16 +6,16 @@ public sealed partial class PluginHost
 {
     // Read the frozen manifests, never call back into a plugin to inspect it.
     // Nothing is collected during regular player frames or status publications.
-    internal OperationResult<DeveloperModRelations> ReadRelations(string id)
+    internal Result<DeveloperModRelations> ReadRelations(string id)
     {
         if (!_dispatcher.IsMainThread)
-            return OperationResult<DeveloperModRelations>.Fail(ErrorCode.WrongThread, "Inspect dependencies on the main thread.");
+            return Result<DeveloperModRelations>.Fail(ErrorCode.WrongThread, "Inspect dependencies on the main thread.");
         if (_disposed)
-            return OperationResult<DeveloperModRelations>.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
+            return Result<DeveloperModRelations>.Fail(ErrorCode.ScopeExpired, "Plugin host is disposed.");
         if (string.IsNullOrWhiteSpace(id))
-            return OperationResult<DeveloperModRelations>.Fail(ErrorCode.InvalidArgument, "Select a registered mod.");
+            return Result<DeveloperModRelations>.Fail(ErrorCode.InvalidArgument, "Select a registered mod.");
         if (!_plugins.TryGetValue(id, out var selected))
-            return OperationResult<DeveloperModRelations>.Fail(ErrorCode.TargetMissing, "Mod is no longer registered.");
+            return Result<DeveloperModRelations>.Fail(ErrorCode.TargetMissing, "Mod is no longer registered.");
         var rules = new List<DeveloperModRule>();
         foreach (var owner in _plugins.Values.OrderBy(x => x.Manifest.Id, StringComparer.Ordinal))
         {
@@ -49,7 +49,7 @@ public sealed partial class PluginHost
         }
         var enabled = selected.State == PluginState.Enabled;
         var dependents = enabled ? ActiveStopOrder(id).Where(x => x != id).ToArray() : Array.Empty<string>();
-        return OperationResult<DeveloperModRelations>.Ok(new(id, selected.Manifest.Version, enabled,
+        return Result<DeveloperModRelations>.Ok(new(id, selected.Manifest.Version, enabled,
             rules.AsReadOnly(), Array.AsReadOnly(dependents)));
     }
 }

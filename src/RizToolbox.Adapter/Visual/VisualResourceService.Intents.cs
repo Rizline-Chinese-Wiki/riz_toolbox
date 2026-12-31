@@ -9,19 +9,19 @@ internal sealed partial class VisualResourceService
     private bool _refreshingIntents;
     internal int BindingIntentCount { get { _main.VerifyAccess();return _bindingIntents.Count; } }
 
-    private OperationResult<IVisualBindingIntent> CreateIntent(IPluginContext context,ScopeGate gate,
+    private Result<IVisualBindingIntent> CreateIntent(IPluginContext context,ScopeGate gate,
         TargetQuery query,IVisualAssetLease asset,int priority)
     {
         // The public view checks thread/scope/provider before any argument or caller-defined getter.
-        if(!ValidIntentQuery(query))return OperationResult<IVisualBindingIntent>.Fail(Error(ErrorCode.InvalidArgument,
+        if(!ValidIntentQuery(query))return Result<IVisualBindingIntent>.Fail(Error(ErrorCode.InvalidArgument,
             "A stable key, role, content or resource query for active non-template targets is required.",query?.Key));
-        if(asset is not AssetLease resource||!resource.BelongsTo(this,gate))return OperationResult<IVisualBindingIntent>.Fail(Error(ErrorCode.InvalidArgument,
+        if(asset is not AssetLease resource||!resource.BelongsTo(this,gate))return Result<IVisualBindingIntent>.Fail(Error(ErrorCode.InvalidArgument,
             "An unwrapped visual asset lease from this provider and exact plugin scope is required.",query.Key));
-        if(resource.HasEnded)return OperationResult<IVisualBindingIntent>.Fail(Error(ErrorCode.TargetExpired,"The input visual asset lease has ended.",query.Key));
-        if(CleanupPending)return OperationResult<IVisualBindingIntent>.Fail(CleanupError(query.Key));
+        if(resource.HasEnded)return Result<IVisualBindingIntent>.Fail(Error(ErrorCode.TargetExpired,"The input visual asset lease has ended.",query.Key));
+        if(CleanupPending)return Result<IVisualBindingIntent>.Fail(CleanupError(query.Key));
         if(_bindingIntents.Count>=MaximumBindingIntents||_bindingIntents.Count(x=>x.PluginId==context.PluginId)>=MaximumPluginBindingIntents)
-            return OperationResult<IVisualBindingIntent>.Fail(Error(ErrorCode.QuotaExceeded,"Too many live semantic visual binding intents.",query.Key));
-        if(resource.Entry.Handle.Kind!=ExpectedKind)return OperationResult<IVisualBindingIntent>.Fail(Error(ErrorCode.TargetTypeMismatch,
+            return Result<IVisualBindingIntent>.Fail(Error(ErrorCode.QuotaExceeded,"Too many live semantic visual binding intents.",query.Key));
+        if(resource.Entry.Handle.Kind!=ExpectedKind)return Result<IVisualBindingIntent>.Fail(Error(ErrorCode.TargetTypeMismatch,
             "This visual binding requires "+ExpectedKind+".",query.Key));
 
         var intent=new BindingIntent(this,context,gate,resource,query,priority);
@@ -33,13 +33,13 @@ internal sealed partial class VisualResourceService
             context.Own(intent);
             if(intent.CheckLifetime(true)&&!_refreshing&&!_refreshingIntents)intent.Reconcile();
             return intent.LastSnapshot.State==VisualBindingState.Stopped
-                ?OperationResult<IVisualBindingIntent>.Fail(intent.LastSnapshot.Error!)
-                :OperationResult<IVisualBindingIntent>.Ok(intent);
+                ?Result<IVisualBindingIntent>.Fail(intent.LastSnapshot.Error!)
+                :Result<IVisualBindingIntent>.Ok(intent);
         }
         catch(Exception error)
         {
             var failure=Failure(error,ErrorCode.InternalError,query.Key);intent.StopCore(failure);
-            return OperationResult<IVisualBindingIntent>.Fail(failure);
+            return Result<IVisualBindingIntent>.Fail(failure);
         }
     }
 
@@ -104,14 +104,14 @@ internal sealed partial class VisualResourceService
             return _owner._disposed?_owner.Error(ErrorCode.ScopeExpired,"The visual provider has ended.",_query.Key):null;
         }
 
-        public OperationResult<VisualBindingSnapshot> GetSnapshot()
-            =>AccessError() is { } error?OperationResult<VisualBindingSnapshot>.Fail(error):OperationResult<VisualBindingSnapshot>.Ok(LastSnapshot);
+        public Result<VisualBindingSnapshot> GetSnapshot()
+            =>AccessError() is { } error?Result<VisualBindingSnapshot>.Fail(error):Result<VisualBindingSnapshot>.Ok(LastSnapshot);
 
-        public OperationResult Stop()
+        public Result Stop()
         {
-            if(AccessError() is { } error)return OperationResult.Fail(error);
+            if(AccessError() is { } error)return Result.Fail(error);
             StopCore(_owner.Error(ErrorCode.Cancelled,"The semantic visual binding intent was stopped.",_snapshot.Target?.Key??_query.Key));
-            return OperationResult.Ok();
+            return Result.Ok();
         }
 
         public void Dispose()

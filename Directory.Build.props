@@ -14,5 +14,7 @@
     <Version>0.4.0</Version>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <!-- Keep external be.789 projects in the configuration that Loader embeds. -->
+    <ShouldUnsetParentConfigurationAndPlatform Condition="'$(ShouldUnsetParentConfigurationAndPlatform)' == ''">false</ShouldUnsetParentConfigurationAndPlatform>
   </PropertyGroup>
 </Project>

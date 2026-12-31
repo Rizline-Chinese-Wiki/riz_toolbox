@@ -17,8 +17,8 @@ public interface IHookService
 {
     IReadOnlyList<HookTargetDescriptor> GetTargets();
     IReadOnlyList<HookDiagnostics> GetDiagnostics();
-    OperationResult<IDisposable> Subscribe<T>(HookPoint<T> point, HookPhase phase, Action<T> handler, int priority = 0);
-    OperationResult RequestMutation(string targetId);
+    Result<IDisposable> Subscribe<T>(HookPoint<T> point, HookPhase phase, Action<T> handler, int priority = 0);
+    Result RequestMutation(string targetId);
 }
 
 public sealed record JudgeHookObservation(long Invocation, int JudgeType, float DeltaTime);

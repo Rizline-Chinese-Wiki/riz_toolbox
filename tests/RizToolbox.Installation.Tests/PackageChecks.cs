@@ -39,7 +39,7 @@ internal static class PackageChecks
         foreach (var mod in new[]{editor,other})
             check(host.Register(mod).Success && host.Enable(mod.Manifest.Id).Success,"public SDK package client " + mod.Manifest.Id);
         var sdk = editor.Service;
-        static T Wait<T>(Task<OperationResult<T>> task)
+        static T Wait<T>(Task<Result<T>> task)
         {
             var outcome = task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if (!outcome.Success) throw new InvalidOperationException(outcome.Error!.Message);

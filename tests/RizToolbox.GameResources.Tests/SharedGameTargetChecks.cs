@@ -16,7 +16,7 @@ internal static class SharedGameTargetChecks
         ("Shared registry withdrawal invalidates old generations and a fresh provider can recover", RegistryRecovery)
     };
     private static void Check(bool value) { if (!value) throw new InvalidOperationException("Shared target ownership check failed."); }
-    private static T Need<T>(OperationResult<T> value) => value.Success ? value.Value! : throw new InvalidOperationException(value.Error?.Message);
+    private static T Need<T>(Result<T> value) => value.Success ? value.Value! : throw new InvalidOperationException(value.Error?.Message);
     private static void EmptyRegistry()
     {
         using var main = new MainThreadDispatcher(); var module = new SemanticTargetsModule(main, new Logger());

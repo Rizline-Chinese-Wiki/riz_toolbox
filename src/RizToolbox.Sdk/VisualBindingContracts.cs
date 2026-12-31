@@ -20,7 +20,7 @@ public interface IVisualBindingIntent : IDisposable
     /// <summary>Last immutable managed state, readable after stop and on any thread. This never probes a backend.</summary>
     VisualBindingSnapshot LastSnapshot { get; }
     /// <summary>Main-thread, live-scope/provider read of the last state. Does not discover or rebind targets.</summary>
-    OperationResult<VisualBindingSnapshot> GetSnapshot();
+    Result<VisualBindingSnapshot> GetSnapshot();
     /// <summary>Ends the current priority layer and permanently stops this intent. The input asset lease remains caller-owned.</summary>
-    OperationResult Stop();
+    Result Stop();
 }

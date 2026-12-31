@@ -29,7 +29,7 @@ public interface ITargetValueLease<T> : IDisposable
 {
     TargetHandle<T> Target { get; }
     bool IsValid { get; }
-    OperationResult<T> Read();
+    Result<T> Read();
 }
 
 public interface ITargetService
@@ -37,5 +37,5 @@ public interface ITargetService
     TargetMatch<T> Resolve<T>(TargetQuery query);
     IReadOnlyList<TargetDescriptor> GetTargets();
     /// <summary>The current plugin scope owns the returned lease automatically.</summary>
-    OperationResult<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target);
+    Result<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target);
 }

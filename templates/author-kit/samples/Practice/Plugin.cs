@@ -18,13 +18,11 @@ public sealed class Plugin : RizMod
     public override void OnEnable(ModContext ctx)
     {
         _ctx = ctx;
-        _miss = Toggle("pauseMiss", "本地谱 Miss 后暂停", true);
-        _bad = Toggle("pauseBad", "本地谱 Bad 后暂停", false);
-        _once = Toggle("once", "每次开局最多自动暂停一次", true);
+        _miss = ctx.Settings.AddToggle("pauseMiss", "本地谱 Miss 后暂停", true).OrThrow();
+        _bad = ctx.Settings.AddToggle("pauseBad", "本地谱 Bad 后暂停", false).OrThrow();
+        _once = ctx.Settings.AddToggle("once", "每次开局最多自动暂停一次", true).OrThrow();
         _controls = ctx.Gameplay;
-        var sub = ctx.Judgements.Subscribe(OnJudgement);
-        if (!sub.Success) throw new InvalidOperationException(sub.Error!.Message);
-        ctx.Own(sub.Value!);
+        ctx.Own(ctx.Judgements.Subscribe(OnJudgement));
         ctx.Events.Subscribe<FrameUpdate>(_ => Update());
         ctx.Events.Subscribe<GameSceneChanged>(_ => Clear());
         ctx.Events.Subscribe<GameLifecycleChange>(change =>
@@ -38,12 +36,6 @@ public sealed class Plugin : RizMod
                 HideReason();
             }
         });
-    }
-
-    private IModToggle Toggle(string id, string title, bool initial)
-    {
-        var option = _ctx.Settings.AddToggle(id, title, initial);
-        return option.Success ? option.Value! : throw new InvalidOperationException(option.Error!.Message);
     }
 
     // Only copy an actual change from one associated original return. A raw judge

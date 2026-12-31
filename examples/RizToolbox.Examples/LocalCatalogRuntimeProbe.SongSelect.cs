@@ -47,25 +47,25 @@ internal sealed partial class LocalCatalogRuntimeProbe
         Log("WINDOW CREATED", new { _sceneGeneration, scene, mount = mount.Id, surface = "entry", mount.Generation });
     }
 
-    private OperationResult ShowChart(LocalContentId song, long revision, string chartId)
+    private Result ShowChart(LocalContentId song, long revision, string chartId)
     {
         if (_disposed || _window?.IsAlive != true || _windowMount != UiMountIds.SongSelect ||
             _entry?.GetText().Success != true)
-            return OperationResult.Fail(ErrorCode.NotReady, "Open the song list before selecting a LOCAL chart.");
+            return Result.Fail(ErrorCode.NotReady, "Open the song list before selecting a LOCAL chart.");
         if (_queuedPlay is not null || _pendingResult is not null)
-            return OperationResult.Fail(ErrorCode.Conflict, "A LOCAL request is still active.");
+            return Result.Fail(ErrorCode.Conflict, "A LOCAL request is still active.");
         if (song is null || string.IsNullOrWhiteSpace(chartId) || revision <= 0)
-            return OperationResult.Fail(ErrorCode.InvalidArgument, "Specify the exact song revision and chart.");
+            return Result.Fail(ErrorCode.InvalidArgument, "Specify the exact song revision and chart.");
         var access = _window.CheckSongListAccess();
-        if (!access.Success) return OperationResult.Fail(access.Error!);
+        if (!access.Success) return Result.Fail(access.Error!);
         RefreshCatalog(restore: false);
         var row = _songs.FirstOrDefault(x => x.Song == song && x.Revision == revision);
         var chart = row?.Charts.FirstOrDefault(x => x.Id == chartId);
-        if (row is null || chart is null) return OperationResult.Fail(ErrorCode.TargetExpired,
+        if (row is null || chart is null) return Result.Fail(ErrorCode.TargetExpired,
             "The song is no longer in this catalog or its revision changed.");
 
         var result = SelectRevision(row, chart);
-        if (!result.Success || result.Value is null) return OperationResult.Fail(result.Error!);
+        if (!result.Success || result.Value is null) return Result.Fail(result.Error!);
         _restorePending = _restorePlayedChart = _returnToSongs = false;
         _restoreSong = null;
         _playedChart = null;
@@ -73,8 +73,8 @@ internal sealed partial class LocalCatalogRuntimeProbe
         _favoritesOnly = false;
         Text(_favoriteTab, "收藏");
         UseSelection(result.Value, persist: true);
-        return _showSongs && _selection?.IsCurrent == true ? OperationResult.Ok()
-            : OperationResult.Fail(ErrorCode.TargetExpired, "The song list changed during selection.");
+        return _showSongs && _selection?.IsCurrent == true ? Result.Ok()
+            : Result.Fail(ErrorCode.TargetExpired, "The song list changed during selection.");
     }
 
     private void SwitchPage(bool open)

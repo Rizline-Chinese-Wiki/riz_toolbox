@@ -47,7 +47,7 @@ Console.WriteLine($"{tests.Length - failed}/{tests.Length} inter-plugin service 
 return failed == 0 ? 0 : 1;
 
 static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
-static T Need<T>(OperationResult<T> result) { Check(result.Success && result.Value is not null, result.Error?.Message ?? "Missing result"); return result.Value!; }
+static T Need<T>(Result<T> result) { Check(result.Success && result.Value is not null, result.Error?.Message ?? "Missing result"); return result.Value!; }
 static T Proxy<T>(IPluginServices view, string id = "echo", int min = 1, int max = 2) where T : class
 {
     var result = view.Lookup<T>(new(id, new(min, 0), new(max, 0)));
@@ -72,7 +72,7 @@ static T Pump<T>(Fixture f, Task<T> task)
 static void BasicServices()
 {
     using var f = new Fixture(); using var provider = f.Context("provider"); using var consumer = f.Context("consumer");
-    var publication = f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 1), new Provider(r => OperationResult<ServiceData>.Ok(new(r.Operation))));
+    var publication = f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 1), new Provider(r => Result<ServiceData>.Ok(new(r.Operation))));
     var registration = Need(publication); var view = f.Registry.ForPlugin(consumer);
     Check(Proxy<IPluginDataService>(view).Invoke(new("hello")).Value!.Value == "hello", "DispatchProxy invocation failed.");
     Check(!view.Lookup<IPluginDataService>(new("echo", new(2, 0), new(3, 0))).Available, "Incompatible version accepted.");
@@ -109,7 +109,7 @@ static void ScopeOwnership()
 static void MainThreadCalls()
 {
     using var f = new Fixture(); using var provider = f.Context("provider"); using var consumer = f.Context("consumer"); var calls = 0;
-    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { calls++; return OperationResult<ServiceData>.Ok(new("x")); })));
+    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { calls++; return Result<ServiceData>.Ok(new("x")); })));
     var proxy = Proxy<IPluginDataService>(f.Registry.ForPlugin(consumer)); Exception? error = null;
     var worker = new Thread(() => { try { proxy.Invoke(new("x")); } catch (Exception ex) { error = ex; } }); worker.Start(); worker.Join();
     Check(error is InvalidOperationException && calls == 0 && f.Faults.Count == 0, "Wrong-thread call reached or faulted provider.");
@@ -118,7 +118,7 @@ static void MainThreadCalls()
 static void PayloadLimits()
 {
     using var f = new Fixture(new(MaximumPayloadBytes: 256)); using var provider = f.Context("provider"); using var consumer = f.Context("consumer"); var calls = 0;
-    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { calls++; return OperationResult<ServiceData>.Ok(new(new string('x', 400))); })));
+    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { calls++; return Result<ServiceData>.Ok(new(new string('x', 400))); })));
     var proxy = Proxy<IPluginDataService>(f.Registry.ForPlugin(consumer));
     Throws(() => proxy.Invoke(new(new string('x', 400))), "ServiceRequestRejected");
     Check(calls == 0 && f.Faults.Count == 0, "Oversized client request faulted provider.");
@@ -131,7 +131,7 @@ static void SnapshotIsolation()
     using var f = new Fixture(); using var provider = f.Context("provider"); using var consumer = f.Context("consumer");
     var source = new Dictionary<string, string> { ["value"] = "original" }; var response = new Dictionary<string, string> { ["value"] = "response" };
     Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(request =>
-    { ((IDictionary<string, string>)request.Arguments!)["value"] = "changed"; return OperationResult<ServiceData>.Ok(new("ok", response)); })));
+    { ((IDictionary<string, string>)request.Arguments!)["value"] = "changed"; return Result<ServiceData>.Ok(new("ok", response)); })));
     var result = Proxy<IPluginDataService>(f.Registry.ForPlugin(consumer)).Invoke(new("x", source));
     Check(source["value"] == "original", "Provider changed caller's mutable DTO backing store.");
     ((IDictionary<string, string>)result.Value!.Fields!)["value"] = "consumer changed";
@@ -195,7 +195,7 @@ static void SynchronousConsumerStop()
     Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ =>
     {
         consumer.Dispose();
-        return OperationResult<ServiceData>.Ok(new("late"));
+        return Result<ServiceData>.Ok(new("late"));
     })));
     var proxy = Proxy<IPluginDataService>(f.Registry.ForPlugin(consumer));
     Throws(() => proxy.Invoke(new("stop")), "ServiceConsumerStopped");
@@ -316,7 +316,7 @@ static void WatchRestartDuringFault()
     {
         var activate = ++activations;
         Need(context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!.Publish<IPluginDataService>(
-            "echo", new(1, 0), new Provider(_ => activate == 1 ? throw new InvalidOperationException("old synchronous fault") : OperationResult<ServiceData>.Ok(new("current")))));
+            "echo", new(1, 0), new Provider(_ => activate == 1 ? throw new InvalidOperationException("old synchronous fault") : Result<ServiceData>.Ok(new("current")))));
     }));
     Check(host.Enable("provider").Success, "Provider could not enable.");
     var view = f.Registry.ForPlugin(consumer);
@@ -351,7 +351,7 @@ static void LookupWhileStopping()
 static void SynchronousBudget()
 {
     using var f = new Fixture(new(TimeoutMilliseconds: 10)); using var provider = f.Context("provider"); using var consumer = f.Context("consumer"); var finished = false;
-    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { Thread.Sleep(25); finished = true; return OperationResult<ServiceData>.Ok(new("x")); })));
+    Need(f.Registry.ForPlugin(provider).Publish<IPluginDataService>("echo", new(1, 0), new Provider(_ => { Thread.Sleep(25); finished = true; return Result<ServiceData>.Ok(new("x")); })));
     Throws(() => Proxy<IPluginDataService>(f.Registry.ForPlugin(consumer)).Invoke(new("x")), "ServiceTimeout");
     Check(finished && f.Faults.SequenceEqual(new[] { "provider" }), "Synchronous budget behavior incorrect.");
 }
@@ -474,7 +474,7 @@ static void WatchCallbackProviderFault()
         var services = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
         Need(services.Publish<IPluginDataService>(query.Id, new(1, 0), new Provider(_ => firstActivation
             ? throw new InvalidOperationException("provider failed in the readiness callback")
-            : OperationResult<ServiceData>.Ok(new("replacement")))));
+            : Result<ServiceData>.Ok(new("replacement")))));
     }));
     host.Register(new HostPlugin("consumer", context =>
     {
@@ -517,7 +517,7 @@ static void MessageCallbackProviderFault()
         var services = context.GetService<IPluginServices>(InterPluginCapabilityIds.Services).Service!;
         Need(services.Publish<IPluginDataService>(query.Id, new(1, 0), new Provider(request => firstActivation
             ? throw new InvalidOperationException("provider failed in the message callback")
-            : OperationResult<ServiceData>.Ok(new(request.Operation)))));
+            : Result<ServiceData>.Ok(new(request.Operation)))));
     }));
     host.Register(new HostPlugin("consumer", context =>
     {
@@ -599,9 +599,9 @@ sealed class AsyncEcho : IAsyncEcho
 }
 sealed class Provider : IPluginDataService
 {
-    private readonly Func<ServiceRequest, OperationResult<ServiceData>> _call;
-    public Provider(Func<ServiceRequest, OperationResult<ServiceData>>? call = null) => _call = call ?? (_ => OperationResult<ServiceData>.Ok(new("ok")));
-    public OperationResult<ServiceData> Invoke(ServiceRequest request) => _call(request);
+    private readonly Func<ServiceRequest, Result<ServiceData>> _call;
+    public Provider(Func<ServiceRequest, Result<ServiceData>>? call = null) => _call = call ?? (_ => Result<ServiceData>.Ok(new("ok")));
+    public Result<ServiceData> Invoke(ServiceRequest request) => _call(request);
 }
 sealed class HostPlugin : IRizPlugin
 {

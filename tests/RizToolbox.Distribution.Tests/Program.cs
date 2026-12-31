@@ -135,7 +135,7 @@ void ReferenceIdentity()
 {
     using var zip=Open();using var input=zip.GetEntry("ref/net6.0/RizToolbox.Sdk.dll")!.Open();using var memory=new MemoryStream();input.CopyTo(memory);memory.Position=0;
     using var pe=new PEReader(memory);var reader=pe.GetMetadataReader();var assembly=reader.GetAssemblyDefinition();
-    Check(reader.GetString(assembly.Name)=="RizToolbox.Sdk"&&assembly.Version==new Version(1,0,0,0),"Binary SDK identity changed.");
+    Check(reader.GetString(assembly.Name)=="RizToolbox.Sdk"&&assembly.Version==new Version(1,8,0,0),"Binary SDK identity changed.");
     bool reference=assembly.GetCustomAttributes().Any(handle=>{var attribute=reader.GetCustomAttribute(handle);if(attribute.Constructor.Kind!=HandleKind.MemberReference)return false;var member=reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);if(member.Parent.Kind!=HandleKind.TypeReference)return false;var type=reader.GetTypeReference((TypeReferenceHandle)member.Parent);return reader.GetString(type.Name)=="ReferenceAssemblyAttribute"&&reader.GetString(type.Namespace)=="System.Runtime.CompilerServices";});
     Check(reference,"Packed DLL is executable implementation rather than a compiler reference.");
 }
@@ -165,7 +165,7 @@ void PluginReferences()
     {
         using var pe=new PEReader(File.OpenRead(Path.Combine(mods,entry.Id,entry.Name+".dll")));var reader=pe.GetMetadataReader();
         var references=reader.AssemblyReferences.Select(reader.GetAssemblyReference).ToArray();
-        Check(references.Any(r=>reader.GetString(r.Name)=="RizToolbox.Sdk"&&r.Version==new Version(1,0,0,0)),"Template did not compile against stable SDK identity.");
+        Check(references.Any(r=>reader.GetString(r.Name)=="RizToolbox.Sdk"&&r.Version==new Version(1,8,0,0)),"Template did not compile against the current SDK identity.");
         Check(!references.Any(r=>reader.GetString(r.Name).StartsWith("RizToolbox.")&&reader.GetString(r.Name)!="RizToolbox.Sdk"),"Template references an implementation project.");
     }
 }
@@ -301,7 +301,7 @@ sealed class OfficialChart : IOfficialChartSelectionService
     public Result<OfficialChartSelectionSnapshot> ReadCurrent()
         => Result<OfficialChartSelectionSnapshot>.Ok(new("fixture.chart", 1, 2, 3, PlayButton: null));
 }
-sealed class Scenes:IGameStateService {public OperationResult<GameStateSnapshot> GetSnapshot()=>OperationResult<GameStateSnapshot>.Ok(new("MainMenu",null,null,false));}
+sealed class Scenes:IGameStateService {public Result<GameStateSnapshot> GetSnapshot()=>Result<GameStateSnapshot>.Ok(new("MainMenu",null,null,false));}
 sealed class RecordingLog:ILogger {public List<string> Messages{get;}=new();public void Log(LogLevel level,string message,Exception? exception=null)=>Messages.Add(message);}
 sealed class HostFixture:IDisposable
 {

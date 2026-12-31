@@ -199,14 +199,14 @@ public sealed class LocalPackageCatalog
             _lifetime = ((IScopedPluginContext)context).Lifetime;
         }
 
-        public Task<OperationResult<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default)
+        public Task<Result<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default)
             => Run(c => _catalog.Read(c, true), cancellation);
 
-        public Task<OperationResult<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
+        public Task<Result<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
             ManagedModPackage? target = null, CancellationToken cancellation = default)
             => Run(c => _catalog.Propose(_caller,change,archive,target,c), cancellation);
 
-        public Task<OperationResult<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default)
+        public Task<Result<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default)
             => Run(c =>
             {
                 if (request == null || request.RequestedBy != _caller)
@@ -217,9 +217,9 @@ public sealed class LocalPackageCatalog
                 return request;
             }, cancellation);
 
-        private Task<OperationResult<T>> Run<T>(Func<CancellationToken,T> work, CancellationToken cancellation)
+        private Task<Result<T>> Run<T>(Func<CancellationToken,T> work, CancellationToken cancellation)
         {
-            OperationResult<T> Fail(ErrorCode code, string message) => OperationResult<T>.Fail(code,message,PackageCapabilityIds.Catalog);
+            Result<T> Fail(ErrorCode code, string message) => Result<T>.Fail(code,message,PackageCapabilityIds.Catalog);
             if (_lifetime.IsCancellationRequested)
                 return Task.FromResult(Fail(ErrorCode.ScopeExpired, "Package view disabled."));
             _context.MainThread.VerifyAccess();
@@ -233,7 +233,7 @@ public sealed class LocalPackageCatalog
                     lock (_catalog._gate)
                     {
                         token.Token.ThrowIfCancellationRequested();
-                        return OperationResult<T>.Ok(work(token.Token));
+                        return Result<T>.Ok(work(token.Token));
                     }
                 }
                 catch (OperationCanceledException)

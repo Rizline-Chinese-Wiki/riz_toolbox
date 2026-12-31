@@ -44,22 +44,22 @@ internal static class DeveloperPanelChecks
         public int VolumeReads;
         public bool VolumeFault;
         public long Revision = 77;
-        public OperationResult<IReadOnlyList<DeveloperVolumeInfo>> Volumes =
-            OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.NotReady, "Settings not ready");
-        public OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes()
+        public Result<IReadOnlyList<DeveloperVolumeInfo>> Volumes =
+            Result<IReadOnlyList<DeveloperVolumeInfo>>.Fail(ErrorCode.NotReady, "Settings not ready");
+        public Result<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes()
         {
             ++VolumeReads;
             if (VolumeFault) throw new InvalidOperationException("PRIVATE volume error");
             return Volumes;
         }
         public string? LastMod;
-        public OperationResult<DeveloperModRelations> ReadRelations(string modId)
+        public Result<DeveloperModRelations> ReadRelations(string modId)
         {
             ++GraphReads;
             LastMod = modId;
             if (modId != "a")
-                return OperationResult<DeveloperModRelations>.Fail(ErrorCode.TargetMissing, "模组已撤回");
-            return OperationResult<DeveloperModRelations>.Ok(new(modId, new(1,0), true, new DeveloperModRule[]
+                return Result<DeveloperModRelations>.Fail(ErrorCode.TargetMissing, "模组已撤回");
+            return Result<DeveloperModRelations>.Ok(new(modId, new(1,0), true, new DeveloperModRule[]
             {
                 new(DeveloperModRuleKind.Required, "a", new(1,0), true, "base", new(2,0), true, new(1,0), new(3,0), true),
                 new(DeveloperModRuleKind.Optional, "a", new(1,0), true, "absent", null, false, new(1,0), null, null),
@@ -68,11 +68,11 @@ internal static class DeveloperPanelChecks
                 new(DeveloperModRuleKind.Optional, "optional", new(3,0), true, "a", new(1,0), true, new(2,0), null, false),
             }, new[] { "indirect", "direct" }));
         }
-        public OperationResult<DeveloperSnapshot> Read()
+        public Result<DeveloperSnapshot> Read()
         {
             ++Reads;
-            if (!Ready) return OperationResult<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for snapshot");
-            return OperationResult<DeveloperSnapshot>.Ok(new(Revision, 312, "LevelList", 2, "run-42", "song-Easy",
+            if (!Ready) return Result<DeveloperSnapshot>.Fail(ErrorCode.NotReady, "Waiting for snapshot");
+            return Result<DeveloperSnapshot>.Ok(new(Revision, 312, "LevelList", 2, "run-42", "song-Easy",
                 RunLifecyclePhase.Playing, false, true, null, 4,
                 new[] { new DeveloperModInfo("test.mod", InstalledModState.Enabled, true, 1, 4, 2,
                     ErrorCode.NotReady, "<b>name</b>\nextra", true),
@@ -127,7 +127,7 @@ internal static class DeveloperPanelChecks
         var query = new ServiceQuery("riz.developer-panel.navigation", new(1, 0), new(2, 0));
         var view = peers.Lookup<IPluginDataService>(query);
         Require(view.Available && view.Descriptor?.ProviderId == id, "publish optional navigation");
-        OperationResult<ServiceData> Navigate(string operation, string? page = null)
+        Result<ServiceData> Navigate(string operation, string? page = null)
             => view.Service!.Invoke(new(operation, page == null ? null : new Dictionary<string, string> { ["page"] = page }));
         double elapsed = 0;
         void Tick(double delta = .1)
@@ -387,7 +387,7 @@ internal static class DeveloperPanelChecks
             new("rizline.audio.hitfx-volume", .5f, .5f, .5f, empty),
             new("rizline.audio.uise-volume", .75f, .75f, .75f, empty)
         };
-        diagnostics.Volumes = OperationResult<IReadOnlyList<DeveloperVolumeInfo>>.Ok(volumes);
+        diagnostics.Volumes = Result<IReadOnlyList<DeveloperVolumeInfo>>.Ok(volumes);
         Click("refresh");
         bool VolumeRow(params string[] parts) => Find("body").Text.Split('\n').Any(row =>
             parts.All(part => row.Contains(part, StringComparison.Ordinal)));

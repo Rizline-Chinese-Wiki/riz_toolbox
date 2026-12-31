@@ -32,7 +32,7 @@ public sealed record PluginDependencyStatus(string Id, bool Optional, bool Insta
 /// <summary>Read-only, main-thread query of the caller's declared hard/optional plugin dependencies.</summary>
 public interface IPluginDependencyService
 {
-    OperationResult<PluginDependencyStatus> Query(string dependencyId);
+    Result<PluginDependencyStatus> Query(string dependencyId);
     IReadOnlyList<PluginDependencyStatus> GetAll();
 }
 
@@ -84,33 +84,6 @@ public interface IMainThreadDispatcher
     Task InvokeAsync(Action action, CancellationToken cancellationToken = default);
 }
 
-/// <summary>A public operation succeeds or carries one complete structured failure. Use the factories to create a valid state.</summary>
-[System.Text.Json.Serialization.JsonConverter(typeof(OperationResultJsonConverter))]
-public sealed class OperationResult
-{
-    public bool Success { get; }
-    public OperationError? Error { get; }
-    private OperationResult(bool success, OperationError? error) => (Success, Error) = (success, error);
-    public static OperationResult Ok() => new(true, null);
-    public static OperationResult Fail(OperationError error) => new(false, ErrorCodes.RequireError(error));
-    public static OperationResult Fail(ErrorCode code, string message, string? capabilityId = null, string? targetId = null, bool retryable = false)
-        => Fail(new(code, message, capabilityId, targetId, retryable));
-}
-
-/// <summary>Success preserves the declared value, including null. Failure has the default value and a required structured error.</summary>
-[System.Text.Json.Serialization.JsonConverter(typeof(OperationResultJsonConverter))]
-public sealed class OperationResult<T>
-{
-    public bool Success { get; }
-    public T? Value { get; }
-    public OperationError? Error { get; }
-    private OperationResult(bool success, T? value, OperationError? error) => (Success, Value, Error) = (success, value, error);
-    public static OperationResult<T> Ok(T value) => new(true, value, null);
-    public static OperationResult<T> Fail(OperationError error) => new(false, default, ErrorCodes.RequireError(error));
-    public static OperationResult<T> Fail(ErrorCode code, string message, string? capabilityId = null, string? targetId = null, bool retryable = false)
-        => Fail(new(code, message, capabilityId, targetId, retryable));
-}
-
 public sealed record GameBuildDescriptor(
     string GameVersion,
     string UnityVersion,
@@ -159,25 +132,25 @@ public sealed record FrameUpdate(double ElapsedSeconds);
 
 public interface ICatalogService
 {
-    OperationResult<IReadOnlyList<ChartInfo>> GetCharts();
+    Result<IReadOnlyList<ChartInfo>> GetCharts();
 }
 
 public interface IScoreService
 {
     /// <summary>One entry per recorded chart. Unplayed chart placeholders are omitted.
     /// A recorded score of zero is valid. Use ICatalogService for all chart IDs.</summary>
-    OperationResult<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot();
+    Result<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot();
 }
 
 public sealed record PanelDefinition(string Id, string Title, string Text);
 public interface IPanelHandle : IDisposable
 {
     string Id { get; }
-    OperationResult SetText(string text);
+    Result SetText(string text);
 }
 public interface IUiService
 {
-    OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition);
+    Result<IPanelHandle> CreatePanel(PanelDefinition definition);
 }
 
 /// <summary>ResourceKey and accepted encoded image formats are adapter-defined. Unsupported formats return an explicit failure.</summary>
@@ -188,5 +161,5 @@ public interface IResourceOverride : IDisposable
 }
 public interface IResourceService
 {
-    OperationResult<IResourceOverride> OverrideTexture(TextureOverrideRequest request);
+    Result<IResourceOverride> OverrideTexture(TextureOverrideRequest request);
 }

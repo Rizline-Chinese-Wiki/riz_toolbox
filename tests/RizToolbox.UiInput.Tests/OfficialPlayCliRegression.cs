@@ -236,13 +236,13 @@ internal static class OfficialPlayCliRegression
         internal OfficialPlayRun.Request? Input;
         internal OfficialPlayRun.Status? Output;
         internal bool BlockSave;
-        public OperationResult<T> Load<T>(string name, Func<T> defaults)
-            => OperationResult<T>.Ok(Input is T value ? value : defaults());
-        public OperationResult Save<T>(string name, T value)
+        public Result<T> Load<T>(string name, Func<T> defaults)
+            => Result<T>.Ok(Input is T value ? value : defaults());
+        public Result Save<T>(string name, T value)
         {
-            if (BlockSave) return OperationResult.Fail(ErrorCode.ResourceLoadFailed, "Simulated sharing violation.");
+            if (BlockSave) return Result.Fail(ErrorCode.ResourceLoadFailed, "Simulated sharing violation.");
             Output = value as OfficialPlayRun.Status;
-            return OperationResult.Ok();
+            return Result.Ok();
         }
     }
 }

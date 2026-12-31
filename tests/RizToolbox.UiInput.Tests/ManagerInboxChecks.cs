@@ -102,7 +102,7 @@ internal static class ManagerInboxChecks
                 Answer("模组",2);
             }
             // The popup animation timeout must never resubmit accepted work.
-            var slow = new TaskCompletionSource<OperationResult<PackageCatalogSnapshot>>();
+            var slow = new TaskCompletionSource<Result<PackageCatalogSnapshot>>();
             catalog.Replies.Enqueue(slow.Task);
             tab.QueueActivations();
             Answer("模组", 2);
@@ -112,15 +112,15 @@ internal static class ManagerInboxChecks
             f.Backend.SceneIdentity = $"{++scene.Generation}:{scene.Scene}";
             f.Events.Publish(new GameSceneChanged("LevelList", scene.Scene));
             Require(catalog.Token.IsCancellationRequested, "scene left a query active");
-            slow.SetResult(OperationResult<PackageCatalogSnapshot>.Fail(ErrorCode.ContentInvalid, "stale"));
+            slow.SetResult(Result<PackageCatalogSnapshot>.Fail(ErrorCode.ContentInvalid, "stale"));
             Tick(); Tick();
             Require(!tab.Alive && f.Backend.Choice?.Alive != true, "stale tab or query survived a scene change");
             tab = f.Backend.Last.Controls.Single();
             tab.UsesNativeActivation = true;
 
             // A failed query must return control to the menu without submitting a second request.
-            catalog.Replies.Enqueue(Task.FromCanceled<OperationResult<PackageCatalogSnapshot>>(new CancellationToken(true)));
-            catalog.Replies.Enqueue(Task.FromException<OperationResult<PackageCatalogSnapshot>>(new IOException("offline")));
+            catalog.Replies.Enqueue(Task.FromCanceled<Result<PackageCatalogSnapshot>>(new CancellationToken(true)));
+            catalog.Replies.Enqueue(Task.FromException<Result<PackageCatalogSnapshot>>(new IOException("offline")));
             tab.QueueActivations();
             foreach (var expected in new[] { ErrorCode.Cancelled, ErrorCode.InternalError })
             {
@@ -179,19 +179,19 @@ internal static class ManagerInboxChecks
     private sealed class DeferredCatalog : IPackageCatalogService
     {
         internal IPackageCatalogService Inner = null!;
-        internal readonly Queue<Task<OperationResult<PackageCatalogSnapshot>>> Replies = new();
+        internal readonly Queue<Task<Result<PackageCatalogSnapshot>>> Replies = new();
         internal CancellationToken Token;
         internal int Queries;
-        public Task<OperationResult<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default)
+        public Task<Result<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default)
         {
             Queries++;
             Token = cancellation;
             return Replies.TryDequeue(out var reply) ? reply : Inner.QueryAsync(cancellation);
         }
-        public Task<OperationResult<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
+        public Task<Result<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
             ManagedModPackage? target = null, CancellationToken cancellation = default)
             => Inner.RequestAsync(change, archive, target, cancellation);
-        public Task<OperationResult<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default)
+        public Task<Result<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default)
             => Inner.WithdrawAsync(request, cancellation);
     }
 }

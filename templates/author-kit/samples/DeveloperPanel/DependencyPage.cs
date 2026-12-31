@@ -32,7 +32,7 @@ public sealed partial class Plugin
             $"{_part+1} / {count}    ·    快照 {snapshot.Revision}", "回到模组", "刷新", false);
     }
 
-    private static IEnumerable<string> RelationLines(OperationResult<DeveloperModRelations> result)
+    private static IEnumerable<string> RelationLines(Result<DeveloperModRelations> result)
     {
         if (result.Value is not { } info)
         {

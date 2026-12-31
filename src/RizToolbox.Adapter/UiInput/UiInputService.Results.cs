@@ -20,20 +20,20 @@ internal sealed partial class UiInputService
 
     internal sealed partial class View
     {
-        public OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
+        public Result<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
         {
-            if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
+            if (Check() is { } error) return Result<IDisposable>.Fail(error);
             if (!UiLocalIds.IsValid(id) || format is null)
-                return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local ID and result formatter.");
+                return Result<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local ID and result formatter.");
             if (_owner.CurrentResult is null || _owner._backend is not IStockResultBackend { SupportsResultSections: true })
-                return OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result layout unavailable for this build.");
+                return Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result layout unavailable for this build.");
             var key = UiLocalIds.Qualify(PluginId, id);
             if (_owner._sections.ContainsKey(key) || _owner._sections.Count >= 8)
-                return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "Result section ID in use or registration limit reached.");
+                return Result<IDisposable>.Fail(ErrorCode.Conflict, "Result section ID in use or registration limit reached.");
             var section = Own(new Section(this, _owner, key, id, format));
             _owner._sections.Add(key, section);
             _owner.ClearResult();
-            return OperationResult<IDisposable>.Ok(section);
+            return Result<IDisposable>.Ok(section);
         }
 
         // Called through the host's private view when a LOCAL result owns the stock popup.

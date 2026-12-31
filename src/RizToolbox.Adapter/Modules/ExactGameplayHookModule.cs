@@ -66,11 +66,11 @@ internal sealed class ExactGameplayHookModule : IAdapterModule
                             throw new UnsupportedSignatureException("Resolved hook target differs from the declared point.");
                         var binding = broker().Bind(target, receiver => matches(receiver, target.DeclaringClass),
                             (phase, call, kind, delta) => _dispatcher.Publish(point, phase, snapshot(call, kind, delta)));
-                        return OperationResult<HookDispatcher.Source>.Ok(new(binding, binding.Describe));
+                        return Result<HookDispatcher.Source>.Ok(new(binding, binding.Describe));
                     }
                     catch (Exception error) when (error is NotSupportedException or MissingMemberException or TypeLoadException)
                     {
-                        return OperationResult<HookDispatcher.Source>.Fail(ErrorCode.UnsupportedSignature,
+                        return Result<HookDispatcher.Source>.Fail(ErrorCode.UnsupportedSignature,
                             error.Message, HookCapabilityIds.Observe, point.Id);
                     }
                 });

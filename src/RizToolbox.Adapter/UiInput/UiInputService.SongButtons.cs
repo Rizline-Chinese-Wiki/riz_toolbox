@@ -9,22 +9,22 @@ internal sealed partial class UiInputService
 
     internal sealed partial class View
     {
-        public OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
+        public Result<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
         {
-            if (Check() is { } error) return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(error);
+            if (Check() is { } error) return Result<IReadOnlyList<MenuButtonSnapshot>>.Fail(error);
             if (includeOtherMods && !_context.GetCapability(DeveloperCapabilityIds.Inspect).Available)
-                return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.CapabilityUnavailable,
+                return Result<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.CapabilityUnavailable,
                     "Reading other mods' buttons requires a Developer session.", DeveloperCapabilityIds.Inspect);
             // Read the existing managed ledger only. The normal window tick retires dead controls.
             var rows = _owner._songButtons.Values
                 .Where(item => item.Active && (includeOtherMods || item.PluginId == PluginId))
                 .Select(item => item.Snapshot()).ToArray();
-            return OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Ok(Array.AsReadOnly(rows));
+            return Result<IReadOnlyList<MenuButtonSnapshot>>.Ok(Array.AsReadOnly(rows));
         }
 
-        public OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+        public Result<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
             => RegisterTab(id, title, clicked, settings: false);
-        public OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+        public Result<IDisposable> AddSettingsButton(string id, string title, Action clicked)
             => RegisterTab(id, title, clicked, settings: true);
 
         // Keep a semantic settings button separate from a regular MainMenu window.
@@ -33,32 +33,32 @@ internal sealed partial class UiInputService
             => Open(new(id, mount, title, new(new(0, 0, 1920, 1080))), null, null,
                 mainSettings: mount == UiMountIds.MainMenu);
 
-        private OperationResult<IDisposable> RegisterTab(string id, string title, Action clicked, bool settings)
+        private Result<IDisposable> RegisterTab(string id, string title, Action clicked, bool settings)
         {
-            if (Check() is { } error) return OperationResult<IDisposable>.Fail(error);
+            if (Check() is { } error) return Result<IDisposable>.Fail(error);
             if (!UiLocalIds.IsValid(id) || title is null || !Window.ValidTabTitle(title) || clicked is null)
-                return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local ID, short tab title and action.");
+                return Result<IDisposable>.Fail(ErrorCode.InvalidArgument, "Expected a local ID, short tab title and action.");
             if (!_owner._backend.SupportsSongButtons)
-                return OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "No verified song tab for this build.");
+                return Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "No verified song tab for this build.");
             if (!_context.GetCapability(GameCapabilityIds.Scenes).Available)
-                return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable,
+                return Result<IDisposable>.Fail(ErrorCode.CapabilityUnavailable,
                     "Declare riz.scenes in plugin.json.", GameCapabilityIds.Scenes);
             var key = UiLocalIds.Qualify(PluginId, id);
             if (_owner._songButtons.ContainsKey(key) || _owner._windows.ContainsKey(key))
-                return OperationResult<IDisposable>.Fail(ErrorCode.Conflict, "Song button ID already in use.");
+                return Result<IDisposable>.Fail(ErrorCode.Conflict, "Song button ID already in use.");
             if (_owner._songButtons.Count >= 8)
-                return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The song tab limit is reached.");
+                return Result<IDisposable>.Fail(ErrorCode.QuotaExceeded, "The song tab limit is reached.");
             var item = Own(new SongButton(_owner, this, key, id, title, clicked, settings));
             _owner._songButtons.Add(key, item);
             try
             {
                 item.Start(_context.Events);
-                return OperationResult<IDisposable>.Ok(item);
+                return Result<IDisposable>.Ok(item);
             }
             catch (Exception ex)
             {
                 item.Dispose();
-                return OperationResult<IDisposable>.Fail(FailureCode(ex), ex.Message);
+                return Result<IDisposable>.Fail(FailureCode(ex), ex.Message);
             }
         }
     }

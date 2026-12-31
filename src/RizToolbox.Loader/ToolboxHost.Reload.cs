@@ -1,6 +1,6 @@
 using RizToolbox.Core;
 using RizToolbox.Core.Diagnostics;
-using Staged = RizToolbox.Sdk.OperationResult<RizToolbox.Core.InstalledModManager.StagedReload>;
+using Staged = RizToolbox.Sdk.Result<RizToolbox.Core.InstalledModManager.StagedReload>;
 using RizToolbox.Hosting;
 using RizToolbox.Sdk;
 
@@ -61,9 +61,9 @@ internal sealed partial class ToolboxHost
             {
                 // Recheck in case a command or shutdown ran while the prompt was open.
                 var latest = ResolveReload(id, _log.SessionId);
-                if (latest.Error is not null) return OperationResult.Fail(latest.Error);
+                if (latest.Error is not null) return Result.Fail(latest.Error);
                 var applied = CommitReload(image);
-                return applied.Error is null ? OperationResult.Ok() : OperationResult.Fail(applied.Error);
+                return applied.Error is null ? Result.Ok() : Result.Fail(applied.Error);
             }));
         });
     }
