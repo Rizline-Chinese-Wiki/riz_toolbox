@@ -1,6 +1,6 @@
 #requires -Version 7.2
 [CmdletBinding(PositionalBinding=$false)]
-param([switch]$SkipTests, [string]$NativeOutputDirectory, [string]$ValidationGameAssemblyPath,
+param([switch]$SkipTests, [switch]$IncludeRetiredSeek, [string]$NativeOutputDirectory, [string]$ValidationGameAssemblyPath,
     [ValidateNotNullOrEmpty()][ValidateSet('Runtime','Basic','Author','Validation')][string[]]$PackageKind = @('Runtime'),
     [string]$DistributionOutputDirectory,
     [string[]]$BasicPluginIds = @(),
@@ -10,6 +10,7 @@ param([switch]$SkipTests, [string]$NativeOutputDirectory, [string]$ValidationGam
     [string]$EngineTransportProfileSource = '',
     [string]$EngineProductionProfileSource = '')
 $ErrorActionPreference = 'Stop'
+if ($SkipTests -and $IncludeRetiredSeek) { throw 'Select either -SkipTests or -IncludeRetiredSeek.' }
 if ($Steam27110683GameAssembly -and $Steam27110683Profile) { throw 'Select exactly one input mode for Steam 27110683.' }
 $target27110683 = $Steam27110683Profile -or $Steam27110683GameAssembly
 if ($target27110683 -and ($EngineTransport -or $EngineTransportProfileSource -or $EngineProductionProfileSource)) {
@@ -119,88 +120,26 @@ try {
         # Full native backing/Start/SDK checks require the separately pinned owned fixture.
         foreach ($project in @('Runtime','Sdk','Scope','Diagnostics','PackageLifecycle','Module','Mutation','Data','Storage','Services','GameResources','GameAppearance','GameCamera','Hooks','Gameplay','GameplaySourceGeneration','Settings','Visual','Performance','AudioContent','UiInput','RunModification','Judgements','SingleEvent','ProbeControl')) {
             if ($project -eq 'Judgements') {
-                $judgementsProject = 'tests\RizToolbox.Judgements.Tests\RizToolbox.Judgements.Tests.csproj'
+                $playerChecks = 'tests/RizToolbox.Judgements.Tests/RizToolbox.Judgements.Tests.csproj'
+                dotnet run --project $playerChecks -c Release -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers
+                if ($LASTEXITCODE -ne 0) { throw 'Judgements checks against the Player assembly failed.' }
+
+                # The isolated Seek fixtures are expensive and do not ship in Player.
+                if (-not $IncludeRetiredSeek) { continue }
+                $archive = Join-Path $repoRoot 'tests/RizToolbox.Judgements.Tests/RetiredSeek'
+                $judgementsProject = Join-Path $archive 'RizToolbox.RetiredSeek.Tests.csproj'
                 dotnet build $judgementsProject -c Release --verbosity minimal -m:1 -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers
-                if ($LASTEXITCODE -ne 0) { throw 'Judgements test assembly build failed.' }
-                $judgementsAssembly = Join-Path $repoRoot 'tests/RizToolbox.Judgements.Tests/bin/Release/net8.0/RizToolbox.Judgements.Tests.dll'
-                if (-not (Test-Path -LiteralPath $judgementsAssembly -PathType Leaf)) { throw 'Judgements test assembly is missing after build.' }
-                $listingText = & dotnet $judgementsAssembly '--list-legacy-cases'
-                if ($LASTEXITCODE -ne 0) { throw 'Judgements legacy listing failed.' }
-                try { $legacyCases = @(ConvertFrom-Json -InputObject ($listingText -join [Environment]::NewLine) -ErrorAction Stop) }
-                catch { throw 'Judgements legacy listing is not valid JSON.' }
-                $expectedLegacyCaseCount = 332
-                if ($legacyCases.Count -ne $expectedLegacyCaseCount) { throw "Judgements legacy listing has $($legacyCases.Count) entries; expected $expectedLegacyCaseCount." }
-                $legacyNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-                $expectedLegacyIndex = 1
-                foreach ($entry in $legacyCases) {
-                    if ($null -eq $entry -or $expectedLegacyIndex -ne $entry.index -or [string]::IsNullOrWhiteSpace([string]$entry.name) -or -not $legacyNames.Add([string]$entry.name)) {
-                        throw "Judgements legacy listing has a missing, duplicate, or out-of-order case at $expectedLegacyIndex."
-                    }
-                    $expectedLegacyIndex++
-                }
-                # The source range is 30 cases and the Canvas basis range is 18. Review either when its suite grows.
-                foreach ($selector in @('--line-ring-source-case', '--canvas-basis-case')) {
-                    $lastCase = if ($selector -eq '--line-ring-source-case') { 30 } else { 18 }
-                    for ($caseIndex = 1; $caseIndex -le $lastCase; $caseIndex++) {
-                        & dotnet $judgementsAssembly $selector $caseIndex
-                        if ($LASTEXITCODE -ne 0) { throw "Judgements $selector $caseIndex failed with exit code $LASTEXITCODE." }
-                    }
-                }
-                # The 13 pure managed numeric checks run together in one separate process.
-                & dotnet $judgementsAssembly '--line-ring-numeric-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements numeric checks failed with exit code $LASTEXITCODE." }
-                # The 7 Ring X numeric checks run together in one separate process.
-                & dotnet $judgementsAssembly '--line-ring-ring-x-numeric-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements Ring X numeric checks failed with exit code $LASTEXITCODE." }
-                # Six endpoint-local model cases use a controlled reflection fixture; they do not certify a live native initialization.
-                & dotnet $judgementsAssembly '--line-ring-endpoint-local-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements endpoint-local checks failed with exit code $LASTEXITCODE." }
-                # Five occurrence model cases cover all 34 assertions without enabling live Seek.
-                & dotnet $judgementsAssembly '--line-chart-occurrence-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements line chart occurrence checks failed with exit code $LASTEXITCODE." }
-                # Wide chart captures validate the native list and keep the physical line ordinals.
-                & dotnet $judgementsAssembly '--judgement-chart-lines-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements wide chart checks failed with exit code $LASTEXITCODE." }
-                # Retained reader provider; original source cases remain separate.
-                & dotnet $judgementsAssembly '--line-ring-target-provider-checks'
-                if ($LASTEXITCODE -ne 0) { throw 'Judgements target provider checks failed.' }
-                # Parent-equal local-position command; observed prestate and open external effects do not admit full Seek.
-                & dotnet $judgementsAssembly '--line-ring-endpoint-writer-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements endpoint writer checks failed with exit code $LASTEXITCODE." }
-                # Original retained scratch reader/owner; external consumer effects remain open.
-                & dotnet $judgementsAssembly '--line-ring-buffer-checks'
-                if ($LASTEXITCODE -ne 0) { throw "Judgements original line buffer checks failed with exit code $LASTEXITCODE." }
-                # Original retained renderer consumer; each native fixture runs in a fresh process.
-                # Ordered storage recovery does not close Unity effects or admit full Seek.
-                for ($caseIndex = 1; $caseIndex -le 12; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--line-renderer-consumer-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Judgements renderer consumer case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                # Original producer control and physical element word stores; full Seek remains closed.
-                for ($caseIndex = 1; $caseIndex -le 12; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--line-producer-control-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Judgements producer control case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                # Exact current Hold guards; engine terminal/Idle admission remains separate.
-                for ($caseIndex = 1; $caseIndex -le 15; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--hold-native-owner-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Hold native owner case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                for ($caseIndex = 1; $caseIndex -le 14; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--hold-source-guard-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Hold source guard case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                for ($caseIndex = 1; $caseIndex -le 6; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--hold-alive-guard-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Hold alive guard case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                for ($caseIndex = 1; $caseIndex -le 16; $caseIndex++) {
-                    & dotnet $judgementsAssembly '--hold-discovery-guard-case' $caseIndex
-                    if ($LASTEXITCODE -ne 0) { throw "Hold discovery guard case $caseIndex failed with exit code $LASTEXITCODE." }
-                }
-                foreach ($entry in $legacyCases) {
-                    & dotnet $judgementsAssembly '--legacy-case' $entry.index
-                    if ($LASTEXITCODE -ne 0) { throw "Judgements legacy case $($entry.index) failed with exit code $LASTEXITCODE." }
+                if ($LASTEXITCODE -ne 0) { throw 'Historical Seek test assembly build failed.' }
+                $judgementsAssembly = Join-Path $archive 'bin/Release/net8.0/RizToolbox.RetiredSeek.Tests.dll'
+                if (-not (Test-Path -LiteralPath $judgementsAssembly -PathType Leaf)) { throw 'Missing historical Seek test assembly.' }
+                # The test registry owns the group order and sizes. Do not freeze counts here.
+                $listing = & dotnet $judgementsAssembly '--list-build-cases'
+                if ($LASTEXITCODE -ne 0) { throw 'Could not list historical Seek checks.' }
+                $batches = ConvertFrom-Json -InputObject ($listing -join [Environment]::NewLine) -NoEnumerate -ErrorAction Stop
+                if (!$batches.Count) { throw 'The historical Seek registry is empty.' }
+                foreach ($caseArgs in $batches) {
+                    & dotnet $judgementsAssembly @caseArgs
+                    if ($LASTEXITCODE -ne 0) { throw "Historical Seek check $caseArgs failed with exit code $LASTEXITCODE." }
                 }
             } else {
                 dotnet run --project "tests\RizToolbox.$project.Tests\RizToolbox.$project.Tests.csproj" -c Release -m:1 -p:UseSharedCompilation=false -p:BuildInParallel=false --disable-build-servers

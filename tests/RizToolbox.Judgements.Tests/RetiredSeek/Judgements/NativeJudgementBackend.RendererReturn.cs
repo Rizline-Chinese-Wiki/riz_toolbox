@@ -95,7 +95,7 @@ internal sealed partial class NativeJudgementBackend
 
     internal void TryOpenRendererBorrowWindow(GameEventState.PlaybackRunAssociation run, IntPtr module, Action onAppearAttached)
     {
-        if (_seekDisposed || _rendererReturnBroker is not { } broker || _rendererReturnMain is not { } main
+        if (_backendDisposed || _rendererReturnBroker is not { } broker || _rendererReturnMain is not { } main
             || ReferenceEquals(_rendererBorrowAttempt, run)) return;
         main.VerifyAccess();
         PumpRendererReturnObservation();

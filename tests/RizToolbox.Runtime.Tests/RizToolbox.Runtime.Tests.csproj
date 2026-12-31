@@ -3,5 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/RizToolbox.Runtime/RizToolbox.Runtime.csproj" />
     <ProjectReference Include="../../src/RizToolbox.Adapter/RizToolbox.Adapter.csproj" />
+    <Compile Include="../RizToolbox.Judgements.Tests/RetiredSeek/Gameplay/NativeSeekLineSetPositionsNativeProfile.cs" Link="RetiredSeek/NativeSeekLineSetPositionsNativeProfile.cs" />
   </ItemGroup>
 </Project>

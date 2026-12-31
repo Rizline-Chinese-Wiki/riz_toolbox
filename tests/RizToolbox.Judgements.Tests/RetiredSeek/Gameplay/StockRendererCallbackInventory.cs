@@ -110,16 +110,6 @@ internal sealed record StockRendererCallbackInventory(SeekRendererExecuteReturnE
         => NativeSeekRendererBorrowWindow.IsExecuteProbeRequested(processArguments)
             && NativeSeekRendererBorrowWindow.IsAppearProbeRequested(processArguments);
 
-    internal static StockRendererCallbackInventoryReason? MissingPrerequisite(SeekRendererExecuteManagerQueueEvidence? manager)
-        => manager switch
-        {
-            null => StockRendererCallbackInventoryReason.ManagerQueuesUnavailable,
-            { CurrentlyRegistered: false } => StockRendererCallbackInventoryReason.ManagerNotRegistered,
-            { SiblingsMarkedOver: false } => StockRendererCallbackInventoryReason.SiblingStillActive,
-            { Occurrences.Count: > 0 } => StockRendererCallbackInventoryReason.SiblingStillQueued,
-            _ => null
-        };
-
     internal bool Same(StockRendererCallbackInventory other)
         => Execution == other.Execution && AddTweenDelegate == other.AddTweenDelegate
             && SameEvents(Prefab, other.Prefab) && SameEvents(Instance, other.Instance);

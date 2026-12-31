@@ -7,6 +7,12 @@ using RizToolbox.Runtime;
 
 namespace RizToolbox.Judgements.Tests.NoteFlags;
 
+sealed partial class FakeNative
+{
+    internal SeekNoteFlagTarget[] FlagValues() => FlagNotes.Select((note, index) => new SeekNoteFlagTarget(
+        note.ToInt64(), FlagValue(index, 0), FlagValue(index, 1), FlagValue(index, 2))).ToArray();
+}
+
 internal static class NativeSeekNoteFlagsChecks
 {
     internal static readonly (string Name, Action Run)[] Cases =

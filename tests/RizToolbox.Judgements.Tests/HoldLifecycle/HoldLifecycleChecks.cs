@@ -10,6 +10,12 @@ namespace RizToolbox.Judgements.Tests.NoteFlags;
 
 internal static partial class HoldLifecycleChecks
 {
+    private static HoldCoroutineLifecycle.CancellationProvider NativeOwnerProvider(Fixture f)
+    {
+        var row = f.Snapshot().Rows.Single();
+        return f.Backend.HoldLifecycle.GetCancellationProvider(row.Identity.Run, row.Identity.Owner);
+    }
+
     internal static readonly (string Name, Action Run)[] Cases =
     {
         ("Hold lifecycle publishes Start before synchronous Move and survives pause revision", SynchronousAndPause),

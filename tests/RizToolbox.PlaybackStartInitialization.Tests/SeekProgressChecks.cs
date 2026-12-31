@@ -17,7 +17,7 @@ internal static partial class StartChecks
         INativePlaybackSeekSource? source = null;
         NativeSeekProgressParticipant? progress = null;
         GameplayPreparedValueControl? transaction = null;
-        IDisposable? plan = null;
+        NativePlaybackSeekParticipants.Plan? plan = null;
         IGameplayValueParticipant? audio = null, clock = null;
         var module = IntPtr.Zero;
         var holdRestartGuardChecked = false;
@@ -61,17 +61,10 @@ internal static partial class StartChecks
                 && native.Api.SeekProgressForbiddenImageCalls == 0,
                 "Canonical Single media/progress/shifted chart conversion differed or applied the unrelated chart delay.");
 
-            // Execute the existing production Plan/Audio/Clock implementations
-            // and, after recovery, their original-Hold time guard. Actual native
-            // game-state/Hold preparation remains absent and full Seek unsigned.
-            var type = typeof(NativePlaybackSeekParticipants);
-            var planType = type.GetNestedType("Plan", BindingFlags.NonPublic)!;
-            plan = (IDisposable)planType.GetMethod("Capture", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, new object[] { request, source, progress })!;
-            IGameplayValueParticipant Construct(string name) => (IGameplayValueParticipant)Activator.CreateInstance(
-                type.GetNestedType(name, BindingFlags.NonPublic)!, BindingFlags.NonPublic | BindingFlags.Instance,
-                null, new object[] { plan }, null)!;
-            audio = Construct("Audio"); clock = Construct("Clock");
+            // Reuse the same time and inverse guards as the full game-state fixtures.
+            plan = NativePlaybackSeekParticipants.Plan.Capture(request, source, progress);
+            audio = new NativePlaybackSeekParticipants.Audio(plan);
+            clock = new NativePlaybackSeekParticipants.Clock(plan);
             transaction = GameplayPreparedValueControl.Prepare(request,
                 new Func<IGameplayValueParticipant>[] { () => audio, () => progress, () => clock },
                 source.VerifyAuthority, progress.ValueTolerance);
@@ -152,9 +145,7 @@ internal static partial class StartChecks
                 if (mode == "seek-progress-normal")
                 {
                     var predecessor = new SeekProgressHoldRestoreProbe();
-                    using var holdEpoch = (IGameplayValueParticipant)Activator.CreateInstance(
-                        type.GetNestedType("HoldEpoch", BindingFlags.NonPublic)!, BindingFlags.NonPublic | BindingFlags.Instance,
-                        null, new object[] { plan, predecessor }, null)!;
+                    using var holdEpoch = new NativePlaybackSeekParticipants.HoldEpoch(plan, predecessor);
                     var storesBefore = native.Api.SeekProgressStores.Count; var mediaCallsBefore = native.TimeCalls;
                     foreach (var cache in new[] { (Name: "nowRealTime", Original: originalCaches.Real),
                         (Name: "nowSyncedTime", Original: originalCaches.Synced) })

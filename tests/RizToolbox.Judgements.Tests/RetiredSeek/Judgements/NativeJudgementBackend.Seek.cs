@@ -6,7 +6,6 @@ namespace RizToolbox.Adapter.Judgements;
 
 internal sealed partial class NativeJudgementBackend
 {
-    private bool _seekDisposed;
     /// <summary>Full-chart read path only. The caller supplies its already verified
     /// fixed clock profile, including any real GetTime hook lease. No default
     /// unhooked profile is constructed and no native reset authority is issued.</summary>
@@ -59,7 +58,7 @@ internal sealed partial class NativeJudgementBackend
         public void VerifyAccess()
         {
             _chartRoot.VerifyOwnerThread();
-            if (_disposed || _owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeSeekChartReader));
+            if (_disposed || _owner._backendDisposed) throw new ObjectDisposedException(nameof(NativeSeekChartReader));
         }
         public void VerifyLocal(SeekChartIdentity expected)
         {

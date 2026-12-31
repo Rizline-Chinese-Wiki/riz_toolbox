@@ -1,4 +1,3 @@
-using RizToolbox.Adapter.Gameplay;
 using RizToolbox.Adapter.AudioContent;
 using RizToolbox.Runtime;
 using RizToolbox.Sdk;
@@ -38,7 +37,7 @@ internal readonly record struct HoldLifecycleDiagnosticSample(string? SessionId,
 /// and their roots remain until run retirement, so a later address cannot silently become that identity.</summary>
 internal sealed partial class HoldCoroutineLifecycle : IDisposable
 {
-    internal const int MaximumRecords = NativeSeekRuntimeNoteView.MaximumNotes;
+    internal const int MaximumRecords = RuntimeNoteRegistry.MaximumNotes;
     internal const int MaximumInFlight = 4096;
     private const int MaximumRetiredGenerations = 65536;
     private static readonly object ResponsibilityGate = new();
@@ -82,7 +81,10 @@ internal sealed partial class HoldCoroutineLifecycle : IDisposable
         internal bool AwaitingIndependentDeath;
         internal int InFlight, RetainedRoots;
     }
-    internal sealed class Record
+    partial void CheckRescheduling(Record record, bool start, ref bool duplicateStart);
+    partial void OnStartRecorded(Record record);
+
+    internal sealed partial class Record
     {
         internal readonly long Sequence;
         internal readonly HoldCoroutineIdentity Identity;
@@ -90,7 +92,7 @@ internal sealed partial class HoldCoroutineLifecycle : IDisposable
         internal readonly OwnerState Owned;
         internal HoldNativeOwnerBinding? NativeOwnerBinding;
         internal long Handle, MoveCalls, YieldedMoves, CancellationRequests;
-        internal bool StartObserved, StartReturned, MoveObserved, NaturalCompletion, CancellationRequested, Unknown, SeekStopped;
+        internal bool StartObserved, StartReturned, MoveObserved, NaturalCompletion, CancellationRequested, Unknown;
         internal int InFlight, Moving, RetainedRoots;
         internal Record(long sequence, HoldCoroutineIdentity identity, Epoch epoch, OwnerState owned)
             => (Sequence, Identity, Epoch, Owned) = (sequence, identity, epoch, owned);
@@ -175,9 +177,9 @@ internal sealed partial class HoldCoroutineLifecycle : IDisposable
                     if (observedPair is null) owned.AwaitingIndependentDeath = true;
                     else if (owned.AwaitingIndependentDeath || observedPair.Value != bound)
                         throw new InvalidOperationException("A retained Hold native owner changed or revived after a stable zero observation.");
-                    if (record.SeekStopped && (!start || !IsSeekRestart(record)))
-                        throw new InvalidOperationException("A stopped Hold iterator has no exact controlled rescheduling ticket.");
-                    if (start && record.StartObserved && !IsSeekRestart(record))
+                    var duplicateStart = start && record.StartObserved;
+                    CheckRescheduling(record, start, ref duplicateStart);
+                    if (duplicateStart)
                         throw new InvalidOperationException("The same retained Hold iterator was scheduled more than once.");
                     if (record.NaturalCompletion || !start && record.Moving != 0)
                         throw new InvalidOperationException("A terminal or already moving Hold iterator was invoked again.");
@@ -223,7 +225,7 @@ internal sealed partial class HoldCoroutineLifecycle : IDisposable
                 if (start)
                 {
                     record!.StartObserved = true;
-                    if (record.SeekStopped) { record.SeekStopped = false; record.StartReturned = false; record.CancellationRequested = false; }
+                    OnStartRecorded(record);
                 }
                 else
                 {

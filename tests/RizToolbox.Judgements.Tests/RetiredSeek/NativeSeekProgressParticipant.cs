@@ -4,6 +4,11 @@ using A = RizToolbox.Runtime.NativeRuntime.Arg;
 
 namespace RizToolbox.Adapter.Gameplay;
 
+/// <summary>Progress/game seconds are the ChartTimeToRealTime domain. They are
+/// not raw media/GetTime seconds: native playback subtracts its applied offset
+/// before progress time. No additional chart delay is applied by this plan.</summary>
+internal sealed record SeekTargetCoordinates(double ProgressSeconds, float SyncedSeconds, float ChartCoordinate);
+
 /// <summary>Owns the actual progress and three LevelInformation time caches.
 /// Audio, the Clock, notes and visual state are separate transaction participants.
 /// The applied offset is retained, never rewritten or augmented by chart delay.</summary>

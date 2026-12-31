@@ -92,7 +92,7 @@ internal sealed partial class NativeJudgementBackend
             VerifyOwnerThread();
             _canvasUseGuard?.Invoke();
             _lifetime?.Invoke();
-            if (_disposed || _owner._seekDisposed) throw new ObjectDisposedException(nameof(NativeSeekRuntimeNoteReader));
+            if (_disposed || _owner._backendDisposed) throw new ObjectDisposedException(nameof(NativeSeekRuntimeNoteReader));
             if (_faulted) throw new InvalidOperationException("The retained runtime-note source was already observed expired.");
             if (_owner._state.CaptureJudgementRun(_informationAddress, _controllerAddress) != _run
                 || !_owner._state.MatchesCurrentGameplayRun(_informationAddress, _controllerAddress, _run.RunId, _run.SceneGeneration))

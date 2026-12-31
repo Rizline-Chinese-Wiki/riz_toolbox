@@ -27,12 +27,6 @@ internal static partial class HoldLifecycleChecks
         ("Hold native owner never takes a foreign managed class zero as the original owner death", NativeOwnerForeignClassZero)
     };
 
-    private static HoldCoroutineLifecycle.CancellationProvider NativeOwnerProvider(Fixture f)
-    {
-        var row = f.Snapshot().Rows.Single();
-        return f.Backend.HoldLifecycle.GetCancellationProvider(row.Identity.Run, row.Identity.Owner);
-    }
-
     private static void NativeOwnerSynchronous()
     {
         using var f = new Fixture(startDuringPublication: true, synchronousMove: true);
