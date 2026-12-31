@@ -56,7 +56,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
     private readonly Function[] _originalFunctions = new Function[13];
     private readonly bool[] _attached = new bool[12];
     private int _unknown, _adoption;
-    private byte[]? _adoptionActivity;
+    private ulong[]? _adoptionActivity;
     private int _verificationDepth;
     [ThreadStatic] private static long _threadFullPublicationVerifies;
     [ThreadStatic] private static long _threadNativeVerifyTicks;
@@ -238,7 +238,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
                 if (!ReadMatchesPublication())
                     throw new UnsupportedSignatureException("The full V5 publication changed across native read-only verification.");
                 VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage(); VerifySitesAndResources(); VerifyRuntimeFunctions();
-                VerifyFamilies(out _);
+                VerifyFamilies();
             }
             catch { MarkUnknown(); throw; }
         }
@@ -296,7 +296,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
             {
                 VerifyReady();
                 if (_adoption != 0 || _attached.Any(x => x)) throw new UnsupportedSignatureException("V5 whole-family adoption is one fresh permanent attempt.");
-                VerifyFamilies(out var activity);
+                var activity = CaptureFamilyActivity();
                 if (Enumerable.Range(0, 12).Any(i => !FamilyIdle(i))) throw new UnsupportedSignatureException("A V5 native family is already in flight at the adoption boundary.");
                 _adoptionActivity = activity; _adoption = 1;
             }
@@ -309,7 +309,7 @@ internal sealed partial class NativeEngineTransportFirstInstall : INativeEngineP
         {
             try
             {
-                VerifyReady(); VerifyFamilies(out var activity);
+                VerifyReady(); var activity = CaptureFamilyActivity();
                 if (_adoption != 1 || _adoptionActivity is null || !_attached.All(x => x)
                     || !_adoptionActivity.AsSpan().SequenceEqual(activity))
                     throw new UnsupportedSignatureException("Native work crossed a partial V5 Attach window or a family was not attached.");

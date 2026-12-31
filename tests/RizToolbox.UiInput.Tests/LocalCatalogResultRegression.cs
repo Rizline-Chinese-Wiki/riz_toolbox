@@ -306,6 +306,42 @@ internal static partial class LocalCatalogScreenRegression
         browser.Send(new(UiSongCommandKind.Chart, 99));
         browser.Send(new(UiSongCommandKind.Select, -4));
         Verify(browser.View.ChartIndex == 14 && browser.Play.Attempts == 1, "reject non-existent native slots");
+
+        StockSongPage ReturnBeforeSceneEvent()
+        {
+            browser.PlayAfterFrame();
+            browser.Visit("Level");
+            captured = captured with { Score = captured.Score + 1 };
+            browser.Play.Capture(captured);
+            browser.Play.Retire();
+            browser.EnterNativeScene("LevelList");
+            browser.Poll();
+            Verify(browser.Selected.Song == song.Snapshot && browser.View.ChartIndex == 14 &&
+                browser.View.LastResult == captured, "the live card can return before the sampled scene event");
+            return browser.Page;
+        }
+
+        // Do not use Visit("LevelList") here. Its simulated click would hide a lost page.
+        var restored = ReturnBeforeSceneEvent();
+        browser.ReportScene("LevelList");
+        Verify(!restored.Disposed && ReferenceEquals(restored, browser.Page) && browser.LiveWindows == 1 &&
+            browser.View.ChartIndex == 14 && browser.View.LastResult == captured && browser.Play.Attempts == 2,
+            "late notification keeps the same page without briefly restoring the official card");
+
+        var replaced = ReturnBeforeSceneEvent();
+        browser.ReplaceCard();
+        browser.ReportScene("LevelList");
+        Verify(replaced.Disposed && browser.OfficialPage && browser.Play.Attempts == 3,
+            "a replacement canvas cannot inherit the old LOCAL page");
+
+        Verify(browser.BrowserService().ShowChart(song.Snapshot.Song, song.Snapshot.Revision, "chart-14").Success,
+            "the player can still explicitly select the same LOCAL chart on the new canvas");
+        var exited = ReturnBeforeSceneEvent();
+        browser.Click("back");
+        browser.ReportScene("LevelList");
+        browser.Poll();
+        Verify(exited.Disposed && browser.OfficialPage && browser.Play.Attempts == 4,
+            "a late event cannot undo the player's explicit return to the official list");
     });
 
     internal static void QueuedBrowserPlay() => WithResultBrowser(browser =>
@@ -720,13 +756,26 @@ internal static partial class LocalCatalogScreenRegression
             Verify(Play.Attempts == before + 1, "dispatch the pending play once");
         }
 
-        internal void Visit(string scene)
+        internal bool OfficialPage => LiveWindows == 1 && Has("open-local") && !Has("favorites-filter") &&
+            _fixture.Backend.Last.Page is not { Disposed: false };
+
+        internal void EnterNativeScene(string scene)
         {
             _fixture.Backend.SceneIdentity = $"{++_sceneGeneration}:{scene}";
             _fixture.Service.Tick();
+        }
+
+        internal void ReportScene(string scene)
+        {
             _fixture.Events.Publish(new GameSceneChanged(_scene, scene) { SceneGeneration = _sceneGeneration });
             _scene = scene;
             Poll();
+        }
+
+        internal void Visit(string scene)
+        {
+            EnterNativeScene(scene);
+            ReportScene(scene);
             if (scene == "LevelList" && Has("open-local") && _fixture.Backend.Last.Page is not { Disposed: false }) Click("open-local");
         }
 

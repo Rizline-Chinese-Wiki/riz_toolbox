@@ -102,7 +102,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
         foreach (var module in _modules) module.VerifyCurrent();
         VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage();
         VerifySitesAndResources(); VerifyRuntimeFunctions();
-        VerifyFamilies(out _);
+        VerifyFamilies();
     }
 
     private void RequireActivityThread()
@@ -151,7 +151,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             foreach (var module in _modules) module.BeginActivityBoundary(this);
             foreach (var module in _modules) module.VerifyCurrent();
             VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage();
-            VerifySitesAndResources(); VerifyRuntimeFunctions(); VerifyFamilies(out _);
+            VerifySitesAndResources(); VerifyRuntimeFunctions(); VerifyFamilies();
             VerifyActivityPublication();
         }
         finally { foreach (var module in _modules) module.EndActivityBoundary(); }

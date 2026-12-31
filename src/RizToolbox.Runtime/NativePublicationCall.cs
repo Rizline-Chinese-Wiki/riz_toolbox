@@ -8,9 +8,12 @@ internal sealed class NativePublicationCall : IDisposable
     private static readonly object Gate = new();
     private static readonly HashSet<NativePublicationCall> ProcessOwners = new();
     private readonly Action _verify;
-    private readonly NativeRuntime.RootHandle?[] _roots = new NativeRuntime.RootHandle?[MaximumRoots];
-    private readonly NativeRuntime.Arg?[] _arguments = new NativeRuntime.Arg?[MaximumArguments];
-    private readonly Exception?[] _failures = new Exception?[MaximumRoots + MaximumArguments];
+    // Only empty storage is shared. Every call still has its own lifetime and full
+    // capacity, including nested calls and failures during native cleanup.
+    private static (NativeRuntime.RootHandle?[] Roots, NativeRuntime.Arg?[] Arguments, Exception?[] Failures)? _idleRecords;
+    private NativeRuntime.RootHandle?[] _roots;
+    private NativeRuntime.Arg?[] _arguments;
+    private Exception?[] _failures;
     private int _rootCount, _argumentCount, _failureCount;
     private bool _cleanupAttempted, _publicationFailed;
     private Exception? _operationFailure;
@@ -32,6 +35,9 @@ internal sealed class NativePublicationCall : IDisposable
         {
             if (ProcessOwners.Count >= MaximumCalls)
                 throw new InvalidOperationException("Publication calls exhaust the 32-call live/unknown responsibility capacity.");
+            (_roots, _arguments, _failures) = _idleRecords ?? (new NativeRuntime.RootHandle?[MaximumRoots],
+                new NativeRuntime.Arg?[MaximumArguments], new Exception?[MaximumRoots + MaximumArguments]);
+            _idleRecords = null;
             ProcessOwners.Add(this);
         }
         // Copy into fixed storage only after reservation. A reservation rejection never
@@ -87,6 +93,21 @@ internal sealed class NativePublicationCall : IDisposable
             error.Data["NativePublicationCleanupFailure"] = new AggregateException("Unconfirmed publication temporary frees.", failures);
             throw error;
         }
-        if (!_publicationFailed) lock (Gate) ProcessOwners.Remove(this);
+        if (_publicationFailed) return;
+        lock (Gate)
+        {
+            ProcessOwners.Remove(this);
+            // The loops cleared every occupied slot. A failed free threw above.
+            // Detach before making the arrays available to another call.
+            if (_idleRecords is null && _operationFailure is null
+                && _unconfirmedPublishedRoot is null && _unconfirmedPublishedToken == IntPtr.Zero)
+            {
+                var records = (_roots, _arguments, _failures);
+                _roots = Array.Empty<NativeRuntime.RootHandle?>();
+                _arguments = Array.Empty<NativeRuntime.Arg?>();
+                _failures = Array.Empty<Exception?>();
+                _idleRecords = records;
+            }
+        }
     }
 }

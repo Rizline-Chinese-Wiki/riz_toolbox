@@ -7,7 +7,8 @@ internal static class ImageRegionChecks
 {
     internal static readonly (string Name, Action Run)[] Cases =
     {
-        ("image walk reads distinct ranges and never shares result buffers", () => WithImage(ReadAgain)),
+        ("image walk compares distinct ranges and never reuses an earlier verdict", () => WithImage(ReadAgain)),
+        ("image walk compares every byte and reads exact values without per-call allocations", () => WithImage(CheckScratch)),
         ("image walk checks module and protection on a contained second range", () => WithImage(CheckIdentity)),
         ("image walk handles read-only to code transitions and refuses a partial match", () => WithImage(CheckTransition)),
         ("image walk rejects invalid ranges even after a valid query", () => WithImage(CheckBounds))
@@ -24,12 +25,36 @@ internal static class ImageRegionChecks
     private static void ReadAgain(IntPtr module, IntPtr entry)
     {
         var region = new ImageRegion();
-        var header = region.Read(module, 2, module, 0x02);
-        if (header[0] != 'M' || header[1] != 'Z') throw new InvalidOperationException("Missing module header.");
+        var header = new byte[] { (byte)'M', (byte)'Z' };
+        if (!region.Matches(module, header, module, 0x02)) throw new InvalidOperationException("Missing module header.");
         header[1] = 0;
-        var next = region.Read(module + 1, 1, module, 0x02);
-        if (next[0] != 'Z' || region.Read(module, 2, module, 0x02)[1] != 'Z')
-            throw new InvalidOperationException("Reused the previous range's byte copy.");
+        if (region.Matches(module, header, module, 0x02) || !region.Matches(module + 1, new byte[] { (byte)'Z' }, module, 0x02))
+            throw new InvalidOperationException("Reused an earlier range or comparison.");
+    }
+
+    private static void CheckScratch(IntPtr module, IntPtr entry)
+    {
+        var region = new ImageRegion();
+        var header = new byte[1024];
+        Marshal.Copy(module, header, 0, header.Length);
+        var word = BitConverter.ToUInt64(header);
+        if (!region.Matches(module, header, module, 0x02) || region.ReadUInt64(module, module, 0x02) != word)
+            throw new InvalidOperationException("Header copy disagrees with the independent read.");
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < header.Length; i++)
+        {
+            header[i] ^= 1;
+            if (region.Matches(module, header, module, 0x02) || region.ReadUInt64(module, module, 0x02) != word)
+                throw new InvalidOperationException("A changed byte was accepted.");
+            header[i] ^= 1;
+        }
+        if (GC.GetAllocatedBytesForCurrentThread() != before)
+            throw new InvalidOperationException("Image comparisons allocated managed objects.");
+        Array.Resize(ref header, header.Length + 1);
+        Marshal.Copy(module, header, 0, header.Length);
+        if (!region.Matches(module, header, module, 0x02)) throw new InvalidOperationException("Longer comparisons must remain complete.");
+        header[^1] ^= 1;
+        if (region.Matches(module, header, module, 0x02)) throw new InvalidOperationException("Longer comparison accepted a changed tail.");
     }
 
     private static void CheckIdentity(IntPtr module, IntPtr entry)

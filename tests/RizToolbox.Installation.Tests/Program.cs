@@ -133,6 +133,8 @@ try
             break;
         default:
             CheckMaintenance(one, two, first.Fingerprint);
+            RuntimeDirectoryChecks.Run(directory, Assert);
+            StagedConflictChecks.Run(directory, Assert);
             if (args.Length > 0) CheckReleasedPlayer(args);
             break;
     }
