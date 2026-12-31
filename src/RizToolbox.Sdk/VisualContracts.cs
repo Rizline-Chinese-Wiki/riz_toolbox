@@ -33,15 +33,15 @@ public interface IVisualResourceService
     IReadOnlyList<VisualTarget> GetTargets();
     TargetMatch<VisualAsset> Resolve(TargetQuery query);
     /// <summary>RGB/RGBA8, noninterlaced PNG. Texture2D leases can be used to create sprites.</summary>
-    OperationResult<IVisualAssetLease> LoadPng(VisualFile file);
-    OperationResult<IVisualAssetLease> CreateSprite(VisualAsset texture, float pixelsPerUnit = 100);
+    Result<IVisualAssetLease> LoadPng(VisualFile file);
+    Result<IVisualAssetLease> CreateSprite(VisualAsset texture, float pixelsPerUnit = 100);
     /// <summary>Only adapter-declared built-in font names are accepted.</summary>
-    OperationResult<IVisualAssetLease> LoadBuiltinFont(string name);
+    Result<IVisualAssetLease> LoadBuiltinFont(string name);
     /// <summary>Clones the source material. Parameter writes require an adapter-verified shader schema; unsupported requests leave the source unchanged.</summary>
-    OperationResult<IVisualAssetLease> CreateMaterial(VisualMaterialRequest request);
-    OperationResult<IMutationLease<VisualAsset>> Override(TargetHandle<VisualAsset> target, VisualAsset asset, int priority = 0);
+    Result<IVisualAssetLease> CreateMaterial(VisualMaterialRequest request);
+    Result<IMutationLease<VisualAsset>> Override(TargetHandle<VisualAsset> target, VisualAsset asset, int priority = 0);
     /// <summary>Maintains a semantic priority layer across object generations at the existing discovery boundary.
     /// Requires a nonempty active-instance query and an unwrapped live asset lease from this service and exact scope.
     /// The first unique match locks scene/content/role/resource values, including null; it never broadens that identity.</summary>
-    OperationResult<IVisualBindingIntent> BindOverride(TargetQuery query, IVisualAssetLease asset, int priority = 0);
+    Result<IVisualBindingIntent> BindOverride(TargetQuery query, IVisualAssetLease asset, int priority = 0);
 }

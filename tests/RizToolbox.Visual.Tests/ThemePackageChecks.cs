@@ -91,7 +91,7 @@ internal static class ThemePackageChecks
             Check(background.Current!=background.Original && title.Current==fonts.Backend.Font);
             Check(wrong.Writes==0 && left.Writes==0 && right.Writes==0 && colors.Current is null);
             Equal(2,sprites.Backend.Created.Count); // one shared texture + one sprite
-            OperationResult<ServiceData> Select(string id) =>
+            Result<ServiceData> Select(string id) =>
                 peer.Invoke(new("select",new Dictionary<string,string>{{"id",id}}));
             Check(!Select("not-installed").Success);
             for(int n=0;n<10;n++)
@@ -134,7 +134,7 @@ internal static class ThemePackageChecks
     private sealed class Scene : IGameStateService
     {
         public GameStateSnapshot Value=new("MainMenu",null,null,false){SceneGeneration=1,SessionId="theme"};
-        public OperationResult<GameStateSnapshot> GetSnapshot()=>OperationResult<GameStateSnapshot>.Ok(Value);
+        public Result<GameStateSnapshot> GetSnapshot()=>Result<GameStateSnapshot>.Ok(Value);
     }
     private sealed class Consumer : IRizPlugin
     {
@@ -147,13 +147,13 @@ internal static class ThemePackageChecks
     {
         private const string Button="game.menu/button/start/color";
         public ResourceColor? Current;
-        public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets() =>
-            OperationResult<IReadOnlyList<GameResourceTarget>>.Ok(new[]{new GameResourceTarget(Button,"color","start")});
-        public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
+        public Result<IReadOnlyList<GameResourceTarget>> GetTargets() =>
+            Result<IReadOnlyList<GameResourceTarget>>.Ok(new[]{new GameResourceTarget(Button,"color","start")});
+        public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
         {
             Equal(Button,request.ResourceKey);
             Current=request.Color;
-            return OperationResult<IResourceOverride>.Ok(new Layer(this));
+            return Result<IResourceOverride>.Ok(new Layer(this));
         }
         private sealed class Layer : IResourceOverride
         {

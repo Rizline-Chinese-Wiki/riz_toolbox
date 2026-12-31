@@ -45,7 +45,7 @@
 
 ## 异常与回调
 
-内部签名拒绝使用 `UnsupportedSignatureException`，消息以 `UnsupportedSignature:` 开头；受控根失效使用 `TargetExpiredException`。这些内部异常没有改变公开 SDK 的 `OperationResult`，适配器按各自能力边界报告失败。
+内部使用 `UnsupportedSignatureException` 表示签名不受支持，消息以 `UnsupportedSignature:` 开头。受控根失效时抛出 `TargetExpiredException`。适配器在能力边界把内部异常转换为公开 SDK 的 `Result`。
 
 `runtime_invoke` 的 IL2CPP exception 输出非空时抛出托管异常，参数和调用根仍按 `finally` 释放。桥回调保留委托和原始跳板。游戏原始调用在框架托管 catch 之外执行，保持其异常和返回语义，不重试或伪造零返回；只有框架 tick 及其日志被隔离。初次集成曾用 catch(Exception) 包住原始调用，捕获 SEH 后返回零导致启动失败；该改动已撤回，失败证据单独保留，修正后启动通过。
 

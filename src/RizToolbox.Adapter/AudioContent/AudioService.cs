@@ -309,7 +309,7 @@ internal sealed class AudioService:IDisposable
         _mutations.Dispose(); _targets.Dispose(); _disposed = true;
     }
     private static bool Safe(Func<bool> read){try{return read();}catch{return false;}}
-    private static T Need<T>(OperationResult<T> result)=>result.Success?result.Value!:throw new AdapterOperationException(result.Error!);
+    private static T Need<T>(Result<T> result)=>result.Success?result.Value!:throw new AdapterOperationException(result.Error!);
     private static bool MixValid(AudioMixParameter p,float v)=>float.IsFinite(v)&&(p==AudioMixParameter.Volume?v is >=0 and <=1:p==AudioMixParameter.Pitch&&v is >=.25f and <=3);
     private sealed class Gate:IDisposable
     {
@@ -400,13 +400,13 @@ internal sealed class AudioService:IDisposable
         private AudioService? _owner;private readonly Entry _entry;private readonly IMutationLease<AudioAsset> _inner;
         internal ReplacementLease(AudioService owner,Entry entry,IMutationLease<AudioAsset> inner){_owner=owner;_entry=entry;_inner=inner;}
         public string LeaseId=>_inner.LeaseId;public MutationKey<AudioAsset> Key=>_inner.Key;public bool IsActive=>_owner is {_disposed:false}&&_inner.IsActive;
-        public OperationResult SetValue(AudioAsset value)
+        public Result SetValue(AudioAsset value)
         {
             var target=Key.Target.Key;
-            if(_owner is null||_owner._disposed)return OperationResult.Fail(ErrorCode.ScopeExpired,"Replacement lease is disposed.",AudioContentCapabilityIds.Replacement,target);
-            if(!_owner._main.IsMainThread)return OperationResult.Fail(ErrorCode.WrongThread,"Audio operations require the main thread.",AudioContentCapabilityIds.Replacement,target);
-            if(!_inner.IsActive)return OperationResult.Fail(ErrorCode.TargetExpired,"Replacement target is no longer active.",AudioContentCapabilityIds.Replacement,target);
-            return OperationResult.Fail(ErrorCode.OperationUnsupported,"Replace a clip by disposing and acquiring a new replacement lease.",AudioContentCapabilityIds.Replacement,target);
+            if(_owner is null||_owner._disposed)return Result.Fail(ErrorCode.ScopeExpired,"Replacement lease is disposed.",AudioContentCapabilityIds.Replacement,target);
+            if(!_owner._main.IsMainThread)return Result.Fail(ErrorCode.WrongThread,"Audio operations require the main thread.",AudioContentCapabilityIds.Replacement,target);
+            if(!_inner.IsActive)return Result.Fail(ErrorCode.TargetExpired,"Replacement target is no longer active.",AudioContentCapabilityIds.Replacement,target);
+            return Result.Fail(ErrorCode.OperationUnsupported,"Replace a clip by disposing and acquiring a new replacement lease.",AudioContentCapabilityIds.Replacement,target);
         }
         public void Dispose()
         {
@@ -419,11 +419,11 @@ internal sealed class AudioService:IDisposable
         private readonly AudioService _owner;private readonly IMutationLease<float> _inner;private readonly Gate _gate;private readonly Binding _binding;
         internal MixLease(AudioService owner,IMutationLease<float> inner,Gate gate,Binding binding)=>(_owner,_inner,_gate,_binding)=(owner,inner,gate,binding);
         public string LeaseId=>_inner.LeaseId;public MutationKey<float> Key=>_inner.Key;public bool IsActive=>!_binding.Retiring&&_gate.Active&&_inner.IsActive;
-        public OperationResult SetValue(float value)
+        public Result SetValue(float value)
         {
             var error = _owner.Guard(_gate);
-            if (error is not null) return OperationResult.Fail(error);
-            if (_binding.Retiring) return OperationResult.Fail(ErrorCode.TargetExpired,"Audio source is retiring.");
+            if (error is not null) return Result.Fail(error);
+            if (_binding.Retiring) return Result.Fail(ErrorCode.TargetExpired,"Audio source is retiring.");
             try{return _inner.SetValue(value);}finally{_owner.SyncAudit();}
         }
         public void Dispose(){try{_inner.Dispose();}finally{_owner.SyncAudit();}}

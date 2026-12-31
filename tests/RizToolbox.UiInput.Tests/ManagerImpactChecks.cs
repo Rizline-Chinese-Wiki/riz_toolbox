@@ -67,7 +67,7 @@ internal static class ManagerImpactChecks
             const string internalMessage = "private-fixture-detail";
             var replace = typeof(PluginHost).GetMethod("ReplaceDisabled",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                .CreateDelegate<Func<string, IRizPlugin, IRizPlugin, OperationResult>>(f.Host);
+                .CreateDelegate<Func<string, IRizPlugin, IRizPlugin, Result>>(f.Host);
             void Manage(string id, string provider)
             {
                 int start = writes;

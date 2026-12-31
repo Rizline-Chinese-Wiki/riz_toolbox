@@ -28,16 +28,14 @@ public sealed class Plugin : RizMod
             if (current is null || !current.Matches(start.SessionId, start.RunId))
                 current = new(start.SessionId, start.RunId);
         });
-        var sub = context.Judgements.Subscribe(item =>
+        context.Own(context.Judgements.Subscribe(item =>
         {
             if (!item.OriginalReturned || item.RuntimeNote is not { } note) return;
             // A mod enabled during play may have missed RunStarted. Never let a late
             // callback for the previous run overwrite an explicitly observed start.
             current ??= new(note.SessionId, note.ObservedRunId);
             if (current.Matches(note.SessionId, note.ObservedRunId)) current.Observe(item);
-        });
-        if (!sub.Success || sub.Value is null) throw new InvalidOperationException(sub.Error?.Message);
-        context.Own(sub.Value);
+        }));
 
         void Finish(RunFinished? result)
         {

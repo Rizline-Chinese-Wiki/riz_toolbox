@@ -378,7 +378,7 @@ var tests=new (string Name,Action Run)[]{
         Check(!result.Success);Equal(target.Original,target.Current);Check(f.Backend.Created.All(x=>x.Destroyed==1));
     }),
     ("Reentrant override is refused without splitting the target stack",()=>{
-        using var f=new Fixture();var target=f.Add();f.Refresh();using var c=f.Context();var v=f.Service.ForPlugin(c);var asset=f.Sprite(v);OperationResult<IMutationLease<VisualAsset>>? nested=null;
+        using var f=new Fixture();var target=f.Add();f.Refresh();using var c=f.Context();var v=f.Service.ForPlugin(c);var asset=f.Sprite(v);Result<IMutationLease<VisualAsset>>? nested=null;
         target.OnWrite=x=>{target.Current=x;if(nested is null)nested=v.Override(f.Target(v),asset.Asset,2);};var lease=Need(v.Override(f.Target(v),asset.Asset));Check(nested is { Success:false });Failure(nested!.Error,ErrorCode.MutationReentrancy,TargetCapabilityIds.Mutations,f.Target(v).Key);
         target.OnWrite=null;lease.Dispose();Equal(target.Original,target.Current);
     }),
@@ -714,7 +714,7 @@ static class Assert
 {
     public static void Check(bool condition){if(!condition)throw new Exception("Assertion failed.");}
     public static void Equal<T>(T expected,T actual){if(!EqualityComparer<T>.Default.Equals(expected,actual))throw new Exception($"Expected {expected}; actual {actual}.");}
-    public static T Need<T>(OperationResult<T> result){if(!result.Success)throw new Exception(result.Error!.Message);return result.Value!;}
+    public static T Need<T>(Result<T> result){if(!result.Success)throw new Exception(result.Error!.Message);return result.Value!;}
     public static void Failure(OperationError? error,ErrorCode code,string capability,string? target,bool retryable=false)
     {Check(error is not null);Equal(code,error!.Code);Equal(capability,error.CapabilityId);Equal(target,error.TargetId);Equal(retryable,error.Retryable);Check(!string.IsNullOrWhiteSpace(error.Message));}
     public static void RefusedVisualResults(IVisualResourceService view,ErrorCode code,VisualAsset asset,TargetHandle<VisualAsset> target)

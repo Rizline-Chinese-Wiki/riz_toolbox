@@ -2475,14 +2475,14 @@ sealed class ManagerThemes : IPluginDataService
 {
     public string Selected = "mint";
     public int Changes;
-    public OperationResult<ServiceData> Invoke(ServiceRequest request)
+    public Result<ServiceData> Invoke(ServiceRequest request)
     {
         if (request.Operation == "select")
         {
             Selected=request.Arguments!["id"];
             Changes++;
         }
-        return OperationResult<ServiceData>.Ok(new(Selected,new Dictionary<string,string>{{"mint","Mint"},{"sky","Sky"}}));
+        return Result<ServiceData>.Ok(new(Selected,new Dictionary<string,string>{{"mint","Mint"},{"sky","Sky"}}));
     }
 }
 sealed class ManagerScene : IGameStateService
@@ -2491,8 +2491,8 @@ sealed class ManagerScene : IGameStateService
     public string? Run;
     public bool Playing;
     public long Generation=2;
-    public OperationResult<GameStateSnapshot> GetSnapshot() =>
-        OperationResult<GameStateSnapshot>.Ok(new(Scene,Run,null,Playing){SceneGeneration=Generation,SessionId="fixture"});
+    public Result<GameStateSnapshot> GetSnapshot() =>
+        Result<GameStateSnapshot>.Ok(new(Scene,Run,null,Playing){SceneGeneration=Generation,SessionId="fixture"});
 }
 sealed class Fixture : IDisposable
 {

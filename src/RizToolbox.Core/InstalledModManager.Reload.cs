@@ -1,5 +1,5 @@
 using RizToolbox.Sdk;
-using Reload = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.ModReloadReceipt>;
+using Reload = RizToolbox.Sdk.Result<RizToolbox.Sdk.ModReloadReceipt>;
 
 namespace RizToolbox.Core;
 
@@ -7,8 +7,8 @@ public sealed partial class InstalledModManager
 {
     // Only the Loader supplies the implementation. A mod can request an installed ID,
     // never provide a path, executable bytes, a delegate, or an answer to the prompt.
-    internal sealed record StagedReload(string Id, string Sha256, Func<OperationResult> Apply);
-    internal Func<string, Task<OperationResult<StagedReload>>>? PrepareReplacement { get; init; }
+    internal sealed record StagedReload(string Id, string Sha256, Func<Result> Apply);
+    internal Func<string, Task<Result<StagedReload>>>? PrepareReplacement { get; init; }
 
     private sealed partial class View
     {

@@ -11,8 +11,8 @@ public sealed partial class Plugin
     private string? _feedbackId;
     private long _appliedRevision = -1;
     private (InstalledMod Target, bool Reload)? _queued;
-    private Task<OperationResult<ModActivationReceipt>>? _activation;
-    private Task<OperationResult<ModReloadReceipt>>? _replacement;
+    private Task<Result<ModActivationReceipt>>? _activation;
+    private Task<Result<ModReloadReceipt>>? _replacement;
 
     private void SelectTab(int tab)
     {

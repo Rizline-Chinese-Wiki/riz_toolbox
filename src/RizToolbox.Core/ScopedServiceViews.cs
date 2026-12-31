@@ -7,6 +7,9 @@ namespace RizToolbox.Core;
 
 internal static class ScopedServiceViews
 {
+    internal static bool IsResult(Type? type) => type == typeof(Result)
+        || type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Result<>);
+
     public static T Create<T>(PluginScope scope, T inner, string capabilityId, Action verify, Action? dispose = null) where T : class
     {
         object view = inner switch
@@ -36,23 +39,23 @@ internal static class ScopedServiceViews
         => new(error is ObjectDisposedException ? ErrorCode.ScopeExpired : !scope.MainThread.IsMainThread ? ErrorCode.WrongThread
             : error is ArgumentException ? ErrorCode.InvalidArgument : error is OperationCanceledException ? ErrorCode.Cancelled : ErrorCode.InternalError,
             error.Message, capability, target);
-    private static OperationResult<T> Failed<T>(Exception error, PluginScope scope, string capability, string? target = null)
-        => OperationResult<T>.Fail(Error(error, scope, capability, target));
+    private static Result<T> Failed<T>(Exception error, PluginScope scope, string capability, string? target = null)
+        => Result<T>.Fail(Error(error, scope, capability, target));
 
     private sealed class Ui : IUiService
     {
         private readonly PluginScope _scope; private readonly IUiService _inner; private readonly Action _verify;
         public Ui(PluginScope scope, IUiService inner, Action verify) { _scope = scope; _inner = inner; _verify = verify; }
-        public OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition)
+        public Result<IPanelHandle> CreatePanel(PanelDefinition definition)
         {
             try
             {
                 _verify();
                 if (definition is null || string.IsNullOrEmpty(definition.Id) || !Regex.IsMatch(definition.Id, "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"))
-                    return OperationResult<IPanelHandle>.Fail(ErrorCode.InvalidArgument, "Panel local ID must be 1-128 ASCII letters, digits, dots, hyphens or underscores.", CapabilityIds.Ui, definition?.Id);
+                    return Result<IPanelHandle>.Fail(ErrorCode.InvalidArgument, "Panel local ID must be 1-128 ASCII letters, digits, dots, hyphens or underscores.", CapabilityIds.Ui, definition?.Id);
                 var result = _inner.CreatePanel(definition with { Id = _scope.PluginId + "/" + definition.Id });
                 if (!result.Success || result.Value is null) return result;
-                return OperationResult<IPanelHandle>.Ok(_scope.Own<IPanelHandle>(new Panel(_scope, result.Value, _verify, _scope.VerifyThread)));
+                return Result<IPanelHandle>.Ok(_scope.Own<IPanelHandle>(new Panel(_scope, result.Value, _verify, _scope.VerifyThread)));
             }
             catch (Exception ex) { return Failed<IPanelHandle>(ex, _scope, CapabilityIds.Ui, definition?.Id); }
         }
@@ -63,10 +66,10 @@ internal static class ScopedServiceViews
         private IPanelHandle? _inner; private readonly Action _verify; private readonly Action _verifyThread; private readonly PluginScope _scope;
         public Panel(PluginScope scope, IPanelHandle inner, Action verify, Action verifyThread) { _scope = scope; _inner = inner; _verify = verify; _verifyThread = verifyThread; Id = inner.Id; }
         public string Id { get; }
-        public OperationResult SetText(string text)
+        public Result SetText(string text)
         {
-            try { _verify(); return _inner?.SetText(text) ?? OperationResult.Fail(ErrorCode.TargetExpired, "Panel is disposed.", CapabilityIds.Ui, Id); }
-            catch (Exception ex) { return OperationResult.Fail(Error(ex, _scope, CapabilityIds.Ui, Id)); }
+            try { _verify(); return _inner?.SetText(text) ?? Result.Fail(ErrorCode.TargetExpired, "Panel is disposed.", CapabilityIds.Ui, Id); }
+            catch (Exception ex) { return Result.Fail(Error(ex, _scope, CapabilityIds.Ui, Id)); }
         }
         public void Dispose() { if (_inner is null) return; _verifyThread(); var inner = _inner; _inner = null; inner.Dispose(); }
     }
@@ -83,14 +86,14 @@ internal static class ScopedServiceViews
     {
         private readonly PluginScope _scope; private readonly IResourceService _inner; private readonly Action _verify;
         public Resources(PluginScope scope, IResourceService inner, Action verify) { _scope = scope; _inner = inner; _verify = verify; }
-        public OperationResult<IResourceOverride> OverrideTexture(TextureOverrideRequest request)
+        public Result<IResourceOverride> OverrideTexture(TextureOverrideRequest request)
         {
             try
             {
                 _verify();
                 var result = _inner.OverrideTexture(request);
                 return result.Success && result.Value is not null
-                    ? OperationResult<IResourceOverride>.Ok(_scope.Own<IResourceOverride>(new Override(result.Value, _scope.VerifyThread))) : result;
+                    ? Result<IResourceOverride>.Ok(_scope.Own<IResourceOverride>(new Override(result.Value, _scope.VerifyThread))) : result;
             }
             catch (Exception ex) { return Failed<IResourceOverride>(ex, _scope, CapabilityIds.Resources, request?.ResourceKey); }
         }
@@ -100,19 +103,19 @@ internal static class ScopedServiceViews
     {
         private readonly PluginScope _scope; private readonly IGameResourceService _inner; private readonly Action _verify;
         public GameResources(PluginScope scope, IGameResourceService inner, Action verify) { _scope = scope; _inner = inner; _verify = verify; }
-        public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets()
+        public Result<IReadOnlyList<GameResourceTarget>> GetTargets()
         {
             try { _verify(); return _inner.GetTargets(); }
             catch (Exception ex) { return Failed<IReadOnlyList<GameResourceTarget>>(ex, _scope, GameCapabilityIds.Resources); }
         }
-        public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
+        public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
         {
             try
             {
                 _verify();
                 var result = _inner.OverrideColor(request);
                 return result.Success && result.Value is not null
-                    ? OperationResult<IResourceOverride>.Ok(_scope.Own<IResourceOverride>(new Override(result.Value, _scope.VerifyThread))) : result;
+                    ? Result<IResourceOverride>.Ok(_scope.Own<IResourceOverride>(new Override(result.Value, _scope.VerifyThread))) : result;
             }
             catch (Exception ex) { return Failed<IResourceOverride>(ex, _scope, GameCapabilityIds.Resources, request?.ResourceKey); }
         }
@@ -123,17 +126,17 @@ internal static class ScopedServiceViews
         private readonly PluginScope _scope; private readonly IExtensionService _inner; private readonly Action _verify;
         public Extensions(PluginScope scope, IExtensionService inner, Action verify) { _scope = scope; _inner = inner; _verify = verify; }
         public IReadOnlyList<ExtensionPointDescriptor> GetAll() { _verify(); return _inner.GetAll(); }
-        public OperationResult<ExtensionPointDescriptor> Describe(string id)
+        public Result<ExtensionPointDescriptor> Describe(string id)
         {
             try { _verify(); return _inner.Describe(id); }
             catch (Exception ex) { return Failed<ExtensionPointDescriptor>(ex, _scope, CapabilityIds.Extensions, id); }
         }
-        public OperationResult<IDisposable> Subscribe<T>(ExtensionPoint<T> point, Action<T> handler, int priority = 0)
+        public Result<IDisposable> Subscribe<T>(ExtensionPoint<T> point, Action<T> handler, int priority = 0)
         {
             try
             {
                 _verify();
-                if (handler is null) return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Extension subscriber is null.", CapabilityIds.Extensions, point?.Id);
+                if (handler is null) return Result<IDisposable>.Fail(ErrorCode.InvalidArgument, "Extension subscriber is null.", CapabilityIds.Extensions, point?.Id);
                 void Invoke(T message)
                 {
                     if (!_scope.Active) return;
@@ -144,7 +147,7 @@ internal static class ScopedServiceViews
                 }
                 var result = _inner.Subscribe(point, Invoke, priority);
                 return result.Success && result.Value is not null
-                    ? OperationResult<IDisposable>.Ok(_scope.Own<IDisposable>(new IdempotentSubscription(result.Value, _scope.VerifyThread))) : result;
+                    ? Result<IDisposable>.Ok(_scope.Own<IDisposable>(new IdempotentSubscription(result.Value, _scope.VerifyThread))) : result;
             }
             catch (Exception ex) { return Failed<IDisposable>(ex, _scope, CapabilityIds.Extensions, point?.Id); }
         }
@@ -199,16 +202,14 @@ public class ScopedServiceProxy : DispatchProxy
     private static object? Failure(Type type, OperationError error)
     {
         if (type == typeof(Result)) return Result.Fail(error);
-        if (type == typeof(OperationResult)) return OperationResult.Fail(error);
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ServiceResolution<>))
             return Activator.CreateInstance(type, new object?[] { false, null, null, error });
         return type.GetMethod(nameof(Result.Fail), BindingFlags.Public | BindingFlags.Static,
             null, new[] { typeof(OperationError) }, null)!.Invoke(null, new object[] { error });
     }
 
-    private static bool IsStructuredResult(Type? type) => type == typeof(Result) || type == typeof(OperationResult)
-        || type is { IsGenericType: true } && (type.GetGenericTypeDefinition() == typeof(Result<>) || type.GetGenericTypeDefinition() == typeof(OperationResult<>)
-            || type.GetGenericTypeDefinition() == typeof(ServiceResolution<>));
+    private static bool IsStructuredResult(Type? type) => ScopedServiceViews.IsResult(type)
+        || type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(ServiceResolution<>);
     private static string? TargetId(object?[]? arguments)
     {
         foreach (var argument in arguments ?? Array.Empty<object?>())

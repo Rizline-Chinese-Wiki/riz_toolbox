@@ -84,31 +84,31 @@ public sealed partial class ThemePlugin
     {
         private readonly ThemePlugin _owner;
         public LibraryView(ThemePlugin owner) => _owner=owner;
-        public OperationResult<ServiceData> Invoke(ServiceRequest request)
+        public Result<ServiceData> Invoke(ServiceRequest request)
         {
             if (_owner._runtime is not { IsActive:true } || _owner._storage is null)
-                return OperationResult<ServiceData>.Fail(ErrorCode.ScopeExpired,"Theme mod disabled.");
+                return Result<ServiceData>.Fail(ErrorCode.ScopeExpired,"Theme mod disabled.");
             if (_owner._load is not null)
-                return OperationResult<ServiceData>.Fail(ErrorCode.NotReady,"Theme index is loading.",retryable:true);
+                return Result<ServiceData>.Fail(ErrorCode.NotReady,"Theme index is loading.",retryable:true);
             if (_owner._library is not { } library)
-                return OperationResult<ServiceData>.Fail(ErrorCode.TargetMissing,"No imported theme available.");
+                return Result<ServiceData>.Fail(ErrorCode.TargetMissing,"No imported theme available.");
             if (request.Operation=="list")
-                return OperationResult<ServiceData>.Ok(new(library.Selected,library.Items.ToDictionary(x=>x.Id,x=>x.Name)));
+                return Result<ServiceData>.Ok(new(library.Selected,library.Items.ToDictionary(x=>x.Id,x=>x.Name)));
             if (request.Operation!="select" || request.Arguments is not { Count:1 } ||
                 !request.Arguments.TryGetValue("id",out var id) || !library.Items.Any(x=>x.Id==id))
-                return OperationResult<ServiceData>.Fail(ErrorCode.InvalidArgument,"Unknown installed theme.");
+                return Result<ServiceData>.Fail(ErrorCode.InvalidArgument,"Unknown installed theme.");
             if (_owner._cleanupUnconfirmed)
-                return OperationResult<ServiceData>.Fail(ErrorCode.MutationWriteFailed,"Restart before changing themes.");
+                return Result<ServiceData>.Fail(ErrorCode.MutationWriteFailed,"Restart before changing themes.");
             if (id != library.Selected)
             {
                 var selected = library with { Selected=id };
                 var saved = _owner._storage.Write(PluginStorageArea.Data,ThemeContent.IndexFile,selected.Encode());
-                if (!saved.Success) return OperationResult<ServiceData>.Fail(saved.Error!);
+                if (!saved.Success) return Result<ServiceData>.Fail(saved.Error!);
                 _owner.Select(selected);
             }
             return _owner._cleanupUnconfirmed
-                ? OperationResult<ServiceData>.Fail(ErrorCode.MutationWriteFailed,"Saved for next start. Restart required.")
-                : OperationResult<ServiceData>.Ok(new(id));
+                ? Result<ServiceData>.Fail(ErrorCode.MutationWriteFailed,"Saved for next start. Restart required.")
+                : Result<ServiceData>.Ok(new(id));
         }
     }
 

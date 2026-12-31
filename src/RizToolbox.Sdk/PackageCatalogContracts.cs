@@ -26,13 +26,13 @@ public sealed record PackageCatalogSnapshot(IReadOnlyList<PackageArchive> Archiv
 /// persists until withdrawn or separately reviewed in Player. No game files are replaced here.</summary>
 public interface IPackageCatalogService
 {
-    Task<OperationResult<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default);
+    Task<Result<PackageCatalogSnapshot>> QueryAsync(CancellationToken cancellation = default);
 
     /// <summary>Import needs an archive, update needs both values, removal needs only the target.
     /// Pass records from QueryAsync. Player rechecks the exact file before asking for confirmation.</summary>
-    Task<OperationResult<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
+    Task<Result<PackageRequest>> RequestAsync(PackageChange change, PackageArchive? archive,
         ManagedModPackage? target = null, CancellationToken cancellation = default);
 
     /// <summary>Withdraw a pending request made by this mod. A completed change cannot be undone here.</summary>
-    Task<OperationResult<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default);
+    Task<Result<PackageRequest>> WithdrawAsync(PackageRequest request, CancellationToken cancellation = default);
 }

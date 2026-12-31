@@ -108,9 +108,9 @@ internal static partial class Program
 
         // Run the same version check, configuration save and receipt as Player.
         // Only the requested setting can consume a simulated confirmation.
-        private void Change<T>(Func<Task<OperationResult<T>>> request)
+        private void Change<T>(Func<Task<Result<T>>> request)
         {
-            Task<OperationResult<T>> pending;
+            Task<Result<T>> pending;
             _backend.AllowSetting = true;
             try { pending = request(); }
             finally { _backend.AllowSetting = false; }

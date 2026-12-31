@@ -45,6 +45,7 @@ var checks = new (string Name, Action Test)[]
     ("invalid entry types are isolated from valid neighbors", InvalidTypes),
     ("ID, version, dependency and capability code metadata must match", MetadataMismatch),
     ("SDK ranges, dependency ranges and duplicate plugin IDs have independent diagnostics", MetadataValidation),
+    ("old preview SDK references require a rebuild before loading", PreviewSdkIdentity),
     ("missing and mismatched private dependency rejected before constructor", PrivateDependencyValidation),
     ("package SDK and renamed host assemblies are forbidden", ProtectedAssemblies),
     ("framework assembly replacement and duplicate private assembly rejected", FrameworkAndDuplicates),
@@ -108,6 +109,25 @@ static void CreatorPackage()
         Check(host.Disable(plugin.Manifest.Id).Success, "Failed to disable creator.");
         Check(!host.GetRequiredCapabilityDemand().Contains(GameCapabilityIds.Runs), "Optional module demand leaked.");
     }
+}
+
+static void PreviewSdkIdentity()
+{
+    using var root = new TempRoot();
+    var candidate = PluginPackageLoader.InspectDirectory(root.Package("preview", 1)).Candidate;
+    var entry = candidate.Assemblies.Values.Single(x => x.Path == candidate.EntryPath);
+    var sdk = entry.References.Single(x => x.Name == typeof(RizMod).Assembly.GetName().Name);
+
+    // Only the in-memory reference changes. The same plugin.json still accepts this SDK.
+    sdk.Version = new Version(1, 0, 0, 0);
+    try { PackageLoadContext.ValidateReferences(candidate); }
+    catch (PackageException error) when (error.Code == "sdk-identity")
+    {
+        Check(error.Message.Contains("Rebuild") && error.Message.Contains(typeof(RizMod).Assembly.FullName!),
+            "The author needs the target SDK identity and an actionable fix.");
+        return;
+    }
+    throw new InvalidOperationException("A plugin compiled against the old result signatures was accepted.");
 }
 
 static void Isolation()

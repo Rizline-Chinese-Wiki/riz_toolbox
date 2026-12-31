@@ -138,10 +138,10 @@ internal static class FoundationRuntimeProbe
     {
         private readonly string _owner;
         internal EchoProvider(string owner) => _owner = owner;
-        public OperationResult<ServiceData> Invoke(ServiceRequest request)
+        public Result<ServiceData> Invoke(ServiceRequest request)
         {
             if (request.Operation == "throw") throw new InvalidOperationException("Expected integration provider failure.");
-            return OperationResult<ServiceData>.Ok(new(_owner + "->" + request.Arguments!["consumer"]));
+            return Result<ServiceData>.Ok(new(_owner + "->" + request.Arguments!["consumer"]));
         }
     }
 }

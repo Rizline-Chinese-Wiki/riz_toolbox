@@ -96,11 +96,11 @@ public sealed class InterPluginServiceRegistry : IDisposable
     }
 
     /// <summary>Host only: the assembly must already be deliberately shared in the default ALC, with an exact hash pin.</summary>
-    public OperationResult AllowSharedContract<T>(string assemblySha256) where T : class
+    public Result AllowSharedContract<T>(string assemblySha256) where T : class
     {
-        _main.VerifyAccess(); if (_disposed) return OperationResult.Fail(ErrorCode.ServiceUnavailable, "Registry is disposed.", InterPluginCapabilityIds.Services, typeof(T).FullName);
+        _main.VerifyAccess(); if (_disposed) return Result.Fail(ErrorCode.ServiceUnavailable, "Registry is disposed.", InterPluginCapabilityIds.Services, typeof(T).FullName);
         try { return _policy.Allow<T>(assemblySha256); }
-        catch (Exception ex) { return OperationResult.Fail(ErrorCode.ContractIdentityMismatch, ex.Message, InterPluginCapabilityIds.Services, typeof(T).FullName); }
+        catch (Exception ex) { return Result.Fail(ErrorCode.ContractIdentityMismatch, ex.Message, InterPluginCapabilityIds.Services, typeof(T).FullName); }
     }
 
     public IPluginServices ForPlugin(IPluginContext context, Action<Exception>? onFault = null)
@@ -110,21 +110,21 @@ public sealed class InterPluginServiceRegistry : IDisposable
         return new PluginView(this, context, onFault);
     }
 
-    private OperationResult<IServiceRegistration> Publish<T>(IPluginContext context, string id, Version version, T provider, Action<Exception>? fault) where T : class
+    private Result<IServiceRegistration> Publish<T>(IPluginContext context, string id, Version version, T provider, Action<Exception>? fault) where T : class
     {
         _main.VerifyAccess(); context.MainThread.VerifyAccess();
-        if (_disposed) return OperationResult<IServiceRegistration>.Fail(ErrorCode.ServiceUnavailable, "Registry is disposed.", InterPluginCapabilityIds.Services, id);
-        if (!ValidId(id) || version is null || provider is null) return OperationResult<IServiceRegistration>.Fail(ErrorCode.InvalidArgument, "ID, version and provider are required.", InterPluginCapabilityIds.Services, id);
+        if (_disposed) return Result<IServiceRegistration>.Fail(ErrorCode.ServiceUnavailable, "Registry is disposed.", InterPluginCapabilityIds.Services, id);
+        if (!ValidId(id) || version is null || provider is null) return Result<IServiceRegistration>.Fail(ErrorCode.InvalidArgument, "ID, version and provider are required.", InterPluginCapabilityIds.Services, id);
         var contractError = _policy.Contract(typeof(T));
-        if (contractError is not null) return OperationResult<IServiceRegistration>.Fail(WithTarget(contractError, id));
-        if (_services.ContainsKey(id)) return OperationResult<IServiceRegistration>.Fail(ErrorCode.Conflict, "ID is already provided by " + _services[id].Descriptor.ProviderId, InterPluginCapabilityIds.Services, id);
+        if (contractError is not null) return Result<IServiceRegistration>.Fail(WithTarget(contractError, id));
+        if (_services.ContainsKey(id)) return Result<IServiceRegistration>.Fail(ErrorCode.Conflict, "ID is already provided by " + _services[id].Descriptor.ProviderId, InterPluginCapabilityIds.Services, id);
         var entry = new Entry { Descriptor = new(id, version, context.PluginId, typeof(T), ++_generation), Context = context, Provider = provider, Fault = fault };
         _services.Add(id, entry);
         var registration = new Registration(this, entry);
         try { context.Own<IServiceRegistration>(registration); }
         catch { registration.Dispose(); throw; }
         Notify(id);
-        return OperationResult<IServiceRegistration>.Ok(registration);
+        return Result<IServiceRegistration>.Ok(registration);
     }
 
     private ServiceResolution<T> Lookup<T>(IPluginContext consumer, ServiceQuery query) where T : class
@@ -283,8 +283,7 @@ public sealed class InterPluginServiceRegistry : IDisposable
 
     private object? Snapshot(object? value, Type declared)
     {
-        if (value is null && (declared == typeof(OperationResult) || declared == typeof(Result)
-            || declared.IsGenericType && (declared.GetGenericTypeDefinition() == typeof(OperationResult<>) || declared.GetGenericTypeDefinition() == typeof(Result<>))))
+        if (value is null && ScopedServiceViews.IsResult(declared))
             throw new InvalidOperationException("A provider must return a complete operation result.");
         var data = JsonSerializer.SerializeToUtf8Bytes(value, declared, JsonOptions);
         if (data.Length > _limits.MaximumPayloadBytes) throw new InvalidOperationException("ServicePayloadTooLarge: value exceeds the configured byte limit.");
@@ -367,11 +366,11 @@ public sealed class InterPluginServiceRegistry : IDisposable
         Notify(entry.Descriptor.Id);
     }
 
-    private OperationResult<IDisposable> SubscribeMessage<T>(IPluginContext context, MessageChannel<T> channel, Action<T> callback, int priority, Action<Exception>? fault)
+    private Result<IDisposable> SubscribeMessage<T>(IPluginContext context, MessageChannel<T> channel, Action<T> callback, int priority, Action<Exception>? fault)
     {
         _main.VerifyAccess(); context.MainThread.VerifyAccess();
         var error = CheckMessage(channel);
-        if (error is not null || callback is null) return OperationResult<IDisposable>.Fail(error ?? new(ErrorCode.InvalidArgument, "Message callback is null.", InterPluginCapabilityIds.Services, channel?.Id));
+        if (error is not null || callback is null) return Result<IDisposable>.Fail(error ?? new(ErrorCode.InvalidArgument, "Message callback is null.", InterPluginCapabilityIds.Services, channel?.Id));
         var subscriber = new MessageSubscriber
         {
             Id = channel.Id, Type = typeof(T), Version = channel.Version, Context = context, Fault = fault,
@@ -381,24 +380,24 @@ public sealed class InterPluginServiceRegistry : IDisposable
         _messages.Add(subscriber);
         try { context.Own<IDisposable>(subscriber); }
         catch { subscriber.Dispose(); throw; }
-        return OperationResult<IDisposable>.Ok(subscriber);
+        return Result<IDisposable>.Ok(subscriber);
     }
-    private OperationResult PublishMessage<T>(IPluginContext context, MessageChannel<T> channel, T value)
+    private Result PublishMessage<T>(IPluginContext context, MessageChannel<T> channel, T value)
     {
         _main.VerifyAccess(); context.MainThread.VerifyAccess();
-        var error = CheckMessage(channel); if (error is not null) return OperationResult.Fail(error);
+        var error = CheckMessage(channel); if (error is not null) return Result.Fail(error);
         var parent = CurrentCall.Value;
         var id = "message:" + channel.Id;
         for (var frame = parent; frame is not null; frame = frame.Parent)
-            if (frame.Service == id) return OperationResult.Fail(ErrorCode.ServiceCallCycle, CallPath(parent, id), InterPluginCapabilityIds.Services, channel.Id);
-        if ((parent?.Depth ?? 0) >= _limits.MaximumCallDepth) return OperationResult.Fail(ErrorCode.ServiceCallDepthExceeded, CallPath(parent, id), InterPluginCapabilityIds.Services, channel.Id);
+            if (frame.Service == id) return Result.Fail(ErrorCode.ServiceCallCycle, CallPath(parent, id), InterPluginCapabilityIds.Services, channel.Id);
+        if ((parent?.Depth ?? 0) >= _limits.MaximumCallDepth) return Result.Fail(ErrorCode.ServiceCallDepthExceeded, CallPath(parent, id), InterPluginCapabilityIds.Services, channel.Id);
         byte[] data;
         try
         {
             data = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
-            if (data.Length > _limits.MaximumPayloadBytes) return OperationResult.Fail(ErrorCode.ServicePayloadTooLarge, "Message exceeds the configured byte limit.", InterPluginCapabilityIds.Services, channel.Id);
+            if (data.Length > _limits.MaximumPayloadBytes) return Result.Fail(ErrorCode.ServicePayloadTooLarge, "Message exceeds the configured byte limit.", InterPluginCapabilityIds.Services, channel.Id);
         }
-        catch (Exception ex) { return OperationResult.Fail(ErrorCode.InvalidArgument, ex.Message, InterPluginCapabilityIds.Services, channel.Id); }
+        catch (Exception ex) { return Result.Fail(ErrorCode.InvalidArgument, ex.Message, InterPluginCapabilityIds.Services, channel.Id); }
         CurrentCall.Value = new(id, context.PluginId, parent, (parent?.Depth ?? 0) + 1);
         try
         {
@@ -415,7 +414,7 @@ public sealed class InterPluginServiceRegistry : IDisposable
             }
         }
         finally { CurrentCall.Value = parent; }
-        return OperationResult.Ok();
+        return Result.Ok();
     }
     private OperationError? CheckMessage<T>(MessageChannel<T>? channel)
     {
@@ -452,11 +451,11 @@ public sealed class InterPluginServiceRegistry : IDisposable
     {
         private readonly InterPluginServiceRegistry _owner; private readonly IPluginContext _context; private readonly Action<Exception>? _fault;
         public PluginView(InterPluginServiceRegistry owner, IPluginContext context, Action<Exception>? fault) { _owner = owner; _context = context; _fault = fault; }
-        public OperationResult<IServiceRegistration> Publish<T>(string id, Version version, T provider) where T : class => _owner.Publish(_context, id, version, provider, _fault);
+        public Result<IServiceRegistration> Publish<T>(string id, Version version, T provider) where T : class => _owner.Publish(_context, id, version, provider, _fault);
         public ServiceResolution<T> Lookup<T>(ServiceQuery query) where T : class => _owner.Lookup<T>(_context, query);
         public IDisposable Watch(ServiceQuery query, Action<ServiceAvailability> changed) => _owner.Watch(_context, query, changed, _fault);
-        public OperationResult<IDisposable> SubscribeMessage<T>(MessageChannel<T> channel, Action<T> handler, int priority = 0) => _owner.SubscribeMessage(_context, channel, handler, priority, _fault);
-        public OperationResult PublishMessage<T>(MessageChannel<T> channel, T message) => _owner.PublishMessage(_context, channel, message);
+        public Result<IDisposable> SubscribeMessage<T>(MessageChannel<T> channel, Action<T> handler, int priority = 0) => _owner.SubscribeMessage(_context, channel, handler, priority, _fault);
+        public Result PublishMessage<T>(MessageChannel<T> channel, T message) => _owner.PublishMessage(_context, channel, message);
     }
 }
 

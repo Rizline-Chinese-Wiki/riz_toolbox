@@ -28,9 +28,9 @@ internal sealed partial class UiInputService
         private ConditionalWeakTable<DeveloperUiNode, Location>? _locations;
         private bool _inspecting;
 
-        public OperationResult<DeveloperUiPage> ReadUiChildren(DeveloperUiNode? parent = null, int offset = 0)
+        public Result<DeveloperUiPage> ReadUiChildren(DeveloperUiNode? parent = null, int offset = 0)
         {
-            if (Check() is { } error) return OperationResult<DeveloperUiPage>.Fail(error);
+            if (Check() is { } error) return Result<DeveloperUiPage>.Fail(error);
             if (_inspecting) return Fail(ErrorCode.Conflict, "UI inspection is already in progress.");
             if (offset < 0) return Fail(ErrorCode.InvalidArgument, "Expected a nonnegative child offset.");
             if (!_context.GetCapability(DeveloperCapabilityIds.Inspect).Available)
@@ -54,7 +54,7 @@ internal sealed partial class UiInputService
                 using var root = backend.OpenUiHierarchy();
                 return Visit(root, 0);
 
-                OperationResult<DeveloperUiPage> Visit(IUiHierarchyItem node, int depth)
+                Result<DeveloperUiPage> Visit(IUiHierarchyItem node, int depth)
                 {
                     if (depth < path.Length)
                     {
@@ -84,17 +84,17 @@ internal sealed partial class UiInputService
                         total != node.ChildCount || !_context.GetCapability(DeveloperCapabilityIds.Inspect).Available)
                         return Expired();
                     _locations.Add(row, new(scene, epoch, path));
-                    return OperationResult<DeveloperUiPage>.Ok(new(root.Describe().Name, row, offset, Array.AsReadOnly(rows)));
+                    return Result<DeveloperUiPage>.Ok(new(root.Describe().Name, row, offset, Array.AsReadOnly(rows)));
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             { return Fail(FailureCode(ex), ex.Message); }
             finally { _inspecting = false; }
 
-            static OperationResult<DeveloperUiPage> Expired() =>
+            static Result<DeveloperUiPage> Expired() =>
                 Fail(ErrorCode.TargetExpired, "Scene or UI path changed. Start again at the scene root.");
-            static OperationResult<DeveloperUiPage> Fail(ErrorCode code, string message) =>
-                OperationResult<DeveloperUiPage>.Fail(code, message);
+            static Result<DeveloperUiPage> Fail(ErrorCode code, string message) =>
+                Result<DeveloperUiPage>.Fail(code, message);
         }
     }
 }

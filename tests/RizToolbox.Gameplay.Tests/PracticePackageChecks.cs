@@ -183,16 +183,16 @@ internal static class PracticePackageChecks
         public Func<GameStateSnapshot, string?>? Render;
         public bool Full;
         public int Rejections;
-        public OperationResult<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
+        public Result<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
         {
             Require(id == "reason" && Render is null, "unexpected stock pause registration");
             if (Full)
             {
                 Rejections++;
-                return OperationResult<IDisposable>.Fail(ErrorCode.QuotaExceeded, "No free line");
+                return Result<IDisposable>.Fail(ErrorCode.QuotaExceeded, "No free line");
             }
             Render = format;
-            return OperationResult<IDisposable>.Ok(new Line(this));
+            return Result<IDisposable>.Ok(new Line(this));
         }
 
         private sealed record Line(PauseUi Ui) : IDisposable

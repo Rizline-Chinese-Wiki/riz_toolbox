@@ -228,7 +228,7 @@ internal static partial class Program
             Session = session ?? Guid.NewGuid().ToString("N");
             Current = new(initialScene, null, null, false) { SessionId = Session };
         }
-        public OperationResult<GameStateSnapshot> GetSnapshot() => OperationResult<GameStateSnapshot>.Ok(Current);
+        public Result<GameStateSnapshot> GetSnapshot() => Result<GameStateSnapshot>.Ok(Current);
     }
 
     private sealed class ConsoleLog : ILogger

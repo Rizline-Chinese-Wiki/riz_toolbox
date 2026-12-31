@@ -145,7 +145,7 @@ public sealed partial class Plugin
         });
     }
 
-    private void Edit<T>(Func<Task<OperationResult<T>>> request, Action refresh)
+    private void Edit<T>(Func<Task<Result<T>>> request, Action refresh)
         => Request(_ => request(), result =>
         {
             if (result.Success || result.Error!.Code == ErrorCode.Cancelled) refresh();

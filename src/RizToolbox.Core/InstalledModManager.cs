@@ -1,5 +1,5 @@
 using RizToolbox.Sdk;
-using Change = RizToolbox.Sdk.OperationResult<RizToolbox.Sdk.ModActivationReceipt>;
+using Change = RizToolbox.Sdk.Result<RizToolbox.Sdk.ModActivationReceipt>;
 
 namespace RizToolbox.Core;
 
@@ -25,11 +25,11 @@ public sealed partial class InstalledModManager
 
         internal View(InstalledModManager owner, IPluginContext context) => (_owner, Context) = (owner, context);
 
-        public OperationResult<IReadOnlyList<InstalledMod>> Read()
+        public Result<IReadOnlyList<InstalledMod>> Read()
         {
             Context.MainThread.VerifyAccess();
-            return Expired ? OperationResult<IReadOnlyList<InstalledMod>>.Fail(ErrorCode.ScopeExpired, "Mod disabled.") :
-                OperationResult<IReadOnlyList<InstalledMod>>.Ok(_owner._host.ReadInstalled());
+            return Expired ? Result<IReadOnlyList<InstalledMod>>.Fail(ErrorCode.ScopeExpired, "Mod disabled.") :
+                Result<IReadOnlyList<InstalledMod>>.Ok(_owner._host.ReadInstalled());
         }
 
         public Task<Change> RequestActivationAsync(InstalledMod expected, bool enable)
@@ -54,7 +54,7 @@ public sealed partial class InstalledModManager
     {
         public IUiChoiceHandle? Dialog;
         public UiChoiceAnswer? Answer;
-        public Task<OperationResult<StagedReload>>? Preparing;
+        public Task<Result<StagedReload>>? Preparing;
     }
 
     private static GameStateSnapshot? Scene(View author)
@@ -104,16 +104,16 @@ public sealed partial class InstalledModManager
         return Change.Ok(new(state, enable));
     }
 
-    private Task<OperationResult<T>> Confirm<T>(View view, IReadOnlyList<InstalledMod> before,
-        UiChoicePrompt prompt, Func<OperationResult<T>> commit, Setting? option = null)
+    private Task<Result<T>> Confirm<T>(View view, IReadOnlyList<InstalledMod> before,
+        UiChoicePrompt prompt, Func<Result<T>> commit, Setting? option = null)
     {
-        static Task<OperationResult<T>> Fail(ErrorCode code, string message)
-            => Task.FromResult(OperationResult<T>.Fail(code, message));
+        static Task<Result<T>> Fail(ErrorCode code, string message)
+            => Task.FromResult(Result<T>.Fail(code, message));
         if (_pending is not null) return Fail(ErrorCode.Conflict, "A player confirmation is already pending.");
         if (Scene(view) is not { } scene) return Fail(ErrorCode.InvalidGameState, "Open the main menu or song selection first.");
-        var source = new TaskCompletionSource<OperationResult<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new TaskCompletionSource<Result<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var p = new Pending(view, scene, before, () => source.TrySetResult(commit()),
-            error => source.TrySetResult(OperationResult<T>.Fail(error)), option);
+            error => source.TrySetResult(Result<T>.Fail(error)), option);
         _pending = p;
         OpenConfirmation(p, prompt);
         return source.Task;

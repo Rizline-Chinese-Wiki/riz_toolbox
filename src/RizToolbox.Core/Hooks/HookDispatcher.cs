@@ -19,7 +19,7 @@ public sealed class HookDispatcher : IDisposable
     {
         public HookTargetDescriptor Descriptor = null!;
         public List<Subscription> Subscriptions = new();
-        public Func<OperationResult<Source>>? Attach;
+        public Func<Result<Source>>? Attach;
         public Source? Active;
         public HookDiagnostics? Last;
         public bool Attaching;
@@ -33,16 +33,16 @@ public sealed class HookDispatcher : IDisposable
     }
     public HookDispatcher(IMainThreadDispatcher main, ILogger log) { _main = main; _log = log; }
 
-    public OperationResult Declare<T>(HookPoint<T> point, string signature, string fingerprint, string evidence,
-        Func<OperationResult<Source>>? attach = null)
+    public Result Declare<T>(HookPoint<T> point, string signature, string fingerprint, string evidence,
+        Func<Result<Source>>? attach = null)
     {
         _main.VerifyAccess();
         if (_disposed || point is null || string.IsNullOrWhiteSpace(point.Id) || point.Version is null || string.IsNullOrWhiteSpace(signature)
-            || string.IsNullOrWhiteSpace(fingerprint) || string.IsNullOrWhiteSpace(evidence)) return OperationResult.Fail(ErrorCode.UnsupportedSignature, "Complete hook declaration is required.", HookCapabilityIds.Observe, point?.Id);
+            || string.IsNullOrWhiteSpace(fingerprint) || string.IsNullOrWhiteSpace(evidence)) return Result.Fail(ErrorCode.UnsupportedSignature, "Complete hook declaration is required.", HookCapabilityIds.Observe, point?.Id);
         if (_targets.TryGetValue(point.Id, out var prior)) return prior.Attach == attach && prior.Descriptor.Version == point.Version && prior.Descriptor.PayloadType == typeof(T)
-            && prior.Descriptor.Signature == signature && prior.Descriptor.BuildFingerprint == fingerprint ? OperationResult.Ok() : OperationResult.Fail(ErrorCode.UnsupportedSignature, "Hook declaration differs from existing target.", HookCapabilityIds.Observe, point.Id);
+            && prior.Descriptor.Signature == signature && prior.Descriptor.BuildFingerprint == fingerprint ? Result.Ok() : Result.Fail(ErrorCode.UnsupportedSignature, "Hook declaration differs from existing target.", HookCapabilityIds.Observe, point.Id);
         _targets.Add(point.Id, new() { Descriptor = new(point.Id, point.Version, typeof(T), signature, fingerprint, evidence), Attach = attach });
-        return OperationResult.Ok();
+        return Result.Ok();
     }
     public void Withdraw(string id)
     {
@@ -109,14 +109,14 @@ public sealed class HookDispatcher : IDisposable
         }
     }
     public IHookService ForPlugin(IPluginContext context, Action<Exception>? onFault = null) => new View(this, context, onFault);
-    private OperationResult<IDisposable> Subscribe<T>(IPluginContext context, HookPoint<T> point, HookPhase phase, Action<T> handler, int priority, Action<Exception>? fault)
+    private Result<IDisposable> Subscribe<T>(IPluginContext context, HookPoint<T> point, HookPhase phase, Action<T> handler, int priority, Action<Exception>? fault)
     {
         _main.VerifyAccess(); context.MainThread.VerifyAccess();
-        if (_disposed || point is null || !_targets.TryGetValue(point.Id, out var target)) return OperationResult<IDisposable>.Fail(ErrorCode.CapabilityUnavailable, "Hook target is not declared.", HookCapabilityIds.Observe, point?.Id);
+        if (_disposed || point is null || !_targets.TryGetValue(point.Id, out var target)) return Result<IDisposable>.Fail(ErrorCode.CapabilityUnavailable, "Hook target is not declared.", HookCapabilityIds.Observe, point?.Id);
         if (target.Descriptor.PayloadType != typeof(T) || target.Descriptor.Version != point.Version || !Enum.IsDefined(typeof(HookPhase), phase))
-            return OperationResult<IDisposable>.Fail(ErrorCode.UnsupportedSignature, "Hook version, phase or payload differs.", HookCapabilityIds.Observe, point.Id);
-        if (handler is null) return OperationResult<IDisposable>.Fail(ErrorCode.InvalidArgument, "Hook callback is null.", HookCapabilityIds.Observe, point.Id);
-        if (EnsureSource(target) is { } error) return OperationResult<IDisposable>.Fail(error);
+            return Result<IDisposable>.Fail(ErrorCode.UnsupportedSignature, "Hook version, phase or payload differs.", HookCapabilityIds.Observe, point.Id);
+        if (handler is null) return Result<IDisposable>.Fail(ErrorCode.InvalidArgument, "Hook callback is null.", HookCapabilityIds.Observe, point.Id);
+        if (EnsureSource(target) is { } error) return Result<IDisposable>.Fail(error);
         var item = new Subscription
         {
             Phase = phase, Priority = priority, Order = _sequence++,
@@ -149,7 +149,7 @@ public sealed class HookDispatcher : IDisposable
         };
         target.Subscriptions.Add(item);
         try { context.Own<IDisposable>(item); } catch { item.Dispose(); throw; }
-        return OperationResult<IDisposable>.Ok(item);
+        return Result<IDisposable>.Ok(item);
     }
     public IReadOnlyList<HookTargetDescriptor> GetTargets() { _main.VerifyAccess(); return _targets.Values.Select(x => x.Descriptor).OrderBy(x => x.Id, StringComparer.Ordinal).ToArray(); }
     public IReadOnlyList<HookDiagnostics> GetDiagnostics()
@@ -172,7 +172,7 @@ public sealed class HookDispatcher : IDisposable
         public View(HookDispatcher owner, IPluginContext context, Action<Exception>? fault) { _owner = owner; _context = context; _fault = fault; }
         public IReadOnlyList<HookTargetDescriptor> GetTargets() { _context.MainThread.VerifyAccess(); return _owner.GetTargets(); }
         public IReadOnlyList<HookDiagnostics> GetDiagnostics() { _context.MainThread.VerifyAccess(); return _owner.GetDiagnostics(); }
-        public OperationResult<IDisposable> Subscribe<T>(HookPoint<T> point, HookPhase phase, Action<T> handler, int priority = 0) => _owner.Subscribe(_context, point, phase, handler, priority, _fault);
-        public OperationResult RequestMutation(string targetId) { _context.MainThread.VerifyAccess(); return OperationResult.Fail(ErrorCode.MutationNotSupported, "Exact hooks expose observation only; argument/return changes and skipping the original are not adapted.", HookCapabilityIds.Observe, targetId); }
+        public Result<IDisposable> Subscribe<T>(HookPoint<T> point, HookPhase phase, Action<T> handler, int priority = 0) => _owner.Subscribe(_context, point, phase, handler, priority, _fault);
+        public Result RequestMutation(string targetId) { _context.MainThread.VerifyAccess(); return Result.Fail(ErrorCode.MutationNotSupported, "Exact hooks expose observation only; argument/return changes and skipping the original are not adapted.", HookCapabilityIds.Observe, targetId); }
     }
 }

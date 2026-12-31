@@ -17,12 +17,12 @@ internal sealed class SharedVolumeHost : IPluginDataService
             throw new InvalidOperationException("Could not publish the shared volume check.");
     }
 
-    public OperationResult<ServiceData> Invoke(ServiceRequest request)
+    public Result<ServiceData> Invoke(ServiceRequest request)
     {
         if (request is not { Operation: VolumeCheck.Operation, Arguments: null })
-            return OperationResult<ServiceData>.Fail(ErrorCode.InvalidArgument, "Unexpected volume check request.");
+            return Result<ServiceData>.Fail(ErrorCode.InvalidArgument, "Unexpected volume check request.");
         new VolumeCheck(_context).WithLayer(2);
-        return OperationResult<ServiceData>.Ok(new("released"));
+        return Result<ServiceData>.Ok(new("released"));
     }
 }
 #else

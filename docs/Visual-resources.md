@@ -23,28 +23,28 @@ B13目前提供Sprite、Font和Material三个实验性模块。最新644检查�
 ```csharp
 using RizToolbox.Sdk;
 
-static OperationResult<IMutationLease<VisualAsset>> ApplySprite(
+static Result<IMutationLease<VisualAsset>> ApplySprite(
     IPluginContext context, TargetQuery query, string relativePng)
 {
     var lookup = context.GetService<IVisualResourceService>(VisualCapabilityIds.Sprites);
     if (!lookup.Available || lookup.Service is null)
-        return OperationResult<IMutationLease<VisualAsset>>.Fail(lookup.Error ?? new OperationError(
+        return Result<IMutationLease<VisualAsset>>.Fail(lookup.Error ?? new OperationError(
             ErrorCode.CapabilityUnavailable, "Sprite service unavailable.", VisualCapabilityIds.Sprites));
 
     var service = lookup.Service;
     var match = service.Resolve(query);
     if (match.Kind != TargetMatchKind.Unique || match.Target is null)
-        return OperationResult<IMutationLease<VisualAsset>>.Fail(match.Error ?? new OperationError(
+        return Result<IMutationLease<VisualAsset>>.Fail(match.Error ?? new OperationError(
             ErrorCode.TargetMissing, "No unique sprite target is available.", VisualCapabilityIds.Sprites, query.Key));
 
     var loaded = service.LoadPng(new(VisualFileArea.Package, relativePng));
     if (!loaded.Success)
-        return OperationResult<IMutationLease<VisualAsset>>.Fail(loaded.Error!);
+        return Result<IMutationLease<VisualAsset>>.Fail(loaded.Error!);
     using var texture = loaded.Value!;
 
     var created = service.CreateSprite(texture.Asset);
     if (!created.Success)
-        return OperationResult<IMutationLease<VisualAsset>>.Fail(created.Error!);
+        return Result<IMutationLease<VisualAsset>>.Fail(created.Error!);
     using var sprite = created.Value!;
 
     // 覆盖租约继续持有 Sprite 及其 Texture2D，函数结束不会销毁正在使用的资源。
@@ -112,23 +112,23 @@ PNG 仅接受 8-bit RGB/RGBA、非交错、标准压缩/滤波方式。验证 ch
 ```csharp
 using RizToolbox.Sdk;
 
-static OperationResult<IVisualBindingIntent> KeepSprite(
+static Result<IVisualBindingIntent> KeepSprite(
     IPluginContext context, TargetQuery query, string relativePng)
 {
     var lookup = context.GetService<IVisualResourceService>(VisualCapabilityIds.Sprites);
     if (!lookup.Available || lookup.Service is null)
-        return OperationResult<IVisualBindingIntent>.Fail(lookup.Error ?? new OperationError(
+        return Result<IVisualBindingIntent>.Fail(lookup.Error ?? new OperationError(
             ErrorCode.CapabilityUnavailable, "Sprite service unavailable.", VisualCapabilityIds.Sprites));
 
     var service = lookup.Service;
     var loaded = service.LoadPng(new(VisualFileArea.Package, relativePng));
     if (!loaded.Success)
-        return OperationResult<IVisualBindingIntent>.Fail(loaded.Error!);
+        return Result<IVisualBindingIntent>.Fail(loaded.Error!);
     using var texture = loaded.Value!;
 
     var created = service.CreateSprite(texture.Asset);
     if (!created.Success)
-        return OperationResult<IVisualBindingIntent>.Fail(created.Error!);
+        return Result<IVisualBindingIntent>.Fail(created.Error!);
     var sprite = created.Value!; // 由此 context 的 scope 持有，不能在函数末尾 Dispose。
     var binding = service.BindOverride(query, sprite, priority: 10);
     if (!binding.Success)

@@ -11,15 +11,15 @@ public sealed record ExtensionPointDescriptor(
 public interface IExtensionService
 {
     IReadOnlyList<ExtensionPointDescriptor> GetAll();
-    OperationResult<ExtensionPointDescriptor> Describe(string id);
+    Result<ExtensionPointDescriptor> Describe(string id);
     /// <summary>Higher priorities run first; equal priorities run in registration order. The enable scope owns this subscription.</summary>
-    OperationResult<IDisposable> Subscribe<T>(ExtensionPoint<T> point, Action<T> handler, int priority = 0);
+    Result<IDisposable> Subscribe<T>(ExtensionPoint<T> point, Action<T> handler, int priority = 0);
 }
 
 public interface IPluginConfiguration
 {
     /// <summary>Loads a named JSON document, or returns defaults when the document does not exist. Invalid JSON is an error.</summary>
-    OperationResult<T> Load<T>(string name, Func<T> defaults);
+    Result<T> Load<T>(string name, Func<T> defaults);
     /// <summary>Atomically replaces a named document. Names contain only ASCII letters, digits, hyphen and underscore.</summary>
-    OperationResult Save<T>(string name, T value);
+    Result Save<T>(string name, T value);
 }

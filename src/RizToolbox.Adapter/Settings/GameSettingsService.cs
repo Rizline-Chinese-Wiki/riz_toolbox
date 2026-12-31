@@ -345,7 +345,7 @@ internal sealed partial class GameSettingsService : IDisposable
             if (!_owner._ranges.TryGetValue(request.Id, out var range)) return Result<IGameSettingLease>.Fail(_owner._rangeFailure ?? new(ErrorCode.NotReady, "The actual setting slider is not ready.", TargetId: request.Id));
             var invalid = Validate(request.Value, range);
             if (invalid is not null) return Result<IGameSettingLease>.Fail(new(ErrorCode.InvalidArgument, invalid, TargetId: request.Id));
-            OperationResult<IMutationLease<float>> applied;
+            Result<IMutationLease<float>> applied;
             using (_owner.UseMutation()) applied = binding.Channel.Override(_context.PluginId, request.Value, request.Priority);
             if (Check() is { } retired)
             {
@@ -404,7 +404,7 @@ internal sealed partial class GameSettingsService : IDisposable
                     if (!refreshed.Success) return Result.Fail(refreshed.Error!);
                     if (!_view._owner._ranges.TryGetValue(SettingId, out var range)) return Result.Fail(new(ErrorCode.NotReady, "Setting UI is unavailable."));
                     var invalid = Validate(value, range); if (invalid is not null) return Result.Fail(new(ErrorCode.InvalidArgument, invalid));
-                    OperationResult result;
+                    Result result;
                     using (_view._owner.UseMutation()) result = inner.SetValue(value);
                     if (_view.Check() is { } retired) return Result.Fail(retired);
                     if (_inner is null) return Result.Fail(Expired());

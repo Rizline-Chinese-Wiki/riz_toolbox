@@ -142,40 +142,40 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
     private static string? ValidateColor(ResourceColor color)=>color is null||new[]{color.R,color.G,color.B,color.A}.Any(v=>!float.IsFinite(v)||v<0||v>1)
         ?"RGBA channels must be finite values in [0,1].":null;
 
-    public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets()
+    public Result<IReadOnlyList<GameResourceTarget>> GetTargets()
     {
-        if(!_main.IsMainThread)return OperationResult<IReadOnlyList<GameResourceTarget>>.Fail(ErrorCode.WrongThread,"Game resource reads require the main thread.",GameCapabilityIds.Resources);
-        if(_disposed)return OperationResult<IReadOnlyList<GameResourceTarget>>.Fail(ErrorCode.ScopeExpired,"Game resource service is disposed.",GameCapabilityIds.Resources);
+        if(!_main.IsMainThread)return Result<IReadOnlyList<GameResourceTarget>>.Fail(ErrorCode.WrongThread,"Game resource reads require the main thread.",GameCapabilityIds.Resources);
+        if(_disposed)return Result<IReadOnlyList<GameResourceTarget>>.Fail(ErrorCode.ScopeExpired,"Game resource service is disposed.",GameCapabilityIds.Resources);
         var own=_bindings.Values.Select(value=>new TargetIdentity(value.Target.Key,value.Target.Generation)).ToHashSet();
         var targets=_targets.GetTargets().Where(x=>own.Contains(new(x.Key,x.Generation))&&x.ValueType==typeof(ResourceColor)&&x.Metadata.Active&&!x.Metadata.Template)
             .SelectMany(x=>x.Aliases.Prepend(x.Key).Select(key=>new GameResourceTarget(key,x.Metadata.ResourceId??"unity.image.color",x.Metadata.Description??x.Key)))
             .DistinctBy(x=>x.Key).OrderBy(x=>x.Key,StringComparer.Ordinal).ToArray();
-        return OperationResult<IReadOnlyList<GameResourceTarget>>.Ok(Array.AsReadOnly(targets));
+        return Result<IReadOnlyList<GameResourceTarget>>.Ok(Array.AsReadOnly(targets));
     }
-    public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)=>Override(request,null);
-    private OperationResult<IResourceOverride> Override(GameColorOverrideRequest request,IPluginContext? context)
+    public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)=>Override(request,null);
+    private Result<IResourceOverride> Override(GameColorOverrideRequest request,IPluginContext? context)
     {
-        if(!_main.IsMainThread)return OperationResult<IResourceOverride>.Fail(ErrorCode.WrongThread,"Game resource writes require the main thread.",GameCapabilityIds.Resources,request?.ResourceKey);
-        if(_disposed)return OperationResult<IResourceOverride>.Fail(ErrorCode.ScopeExpired,"Game resource service is disposed.",GameCapabilityIds.Resources,request?.ResourceKey);
+        if(!_main.IsMainThread)return Result<IResourceOverride>.Fail(ErrorCode.WrongThread,"Game resource writes require the main thread.",GameCapabilityIds.Resources,request?.ResourceKey);
+        if(_disposed)return Result<IResourceOverride>.Fail(ErrorCode.ScopeExpired,"Game resource service is disposed.",GameCapabilityIds.Resources,request?.ResourceKey);
         if(request is null||string.IsNullOrWhiteSpace(request.ResourceKey)||ValidateColor(request.Color) is not null)
-            return OperationResult<IResourceOverride>.Fail(ErrorCode.InvalidArgument,"Resource key and finite RGBA values are required.",GameCapabilityIds.Resources,request?.ResourceKey);
+            return Result<IResourceOverride>.Fail(ErrorCode.InvalidArgument,"Resource key and finite RGBA values are required.",GameCapabilityIds.Resources,request?.ResourceKey);
         var match=_targets.Resolve<ResourceColor>(new(Key:request.ResourceKey));
-        if(match.Kind!=TargetMatchKind.Unique)return OperationResult<IResourceOverride>.Fail(match.Error!);
+        if(match.Kind!=TargetMatchKind.Unique)return Result<IResourceOverride>.Fail(match.Error!);
         // The shared registry also contains non-UI properties. This service may
         // issue layers only for generations owned by its own discovery provider.
         var binding=_bindings.Values.SingleOrDefault(x=>x.Target==match.Target);
-        if(binding is null)return OperationResult<IResourceOverride>.Fail(ErrorCode.TargetMissing,
+        if(binding is null)return Result<IResourceOverride>.Fail(ErrorCode.TargetMissing,
             "The requested color target does not belong to this game UI provider.",GameCapabilityIds.Resources,request.ResourceKey,true);
         var key=new MutationKey<ResourceColor>(match.Target!,"color");
-        OperationResult<IMutationLease<ResourceColor>> result;
+        Result<IMutationLease<ResourceColor>> result;
         if(context is not null)result=_mutations.ForPlugin(context).Override(key,request.Color,request.Priority);
         else
         {
             result=binding.Channel.Override("adapter.legacy",request.Color,request.Priority);
         }
-        if(!result.Success)return OperationResult<IResourceOverride>.Fail(result.Error!);
+        if(!result.Success)return Result<IResourceOverride>.Fail(result.Error!);
         var active=_bindings.Values.SingleOrDefault(x=>x.Target==match.Target);if(active is not null)Report(active);
-        return OperationResult<IResourceOverride>.Ok(new LegacyOverride(request.ResourceKey,result.Value!));
+        return Result<IResourceOverride>.Ok(new LegacyOverride(request.ResourceKey,result.Value!));
     }
     private void Report(BoundColor binding)
     {
@@ -228,8 +228,8 @@ internal sealed class GameResourceService : IGameResourceService,IDisposable
     {
         private readonly GameResourceService _owner;private readonly IPluginContext _context;
         internal LegacyView(GameResourceService owner,IPluginContext context){_owner=owner;_context=context;}
-        public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets(){_context.MainThread.VerifyAccess();return _owner.GetTargets();}
-        public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
+        public Result<IReadOnlyList<GameResourceTarget>> GetTargets(){_context.MainThread.VerifyAccess();return _owner.GetTargets();}
+        public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
         { _context.MainThread.VerifyAccess();return _owner.Override(request,_context); }
     }
     private sealed class ColorComparer:IEqualityComparer<ResourceColor>

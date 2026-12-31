@@ -250,7 +250,7 @@ function Set-PreviewDistributionInputs($Fixture, [string]$Revision, [string]$Sdk
         'ref/net6.0/RizToolbox.Sdk.dll' = "$Revision synthetic SDK reference bytes; never loaded"
     })
     Write-PreviewJson $Fixture.Root (Join-Path $Fixture.SdkDirectory 'sdk-manifest.json') @{
-        schemaVersion = 1; sdkContractVersion = $SdkFeedVersion; assemblyVersion = '1.0.0.0'
+        schemaVersion = 1; sdkContractVersion = $SdkFeedVersion; assemblyVersion = '1.8.0.0'
         package = $sdkPackageName; sha256 = (Get-PreviewHash $sdkPackage)
     }
     $template = Join-Path $Fixture.RepoRoot 'templates/riz-plugin'

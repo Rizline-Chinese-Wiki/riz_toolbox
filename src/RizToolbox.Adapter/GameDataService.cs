@@ -167,17 +167,17 @@ internal sealed class GameDataService:ICatalogService,IScoreService
     }
     private static Result<DataSnapshotInput> Failure(ErrorCode code,string message,bool retryable=false)
         =>Result<DataSnapshotInput>.Fail(new(code,message,DataCapabilityIds.Read,Retryable:retryable));
-    public OperationResult<IReadOnlyList<ChartInfo>> GetCharts()
+    public Result<IReadOnlyList<ChartInfo>> GetCharts()
     {
         var captured=CaptureSnapshot();
-        return captured.Success?OperationResult<IReadOnlyList<ChartInfo>>.Ok(captured.Value!.Charts)
-            :OperationResult<IReadOnlyList<ChartInfo>>.Fail(captured.Error!);
+        return captured.Success?Result<IReadOnlyList<ChartInfo>>.Ok(captured.Value!.Charts)
+            :Result<IReadOnlyList<ChartInfo>>.Fail(captured.Error!);
     }
-    public OperationResult<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
+    public Result<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
     {
         var captured=CaptureSnapshot();
-        return captured.Success?OperationResult<IReadOnlyList<ScoreRecord>>.Ok(captured.Value!.BestScores)
-            :OperationResult<IReadOnlyList<ScoreRecord>>.Fail(captured.Error!);
+        return captured.Success?Result<IReadOnlyList<ScoreRecord>>.Ok(captured.Value!.BestScores)
+            :Result<IReadOnlyList<ScoreRecord>>.Fail(captured.Error!);
     }
     private sealed class DataCaptureQuotaException:Exception {internal DataCaptureQuotaException(string message):base(message){}}
 }

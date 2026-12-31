@@ -32,17 +32,8 @@ internal static class Check
     internal static void Excludes(string text, string unexpected, string message)
         => True(!text.Contains(unexpected, StringComparison.Ordinal), $"{message}: unexpected '{unexpected}' in '{text}'.");
 
-    internal static void Ok(OperationResult result, string message)
-        => True(result.Success, $"{message}: {result.Error}");
-
     internal static void Ok(Result result, string message)
         => True(result.Success, $"{message}: {result.Error}");
-
-    internal static T Value<T>(OperationResult<T> result, string message) where T : class
-    {
-        True(result.Success && result.Value is not null, $"{message}: {result.Error}");
-        return result.Value!;
-    }
 
     internal static T Value<T>(Result<T> result, string message) where T : class
     {
@@ -259,7 +250,7 @@ internal sealed class ControlledScenes : IGameStateService
 {
     internal GameStateSnapshot Snapshot { get; set; } = new("MainMenu", null, null, false)
     { SessionId = "offline-session", SceneGeneration = 1, Revision = 1 };
-    public OperationResult<GameStateSnapshot> GetSnapshot() => OperationResult<GameStateSnapshot>.Ok(Snapshot);
+    public Result<GameStateSnapshot> GetSnapshot() => Result<GameStateSnapshot>.Ok(Snapshot);
 }
 
 internal sealed class ControlledCatalog : ICatalogService
@@ -273,10 +264,10 @@ internal sealed class ControlledCatalog : ICatalogService
         new("chart-b", "song-b", "Bravo", "HD", 5)
     };
     internal int Reads { get; private set; }
-    public OperationResult<IReadOnlyList<ChartInfo>> GetCharts()
+    public Result<IReadOnlyList<ChartInfo>> GetCharts()
     {
         Reads++;
-        return OperationResult<IReadOnlyList<ChartInfo>>.Ok(Charts);
+        return Result<IReadOnlyList<ChartInfo>>.Ok(Charts);
     }
 }
 
@@ -289,11 +280,11 @@ internal sealed class ControlledScores : IScoreService
     };
     internal OperationError? Error { get; set; }
     internal int Reads { get; private set; }
-    public OperationResult<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
+    public Result<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
     {
         Reads++;
-        return Error is null ? OperationResult<IReadOnlyList<ScoreRecord>>.Ok(Records)
-            : OperationResult<IReadOnlyList<ScoreRecord>>.Fail(Error);
+        return Error is null ? Result<IReadOnlyList<ScoreRecord>>.Ok(Records)
+            : Result<IReadOnlyList<ScoreRecord>>.Fail(Error);
     }
 }
 
@@ -352,10 +343,10 @@ internal sealed class ControlledUi
         internal View(ControlledUi owner, IPluginScope scope) => (_owner, _scope) = (owner, scope);
         public IReadOnlyList<UiMountInfo> GetMounts() => new[]
         { new UiMountInfo(UiMountIds.Overlay, _scope.IsActive, "controlled", null, 1, "scope") };
-        public OperationResult<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
+        public Result<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
         {
             _owner.Hud = format;
-            return OperationResult<IDisposable>.Ok(_scope.Own<IDisposable>(new Section(_owner)));
+            return Result<IDisposable>.Ok(_scope.Own<IDisposable>(new Section(_owner)));
         }
         public Result<IUiWindowHandle> CreateWindow(UiWindowDefinition definition)
         {
@@ -507,23 +498,23 @@ internal sealed class ControlledResources
         private readonly ControlledResources _owner;
         private readonly IPluginScope _scope;
         internal View(ControlledResources owner, IPluginScope scope) => (_owner, _scope) = (owner, scope);
-        public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets()
+        public Result<IReadOnlyList<GameResourceTarget>> GetTargets()
         {
             _owner.TargetReads++;
-            return OperationResult<IReadOnlyList<GameResourceTarget>>.Ok(_owner.Cells.Values
+            return Result<IReadOnlyList<GameResourceTarget>>.Ok(_owner.Cells.Values
                 .Where(cell => cell.Alive && cell.Scene == _owner._scenes.Snapshot.Scene)
                 .Select(cell => new GameResourceTarget(cell.Key, "color", "Controlled game color")).ToArray());
         }
-        public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
+        public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
         {
             if (!_owner.Cells.TryGetValue(request.ResourceKey, out var cell) || !cell.Alive || cell.Scene != _owner._scenes.Snapshot.Scene)
-                return OperationResult<IResourceOverride>.Fail(ErrorCode.TargetMissing, "Controlled target is absent.", GameCapabilityIds.Resources, request.ResourceKey);
+                return Result<IResourceOverride>.Fail(ErrorCode.TargetMissing, "Controlled target is absent.", GameCapabilityIds.Resources, request.ResourceKey);
             var applied = cell.Channel.Override(_scope.PluginId, request.Color, request.Priority);
-            if (!applied.Success || applied.Value is null) return OperationResult<IResourceOverride>.Fail(applied.Error!);
+            if (!applied.Success || applied.Value is null) return Result<IResourceOverride>.Fail(applied.Error!);
             var lease = new ControlledColorOverride(request.ResourceKey, _scope, applied.Value);
             _owner.Leases.Add(lease);
             // Core's public GameResources scoped view owns this returned override.
-            return OperationResult<IResourceOverride>.Ok(lease);
+            return Result<IResourceOverride>.Ok(lease);
         }
     }
 }

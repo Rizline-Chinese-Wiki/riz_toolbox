@@ -1,10 +1,22 @@
 # 处理操作失败
 
-当前未发布候选统一使用 `OperationError(Code, Message, CapabilityId?, TargetId?, Retryable)`。`OperationResult` / `OperationResult<T>` 的错误字段、服务查询与可用性、目标查询均携带这个对象。已有领域服务的 `Result` / `Result<T>` 保持各自返回类型，也使用相同错误。插件应随当前 SDK 重新编译。
+操作返回 `Result`，需要返回值时使用 `Result<T>`。操作、服务查询与可用性检查共用 `OperationError(Code, Message, CapabilityId?, TargetId?, Retryable)`。
+
+## 哪些失败要中止启用
+
+必需的订阅可以直接交给模组作用域。以下代码放在 `OnEnable(ModContext ctx)` 中，回调 `OnJudgement` 由模组提供。
+
+```csharp
+ctx.Own(ctx.Judgements.Subscribe(OnJudgement));
+```
+
+若订阅失败，`Own` 会抛出带原始 `Error` 的 `OperationFailedException`。让异常传出 `OnEnable`，框架便会释放该模组已登记的资源。结果中没有需要托管的对象时，可直接使用 `.OrThrow()`。即使成功值为 `null`，也会按原值返回。
+
+可选功能的失败应当就地处理。例如某个快捷键冲突时，仅停用该快捷键，保留其他功能。
 
 ## 读取和传播错误
 
-以下代码位于插件 `Enable(IPluginContext context)` 或其他主线程回调中：
+以下代码位于插件 `Enable(IPluginContext context)` 或其他主线程回调中。
 
 ```csharp
 var lookup = context.GetService<ICatalogService>(CapabilityIds.Catalog);
@@ -17,7 +29,7 @@ if (!lookup.Available)
 var charts = lookup.Service!.GetCharts();
 if (!charts.Success)
 {
-    var error = charts.Error!;
+    var error = charts.Error;
     switch (error.KnownCode)
     {
         case ErrorCode.NotReady:
@@ -38,13 +50,13 @@ context.Log.Log(LogLevel.Info, $"Charts: {charts.Value!.Count}");
 创建新失败时声明代码和消息；传播已有失败时直接传递错误对象：
 
 ```csharp
-OperationResult<ServiceData> LoadSharedData(OperationResult<string> source)
+Result<ServiceData> LoadSharedData(Result<string> source)
 {
-    if (!source.Success) return OperationResult<ServiceData>.Fail(source.Error!);
+    if (!source.Success) return Result<ServiceData>.Fail(source.Error);
     if (string.IsNullOrWhiteSpace(source.Value))
-        return OperationResult<ServiceData>.Fail(ErrorCode.InvalidArgument,
+        return Result<ServiceData>.Fail(ErrorCode.InvalidArgument,
             "A nonempty value is required.", InterPluginCapabilityIds.Services, "example.data");
-    return OperationResult<ServiceData>.Ok(new(source.Value));
+    return Result<ServiceData>.Ok(new(source.Value));
 }
 ```
 
@@ -54,10 +66,10 @@ OperationResult<ServiceData> LoadSharedData(OperationResult<string> source)
 
 | 返回状态 | Value | Error |
 |---|---|---|
-| `OperationResult.Ok()` | 不适用 | null |
-| `OperationResult<T>.Ok(value)` | 原值；契约允许时可以为 null | null |
-| `OperationResult.Fail(error)` | 不适用 | 同一个非空错误对象 |
-| `OperationResult<T>.Fail(error)` | `default(T)` | 同一个非空错误对象 |
+| `Result.Ok()` | 不适用 | null |
+| `Result<T>.Ok(value)` | 原值；契约允许时可以为 null | null |
+| `Result.Fail(error)` | 不适用 | 同一个非空错误对象 |
+| `Result<T>.Fail(error)` | `default(T)` | 同一个非空错误对象 |
 
 结果只能由工厂创建。失败要求非空错误和非空白消息；成功值是否为 null 不用于推断成功。默认 JSON 转换器通过同样的工厂重建结果，支持结果嵌套在共享 DTO 中，并拒绝成功带错误、失败带有效值、缺少成功值字段或缺少失败错误的矛盾输入。服务响应快照保留错误的五个字段，成功值中的字典和数组仍独立复制。
 

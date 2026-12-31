@@ -628,15 +628,15 @@ sealed class CounterService : ICounterService, IDisposable
 sealed class FakeUi : IUiService
 {
     public List<string> Created = new(); public int Disposed;
-    public OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition)
-    { Created.Add(definition.Id); return OperationResult<IPanelHandle>.Ok(new FakePanel(definition.Id, () => Disposed++)); }
+    public Result<IPanelHandle> CreatePanel(PanelDefinition definition)
+    { Created.Add(definition.Id); return Result<IPanelHandle>.Ok(new FakePanel(definition.Id, () => Disposed++)); }
 }
 sealed class FakePanel : IPanelHandle
 {
     private Action? _dispose;
     public FakePanel(string id, Action dispose) { Id = id; _dispose = dispose; }
     public string Id { get; }
-    public OperationResult SetText(string text) => _dispose is null ? OperationResult.Fail(ErrorCode.ScopeExpired,"Panel was disposed.") : OperationResult.Ok();
+    public Result SetText(string text) => _dispose is null ? Result.Fail(ErrorCode.ScopeExpired,"Panel was disposed.") : Result.Ok();
     public void Dispose() => Interlocked.Exchange(ref _dispose, null)?.Invoke();
 }
 sealed class FakeOverride : IResourceOverride
@@ -649,15 +649,15 @@ sealed class FakeOverride : IResourceOverride
 sealed class FakeResources : IResourceService
 {
     public int Disposed;
-    public OperationResult<IResourceOverride> OverrideTexture(TextureOverrideRequest request)
-        => OperationResult<IResourceOverride>.Ok(new FakeOverride(request.ResourceKey, () => Disposed++));
+    public Result<IResourceOverride> OverrideTexture(TextureOverrideRequest request)
+        => Result<IResourceOverride>.Ok(new FakeOverride(request.ResourceKey, () => Disposed++));
 }
 sealed class FakeGameResources : IGameResourceService
 {
     public int Disposed;
-    public OperationResult<IReadOnlyList<GameResourceTarget>> GetTargets() => OperationResult<IReadOnlyList<GameResourceTarget>>.Ok(Array.Empty<GameResourceTarget>());
-    public OperationResult<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
-        => OperationResult<IResourceOverride>.Ok(new FakeOverride(request.ResourceKey, () => Disposed++));
+    public Result<IReadOnlyList<GameResourceTarget>> GetTargets() => Result<IReadOnlyList<GameResourceTarget>>.Ok(Array.Empty<GameResourceTarget>());
+    public Result<IResourceOverride> OverrideColor(GameColorOverrideRequest request)
+        => Result<IResourceOverride>.Ok(new FakeOverride(request.ResourceKey, () => Disposed++));
 }
 
 sealed class Plugin : IRizPlugin
@@ -687,8 +687,8 @@ sealed class CaptureLogger : ILogger
 sealed class Scores : IScoreService
 {
     internal int Calls;
-    public OperationResult<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
-    { ++Calls; return OperationResult<IReadOnlyList<ScoreRecord>>.Ok(Array.Empty<ScoreRecord>()); }
+    public Result<IReadOnlyList<ScoreRecord>> GetBestScoresSnapshot()
+    { ++Calls; return Result<IReadOnlyList<ScoreRecord>>.Ok(Array.Empty<ScoreRecord>()); }
 }
 
 sealed class ConfigurationValue

@@ -91,9 +91,9 @@ SDK 1.4.0 可按需读取 `LevelList` 中卡片当前选中的官方谱面。可
 
 游戏角色的颜色接入见[轨道与音符外观](Game-appearance.md)，近期采样区间内的时间转换见[玩法时间](Gameplay-primitives.md)。外观修改使用共享目标和覆盖租约，时间转换受当前局与采样区间约束；具体支持范围与实机验收分别列出。
 
-当前程序集绑定版本为 `1.0.0.0`；这是当前构建值，不是历史 API 或二进制兼容承诺。清单按实际 `SdkInfo.Version` 和范围执行加载检查。开发时使用与当前候选一致的 SDK 和目录包格式；接口调整后重新编译并核对清单。验收应证明当前插件正常加载，并对错误 SDK 范围、共享类型身份、服务合同或包格式给出清楚诊断与拒绝；版本号相同不能替代合同验证。
+当前预览使用 `RizToolbox.Sdk, Version=1.8.0.0`。此前引用 `1.0.0.0` 的模组和依赖请全部重新编译，清单中的版本范围无法解决二进制签名变化。宿主会在载入前报告 `sdk-identity`。
 
-`OperationResult` / `OperationResult<T>` 的 `Error` 是 `OperationError(Code, Message, CapabilityId, TargetId, Retryable)`。失败分支按 `Error.Code` 或 `KnownCode` 处理；消息用于显示，不解析消息前缀。`context.GetService<T>`、跨插件 Lookup/Watch 和目标查询也返回同一错误对象。工厂、状态约束和完整代码目录见 [操作错误](Operation-errors.md)。当前合同没有文本 `Fail` 或旧结果构造重载；使用这一候选的 SDK 重新编译插件。
+所有返回操作结果的接口共用 `Result` 和 `Result<T>`。迁移时将显式的 `OperationResult` 类型名改成 `Result`，泛型同理。必需操作可用 `.OrThrow()`，需要托管的订阅直接交给 `ctx.Own(...)`。可选功能请检查 `Success`，按 `Error.KnownCode` 降级。详见[操作错误](Operation-errors.md)。
 
 ## 在选曲时查看播放控制准备状态
 

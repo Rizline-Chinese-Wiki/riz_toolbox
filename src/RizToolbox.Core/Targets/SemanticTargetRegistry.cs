@@ -37,27 +37,27 @@ public sealed class SemanticTargetRegistry : IDisposable
     public SemanticTargetRegistry(IMainThreadDispatcher main, ILogger log) { _main = main; _log = log; }
 
     /// <summary>Transfers lifetime ownership only on success. Each registration gets a new generation, even if its key was previously removed.</summary>
-    public OperationResult<TargetHandle<T>> Register<T>(string canonicalKey, Func<T> read,
+    public Result<TargetHandle<T>> Register<T>(string canonicalKey, Func<T> read,
         Func<bool>? isAlive = null, IDisposable? lifetime = null, TargetMetadata? metadata = null, IEnumerable<string>? aliases = null)
     {
         _main.VerifyAccess();
-        if (_disposed) return OperationResult<TargetHandle<T>>.Fail(ErrorCode.ScopeExpired, "Registry is disposed.", TargetCapabilityIds.Targets, canonicalKey);
-        if (!ValidKey(canonicalKey)) return OperationResult<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "Canonical key is empty or contains control characters.", TargetCapabilityIds.Targets, canonicalKey);
-        if (read is null) return OperationResult<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "A read callback is required.", TargetCapabilityIds.Targets, canonicalKey);
-        if (_entries.ContainsKey(canonicalKey)) return OperationResult<TargetHandle<T>>.Fail(ErrorCode.Conflict, "Invalidate the existing canonical target before rebinding it.", TargetCapabilityIds.Targets, canonicalKey);
+        if (_disposed) return Result<TargetHandle<T>>.Fail(ErrorCode.ScopeExpired, "Registry is disposed.", TargetCapabilityIds.Targets, canonicalKey);
+        if (!ValidKey(canonicalKey)) return Result<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "Canonical key is empty or contains control characters.", TargetCapabilityIds.Targets, canonicalKey);
+        if (read is null) return Result<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "A read callback is required.", TargetCapabilityIds.Targets, canonicalKey);
+        if (_entries.ContainsKey(canonicalKey)) return Result<TargetHandle<T>>.Fail(ErrorCode.Conflict, "Invalidate the existing canonical target before rebinding it.", TargetCapabilityIds.Targets, canonicalKey);
         string[] aliasValues;
         try { aliasValues = (aliases ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).Where(x => x != canonicalKey).OrderBy(x => x, StringComparer.Ordinal).ToArray(); }
-        catch (Exception ex) { return OperationResult<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, ex.Message, TargetCapabilityIds.Targets, canonicalKey); }
-        if (aliasValues.Any(x => !ValidKey(x))) return OperationResult<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "An alias is invalid.", TargetCapabilityIds.Targets, canonicalKey);
+        catch (Exception ex) { return Result<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, ex.Message, TargetCapabilityIds.Targets, canonicalKey); }
+        if (aliasValues.Any(x => !ValidKey(x))) return Result<TargetHandle<T>>.Fail(ErrorCode.InvalidArgument, "An alias is invalid.", TargetCapabilityIds.Targets, canonicalKey);
         if (!TryAllocateGeneration(out var generation))
-            return OperationResult<TargetHandle<T>>.Fail(ErrorCode.TargetGenerationExhausted, "No non-reused binding generations remain.", TargetCapabilityIds.Targets, canonicalKey);
+            return Result<TargetHandle<T>>.Fail(ErrorCode.TargetGenerationExhausted, "No non-reused binding generations remain.", TargetCapabilityIds.Targets, canonicalKey);
         var entry = new Entry<T>
         {
             Key = canonicalKey, Generation = generation, Read = read, Alive = isAlive ?? (() => true),
             Lifetime = lifetime, Metadata = metadata ?? new(), Aliases = aliasValues
         };
         _entries.Add(canonicalKey, entry);
-        return OperationResult<TargetHandle<T>>.Ok(new(canonicalKey, entry.Generation));
+        return Result<TargetHandle<T>>.Ok(new(canonicalKey, entry.Generation));
     }
 
     private static bool TryAllocateGeneration(out long generation)
@@ -104,47 +104,47 @@ public sealed class SemanticTargetRegistry : IDisposable
         return _entries.Values.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Describe()).ToArray();
     }
 
-    public OperationResult<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target)
+    public Result<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target)
     {
         _main.VerifyAccess();
         var error = Find(target, out Entry<T>? entry);
-        return error is null ? OperationResult<ITargetValueLease<T>>.Ok(new Lease<T>(this, target, entry!))
-            : OperationResult<ITargetValueLease<T>>.Fail(error);
+        return error is null ? Result<ITargetValueLease<T>>.Ok(new Lease<T>(this, target, entry!))
+            : Result<ITargetValueLease<T>>.Fail(error);
     }
 
-    public OperationResult Invalidate<T>(TargetHandle<T> target)
+    public Result Invalidate<T>(TargetHandle<T> target)
     {
         _main.VerifyAccess();
-        if (target is null) return OperationResult.Fail(ErrorCode.InvalidArgument, "Target is null.", TargetCapabilityIds.Targets);
-        if (!_entries.TryGetValue(target.Key, out var entry) || entry.Generation != target.Generation) return OperationResult.Ok();
-        if (entry.ValueType != typeof(T)) return OperationResult.Fail(ErrorCode.TargetTypeMismatch, "Binding exposes a different value type.", TargetCapabilityIds.Targets, target.Key);
+        if (target is null) return Result.Fail(ErrorCode.InvalidArgument, "Target is null.", TargetCapabilityIds.Targets);
+        if (!_entries.TryGetValue(target.Key, out var entry) || entry.Generation != target.Generation) return Result.Ok();
+        if (entry.ValueType != typeof(T)) return Result.Fail(ErrorCode.TargetTypeMismatch, "Binding exposes a different value type.", TargetCapabilityIds.Targets, target.Key);
         Remove(entry);
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
     /// <summary>Updates semantic aliases without changing the object generation or its leases. Ambiguous aliases remain explicit query failures.</summary>
-    public OperationResult SetAliases<T>(TargetHandle<T> target, IEnumerable<string> aliases)
+    public Result SetAliases<T>(TargetHandle<T> target, IEnumerable<string> aliases)
     {
         _main.VerifyAccess();
         var error = Find(target, out Entry<T>? entry);
-        if (error is not null) return OperationResult.Fail(error);
+        if (error is not null) return Result.Fail(error);
         string[] values;
         try { values = aliases.Distinct(StringComparer.Ordinal).Where(x => x != entry!.Key).OrderBy(x => x, StringComparer.Ordinal).ToArray(); }
-        catch (Exception ex) { return OperationResult.Fail(ErrorCode.InvalidArgument, ex.Message, TargetCapabilityIds.Targets, target.Key); }
-        if (values.Any(x => !ValidKey(x))) return OperationResult.Fail(ErrorCode.InvalidArgument, "An alias is invalid.", TargetCapabilityIds.Targets, target.Key);
+        catch (Exception ex) { return Result.Fail(ErrorCode.InvalidArgument, ex.Message, TargetCapabilityIds.Targets, target.Key); }
+        if (values.Any(x => !ValidKey(x))) return Result.Fail(ErrorCode.InvalidArgument, "An alias is invalid.", TargetCapabilityIds.Targets, target.Key);
         entry!.Aliases = values;
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
     /// <summary>Updates scene, role or activity metadata for the same live object. Rebuilt objects require invalidation and Register.</summary>
-    public OperationResult UpdateMetadata<T>(TargetHandle<T> target, TargetMetadata metadata)
+    public Result UpdateMetadata<T>(TargetHandle<T> target, TargetMetadata metadata)
     {
         _main.VerifyAccess();
         var error = Find(target, out Entry<T>? entry);
-        if (error is not null) return OperationResult.Fail(error);
-        if (metadata is null) return OperationResult.Fail(ErrorCode.InvalidArgument, "Metadata is null.", TargetCapabilityIds.Targets, target.Key);
+        if (error is not null) return Result.Fail(error);
+        if (metadata is null) return Result.Fail(ErrorCode.InvalidArgument, "Metadata is null.", TargetCapabilityIds.Targets, target.Key);
         entry!.Metadata = metadata;
-        return OperationResult.Ok();
+        return Result.Ok();
     }
 
     public int InvalidateScene(string scene)
@@ -211,20 +211,20 @@ public sealed class SemanticTargetRegistry : IDisposable
         public TargetHandle<T> Target { get; }
         public Lease(SemanticTargetRegistry owner, TargetHandle<T> target, Entry<T> entry) { _owner = owner; Target = target; _entry = entry; }
         public bool IsValid { get { var owner = _owner; if (owner is null) return false; owner._main.VerifyAccess(); return owner.Find(Target, out Entry<T>? _) is null; } }
-        public OperationResult<T> Read()
+        public Result<T> Read()
         {
             var owner = _owner;
-            if (owner is null) return OperationResult<T>.Fail(ErrorCode.TargetExpired, "Target lease is disposed.", TargetCapabilityIds.Targets, Target.Key);
+            if (owner is null) return Result<T>.Fail(ErrorCode.TargetExpired, "Target lease is disposed.", TargetCapabilityIds.Targets, Target.Key);
             owner._main.VerifyAccess();
             var error = owner.Find(Target, out Entry<T>? _);
-            if (error is not null) return OperationResult<T>.Fail(error);
+            if (error is not null) return Result<T>.Fail(error);
             try
             {
                 var value = _entry.Read();
                 error = owner.Find(Target, out Entry<T>? _);
-                return error is null ? OperationResult<T>.Ok(value) : OperationResult<T>.Fail(error);
+                return error is null ? Result<T>.Ok(value) : Result<T>.Fail(error);
             }
-            catch (Exception ex) { return OperationResult<T>.Fail(ErrorCode.ObservationUnavailable, ex.Message, TargetCapabilityIds.Targets, Target.Key); }
+            catch (Exception ex) { return Result<T>.Fail(ErrorCode.ObservationUnavailable, ex.Message, TargetCapabilityIds.Targets, Target.Key); }
         }
         public void Dispose() { var owner = _owner; if (owner is null) return; owner._main.VerifyAccess(); _owner = null; }
     }
@@ -235,12 +235,12 @@ public sealed class SemanticTargetRegistry : IDisposable
         public PluginView(SemanticTargetRegistry owner, IPluginContext context) { _owner = owner; _context = context; }
         public TargetMatch<T> Resolve<T>(TargetQuery query) { _context.MainThread.VerifyAccess(); return _owner.Resolve<T>(query); }
         public IReadOnlyList<TargetDescriptor> GetTargets() { _context.MainThread.VerifyAccess(); return _owner.GetTargets(); }
-        public OperationResult<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target)
+        public Result<ITargetValueLease<T>> Acquire<T>(TargetHandle<T> target)
         {
             _context.MainThread.VerifyAccess();
             var result = _owner.Acquire(target);
             if (!result.Success || result.Value is null) return result;
-            return OperationResult<ITargetValueLease<T>>.Ok(_context.Own<ITargetValueLease<T>>(new ScopedLease<T>(_context, result.Value)));
+            return Result<ITargetValueLease<T>>.Ok(_context.Own<ITargetValueLease<T>>(new ScopedLease<T>(_context, result.Value)));
         }
     }
     private sealed class ScopedLease<T> : ITargetValueLease<T>
@@ -249,7 +249,7 @@ public sealed class SemanticTargetRegistry : IDisposable
         public ScopedLease(IPluginContext context, ITargetValueLease<T> inner) { _context = context; _inner = inner; }
         public TargetHandle<T> Target => _inner.Target;
         public bool IsValid { get { _context.MainThread.VerifyAccess(); return _inner.IsValid; } }
-        public OperationResult<T> Read() { _context.MainThread.VerifyAccess(); return _inner.Read(); }
+        public Result<T> Read() { _context.MainThread.VerifyAccess(); return _inner.Read(); }
         public void Dispose() => _inner.Dispose();
     }
 }

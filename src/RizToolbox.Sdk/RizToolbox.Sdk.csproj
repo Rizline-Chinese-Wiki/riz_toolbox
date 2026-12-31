@@ -4,8 +4,8 @@
     <LangVersion>10.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- Keep binary identity stable across compatible SDK 1.x releases; manifest checks SdkInfo.Version. -->
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <!-- Change this identity for binary breaks. Manifests check the supported SdkInfo.Version range. -->
+    <AssemblyVersion>1.8.0.0</AssemblyVersion>
     <PackageId>RizToolbox.Sdk</PackageId>
     <PackageVersion>1.8.0</PackageVersion>
     <Authors>Rizline Chinese Wiki</Authors>

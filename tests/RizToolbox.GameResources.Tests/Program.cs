@@ -199,7 +199,7 @@ Console.WriteLine($"Game color integration checks: {tests.Length-failed}/{tests.
 
 static void Check(bool condition){if(!condition)throw new InvalidOperationException("Assertion failed.");}
 static void Equal<T>(T expected,T actual){if(!EqualityComparer<T>.Default.Equals(expected,actual))throw new InvalidOperationException($"Expected {expected}, got {actual}.");}
-static T Need<T>(OperationResult<T> result)=>result.Success?result.Value!:throw new InvalidOperationException(result.Error?.Message);
+static T Need<T>(Result<T> result)=>result.Success?result.Value!:throw new InvalidOperationException(result.Error?.Message);
 static void Throws<T>(Action run)where T:Exception{try{run();}catch(T){return;}throw new InvalidOperationException("Expected "+typeof(T).Name);}
 
 sealed class Logger:ILogger

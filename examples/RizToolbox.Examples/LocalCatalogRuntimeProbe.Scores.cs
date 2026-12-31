@@ -31,19 +31,19 @@ internal sealed partial class LocalCatalogRuntimeProbe
     {
         private readonly LocalCatalogRuntimeProbe _browser;
         internal BrowserView(LocalCatalogRuntimeProbe browser) => _browser = browser;
-        public OperationResult ShowChart(LocalContentId song, long revision, string chartId)
+        public Result ShowChart(LocalContentId song, long revision, string chartId)
             => _browser.ShowChart(song, revision, chartId);
 
-        public OperationResult<LocalScoreRecord?> ReadScore(string scoreKey)
+        public Result<LocalScoreRecord?> ReadScore(string scoreKey)
         {
-            if (_browser._disposed) return OperationResult<LocalScoreRecord?>.Fail(ErrorCode.ScopeExpired, "Browser disabled.");
-            if (!LocalScoreRecord.IsKey(scoreKey)) return OperationResult<LocalScoreRecord?>.Fail(ErrorCode.InvalidArgument, "Invalid LOCAL score key.");
+            if (_browser._disposed) return Result<LocalScoreRecord?>.Fail(ErrorCode.ScopeExpired, "Browser disabled.");
+            if (!LocalScoreRecord.IsKey(scoreKey)) return Result<LocalScoreRecord?>.Fail(ErrorCode.InvalidArgument, "Invalid LOCAL score key.");
             if (_browser._reading is not null)
-                return OperationResult<LocalScoreRecord?>.Fail(ErrorCode.NotReady, "Loading LOCAL scores.", retryable:true);
+                return Result<LocalScoreRecord?>.Fail(ErrorCode.NotReady, "Loading LOCAL scores.", retryable:true);
             var record = _browser.DisplayRecord(scoreKey);
             if (record is null && _browser._loadFailed)
-                return OperationResult<LocalScoreRecord?>.Fail(ErrorCode.ContentInvalid, "Could not load the LOCAL archive. File preserved.");
-            return OperationResult<LocalScoreRecord?>.Ok(record);
+                return Result<LocalScoreRecord?>.Fail(ErrorCode.ContentInvalid, "Could not load the LOCAL archive. File preserved.");
+            return Result<LocalScoreRecord?>.Ok(record);
         }
     }
 

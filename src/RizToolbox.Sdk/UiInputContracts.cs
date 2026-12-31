@@ -136,28 +136,28 @@ public interface IOwnedUiService
 {
     /// <summary>Read this mod's stock menu registrations without querying Unity.
     /// Including other mods requires the Developer inspection capability.</summary>
-    OperationResult<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
-        => OperationResult<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Menu diagnostics unavailable.");
+    Result<IReadOnlyList<MenuButtonSnapshot>> ReadMenuButtons(bool includeOtherMods = false)
+        => Result<IReadOnlyList<MenuButtonSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Menu diagnostics unavailable.");
 
     /// <summary>Read the last HUD, pause and result attachment outcomes on the main thread.
     /// This query never formats text, reads Unity objects or requests a new game snapshot.
     /// Other owners require riz.developer.inspect in a Developer session.</summary>
-    OperationResult<IReadOnlyList<UiTextSectionSnapshot>> ReadTextSections(bool includeOtherMods = false)
-        => OperationResult<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Text diagnostics unavailable.");
+    Result<IReadOnlyList<UiTextSectionSnapshot>> ReadTextSections(bool includeOtherMods = false)
+        => Result<IReadOnlyList<UiTextSectionSnapshot>>.Fail(ErrorCode.OperationUnsupported, "Text diagnostics unavailable.");
 
     /// <summary>Developer only. Read at most eight children of an original UI object on demand.
     /// Start with null to list known roots. Pass an unmodified node returned by this view
     /// for the next level or page. Switching scenes or replacing a parent invalidates it.</summary>
-    OperationResult<DeveloperUiPage> ReadUiChildren(DeveloperUiNode? parent = null, int offset = 0)
-        => OperationResult<DeveloperUiPage>.Fail(ErrorCode.OperationUnsupported, "UI hierarchy unavailable.");
+    Result<DeveloperUiPage> ReadUiChildren(DeveloperUiNode? parent = null, int offset = 0)
+        => Result<DeveloperUiPage>.Fail(ErrorCode.OperationUnsupported, "UI hierarchy unavailable.");
 
     /// <summary>Register a short-lived disc tab each time LevelList becomes ready. Registration
     /// lasts until disposed or the mod is disabled. No fallback window is created.</summary>
-    OperationResult<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
-        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock song buttons are unavailable.");
+    Result<IDisposable> AddSongSelectButton(string id, string title, Action clicked)
+        => Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock song buttons are unavailable.");
     /// <summary>Attach to the main menu and song selection settings selectors without changing the game's page arrays.</summary>
-    OperationResult<IDisposable> AddSettingsButton(string id, string title, Action clicked)
-        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock settings buttons are unavailable.");
+    Result<IDisposable> AddSettingsButton(string id, string title, Action clicked)
+        => Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock settings buttons are unavailable.");
     /// <summary>A transient list in a game-owned dialog. No answer is sent on release or scene change.</summary>
     Result<IUiChoiceHandle> ShowMenu(UiMenuPrompt menu, Action<int?> answered)
         => Result<IUiChoiceHandle>.Fail(new(ErrorCode.OperationUnsupported, "Stock menus are unavailable."));
@@ -165,16 +165,16 @@ public interface IOwnedUiService
     /// is playing. Requires riz.runs.read or riz.runs. The service shares one sample up to four times
     /// a second. Return null to hide your lines. Registration lasts until disposal or disable.
     /// A missing stock layout never falls back to a separate window.</summary>
-    OperationResult<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
-        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock gameplay HUD unavailable.");
+    Result<IDisposable> AddHudSection(string id, Func<GameStateSnapshot, string?> format)
+        => Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock gameplay HUD unavailable.");
     /// <summary>Supply up to three plain lines below the original pause menu artist, using
     /// the same sampling and ownership rules as AddHudSection. Only a confirmed pause is
     /// eligible. Its four lines are independent of the active gameplay HUD.</summary>
-    OperationResult<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
-        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock pause menu unavailable.");
+    Result<IDisposable> AddPauseSection(string id, Func<GameStateSnapshot, string?> format)
+        => Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock pause menu unavailable.");
     /// <summary>Single-line extension of a real result. Registration belongs to this enable scope.</summary>
-    OperationResult<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
-        => OperationResult<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");
+    Result<IDisposable> AddResultSection(string id, Func<RunFinished, string?> format)
+        => Result<IDisposable>.Fail(ErrorCode.OperationUnsupported, "Stock result sections are unavailable.");
     /// <summary>Ask once on an idle game popup stack. The caller owns the handle until
     /// disposal. An answer is dispatched once on the main thread while the scope is live.</summary>
     Result<IUiChoiceHandle> ShowChoice(UiChoicePrompt prompt, Action<UiChoiceAnswer> answered)

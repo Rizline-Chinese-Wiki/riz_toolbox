@@ -67,14 +67,14 @@ public interface IDeveloperDiagnosticsService
 {
     /// <summary>Returns the latest published host snapshot. Main thread only.
     /// The revision is shared by all readers and advances on status capture, not on each frame.</summary>
-    OperationResult<DeveloperSnapshot> Read();
+    Result<DeveloperSnapshot> Read();
 
     /// <summary>Read current rules involving one registered mod on demand, on the main thread.
     /// Does not activate dependencies, load files, refresh a game object or apply changes.</summary>
-    OperationResult<DeveloperModRelations> ReadRelations(string modId);
+    Result<DeveloperModRelations> ReadRelations(string modId);
 
     /// <summary>Explicit main-thread inspection of the settings module already in use.
     /// Does not request the module, inspect sliders, refresh overrides or change values.
     /// Returns NotReady when no enabled mod is using the settings reader.</summary>
-    OperationResult<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes();
+    Result<IReadOnlyList<DeveloperVolumeInfo>> ReadVolumes();
 }

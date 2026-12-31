@@ -15,11 +15,10 @@ public sealed partial class Plugin : RizMod
     public override void OnEnable(ModContext context)
     {
         _context = context;
-        var tab = context.Menu.AddSettingsButton("manager", "模组", () =>
+        context.Menu.AddSettingsButton("manager", "模组", () =>
         {
             if (_frames is null) Home();
-        });
-        if (!tab.Success) throw new InvalidOperationException(tab.Error!.Message);
+        }).OrThrow();
         context.Events.Subscribe<GameSceneChanged>(_ => Stop());
     }
 
@@ -65,8 +64,8 @@ public sealed partial class Plugin : RizMod
 
     // Only an immediate refusal to open the stock confirmation can be retried.
     // Once accepted, wait for that exact task, even if it outlasts the animation.
-    private void Request<T>(Func<CancellationToken, Task<OperationResult<T>>> start,
-        Action<OperationResult<T>> finish, bool retryBusy = false, Func<bool>? canStart = null)
+    private void Request<T>(Func<CancellationToken, Task<Result<T>>> start,
+        Action<Result<T>> finish, bool retryBusy = false, Func<bool>? canStart = null)
     {
         Schedule(() =>
         {
@@ -79,9 +78,9 @@ public sealed partial class Plugin : RizMod
 
             Schedule(() =>
             {
-                if (work.IsCanceled) finish(OperationResult<T>.Fail(ErrorCode.Cancelled, "Request cancelled."));
+                if (work.IsCanceled) finish(Result<T>.Fail(ErrorCode.Cancelled, "Request cancelled."));
                 else if (work.Exception is { } failure)
-                    finish(OperationResult<T>.Fail(ErrorCode.InternalError, failure.GetBaseException().Message));
+                    finish(Result<T>.Fail(ErrorCode.InternalError, failure.GetBaseException().Message));
                 else finish(work.Result);
                 return null;
             }, work);

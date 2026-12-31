@@ -37,10 +37,10 @@ internal sealed class UnityUiService:IUiService,IResourceService,IDisposable
         _api.Call(rect,"set_pivot",A.Value(new Vec2(0,1)));_api.Call(rect,"set_sizeDelta",A.Value(new Vec2(width,height)));
         _api.Call(rect,"set_anchoredPosition",A.Value(new Vec2(x,y)));
     }
-    public OperationResult<IPanelHandle> CreatePanel(PanelDefinition definition) {
-        if(!_main.IsMainThread)return OperationResult<IPanelHandle>.Fail(ErrorCode.WrongThread,"UI operations require the main thread.",CapabilityIds.Ui);
-        if(string.IsNullOrWhiteSpace(definition.Id))return OperationResult<IPanelHandle>.Fail(ErrorCode.InvalidArgument,"Panel ID is required.",CapabilityIds.Ui);
-        if(_panels.ContainsKey(definition.Id))return OperationResult<IPanelHandle>.Fail(ErrorCode.Conflict,"Panel ID is already registered.",CapabilityIds.Ui,definition.Id);
+    public Result<IPanelHandle> CreatePanel(PanelDefinition definition) {
+        if(!_main.IsMainThread)return Result<IPanelHandle>.Fail(ErrorCode.WrongThread,"UI operations require the main thread.",CapabilityIds.Ui);
+        if(string.IsNullOrWhiteSpace(definition.Id))return Result<IPanelHandle>.Fail(ErrorCode.InvalidArgument,"Panel ID is required.",CapabilityIds.Ui);
+        if(_panels.ContainsKey(definition.Id))return Result<IPanelHandle>.Fail(ErrorCode.Conflict,"Panel ID is already registered.",CapabilityIds.Ui,definition.Id);
         IntPtr go=IntPtr.Zero;
         try {
             go=GameObject("RizToolbox.Panel."+definition.Id);
@@ -65,8 +65,8 @@ internal sealed class UnityUiService:IUiService,IResourceService,IDisposable
             _slots.Add(key,new Slot(rawImage,original,_api.Root(original)));
             var panel=new Panel(this,definition.Id,definition.Title,go,text,key,_api.Root(go));_panels.Add(panel.Id,panel);
             _log.Log(LogLevel.Info,$"UGUI panel created: {definition.Id}; resource slot {key}.");
-            return OperationResult<IPanelHandle>.Ok(panel);
-        }catch(Exception ex){Destroy(go);return OperationResult<IPanelHandle>.Fail(Error(ex,CapabilityIds.Ui,definition.Id));}
+            return Result<IPanelHandle>.Ok(panel);
+        }catch(Exception ex){Destroy(go);return Result<IPanelHandle>.Fail(Error(ex,CapabilityIds.Ui,definition.Id));}
     }
     private IntPtr Texture(int width,int height,IReadOnlyList<Rgba> colors) {
         var texture=_api.New(C("UnityEngine.CoreModule.dll","UnityEngine","Texture2D"),A.Value(width),A.Value(height));
@@ -74,18 +74,18 @@ internal sealed class UnityUiService:IUiService,IResourceService,IDisposable
         for(var y=0;y<height;y++)for(var x=0;x<width;x++)_api.Call(texture,"SetPixel",A.Value(x),A.Value(y),A.Value(colors[(height-y-1)*width+x]));
         _api.Call(texture,"Apply");return texture;
     }
-    public OperationResult<IResourceOverride> OverrideTexture(TextureOverrideRequest request) {
-        if(!_main.IsMainThread)return OperationResult<IResourceOverride>.Fail(ErrorCode.WrongThread,"Resource operations require the main thread.",CapabilityIds.Resources);
-        if(!_slots.TryGetValue(request.ResourceKey,out var slot))return OperationResult<IResourceOverride>.Fail(ErrorCode.TargetMissing,"Only registered panel icon slots are supported by this adapter.",CapabilityIds.Resources,request.ResourceKey,true);
+    public Result<IResourceOverride> OverrideTexture(TextureOverrideRequest request) {
+        if(!_main.IsMainThread)return Result<IResourceOverride>.Fail(ErrorCode.WrongThread,"Resource operations require the main thread.",CapabilityIds.Resources);
+        if(!_slots.TryGetValue(request.ResourceKey,out var slot))return Result<IResourceOverride>.Fail(ErrorCode.TargetMissing,"Only registered panel icon slots are supported by this adapter.",CapabilityIds.Resources,request.ResourceKey,true);
         TextureHandle? handle=null;
         try {
             var decoded=PngDecoder.Decode(request.EncodedImage);
             var texture=Texture(decoded.Width,decoded.Height,decoded.Pixels);
             handle=new TextureHandle(this,request.ResourceKey,texture,request.Priority,++_order,_api.Root(texture));
-            slot.Overrides.Add(handle);Apply(slot);return OperationResult<IResourceOverride>.Ok(handle);
+            slot.Overrides.Add(handle);Apply(slot);return Result<IResourceOverride>.Ok(handle);
         }catch(Exception ex){
             if(handle is not null){try{handle.Dispose();}catch(Exception cleanup){_log.Log(LogLevel.Warning,"Failed texture override rollback.",cleanup);}}
-            return OperationResult<IResourceOverride>.Fail(Error(ex,CapabilityIds.Resources,request.ResourceKey));
+            return Result<IResourceOverride>.Fail(Error(ex,CapabilityIds.Resources,request.ResourceKey));
         }
     }
     private void Apply(Slot slot) {
@@ -113,7 +113,7 @@ internal sealed class UnityUiService:IUiService,IResourceService,IDisposable
         private UnityUiService? _owner;private readonly string _title;private readonly IntPtr _text;
         public string Id{get;}internal IntPtr Object{get;}internal string ResourceKey{get;}internal NativeRuntime.RootHandle Root{get;}
         internal Panel(UnityUiService owner,string id,string title,IntPtr obj,IntPtr text,string key,NativeRuntime.RootHandle root){_owner=owner;Id=id;_title=title;Object=obj;_text=text;ResourceKey=key;Root=root;}
-        public OperationResult SetText(string text){if(_owner is null)return OperationResult.Fail(ErrorCode.ScopeExpired,"Panel was disposed.",CapabilityIds.Ui,Id);if(!_owner._main.IsMainThread)return OperationResult.Fail(ErrorCode.WrongThread,"UI operations require the main thread.",CapabilityIds.Ui,Id);try{_owner._api.Call(_text,"set_text",_owner._api.Str(_title+"\n"+text));return OperationResult.Ok();}catch(Exception ex){return OperationResult.Fail(Error(ex,CapabilityIds.Ui,Id));}}
+        public Result SetText(string text){if(_owner is null)return Result.Fail(ErrorCode.ScopeExpired,"Panel was disposed.",CapabilityIds.Ui,Id);if(!_owner._main.IsMainThread)return Result.Fail(ErrorCode.WrongThread,"UI operations require the main thread.",CapabilityIds.Ui,Id);try{_owner._api.Call(_text,"set_text",_owner._api.Str(_title+"\n"+text));return Result.Ok();}catch(Exception ex){return Result.Fail(Error(ex,CapabilityIds.Ui,Id));}}
         public void Dispose(){var owner=_owner;if(owner is null)return;owner._main.VerifyAccess();_owner=null;owner.Release(this);}
     }
     private sealed class TextureHandle:IResourceOverride {

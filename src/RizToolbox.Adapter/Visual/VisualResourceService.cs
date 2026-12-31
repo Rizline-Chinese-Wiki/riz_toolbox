@@ -419,7 +419,7 @@ internal sealed partial class VisualResourceService:IDisposable
             _responsibility.Quarantine("additional asset budget",this,error);
         }
     }
-    private OperationResult<IVisualAssetLease> Create(string owner,ScopeGate gate,long estimate,Func<IVisualObject> create,bool owned=true,AssetEntry? dependency=null,string? targetId=null)
+    private Result<IVisualAssetLease> Create(string owner,ScopeGate gate,long estimate,Func<IVisualObject> create,bool owned=true,AssetEntry? dependency=null,string? targetId=null)
     {
         IDisposable? reservation=null;VisualResourceRetirement.Ticket? retirement=null;AssetEntry? created=null;var dependencyHeld=false;
         _creating++;
@@ -435,32 +435,32 @@ internal sealed partial class VisualResourceService:IDisposable
                 if(owned)throw new VisualOperationException(ErrorCode.InternalError,"Created object reused a live identity.");
                 Verify();if(existing.Releasing)throw new VisualOperationException(ErrorCode.TargetExpired,"Shared resource is retiring.");
                 _additionalReservations.Add(reservation);var extra=reservation;reservation=null;
-                existing.References++;existing.ConsumerReferences++;existing.LeaseOwners[owner]=existing.LeaseOwners.GetValueOrDefault(owner)+1;return OperationResult<IVisualAssetLease>.Ok(new AssetLease(this,gate,existing,owner,extra));
+                existing.References++;existing.ConsumerReferences++;existing.LeaseOwners[owner]=existing.LeaseOwners.GetValueOrDefault(owner)+1;return Result<IVisualAssetLease>.Ok(new AssetLease(this,gate,existing,owner,extra));
             }
             var entry=Observe(native);created=entry;entry.Owned=owned;entry.Budget=reservation;entry.Retirement=retirement;reservation=null;retirement=null;
             if(dependency is not null){entry.Dependency=dependency;dependencyHeld=false;}
             Verify();entry.LeaseOwners[owner]=1;entry.References++;entry.ConsumerReferences++;
-            return OperationResult<IVisualAssetLease>.Ok(new AssetLease(this,gate,entry,owner));
+            return Result<IVisualAssetLease>.Ok(new AssetLease(this,gate,entry,owner));
         }
         catch(Exception e)
         {
             if(reservation is not null)ReleaseReservation(reservation);retirement?.Dispose();if(created is not null)ReleaseEntry(created);
-            return OperationResult<IVisualAssetLease>.Fail(Failure(e,ErrorCode.ResourceLoadFailed,targetId));
+            return Result<IVisualAssetLease>.Fail(Failure(e,ErrorCode.ResourceLoadFailed,targetId));
         }
         finally{if(dependencyHeld){dependency!.References--;Sweep();}_creating--;MaybeReleaseResponsibility();}
     }
-    private OperationResult<IMutationLease<VisualAsset>> Override(IPluginContext context,ScopeGate gate,TargetHandle<VisualAsset> target,VisualAsset asset,int priority)
+    private Result<IMutationLease<VisualAsset>> Override(IPluginContext context,ScopeGate gate,TargetHandle<VisualAsset> target,VisualAsset asset,int priority)
     {
         Verify();AssetEntry entry;
-        if(target is null)return OperationResult<IMutationLease<VisualAsset>>.Fail(Error(ErrorCode.InvalidArgument,"A visual target is required."));
+        if(target is null)return Result<IMutationLease<VisualAsset>>.Fail(Error(ErrorCode.InvalidArgument,"A visual target is required."));
         try{entry=FindOwned(context.PluginId,asset);if(entry.Native.Kind!=ExpectedKind)throw new VisualOperationException(ErrorCode.TargetTypeMismatch,"This target requires "+ExpectedKind);}
-        catch(Exception e){return OperationResult<IMutationLease<VisualAsset>>.Fail(Failure(e,ErrorCode.InternalError,target?.Key));}
+        catch(Exception e){return Result<IMutationLease<VisualAsset>>.Fail(Failure(e,ErrorCode.InternalError,target?.Key));}
         var binding=_bindings.Values.SingleOrDefault(x=>x.Target==target);
-        if(binding is null)return OperationResult<IMutationLease<VisualAsset>>.Fail(Error(ErrorCode.TargetMissing,"Visual target generation is absent.",target?.Key));
+        if(binding is null)return Result<IMutationLease<VisualAsset>>.Fail(Error(ErrorCode.TargetMissing,"Visual target generation is absent.",target?.Key));
         entry.References++;entry.ConsumerReferences++;
         var result=binding.Channel.Override(context.PluginId,asset,priority);
-        if(!result.Success){if(!_disposed){entry.References--;entry.ConsumerReferences--;}if(!binding.Channel.Valid)Remove(binding,false);else PinSnapshot(binding);Sweep();return OperationResult<IMutationLease<VisualAsset>>.Fail(WithContext(result.Error!,target.Key));}
-        PinSnapshot(binding);return OperationResult<IMutationLease<VisualAsset>>.Ok(new OverrideLease(this,gate,entry,result.Value!));
+        if(!result.Success){if(!_disposed){entry.References--;entry.ConsumerReferences--;}if(!binding.Channel.Valid)Remove(binding,false);else PinSnapshot(binding);Sweep();return Result<IMutationLease<VisualAsset>>.Fail(WithContext(result.Error!,target.Key));}
+        PinSnapshot(binding);return Result<IMutationLease<VisualAsset>>.Ok(new OverrideLease(this,gate,entry,result.Value!));
     }
     public void Dispose()
     {
@@ -519,67 +519,67 @@ internal sealed partial class VisualResourceService:IDisposable
             var result=_owner._targets.Resolve<VisualAsset>(query);
             return result.Error is null?result:result with {Error=_owner.WithContext(result.Error,query?.Key)};
         }
-        private OperationResult<T> Own<T>(OperationResult<T> result,string? targetId=null)where T:IDisposable
+        private Result<T> Own<T>(Result<T> result,string? targetId=null)where T:IDisposable
         {
             if(!result.Success)return result;
-            try{Verify();_owner.Verify();return OperationResult<T>.Ok(_context.Own(result.Value!));}
+            try{Verify();_owner.Verify();return Result<T>.Ok(_context.Own(result.Value!));}
             catch(Exception error)
             {
                 // Backend callbacks can revoke a scope before synchronous creation/assignment returns.
                 try{result.Value!.Dispose();}catch(Exception cleanup){_owner._log.Log(LogLevel.Warning,"Visual scope rollback failed.",cleanup);}
-                return OperationResult<T>.Fail(_owner.Failure(error,ErrorCode.ScopeExpired,targetId));
+                return Result<T>.Fail(_owner.Failure(error,ErrorCode.ScopeExpired,targetId));
             }
         }
-        public OperationResult<IVisualAssetLease> LoadPng(VisualFile file)
+        public Result<IVisualAssetLease> LoadPng(VisualFile file)
         {
-            if(Check(file?.RelativePath) is { } error)return OperationResult<IVisualAssetLease>.Fail(error);
-            if(file is null)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual resource file is required."));
-            if(_owner.CleanupPending)return OperationResult<IVisualAssetLease>.Fail(_owner.CleanupError(file?.RelativePath));
-            if(_owner._kind!=VisualTargetKind.Sprite)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"PNG assets belong to the sprite module.",file?.RelativePath));
+            if(Check(file?.RelativePath) is { } error)return Result<IVisualAssetLease>.Fail(error);
+            if(file is null)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual resource file is required."));
+            if(_owner.CleanupPending)return Result<IVisualAssetLease>.Fail(_owner.CleanupError(file?.RelativePath));
+            if(_owner._kind!=VisualTargetKind.Sprite)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"PNG assets belong to the sprite module.",file?.RelativePath));
             try{var encoded=_owner._files.Read(_context.PluginId,file);var image=PngDecoder.Decode(encoded,MaximumSide,MaximumPixels,64L*1024*1024,VisualFileAccess.MaximumFileBytes);
                 return Own(_owner.Create(_context.PluginId,_gate,(long)image.Width*image.Height*4,()=>_owner._backend.CreateTexture(image),targetId:file.RelativePath),file.RelativePath);}
-            catch(VisualOperationException e){return OperationResult<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,file?.RelativePath));}
-            catch(Exception e){return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.ResourceLoadFailed,LoadFailure(e),file?.RelativePath));}
+            catch(VisualOperationException e){return Result<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,file?.RelativePath));}
+            catch(Exception e){return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.ResourceLoadFailed,LoadFailure(e),file?.RelativePath));}
         }
-        public OperationResult<IVisualAssetLease> CreateSprite(VisualAsset texture,float pixelsPerUnit=100)
+        public Result<IVisualAssetLease> CreateSprite(VisualAsset texture,float pixelsPerUnit=100)
         {
-            if(Check(texture?.Id) is { } error)return OperationResult<IVisualAssetLease>.Fail(error);
-            if(texture is null)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A texture asset is required."));
-            if(_owner.CleanupPending)return OperationResult<IVisualAssetLease>.Fail(_owner.CleanupError(texture?.Id));
-            if(_owner._kind!=VisualTargetKind.Sprite)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Sprite creation belongs to the sprite module.",texture?.Id));
-            if(!float.IsFinite(pixelsPerUnit)||pixelsPerUnit<=0||pixelsPerUnit>10000)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"Finite pixelsPerUnit in (0,10000] is required.",texture?.Id));
+            if(Check(texture?.Id) is { } error)return Result<IVisualAssetLease>.Fail(error);
+            if(texture is null)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A texture asset is required."));
+            if(_owner.CleanupPending)return Result<IVisualAssetLease>.Fail(_owner.CleanupError(texture?.Id));
+            if(_owner._kind!=VisualTargetKind.Sprite)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Sprite creation belongs to the sprite module.",texture?.Id));
+            if(!float.IsFinite(pixelsPerUnit)||pixelsPerUnit<=0||pixelsPerUnit>10000)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"Finite pixelsPerUnit in (0,10000] is required.",texture?.Id));
             try{var entry=_owner.FindOwned(_context.PluginId,texture);if(entry.Native.Kind!=VisualAssetKind.Texture2D)throw new VisualOperationException(ErrorCode.TargetTypeMismatch,"A Texture2D lease is required.");
                 return Own(_owner.Create(_context.PluginId,_gate,1024,()=>_owner._backend.CreateSprite(entry.Native,pixelsPerUnit),dependency:entry,targetId:texture.Id),texture.Id);}
-            catch(Exception e){return OperationResult<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,texture?.Id));}
+            catch(Exception e){return Result<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,texture?.Id));}
         }
-        public OperationResult<IVisualAssetLease> LoadBuiltinFont(string name)
+        public Result<IVisualAssetLease> LoadBuiltinFont(string name)
         {
-            if(Check(name) is { } error)return OperationResult<IVisualAssetLease>.Fail(error);
-            if(name is null)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A built-in font name is required."));
-            if(_owner.CleanupPending)return OperationResult<IVisualAssetLease>.Fail(_owner.CleanupError(name));
-            if(_owner._kind!=VisualTargetKind.Font||name is not("Arial.ttf" or "LegacyRuntime.ttf"))return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Only Arial.ttf and LegacyRuntime.ttf are declared.",name));
+            if(Check(name) is { } error)return Result<IVisualAssetLease>.Fail(error);
+            if(name is null)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A built-in font name is required."));
+            if(_owner.CleanupPending)return Result<IVisualAssetLease>.Fail(_owner.CleanupError(name));
+            if(_owner._kind!=VisualTargetKind.Font||name is not("Arial.ttf" or "LegacyRuntime.ttf"))return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Only Arial.ttf and LegacyRuntime.ttf are declared.",name));
             return Own(_owner.Create(_context.PluginId,_gate,0,()=>_owner._backend.LoadFont(name),false,targetId:name),name);
         }
-        public OperationResult<IVisualAssetLease> CreateMaterial(VisualMaterialRequest request)
+        public Result<IVisualAssetLease> CreateMaterial(VisualMaterialRequest request)
         {
-            if(Check(request?.Source?.Key) is { } error)return OperationResult<IVisualAssetLease>.Fail(error);
-            if(request?.Source is null)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A material source target is required."));
-            if(_owner.CleanupPending)return OperationResult<IVisualAssetLease>.Fail(_owner.CleanupError(request?.Source?.Key));
-            if(_owner._kind!=VisualTargetKind.Material)return OperationResult<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Material creation belongs to the material module.",request?.Source?.Key));
+            if(Check(request?.Source?.Key) is { } error)return Result<IVisualAssetLease>.Fail(error);
+            if(request?.Source is null)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A material source target is required."));
+            if(_owner.CleanupPending)return Result<IVisualAssetLease>.Fail(_owner.CleanupError(request?.Source?.Key));
+            if(_owner._kind!=VisualTargetKind.Material)return Result<IVisualAssetLease>.Fail(_owner.Error(ErrorCode.OperationUnsupported,"Material creation belongs to the material module.",request?.Source?.Key));
             try{var binding=_owner._bindings.Values.SingleOrDefault(x=>x.Target==request.Source)??throw new VisualOperationException(ErrorCode.TargetMissing,"Source generation is absent.");
                 var source=binding.Source.Read();return Own(_owner.Create(_context.PluginId,_gate,64*1024,()=>_owner._backend.CreateMaterial(source,request),targetId:request.Source.Key),request.Source.Key);}
-            catch(Exception e){return OperationResult<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,request.Source.Key));}
+            catch(Exception e){return Result<IVisualAssetLease>.Fail(_owner.Failure(e,ErrorCode.ResourceLoadFailed,request.Source.Key));}
         }
-        public OperationResult<IMutationLease<VisualAsset>> Override(TargetHandle<VisualAsset> target,VisualAsset asset,int priority=0)
+        public Result<IMutationLease<VisualAsset>> Override(TargetHandle<VisualAsset> target,VisualAsset asset,int priority=0)
         {
-            if(Check(target?.Key) is { } error)return OperationResult<IMutationLease<VisualAsset>>.Fail(error);
-            if(target is null||asset is null)return OperationResult<IMutationLease<VisualAsset>>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual target and asset are required.",target?.Key));
-            return _owner.CleanupPending?OperationResult<IMutationLease<VisualAsset>>.Fail(_owner.CleanupError(target.Key)):Own(_owner.Override(_context,_gate,target,asset,priority),target.Key);
+            if(Check(target?.Key) is { } error)return Result<IMutationLease<VisualAsset>>.Fail(error);
+            if(target is null||asset is null)return Result<IMutationLease<VisualAsset>>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual target and asset are required.",target?.Key));
+            return _owner.CleanupPending?Result<IMutationLease<VisualAsset>>.Fail(_owner.CleanupError(target.Key)):Own(_owner.Override(_context,_gate,target,asset,priority),target.Key);
         }
-        public OperationResult<IVisualBindingIntent> BindOverride(TargetQuery query,IVisualAssetLease asset,int priority=0)
+        public Result<IVisualBindingIntent> BindOverride(TargetQuery query,IVisualAssetLease asset,int priority=0)
         {
-            if(Check(query?.Key) is { } error)return OperationResult<IVisualBindingIntent>.Fail(error);
-            if(query is null||asset is null)return OperationResult<IVisualBindingIntent>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual binding query and asset lease are required.",query?.Key));
+            if(Check(query?.Key) is { } error)return Result<IVisualBindingIntent>.Fail(error);
+            if(query is null||asset is null)return Result<IVisualBindingIntent>.Fail(_owner.Error(ErrorCode.InvalidArgument,"A visual binding query and asset lease are required.",query?.Key));
             return _owner.CreateIntent(_context,_gate,query,asset,priority);
         }
     }
@@ -606,14 +606,14 @@ internal sealed partial class VisualResourceService:IDisposable
         private VisualResourceService? _owner;private readonly ScopeGate _gate;private readonly AssetEntry _entry;private readonly IMutationLease<VisualAsset> _inner;private readonly string _capability;
         internal OverrideLease(VisualResourceService owner,ScopeGate gate,AssetEntry entry,IMutationLease<VisualAsset> inner){_owner=owner;_gate=gate;_entry=entry;_inner=inner;_capability=owner.Capability;}
         public string LeaseId=>_inner.LeaseId;public MutationKey<VisualAsset> Key=>_inner.Key;public bool IsActive=>_owner is { _disposed:false }&&_inner.IsActive;
-        public OperationResult SetValue(VisualAsset value)
+        public Result SetValue(VisualAsset value)
         {
             var target=Key.Target.Key;
-            if(_owner is null||_owner._disposed)return OperationResult.Fail(ErrorCode.ScopeExpired,"Visual override lease is disposed.",_capability,target);
-            if(_gate.Check() is { } code)return OperationResult.Fail(code,code==ErrorCode.WrongThread?
+            if(_owner is null||_owner._disposed)return Result.Fail(ErrorCode.ScopeExpired,"Visual override lease is disposed.",_capability,target);
+            if(_gate.Check() is { } code)return Result.Fail(code,code==ErrorCode.WrongThread?
                 "Visual operations require the Unity main thread.":"The visual plugin scope has ended.",_capability,target);
-            if(!_inner.IsActive)return OperationResult.Fail(ErrorCode.TargetExpired,"Visual override target is no longer active.",_capability,target);
-            return OperationResult.Fail(ErrorCode.OperationUnsupported,"Replace a visual override by disposing it and acquiring a new lease.",_capability,target);
+            if(!_inner.IsActive)return Result.Fail(ErrorCode.TargetExpired,"Visual override target is no longer active.",_capability,target);
+            return Result.Fail(ErrorCode.OperationUnsupported,"Replace a visual override by disposing it and acquiring a new lease.",_capability,target);
         }
         public void Dispose()
         {

@@ -27,10 +27,9 @@ public sealed class Plugin : RizMod
 {
     public override void OnEnable(ModContext ctx)
     {
-        var registration = ctx.Results.AddSection("timing", result =>
-            result.Timing is { } t ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据");
-        if (!registration.Success)
-            ctx.Log.Log(LogLevel.Warning, registration.Error!.Message);
+        ctx.Results.AddSection("timing", result =>
+            result.Timing is { } t ? $"Fast {t.Fast}    Late {t.Late}" : "本局未采集到判定数据"
+        ).OrThrow();
     }
 }
 ```
@@ -38,13 +37,25 @@ public sealed class Plugin : RizMod
 1. 在解压后的 Creator 目录运行 `.\riz.cmd new TimingDemo --template timing --id wiki.timing`，按下文[预览两次结算](#预览两次结算)。执行 `.\riz.cmd pack TimingDemo` 后，成品在 `TimingDemo/bin/packages`。
 2. 关闭游戏，执行 `.\riz.cmd install TimingDemo --game 'D:\SteamLibrary\steamapps\common\Rizline'`，替换成自己的游戏目录。
 3. 启用 `wiki.timing`，用普通曲目完成一局。原版结算页的重试按钮旁会请求展示这一行。本地谱会打开原版结算页，在曲师名后显示摘要。当前布局依据 Steam 27110683 的场景制作，实际画面仍待核对。
-4. 切换到下一局检查数据是否更新。停用模组就会释放注册，也可以在主线程调用 `registration.Value?.Dispose()` 提前移除。
+4. 换一首曲目，确认统计显示的是新一局的数据。停用模组时宿主会移除这一行。如需提前移除，在主线程保存 `OrThrow()` 返回的句柄并调用它的 `Dispose()`。
 
 如果 `riz build` 或 `riz pack` 提示 `Missing entry type 'TimingDemo.Plugin'`，请核对 `Plugin.cs` 中的 `namespace TimingDemo;` 和顶层类 `Plugin`，大小写要与 `plugin.json` 的 `entryType` 完全一致。普通 SDK 模组编译后会检查 DLL 里的类型名，无需运行模组。单独执行 `riz check` 不做这项编译检查。
 
 `riz.runs` 提供原版结算快照，`riz.ui.windows` 提供原版界面挂载。两项均写入 `requiredCapabilities`。只看汇总无需逐音符采集。计数来自游戏最终的 `early` 和 `late`，缺失或异常时 `Timing` 为空。重试或退出没有产生原版结算时不会补造一份。
 
 每个回调处理一个不可变快照，返回单行纯文本或 `null`。官方曲目的结算摘要最多占 64 个 UTF-16 代码单元，本地谱最多占 36 个。超长、含换行或富文本标记的行会跳过。挂点不可用时查看日志，不会弹出调试窗口。
+
+### 让框架管理注册
+
+结算行是这个模组的主要功能。调用 `OrThrow()` 后，注册失败会中止本次启用，宿主会撤回已登记的资源。可选功能可以先检查 `Success`，根据 `Error.Code` 决定是否继续。
+
+如果你的模组还需要观察逐音符判定，在 `plugin.json` 的 `requiredCapabilities` 中加入 `riz.gameplay.judgements`。将下面这一行放进 `OnEnable`，并在模组中实现 `void OnJudgement(GameplayJudgementObservation note)`。
+
+```csharp
+ctx.Own(ctx.Judgements.Subscribe(OnJudgement));
+```
+
+`Own` 会检查注册结果，把释放句柄的工作交给本次启用的作用域。同一对象只登记一次。只需结算汇总时可以省略这项订阅。
 
 ### 回看上局判定
 
@@ -61,15 +72,13 @@ public sealed class Plugin : RizMod
 
 ```csharp
 var show = ctx.Settings.AddToggle("showTiming", "结算显示 Fast / Late", true).Value;
-var registration = ctx.Results.AddSection("timing", result =>
+ctx.Results.AddSection("timing", result =>
 {
     if (show?.Value == false) return null;
     return result.Timing is { } t
         ? $"Fast {t.Fast}    Late {t.Late}"
         : "本局未采集到判定数据";
-});
-if (!registration.Success)
-    ctx.Log.Log(LogLevel.Warning, registration.Error!.Message);
+}).OrThrow();
 ```
 
 从主菜单或选曲页打开「设置 → 模组 → 已安装」，选择已启用的模组，打开「模组设置」。玩家确认后，宿主将值写到这个模组的配置目录。结算回调每次读取开关的当前值，无需轮询。停用会移除菜单项，再启用时读回保存值。没有管理服务时，这个示例仍会显示统计。若选项必须可用，检查 `AddToggle` 的 `Success` 与 `Error` 后再决定是否启用相应功能。
@@ -639,11 +648,11 @@ if (!tab.Success) ctx.Log.Log(LogLevel.Warning, tab.Error!.Message);
 
 ## 在原版设置中加一个菜单
 
-在 `plugin.json` 声明 `riz.scenes` 和 `riz.ui.windows`。把下面几行放进 `OnEnable`，玩家就能从主菜单或选曲页的「设置」打开原版提示框。
+在 `plugin.json` 声明 `riz.scenes` 和 `riz.ui.windows`。将这两行放进 `OnEnable`。玩家可以从主菜单或选曲页的「设置」打开原版提示框。入口注册失败时，`.OrThrow()` 会使本次启用失败并释放已登记的资源。
 
 ```csharp
 ctx.Menu.AddSettingsButton("about", "关于模组", () =>
-    ctx.Menu.ShowMessage(new("intro", "关于模组", "开局后开始记录判定。")));
+    ctx.Menu.ShowMessage(new("intro", "关于模组", "开局后开始记录判定。"))).OrThrow();
 ```
 
 需要处理回答时，给 `ShowMessage` 传第二个参数，例如 `answer => Save(answer == UiChoiceAnswer.Confirm)`。框架在执行回调前释放提示框的 ID 和焦点。切换场景或停用模组会清理窗口，不会替玩家作答。需要主动关闭窗口或检查窗口状态时，使用 `ctx.UI.ShowChoice` 并保留它返回的句柄。
@@ -657,7 +666,7 @@ ctx.Menu.AddSettingsButton("tools", "工具", () =>
     {
         if (index is int value) ctx.Log.Log(LogLevel.Info, $"选中了第 {value + 1} 项");
     });
-});
+}).OrThrow();
 ```
 
 菜单支持 1 至 4 个选项，按上下方向切换或用鼠标点选，再由原版确认键提交。取消返回 `null`，场景切换和停用不会产生玩家回答。上个弹窗仍在播放退出动画时，新请求可能返回 `Conflict`。完整示例用场景作用域等待动画结束，空闲时没有翻页监听。

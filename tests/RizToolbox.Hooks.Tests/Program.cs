@@ -68,8 +68,8 @@ Console.WriteLine($"{tests.Length - failed}/{tests.Length} exact-hook checks pas
 return failed == 0 ? 0 : 1;
 
 static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
-static T Need<T>(OperationResult<T> result) { Check(result.Success && result.Value is not null, result.Error?.Message ?? "Missing value."); return result.Value!; }
-static void Good(OperationResult result) => Check(result.Success, result.Error?.Message ?? "Operation failed.");
+static T Need<T>(Result<T> result) { Check(result.Success && result.Value is not null, result.Error?.Message ?? "Missing value."); return result.Value!; }
+static void Good(Result result) => Check(result.Success, result.Error?.Message ?? "Operation failed.");
 static void Throws(Action action, string expected)
 {
     try { action(); throw new Exception("Expected " + expected); }
