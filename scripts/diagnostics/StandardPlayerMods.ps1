@@ -41,13 +41,16 @@ function Save-PlayerModObservation($Player,$Snapshot,[string]$Session,[int]$Proc
         stage=$Stage; session=$Session; processId=$ProcessId; fingerprint=$Player.fingerprint
         scene=$Snapshot.scene; generation=$Snapshot.sceneGeneration; tick=$Snapshot.lastCompletedHostTickSequence
         mode=$Snapshot.runtime.Mode; active=@($Snapshot.plugins.Id | Sort-Object)
+        process=$Snapshot.processResources; resources=$Snapshot.pluginResources
     } | ConvertTo-Json -Depth 4 -Compress | Add-Content -LiteralPath "$OutputRoot/player-mods.ndjson"
 }
 
-function Confirm-PlayerReports($Events,[string[]]$RunIds,[string]$InterruptedRun = '') {
-    if ($RunIds.Count -ne 2 -or $RunIds[0] -ceq $RunIds[1] -or
+function Confirm-PlayerReports($Events,[string[]]$RunIds,[string]$InterruptedRun = '',
+                               [ValidateRange(2,40)][int]$ExpectedRuns = 2) {
+    if ($RunIds.Count -ne $ExpectedRuns -or ($InterruptedRun -and $ExpectedRuns -ne 2) -or
+        @($RunIds | Sort-Object -Unique).Count -ne $ExpectedRuns -or
         @($RunIds | Where-Object { $_ -cnotmatch '^[0-9a-f]{32}$' }).Count) {
-        throw 'Expected two distinct LOCAL runs.'
+        throw "Expected $ExpectedRuns distinct LOCAL runs."
     }
     $armed=@($Events | Where-Object { $_.Owner -ceq 'riz.background-play' -and
         $_.Message.StartsWith('[riz.background-play] Background play armed ', [StringComparison]::Ordinal) })

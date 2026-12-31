@@ -9,6 +9,8 @@ namespace RizToolbox.Diagnostics;
 internal sealed class LocalSongProbe
 {
     private readonly IPluginContext _context;
+    private readonly GameLifecycleSnapshot? _arrival;
+    private GameLifecycleSnapshot? _verifiedReturn;
     private ILocalCatalogSelection? _selection;
     private readonly string _chartId, _song, _difficulty;
     private readonly IGameLifecycleService _lifecycle;
@@ -44,12 +46,40 @@ internal sealed class LocalSongProbe
     private int _resumeAttempts;
     private bool _continued, _opened, _sent, _done, _resumeRequested, _running;
 
+    // Reuse the one-song probe without resetting its fields or accumulating
+    // selections, callbacks and result handles on the plugin's root scope.
+    internal static void Rotate(IPluginContext context, string tag, int songs)
+    {
+        if (context is not IScopedPluginContext parent || songs is < 2 or > 40)
+            throw new ArgumentException("Use 2 to 40 songs on a scoped host.");
+        var index = 0;
+        var scope = parent.CreateScope("song-0");
+        var active = new LocalSongProbe(scope, null, tag, packedFolder: true);
+        context.Own(context.Events.Subscribe<FrameUpdate>(_ =>
+        {
+            if (active._verifiedReturn is not { } list) return;
+            active._verifiedReturn = null;
+            try
+            {
+                scope.Dispose();
+                if (++index == songs) return;
+                scope = parent.CreateScope($"song-{index}");
+                active = new LocalSongProbe(scope, null, tag, packedFolder: index % 2 == 0,
+                    arrival: list, baseline: active._before);
+            }
+            catch (Exception error) { active.Finish("switch failed " + error.Message); }
+        }));
+    }
+
     internal LocalSongProbe(IPluginContext context, ILocalCatalogSelection? selection, string tag,
-        bool packedFolder = false, bool denseTail = false, bool allowResume = true)
+        bool packedFolder = false, bool denseTail = false, bool allowResume = true,
+        GameLifecycleSnapshot? arrival = null, string? baseline = null)
     {
         if (!Environment.GetCommandLineArgs().Contains("--riztoolbox-local-fixture=" + tag))
             throw new InvalidOperationException("This plugin is only for its isolated test session.");
         _tag = tag;
+        _arrival = arrival;
+        _before = baseline;
         _allowResume = allowResume;
         _testPauseRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-pause-retry");
         _testQueuedRetry = Environment.GetCommandLineArgs().Contains("--riztoolbox-local-queued-retry");
@@ -321,6 +351,7 @@ internal sealed class LocalSongProbe
                     if (_testPractice) ObserveText(_runId!, "list");
                     Report("returned LevelList " + state.SceneGeneration);
                     if (restored is not null) Report("restored-card " + restored);
+                    if (scores == _before) _verifiedReturn = state;
                     Finish((scores == _before ? "matched" : "changed") + " after=" + scores);
                     return;
                 }
@@ -345,6 +376,7 @@ internal sealed class LocalSongProbe
                 if (_action != "PauseBack" && !_done && _running && _result is not null && _received == 0) ResumeIfPaused(state);
                 return;
             }
+            if (_arrival is not null && !AtList(state)) { Finish("unexpected scene between songs"); return; }
             if (_selection is { IsCurrent: false }) { Finish("selection expired"); return; }
             if (state.Scene == "GameStart" && !_continued)
             {
@@ -358,7 +390,7 @@ internal sealed class LocalSongProbe
                 Report("menu " + _opened);
                 return;
             }
-            if (state.Scene != "LevelList" || !state.RunsAvailable || state.RunId is not null) return;
+            if (!AtList(state)) return;
             if (_selection is null)
             {
                 // This variant owns no content. Resolve only the separately
@@ -384,10 +416,12 @@ internal sealed class LocalSongProbe
             }
             if (_ready == 0) _ready = frame.ElapsedSeconds + 3;
             if (frame.ElapsedSeconds < _ready) return;
-            _before = ListScores(frame.ElapsedSeconds, out var initial);
-            if (_before is null) return;
+            var digest = ListScores(frame.ElapsedSeconds, out var initial);
+            if (digest is null) return;
+            _before ??= digest;
+            if (_before != digest) { Finish("official scores changed between songs"); return; }
             if (_lifecycle.GetSnapshot().Value is not { } current || current.SceneGeneration != state.SceneGeneration
-                || current.SessionId != _session || current.RunId is not null || !_selection.IsCurrent) return;
+                || current.SessionId != _session || !AtList(current) || !_selection.IsCurrent) return;
             _sent = true;
             if (initial is not null) Report("official-card " + initial);
             Report("dispatch before=" + _before);
@@ -402,6 +436,13 @@ internal sealed class LocalSongProbe
         }
         catch (Exception error) { Finish(error.GetType().Name + " " + error.Message); }
     }
+
+    // Only the just-verified list may still refer to the previous finished run.
+    private bool AtList(GameLifecycleSnapshot state) =>
+        state.Scene == "LevelList" && state.RunsAvailable &&
+        (_arrival is null ? state.RunId is null :
+            state.SessionId == _arrival.SessionId && state.SceneGeneration == _arrival.SceneGeneration &&
+            (state.RunId is null || state.RunId == _arrival.RunId && state.Phase == RunLifecyclePhase.Finished));
 
     // Exercise the original pause entry, resume countdown, Retry or Back through
     // the public SDK. No note input and no calls into the native adapter.

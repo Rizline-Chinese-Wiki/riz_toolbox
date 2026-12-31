@@ -12,7 +12,7 @@
 
 ## 在 Mod 中使用
 
-只需原版 Fast / Late 时，按 [TimingReport](../templates/author-kit/samples/TimingReport/Plugin.cs) 读取 `RunFinished.Timing` 即可。要[回看上局判定](../templates/author-kit/README.md#回看上局判定)，在清单的 `requiredCapabilities` 中声明 `riz.gameplay.judgements`。在 `RizMod.OnEnable(ModContext ctx)` 中调用 `ctx.Judgements.Subscribe`，成功后用 `ctx.Own` 托管订阅。完整示例见 [JudgementAnalysis](../templates/author-kit/samples/JudgementAnalysis/Plugin.cs)。
+只需原版 Fast / Late 时，按 [TimingReport](../templates/author-kit/samples/TimingReport/Plugin.cs) 读取 `RunFinished.Timing` 即可。要[回看上局判定](../templates/author-kit/guides/SDK.md#回看上局判定)，在清单的 `requiredCapabilities` 中声明 `riz.gameplay.judgements`。在 `RizMod.OnEnable(ModContext ctx)` 中调用 `ctx.Judgements.Subscribe`，成功后用 `ctx.Own` 托管订阅。完整示例见 [JudgementAnalysis](../templates/author-kit/samples/JudgementAnalysis/Plugin.cs)。
 
 使用底层 `IPluginContext` 时可直接查询服务。
 

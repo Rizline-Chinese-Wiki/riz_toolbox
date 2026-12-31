@@ -7,8 +7,8 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from check_local_catalog import check, check_folder_commands, check_observers, focus_samples, main, MissingEvidence, OWNER, SONG
-from local_soak import extend, summarize, validate_tail
+from check_local_catalog import check, check_song_cycles, check_folder_commands, check_observers, focus_samples, main, MissingEvidence, OWNER, SONG
+from local_soak import extend, summarize, summarize_returns, validate_tail
 
 
 def example():
@@ -1063,6 +1063,112 @@ class LocalCatalogTests(unittest.TestCase):
             check(rows, "sample")
         with self.assertRaises(MissingEvidence):
             check(example(), "prior")
+
+
+class SongCycleEvidence(unittest.TestCase):
+    @staticmethod
+    def visit(index, generation=None):
+        if generation is None:
+            generation = index + 2
+        rows = LocalCatalogTests.score_cards(OriginalResultPageEvidence.with_exit(False))
+        for row in rows:
+            msg = row["message"].replace("returned LevelList 7", f"returned LevelList {7 + 3 * index}")
+            msg = msg.replace("running first", f"running run-{index}")
+            msg = msg.replace('"RunGeneration": 2', f'"RunGeneration": {generation}')
+            msg = msg.replace("return test/2", f"return test/{generation}")
+            msg = msg.replace("LevelOver/2/", f"LevelOver/{generation}/")
+            if "captured " in msg or msg.startswith("LocalResultDisplayed "):
+                header, payload = msg.split("{", 1)
+                result = json.loads("{" + payload)
+                song = "tide-signal" if index % 2 else "tide-signal-long"
+                result.update(Song=dict(Namespace="sample.local-library", Id=song),
+                              Miss=1 if index % 2 else 14, Crashed=False, endReason="Completed")
+                msg = header + json.dumps(result)
+            row["message"] = msg
+        return rows
+
+    @classmethod
+    def stream(cls, count):
+        rows = [row for i in range(count) for row in cls.visit(i)]
+        return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
+
+    @staticmethod
+    def observations(count):
+        visits = [dict(listGeneration=7 + 3 * i, result=dict(Song=dict(Id="AB"[i % 2]))) for i in range(count)]
+        rows = [dict(session="s", processId=7, fingerprint="f" * 64, active=["mod"], mode="Standard",
+                     stage=f"{stage}-{i+1}", scene=scene, tick=10*i + j+1, generation=5+3*i + 2*j,
+                     process=dict(processId=7, managedBytes=i, workingSetBytes=8, privateBytes=9,
+                                  handleCount=4, gen2Collections=0),
+                     resources=[dict(PluginId="mod", Scopes=1, RetainedOwnedResources=i % 2, CachedServiceViews=0)])
+                for i in range(count) for j, (stage, scene) in enumerate((("playing", "Level"), ("list", "LevelList")))]
+        return rows, visits
+
+    def test_resource_trends_compare_returns_to_the_same_song(self):
+        rows, visits = self.observations(21)
+        rows[-1]["resources"][0]["Scopes"] += 1
+        groups = summarize_returns(rows, visits, 7, "s")["bySong"]
+        self.assertEqual(groups["A"]["process"]["managedBytes"], list(range(0, 21, 2)))
+        self.assertEqual(groups["A"]["ownershipDelta"], {"mod": {"Scopes": 1}})
+        self.assertEqual(groups["B"]["ownershipDelta"], {})
+
+    def test_returns_reject_stale_partial_and_foreign_mod_samples(self):
+        for edit in [dict(tick=2), dict(session="other"), dict(processId=8), dict(fingerprint="b"*64),
+                     dict(generation=14), dict(stage="list-1"), dict(resources=[]),
+                     dict(resources=[dict(PluginId="other")]), dict(active=["other"]), dict(process={})]:
+            rows, visits = self.observations(3)
+            rows[-1].update(edit)
+            with self.subTest(edit=edit), self.assertRaises(MissingEvidence):
+                summarize_returns(rows, visits, 7, "s")
+
+    def test_later_songs_require_a_continuously_installed_host(self):
+        rows = self.stream(3)
+        reports = [row for row in rows if row["message"].startswith("LocalRunComposition ")]
+        self.assertEqual(len(reports), 3)
+        rows.remove(reports[-1])
+        rows.remove(reports[1])
+        self.assertEqual(check_song_cycles(rows, "sample", 3)["switches"], 2)
+        with self.assertRaises(MissingEvidence):
+            check_song_cycles([r for r in rows if r is not reports[0]], "sample", 3)
+        for state in (dict(installed=False, unknown=False), dict(installed=True, unknown=True)):
+            bad = dict(reports[1], message="LocalRunComposition " + json.dumps(state))
+            changed = sorted([*rows, bad], key=lambda row: row["sequence"])
+            with self.subTest(state=state), self.assertRaises(MissingEvidence):
+                check_song_cycles(changed, "sample", 3)
+
+    def test_twenty_changes_require_twenty_one_complete_visits(self):
+        rows = self.stream(21)
+        report = check_song_cycles(rows, "sample", 21)
+        self.assertEqual((report["switches"], len(report["runIds"])), (20, 21))
+        for count in (20, 22):
+            with self.assertRaises(MissingEvidence):
+                check_song_cycles(rows, "sample", count)
+
+    def test_no_skipped_or_replayed_generation(self):
+        for generation in (2, 4):
+            pair = self.visit(0) + self.visit(1, generation)
+            rows = [dict(row, sequence=i) for i, row in enumerate(pair, 1)]
+            with self.subTest(generation=generation), self.assertRaisesRegex(MissingEvidence, "skipped or repeated"):
+                check_song_cycles(rows, "sample", 2)
+
+    def test_refuse_mixed_session_or_repeat_even_when_each_visit_passes(self):
+        for old, new in (("run-1", "run-0"), ("test", "different"), ("LevelList 10", "LevelList 7"),
+                         ("A" * 64, "B" * 64), ('"tide-signal"', '"tide-signal-long"')):
+            rows = self.stream(2)
+            for row in rows[len(rows) // 2:]:
+                row["message"] = row["message"].replace(old, new)
+            with self.subTest(old=old), self.assertRaises(MissingEvidence):
+                check_song_cycles(rows, "sample", 2)
+        rows = self.stream(2)
+        rows[-1]["sessionId"] = "other"
+        with self.assertRaises(MissingEvidence):
+            check_song_cycles(rows, "sample", 2)
+
+    def test_refuse_trailing_duplicate_or_gap_in_page_evidence(self):
+        rows = self.stream(2)
+        page = next(row for row in rows if row["message"].startswith("LocalResultDisplayed "))
+        for extra in (rows + [dict(page, sequence=len(rows) + 1)], [r for r in rows if r is not page]):
+            with self.assertRaises(MissingEvidence):
+                check_song_cycles(extra, "sample", 2)
 
 
 class LocalGameplayEvidence(unittest.TestCase):

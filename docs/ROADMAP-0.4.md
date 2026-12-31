@@ -2,9 +2,9 @@
 
 **开发预览 · Windows x64 · Steam 27110683 · SDK 1.8.0**
 
-[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[本次验收](validation/steam-27110683-lean-judgements-20261231/)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
+[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[本次验收](validation/steam-27110683-creator-song-cycles-20261231/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
 
-**RC265**　将未启用的任意时间跳转移入历史测试，玩家包中的适配层 DLL 缩小 30.46%。保留原版暂停、继续、重试和结算。升级前请看 [RC264 的 SDK 变更](validation/steam-27110683-sdk-result-20261231/)。
+**RC266**　Creator 首页现在从一个可运行的 Fast / Late 模组开始。已用 Player 实测导入、重试和卸载。另在同一进程完成 20 次本地谱换曲。[RC265 玩家包](validation/steam-27110683-lean-judgements-20261231/)保持不变，升级前请看 [SDK 变更](validation/steam-27110683-sdk-result-20261231/)。
 
 **升级提醒**　随包模组已重编。第三方模组如果引用旧预览版 SDK 程序集 `1.0.0.0`，宿主会单独拒绝加载并提示重编。玩家可向作者获取新版 ZIP。作者请同步更新模组和依赖，参阅[操作结果与错误处理](Operation-errors.md)。
 
@@ -16,7 +16,7 @@
 | 游玩自制谱 | 用标有「本地游玩」的 Player 导入单曲 ZIP，打开「开始 → 本地谱 → 选曲 → PLAY」。在原版结算页重试或返回，本地成绩独立保存。[曲包说明](Player.md#本地谱怎么开局) |
 | 暂停或重试 | 启用游玩快捷键后，按 F6 暂停或继续，暂停时按一次 F7 重试。重试中断的局不生成成绩。超过 30 秒仍只见气泡，请保留[同一次的诊断编号](Player.md#排查-f6-和-f7)。 |
 | 查分或分析判定 | 选中官方曲目后点「查分」。启用判定分析后，在结算页看 Fast / Late，或到[上局判定](Player.md#查看上局判定)看详情。 |
-| 制作内容 | 用 Creator 建立[多难度曲包](../templates/author-kit/README.md#用自己的音乐制作三难度曲包)或[无代码主题](../templates/author-kit/README.md#不写代码制作主题)，将 ZIP 交给玩家。 |
+| 制作内容 | 用 Creator 建立[多难度曲包](../templates/author-kit/guides/Content.md#用自己的音乐制作三难度曲包)或[无代码主题](../templates/author-kit/guides/Content.md#不写代码制作主题)，将 ZIP 交给玩家。 |
 
 ## 平台重构
 
@@ -25,13 +25,13 @@ Player 安装运行时，Creator 提供 SDK、模板与调试工具。官方模�
 | 阶段 | 已实现 | 发布前还要核对 |
 | --- | --- | --- |
 | 启动与安装 | 单一宿主、备份和恢复，Developer 模式可加载 be.789 的三个只读示例 | 普通玩家环境全新安装、升级、卸载和还原 |
-| 开发体验 | 统一清单、强类型上下文、13 个 SDK 示例和[作者命令](../templates/author-kit/README.md#用-riz-创建验证和部署) | 新作者独立完成教程并在游戏中看结果 |
+| 开发体验 | 统一清单、强类型上下文、13 个 SDK 示例和[作者命令](../templates/author-kit/guides/Development.md#用-riz-创建验证和部署) | 新作者独立试用、确认结算位置及排版 |
 | 原版界面 | 设置菜单、查分、本地曲卡、原版结算和返回 | 手柄导航、异常项详情、返回时旧曲卡是否闪现 |
 | 随包模组 | [9 个模组](Player.md#随包模组)，可独立配置，依赖项由宿主检查 | 非零成绩逐难度对照、真人 Fast/Late 与偏差单位、实际切窗 |
-| 进阶开发 | [开发面板](../templates/author-kit/README.md#打开开发面板)、原版回调、依赖和冲突诊断 | F10 和实机布局、Unity 类型绑定、第三方原生扩展与成绩隔离 |
-| 内容与发行 | 单曲与主题 ZIP、Player 和 Creator 成套构建 | 同一发行包的连续换曲、长时间资源占用、音画与帧耗时 |
+| 进阶开发 | [开发面板](../templates/author-kit/guides/Diagnostics.md#打开开发面板)、原版回调、依赖和冲突诊断 | F10 和实机布局、Unity 类型绑定、第三方原生扩展与成绩隔离 |
+| 内容与发行 | 单曲与主题 ZIP、Player 和 Creator 成套构建 | 连续换曲后的内存增长、音画与帧耗时 |
 
-**当前优先级**　验证连续换曲，查清开局和重试的等待发生在哪里。变速须显式选择 `--riztoolbox-playback-rate` 且当局已就绪。任意时间跳转和在线模组商店暂缓。
+**当前优先级**　减少开局、重试和返回的等待，复查换曲时的内存和句柄变化。变速须显式选择 `--riztoolbox-playback-rate` 且当局已就绪。任意时间跳转和在线模组商店暂缓。
 
 ## 怎样判断某项能力能否使用
 
@@ -43,7 +43,7 @@ Developer 模式可以在游戏中打开开发面板。在仓库目录执行 `./
 
 ## 构建与验收
 
-本版[构建与验收记录](validation/steam-27110683-lean-judgements-20261231/)。隔离安装验证了升级、修复、卸载和恢复。实机完成 8 次开局、6 次原版结算和 20 轮逐个启停模组。空框架标题页最高窗口 P95 为 0.0869 ms、P99 为 0.1837 ms。游玩时的开局、重试和换曲耗时另计。
+[本轮实测](validation/steam-27110683-creator-song-cycles-20261231/README.md)覆盖教程模组和 21 局交替游玩。相同长谱和插件状态下，第 19 局比第 3 局多占约 103 MiB 进程私有内存，仍需定位原因。另见 [Player 的安装恢复、模组启停和标题页耗时](validation/steam-27110683-lean-judgements-20261231/)。
 
 ### 给玩家和谱师的曲包示例
 

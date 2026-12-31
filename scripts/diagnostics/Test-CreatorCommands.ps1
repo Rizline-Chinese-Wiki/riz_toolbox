@@ -36,6 +36,17 @@ try {
     Invoke-Creator @('new',$clock,'--template','mod') -Reject
     Invoke-Creator @('check',$clock)
     $src=Get-Content "$clock/Plugin.cs" -Raw
+    # The first C# example in the shipped guide should be the project just generated.
+    $readme=[IO.File]::ReadAllText("$kit/README.md")
+    $first=[regex]::Match($readme, '(?ms)^```csharp\r?\n(.+?)^```')
+    if (!$first.Success -or $first.Groups[1].Value.Trim().ReplaceLineEndings() -cne $src.Trim().ReplaceLineEndings()) {
+        throw 'The Creator README and the TimingDemo template have diverged.'
+    }
+    foreach ($link in [regex]::Matches($readme, '\]\((guides/[A-Za-z]+\.md)[#)]')) {
+        if (!(Test-Path -LiteralPath (Join-Path $kit $link.Groups[1].Value) -PathType Leaf)) {
+            throw "Missing Creator guide $($link.Groups[1].Value)."
+        }
+    }
     if (!$src.Contains('namespace TimingDemo;') -or !$src.Contains(': RizMod') -or $src.Contains('studio.timing')) {throw 'Incorrect template.'}
     try {
         # The compiler accepts this namespace, but the manifest still names TimingDemo.Plugin.

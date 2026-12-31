@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestQueuedRetry,
       [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
-      [switch]$TestDeferredResultMusic,
+      [switch]$TestDeferredResultMusic, [ValidateRange(1,40)][int]$SongCycles=1,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -49,10 +49,15 @@ if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $Te
     throw 'Use -TestPauseRetry on an isolated desktop with a short -RunSong -ResultAction RetryAndReturn.'
 }
 if ($TestPracticePause -and !$StandardPlayerZip) { throw 'Practice pause verification requires the installed Standard LOCAL Player ZIP.' }
+$cycling=$SongCycles -gt 1
+if ($cycling -and (!$StandardPlayerZip -or $ResultAction -cne 'Return' -or $TestPracticePause -or
+    !$TestResultPage -or !$TestResultExit -or !$TestResultMusic -or !$TestScoreCard)) {
+    throw 'Song cycles require the Standard LOCAL Player, Return, score card and stock result page, music and exit checks.'
+}
 if ($StandardPlayerZip) {
-    if (!$IsolatedDesktop -or !$RunSong -or $ResultAction -cne 'RetryAndReturn' -or $LongChart -or
+    if (!$IsolatedDesktop -or !$RunSong -or (!$cycling -and $ResultAction -cne 'RetryAndReturn') -or $LongChart -or
         $TestFolderActivation -or ($TestPauseRetry -and $TestPracticePause) -or $TestLatePlayback -or $ObserverScore) {
-        throw 'Use -StandardPlayerZip with -IsolatedDesktop -RunSong -ResultAction RetryAndReturn and at most one of -TestPauseRetry or -TestPracticePause.'
+        throw 'Use an isolated Standard Player with a short retry test or a separate alternating Return test.'
     }
     $UsePlayerLocalOptIn=$UseInstalledFolderDemo=$true
 }
@@ -193,7 +198,7 @@ try {
     # Use the published SDK and author template. Add a consumer to the generated
     # project only. The normal provider needs neither selection nor replacement.
     $null=& $make -Project $project -Id $id -Template riz-song @restoreArgs
-    if ($LongChart) {
+    if ($LongChart -or $cycling) {
         $variant=@()
         if ($UseInstalledFolderDemo) { $variant+='--both' }
         elseif ($DenseTail) { $variant+='--dense-tail' }
@@ -294,9 +299,14 @@ try {
     $source=$source.Replace('        context.Log.Log(', $check.Replace('TAG',$tag) + [char]10 + '        context.Log.Log(')
     if ($UseInstalledFolderDemo) {
         # The observer does not register a song or resources of its own.
+        $consumer=if ($cycling) {
+            "RizToolbox.Diagnostics.LocalSongProbe.Rotate(context, `"$tag`", $SongCycles)"
+        } else {
+            "_ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, `"$tag`"$probeOptions)"
+        }
         $source=$source.Substring(0,$source.IndexOf('    public void Enable(')) + @"
     public void Enable(IPluginContext context)
-        => _ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, "$tag"$probeOptions);
+        => $consumer;
     public void Disable() { }
 }
 "@
@@ -330,7 +340,7 @@ try {
     $launch = @('-logFile',('"' + "$Out/player.log" + '"'))
     if ($ProbeProtection -and !$UsePlayerLocalOptIn) { $launch += '--riztoolbox-local-play' }
     if ($RunSong) { $launch += "--riztoolbox-local-fixture=$tag","--riztoolbox-local-result=$ResultAction" }
-    if ($LongChart -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
+    if ($LongChart -or $cycling -or $TestLatePlayback -or $ResultAction -cin 'RetryAndReturn','PauseBack') { $launch += '--riztoolbox-local-timings' }
     if ($TestLatePlayback) { $launch += '--riztoolbox-playback-rate' }
     if ($TestPauseRetry) { $launch += '--riztoolbox-local-pause-retry' }
     if ($TestQueuedRetry) { $launch += '--riztoolbox-local-queued-retry' }
@@ -398,12 +408,13 @@ try {
     if ($TestFolderActivation -and $session -cne $batchSession) { throw 'The LOCAL host changed after activation.' }
     if ($s.gameBuild.Fingerprint -ine '426a5482c4a6f67055ef0d1e9ef67b246e4334dc8fc776d5071367da5e2307ba') {throw 'Wrong game build.'}
     if ($RunSong) {
-        $notice=@{checked=0}
+        $notice=@{checked=0;returned=0}
         if ($session -cnotmatch '^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{32}$') {throw 'Unexpected diagnostic session ID.'}
         $sessionLogs=Join-Path "$data/diagnostics" $session
         $fatalMessages=@('LOCAL scene handoff failed','LOCAL composition responsibility retained','LOCAL host transaction work is unconfirmed','LOCAL result page could not be verified','LOCAL result page cleanup failed','LOCAL result button failed')
         $runBudget=if ($ResultAction -ceq 'Observe') {130} else {240}
         if ($LongChart) { $runBudget+=125; $notice.last=$null }
+        if ($cycling) { $runBudget=$SongCycles*210 }
         if ($TestDeferredResultMusic) { $runBudget+=21 } # Allow the probe 30 seconds for the song tail, intro and loop.
         Wait-Observation $runBudget {
             # A failed transaction cannot produce another result. Let normal
@@ -454,21 +465,30 @@ try {
                         Set-Content -LiteralPath "$Out/test-desktop.json"
                 }
             }
-            [bool]($observations | Where-Object Kind -ceq 'finished')
+            $ends=@($observations | Where-Object Kind -ceq 'finished')
+            if ($cycling -and $ends.Count -gt $notice.returned) {
+                if ($ends[-1].Line -cnotmatch 'finished matched after=') { return $true }
+                if ($ends.Count -ne $notice.returned+1) { throw 'Missed a return to the song list.' }
+                $current=Read-Status "$data/status.json"
+                if (!$current -or $current.scene -cne 'LevelList') { return $false }
+                Save-PlayerModObservation $player $current $session $child.Id "list-$($ends.Count)" $Out
+                $notice.returned=$ends.Count
+            }
+            $ends.Count -ge $SongCycles
         } 'LOCAL request and result'
         Read-LocalFixtureEvents $data $session $tag | ForEach-Object Line |
             Tee-Object -FilePath "$Out/song.log"
         $verifyResult=$true
         if ($StandardPlayerZip -and !(Select-String -Path "$sessionLogs/events-*.jsonl" -SimpleMatch -Pattern $fatalMessages -Quiet)) {
-            $expectedAttempts=if ($TestPauseRetry) {3} else {2}
+            $expectedAttempts=if ($cycling) {$SongCycles} elseif ($TestPauseRetry) {3} else {2}
             if ($notice.checked -ne $expectedAttempts) { throw "Expected $expectedAttempts live attempts with all bundled mods." }
             Wait-Observation 25 {
                 $observed.returned=Read-Status "$data/status.json"
                 $observed.returned.scene -ceq 'LevelList'
             } 'stock level list after retry'
-            Save-PlayerModObservation $player $observed.returned $session $child.Id 'returned' $Out
+            if (!$cycling) { Save-PlayerModObservation $player $observed.returned $session $child.Id 'returned' $Out }
         }
-        if ($TestPauseRetry -or $ResultAction -ceq 'PauseBack') {
+        if ($cycling -or $TestPauseRetry -or $ResultAction -ceq 'PauseBack') {
             # Retire the test plugin's scoped window observer on the host
             # thread before requesting normal closure of the isolated player.
             $history=@(Read-LocalFixtureEvents $data $session $tag)
@@ -578,6 +598,7 @@ try {
         $events=Join-Path "$data/diagnostics" $session
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
+        if ($cycling) { $timing+=@('--song-cycles',[string]$SongCycles) }
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
         if ($ResultAction -cin 'Return','RetryAndReturn') { $timing+='--test-result-page' }
         if ($ResultAction -cne 'PauseBack' -and
@@ -604,7 +625,8 @@ try {
             $catalog=Get-Content -LiteralPath "$Out/catalog.json" -Raw | ConvertFrom-Json
             $messages=@(Read-LocalSessionLog $data $session @('Judgement analysis ','Background play armed '))
             $interruptedRun=if ($TestPauseRetry) { $catalog.pauseRetry.run } else { '' }
-            Confirm-PlayerReports $messages $catalog.runIds $interruptedRun |
+            $expectedRuns=if ($cycling) {$SongCycles} else {2}
+            Confirm-PlayerReports $messages $catalog.runIds $interruptedRun -ExpectedRuns $expectedRuns |
                 Set-Content -LiteralPath "$Out/player-reports.log" -Encoding utf8
             if ($TestPracticePause) {
                 $practice=@(Read-LocalSessionLog $data $session @('Practice pause ','practice owner ','resume requested ',
@@ -613,7 +635,7 @@ try {
                     Set-Content -LiteralPath "$Out/practice.log" -Encoding utf8
                 Write-Output 'PASS Practice owns both pauses. The SDK confirmed both HUDs, pause menus and LOCAL result labels, then cleared them on return.'
             }
-            Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports on retry.'
+            Write-Output 'PASS Standard Player mod coexistence, background activation and distinct judgement reports per run.'
         }
     }
 }

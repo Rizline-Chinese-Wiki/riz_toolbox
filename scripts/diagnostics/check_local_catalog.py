@@ -323,7 +323,7 @@ def check_deferred_music(waits, schedules, running, displayed, returning, page, 
 
 def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=False, folder_activation=False,
           pause_retry=False, queued_retry=False, check_text_sections=False, result_page=False, result_music=False,
-          result_exit=False, score_card=False, deferred_music=False):
+          result_exit=False, score_card=False, deferred_music=False, continuing=False):
     if deferred_music:
         require(action == "Return" and result_page and result_music and result_exit,
                 "Deferred music requires Return and explicit result page, music and exit checks.")
@@ -474,8 +474,14 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                     and max(captures[-1][0], displayed[-1][0]) < returning < returned,
                     "The final result was not returned to the song list.")
     runtime = native("LocalRunComposition")
-    require(any(requested < seq < finished and state.get("installed") is True for seq, state in runtime)
-            and all(state.get("unknown") is False for _, state in runtime),
+    if continuing:
+        # LocalRunProtectionModule only logs a change. An uninterrupted later visit
+        # must have a confirmed host state from before this request and no loss since.
+        installed = (runtime and runtime[0][0] < requested
+                     and all(state.get("installed") is True for _, state in runtime))
+    else:
+        installed = any(requested < seq < finished and state.get("installed") is True for seq, state in runtime)
+    require(installed and all(state.get("unknown") is False for _, state in runtime),
             "LOCAL composition was never confirmed or entered an unknown state.")
     gates = native("LocalRunProtection")
     before_launch = [state for seq, state in gates if seq < requested]
@@ -647,6 +653,63 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     return report
 
 
+def check_song_cycles(rows, tag, count):
+    """Check every return as a complete launch, retaining its original host evidence."""
+    from local_soak import validate_tail
+
+    require(2 <= count <= 40 and rows and rows[0].get("sessionId")
+            and all(r.get("sessionId") == rows[0]["sessionId"] for r in rows),
+            "Missing or mixed LOCAL session for song cycles.")
+    prefix = f"[{OWNER}] {tag} "
+    def marker(row, name):
+        return (row["eventCode"] == "log" and obj(row.get("context")).get("pluginId") == OWNER
+                and row["message"].startswith(prefix + name + " "))
+
+    ends = [i + 1 for i, row in enumerate(rows) if marker(row, "finished")]
+    require(len(ends) == count, f"Expected {count} complete LOCAL visits, found {len(ends)}.")
+    ends[-1] = len(rows)  # Include trailing faults or unexpected extra starts.
+    start, list_scene = 0, 0
+    baseline = {}
+    visits, runs = [], set()
+    for n, end in enumerate(ends):
+        # Carry the last actual host reports, including their original sequence.
+        part = sorted(baseline.values(), key=lambda row: row["sequence"]) + rows[start:end]
+        packed = n % 2 == 0
+        visit = check(part, tag, "sample.local-library", "Return", packed=packed, score_card=True, continuing=n > 0,
+                      result_page=True, result_music=True, result_exit=True)
+        scene = int(next(r["message"] for r in part if marker(r, "returned")).split()[-1])
+        run, = visit["runIds"]
+        result = visit["result"]
+        require(scene > list_scene and run not in runs, "Song switch reused an earlier scene or run.")
+        if visits:
+            # The registry owns a single session ID. Each launch advances its generation.
+            previous = visits[-1]["result"]
+            require(result["localSessionId"] == previous["localSessionId"]
+                    and result["RunGeneration"] == previous["RunGeneration"] + 1,
+                    "LOCAL registry changed, or a song launch was skipped or repeated.")
+        require(visit["localLevelOverClaims"] == 1 and visit["resultPage"]["retired"] == 1,
+                "Expected one terminal callback and one closed result page per song.")
+        require(not visits or visit["officialScores"] == visits[0]["officialScores"],
+                "Official score digest changed between songs.")
+        if packed:
+            visit["testChart"] = validate_tail(result, False)
+        else:
+            require(result["Miss"] == 1 and result["Score"] == 0 and result["endReason"] == "Completed"
+                    and not result["Skipped"] and not result["Crashed"], "Expected the untouched one-note fixture.")
+        runs.add(run)
+        list_scene = scene
+        visit["listGeneration"] = scene
+        visits.append(visit)
+        start = end
+        for row in part:
+            if row["eventCode"] == "log" and not obj(row.get("context")).get("pluginId"):
+                key = row["message"].partition(" ")[0]
+                if key in ("LocalRunProtection", "LocalRunComposition"):
+                    baseline[key] = row
+    return dict(songs=count, switches=count - 1, visits=visits,
+                runIds=[v["runIds"][0] for v in visits], officialScores=visits[0]["officialScores"])
+
+
 def check_observers(rows, report, score_mode):
     """Compare read-only be.789 callbacks with the host and the SDK fixture in this session."""
     expected_runs = report.get("runIds")
@@ -726,6 +789,7 @@ def main():
     parser.add_argument("--test-deferred-result-music", action="store_true")
     parser.add_argument("--test-score-card", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
+    parser.add_argument("--song-cycles", type=int, default=1)
     args = parser.parse_args()
     try:
         require(not args.test_deferred_result_music or args.long_chart and args.dense_tail
@@ -744,12 +808,25 @@ def main():
         if samples:
             # Retain observations on a failed playthrough without writing a success report.
             (args.out / "focus.json").write_text(json.dumps(samples, indent=2) + "\n", encoding="utf-8")
-        report = check(rows, args.tag, args.provider, args.result_action,
-                       packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
-                       pause_retry=args.test_pause_retry, queued_retry=args.test_queued_retry,
-                       check_text_sections=args.check_text_sections,
-                       result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit,
-                       score_card=args.test_score_card, deferred_music=args.test_deferred_result_music)
+        if args.song_cycles != 1:
+            require(args.provider == "sample.local-library" and args.result_action == "Return"
+                    and args.test_result_page and args.test_result_music and args.test_result_exit and args.test_score_card
+                    and not (args.observer_score or args.long_chart or args.test_folder_activation or args.test_pause_retry
+                             or args.check_text_sections or args.test_queued_retry or args.test_deferred_result_music),
+                    "Song cycles require independent stock result pages and direct returns.")
+            from local_soak import summarize_returns
+            report = check_song_cycles(rows, args.tag, args.song_cycles)
+            path = args.out / "player-mods.ndjson"
+            require(path.is_file(), "Missing LOCAL scene resource samples.")
+            resource_rows = [record(line, "scene sample") for line in path.read_text("utf-8-sig").splitlines()]
+            report["resources"] = summarize_returns(resource_rows, report["visits"], args.pid, args.session)
+        else:
+            report = check(rows, args.tag, args.provider, args.result_action,
+                           packed=packed, dense=packed and args.dense_tail, folder_activation=args.test_folder_activation,
+                           pause_retry=args.test_pause_retry, queued_retry=args.test_queued_retry,
+                           check_text_sections=args.check_text_sections,
+                           result_page=args.test_result_page, result_music=args.test_result_music, result_exit=args.test_result_exit,
+                           score_card=args.test_score_card, deferred_music=args.test_deferred_result_music)
         if samples:
             report["focusSamples"] = samples
         if args.test_folder_activation:
