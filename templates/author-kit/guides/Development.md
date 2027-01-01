@@ -16,9 +16,9 @@
 .\riz.cmd pack TimingDemo --output .\packages
 ```
 
-- `new` 省略 `--template` 会提供选择。除了 `timing`，还有监听原版场景的 `mod`、无需 C# 的 `song`、`theme` 和用代码注册内容的 `provider`。目标目录必须为空。
+- `new` 省略 `--template` 会提供选择。除了 `timing`，还有监听原版场景的 `mod`、无需 C# 的 `song`、`theme` 和用代码注册内容的 `provider`。目标目录必须为空。`timing`、`hud`、`mod` 默认支持热重载。请用作者自己的 ID，例如 `studio.timing`，避开保留前缀 `basic.`、`example.`、`probe.`、`tools.`。
 - `check` 检查清单、SDK 范围、项目名和能力声明。给出 `--game` 后还检查已安装的依赖和版本冲突。可选能力缺失会提示。实际场景能否使用由运行时决定。
-- `build` 编译并检查产物的托管引用。对曲目和主题文件夹执行素材检查。只对可信项目执行编译和打包。
+- `build` 编译并检查产物的托管引用及入口类。模板里的 `Plugin` 应为公开的非抽象类，且有公开无参构造函数。对曲目和主题文件夹执行素材检查。只对可信项目执行编译和打包。
 - `pack` 生成玩家可导入的 ZIP。未指定输出目录时模组保存在工程的 `bin/packages`，曲包和主题包保存在项目文件夹的上一级。
 - `doctor` 检查开发环境，指定游戏目录后核对游戏指纹、SDK 和最近一份宿主快照。
 - `.\riz.cmd doctor --bepinex "D:\SteamLibrary\steamapps\common\Rizline\BepInEx"` 可在安装 Player 之前单独执行。它忽略 `RIZ_GAME`，向标准输出写入与安装器相同的 JSON 插件报告。可重定向到文件。命令成功表示检查已完成，具体问题见 `Items[].Issues`。
@@ -41,7 +41,7 @@ $zip = Get-ChildItem .\packages\wiki.timing-*.zip | Sort-Object LastWriteTime -D
 
 ### 部署到游戏
 
-关闭游戏后安装到已部署同一版本 Player 的目录。首次安装不会覆盖已经存在的模组。玩家收到 ZIP 后无需安装 Creator。
+先关闭游戏。对 C# 模组执行 `riz install` 会编译并直接安装到同版 Player，不会生成 ZIP，也不会覆盖已有模组。需要分发时再执行 `riz pack`。玩家拿到 ZIP 后只需用 Player 导入。
 
 ```powershell
 $env:RIZ_GAME = 'D:\SteamLibrary\steamapps\common\Rizline'

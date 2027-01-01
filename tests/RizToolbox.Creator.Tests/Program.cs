@@ -126,8 +126,24 @@ try
     {
         var game = sandbox.CreateSubdirectory("isolated install").FullName;
         var metadata = PluginPackageLoader.InspectDirectory(folder).Metadata;
+        var data = Path.Combine(game, "BepInEx", "RizToolbox");
+        var mods = Path.Combine(data, "mods");
+        using (File.Open(Path.Combine(game, ".riz_toolbox.install.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            try { Cli.Install(folder, metadata, game); throw new Exception("Deployment ignored Player maintenance."); }
+            catch (IOException) { }
+        }
+        Expect(!Directory.Exists(data), "An install blocked by maintenance created a staging directory.");
+
+        // A missing payload does not free an ID still owned by a Player import.
+        var receipts = Directory.CreateDirectory(Path.Combine(data, "package-receipts"));
+        var orphanReceipt = Path.Combine(receipts.FullName, metadata.Manifest.Id + ".json");
+        File.WriteAllText(orphanReceipt, "preserve");
+        try { Cli.Install(folder, metadata, game); throw new Exception("Deployment claimed an imported ID."); }
+        catch (InvalidDataException) { }
+        Expect(!Directory.Exists(mods) && File.ReadAllText(orphanReceipt) == "preserve", "Changed an imported mod.");
+        File.Delete(orphanReceipt);
         Cli.Install(folder, metadata, game);
-        var mods = Path.Combine(game, "BepInEx", "RizToolbox", "mods");
         var installed = Directory.GetDirectories(mods).Single();
         Expect(PluginPackageLoader.InspectDirectory(installed).Metadata.Manifest.Id == metadata.Manifest.Id,
             "Unexpected installation.");

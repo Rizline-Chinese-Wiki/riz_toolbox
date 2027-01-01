@@ -14,7 +14,13 @@ public sealed partial class Plugin : BasePlugin
         RizEvents.RunFinished += result =>
         {
             if (result.AssociatedWithObservedStart)
+            {
                 RizEvents.Report($"My observer finished {result.RunId}: {result.Score}");
+                var timing = result.Timing is { } counts
+                    ? $"Fast {counts.Fast}, Late {counts.Late}"
+                    : "unavailable";
+                RizEvents.Report($"My observer timing {result.RunId}: {timing}");
+            }
         };
     }
 }

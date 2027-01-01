@@ -60,7 +60,35 @@ function Assert-CompiledEntryType([string]$AssemblyPath,[string]$EntryType) {
                 $type=$metadata.GetTypeDefinition($handle)
                 if (!$type.GetDeclaringType().IsNil) { continue }
                 $fullName=$metadata.GetString($type.Namespace)+'.'+$metadata.GetString($type.Name)
-                if ($fullName.Equals($EntryType,[StringComparison]::Ordinal)) { return }
+                if (!$fullName.Equals($EntryType,[StringComparison]::Ordinal)) { continue }
+                if (($type.Attributes -band [Reflection.TypeAttributes]::VisibilityMask) -ne [Reflection.TypeAttributes]::Public -or
+                    ($type.Attributes -band [Reflection.TypeAttributes]::Abstract)) {
+                    throw "Entry type '$EntryType' must be a public, non-abstract class."
+                }
+                # Only reject conclusive metadata mismatches. The host resolves inheritance and interfaces.
+                if ($type.BaseType.Kind -eq [Reflection.Metadata.HandleKind]::TypeReference) {
+                    $baseType=$metadata.GetTypeReference([Reflection.Metadata.TypeReferenceHandle]$type.BaseType)
+                    if ($metadata.GetString($baseType.Namespace) -ceq 'System') {
+                        $baseName=$metadata.GetString($baseType.Name)
+                        if ($baseName -cin 'ValueType','Enum') {
+                            throw "Entry type '$EntryType' is a value type. Use a class derived from RizMod or implementing IRizPlugin."
+                        }
+                        if ($baseName -ceq 'Object' -and $type.GetInterfaceImplementations().Count -eq 0) {
+                            throw "Entry type '$EntryType' must derive from RizMod or implement IRizPlugin."
+                        }
+                    }
+                }
+                foreach ($methodHandle in $type.GetMethods()) {
+                    $method=$metadata.GetMethodDefinition($methodHandle)
+                    if ($metadata.GetString($method.Name) -cne '.ctor' -or
+                        ($method.Attributes -band [Reflection.MethodAttributes]::MemberAccessMask) -ne [Reflection.MethodAttributes]::Public -or
+                        ($method.Attributes -band [Reflection.MethodAttributes]::Static)) { continue }
+                    # Parameter rows are optional and can include the return value. Read the signature count.
+                    $signature=$metadata.GetBlobReader($method.Signature)
+                    $header=$signature.ReadSignatureHeader()
+                    if ($header.IsInstance -and !$header.IsGeneric -and $signature.ReadCompressedInteger() -eq 0) { return }
+                }
+                throw "Entry type '$EntryType' must have a public parameterless constructor."
             }
         } finally { $pe.Dispose() }
     } finally { $stream.Dispose() }

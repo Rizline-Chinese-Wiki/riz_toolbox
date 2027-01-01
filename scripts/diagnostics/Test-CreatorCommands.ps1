@@ -32,7 +32,11 @@ try {
     Invoke-Creator @('doctor','--capability','riz.practice')
     Invoke-Creator @('doctor','--capability','riz.unknown') -Reject
     Invoke-Creator @('doctor','--capability','riz.hooks.observe','--game',$out) -Reject
-    Invoke-Creator @('new',$clock,'--template','timing','--id','studio.timing')
+    foreach ($template in 'timing','mod','hud') {
+        Invoke-Creator @('new',$clock,'--template',$template,'--id','example.timing') -Reject -ExpectedError 'studio.timing'
+        if (Test-Path -LiteralPath $clock) { throw 'Invalid ID created a project.' }
+    }
+    Invoke-Creator @('new',$clock,'--template','timing','--id','studio.timing') -ExpectedError '.\riz.cmd check'
     Invoke-Creator @('new',$clock,'--template','mod') -Reject
     Invoke-Creator @('check',$clock)
     $src=Get-Content "$clock/Plugin.cs" -Raw
@@ -54,6 +58,17 @@ try {
         $missing="Missing entry type 'TimingDemo.Plugin'"
         Invoke-Creator @('build',$clock) -Reject -ExpectedError $missing
         Invoke-Creator @('pack',$clock,'--output',"$out/packs") -Reject -ExpectedError $missing
+        # A legal C# class can still be impossible for the Player to instantiate.
+        foreach ($invalid in @(
+            @('namespace TimingDemo; public struct Plugin { public Plugin() { } }', 'is a value type'),
+            @('namespace TimingDemo; public sealed class Plugin { }', 'must derive from RizMod or implement IRizPlugin'),
+            @($src.Replace('public sealed class Plugin','internal sealed class Plugin'), 'public, non-abstract class'),
+            @($src.Replace('public sealed class Plugin','public abstract class Plugin'), 'public, non-abstract class'),
+            @($src.Replace('public override void OnEnable','private Plugin() { } public override void OnEnable'), 'public parameterless constructor'),
+            @($src.Replace('public override void OnEnable','public Plugin(int value) { } public override void OnEnable'), 'public parameterless constructor'))) {
+            [IO.File]::WriteAllText("$clock/Plugin.cs",$invalid[0])
+            Invoke-Creator @('pack',$clock,'--output',"$out/packs") -Reject -ExpectedError $invalid[1]
+        }
         if ((Test-Path -LiteralPath "$out/packs") -and (Get-ChildItem -LiteralPath "$out/packs" -Force)) {
             throw 'A rejected entry type left a package behind.'
         }
@@ -66,8 +81,16 @@ try {
     try {
         if (Compare-Object @($zip.Entries.FullName.Replace('\','/')) @('studio.timing/TimingDemo.dll','studio.timing/plugin.json') -CaseSensitive) { throw 'Unexpected mod payload.' }
     } finally { $zip.Dispose() }
+    $originalHash=(Get-FileHash -LiteralPath $file.FullName).Hash
+    Invoke-Creator @('pack',$clock,'--output',"$out/packs")
+    $copies=@(Get-ChildItem -LiteralPath "$out/packs" -Filter "$($file.BaseName)-*.zip")
+    if ($copies.Count -ne 1 -or (Get-FileHash -LiteralPath $file.FullName).Hash -cne $originalHash) {
+        throw 'Packing the same build twice must preserve the original archive and create another.'
+    }
+    Invoke-Creator @('doctor','--package',$copies[0].FullName)
     $manifest=[IO.File]::ReadAllText("$clock/plugin.json")
-    foreach ($bad in @($manifest.Replace('riz.runs','riz.unknown'),$manifest.Replace('1.8.0','1.9.0'),
+    foreach ($bad in @($manifest.Replace('studio.timing','tools.timing'),
+        $manifest.Replace('riz.runs','riz.unknown'),$manifest.Replace('1.8.0','1.9.0'),
         $manifest.Replace('riz.ui.windows','riz.runs'),$manifest.Replace('TimingDemo.dll','../TimingDemo.dll'))) {
         [IO.File]::WriteAllText("$clock/plugin.json",$bad)
         Invoke-Creator @('check',$clock) -Reject

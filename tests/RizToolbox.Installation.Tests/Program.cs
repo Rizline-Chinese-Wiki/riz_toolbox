@@ -191,6 +191,7 @@ void CheckMaintenance(PlayerInstaller one, PlayerInstaller two, string originalF
         "read-only build check preserves configuration and separates mods");
     Put(root,Transaction.Journal,"pending");
     Assert(Reject(()=>PlayerInstaller.InspectBuild(root)) &&
+        Reject(()=>PlayerInstaller.EnsureDeveloperTarget(root, "author.external")) &&
         one.InspectForMaintenance(root) is { NeedsRecovery:true, RepairFiles.Count:0 } &&
         Get(root,Transaction.Journal)=="pending",
         "build check cannot recover a pending transaction");
@@ -562,10 +563,11 @@ void CheckReleasedPlayer(string[] inputs)
             }
             var devProject = Path.Combine(directory.FullName, "TimingStudio");
             const string devId = "studio.dev-timing";
+            var devPackages = Path.Combine(devProject, "bin", "packages");
             string devMod = Under(target,Data+"mods/"+devId+"/TimingStudio.dll");
             string devManifest = Under(target,Data+"mods/"+devId+"/plugin.json");
             Assert(RunCreator("new",devProject,"--template","timing","--id",devId)==0 &&
-                RunCreator("install",devProject,"--game",target)==0 && File.Exists(devMod) &&
+                RunCreator("install",devProject,"--game",target)==0 && File.Exists(devMod) && !Directory.Exists(devPackages) &&
                 Hash(devManifest)==Hash(Path.Combine(devProject,"plugin.json")) &&
                 !Reject(()=>PlayerInstaller.EnsureDeveloperTarget(target,devId)),
                 "Creator installs a reloadable SDK project separately from Player-owned mods");
@@ -574,8 +576,11 @@ void CheckReleasedPlayer(string[] inputs)
                 RunCreator("dev",devProject,"--game",target,"--stage")!=0 &&
                 Hash(devMod)==devHash && !Directory.Exists(Under(target,Data+"creator-backups/"+devId)),
                 "No live host means no reload, staged DLL or backup");
-            Assert(RunCreator("install",devProject,"--game",target)!=0 && Hash(devMod)==devHash,
-                "Creator refuses to overwrite an installed development build");
+            string[] BuildStages() => Directory.GetDirectories(Path.Combine(devProject, "obj", "riz-stage")).Order().ToArray();
+            var beforeDuplicate = BuildStages();
+            Assert(RunCreator("install",devProject,"--game",target)!=0 && Hash(devMod)==devHash &&
+                !Directory.Exists(devPackages) && beforeDuplicate.SequenceEqual(BuildStages()),
+                "Creator refuses a duplicate install before building or packaging again");
             Assert(RunCreator("new",project,"--template","theme")==0 &&
                 RunCreator("install",project,"--game",target)==0 &&
                 JsonDocument.Parse(File.ReadAllBytes(index)).RootElement.GetProperty("selected").GetString()=="creator-sample",

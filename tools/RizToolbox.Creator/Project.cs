@@ -55,6 +55,7 @@ internal static partial class Program
                 NewObserver(path, name, id, template == "be789-native");
                 return;
             }
+            if (template is "timing" or "hud" or "mod") PluginPackageLoader.CheckReloadableId(id);
             if (template is "timing" or "hud")
             {
                 var (sample, sampleId) = template == "hud" ? ("LiveInfo", "sample.live-info")
@@ -76,7 +77,7 @@ internal static partial class Program
                 Script("New-RizMod", "-Project", path, "-Id", id, "-Template", template == "provider" ? "riz-song" : "riz-plugin", "-CreateOnly");
             }
         }
-        Console.WriteLine($"Created {path}\nNext: riz check \"{path}\"");
+        Console.WriteLine($"Created {path}\nNext: .\\riz.cmd check \"{path}\"");
     }
 
     private static void Theme(string cmd, string source, Dictionary<string,string> options, string? game)

@@ -17,7 +17,11 @@ $bep = 'D:\Tools\be.789\BepInEx'
 
 第一次编译时，Creator 会从随包目录读取 RizToolbox SDK 并核对文件指纹。若本机缺少 .NET 6 目标引用包，.NET SDK 会通过 NuGet 下载。`--offline` 指模拟游玩事件，无需启动游戏。
 
-打开 `Signal\Plugin.cs` 写事件处理。首次运行应该看到 `My observer started offline-1`、`My observer finished offline-1: 400000` 和第二局的对应记录。每次 `dev` 启动独立进程，由 be.789 加载作者的 `BasePlugin` 和随包的 Settings、Sessions、Summary。两个模拟局次共用 SDK 的场景、开局和结算事件。命令不会启动游戏，也不会扫描 `$bep\plugins` 或读取那里的配置。
+首次运行时，第一局会输出 `My observer started offline-1`、`My observer finished offline-1: 400000` 和 `My observer timing offline-1: Fast 3, Late 1`。第二局没有判定统计，输出 `My observer timing offline-2: unavailable`。
+
+打开 `Signal\Plugin.cs`，找到 `RizEvents.RunFinished`。示例用 `AssociatedWithObservedStart` 确认结算对应已观察到的开局，再从本局的 `result.Timing` 读取 Fast 和 Late。`null` 表示未采集到统计。只有记录明确给出零次时才显示 `0`。用 `--replay` 或 `--follow` 时，统计来自会话记录。
+
+每次 `dev` 启动独立进程，由 be.789 加载作者的 `BasePlugin` 和随包的 Settings、Sessions、Summary。两个模拟局次共用 SDK 的场景、开局和结算事件。命令不会启动游戏，也不会扫描 `$bep\plugins` 或读取那里的配置。
 
 - 在 `plugin.json` 编辑 ID、版本和依赖。Creator 生成 `BepInPlugin` 和 `BepInDependency`，无需在代码重复填写。离线进程可依赖三个随包观察插件。
 - 配置保存在 `Signal\obj\riz-be789\config\studio.signal.cfg`。将 `ShowRunId` 改成 `false` 再运行，开局消息将隐藏局次编号。只有成功的会话才会保存配置。

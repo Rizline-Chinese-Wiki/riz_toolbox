@@ -247,10 +247,11 @@ internal static partial class Program
             if (cmd == "check") return 0;
             if (cmd == "dev") { Develop(folder, game!, metadata, options.ContainsKey("--once") || stage, stage); return 0; }
             var output = options.TryGetValue("--output", out var directory) ? Ordinary(directory) : null;
-            var built = Build(folder, cmd == "build", output);
+            if (cmd == "install") NewInstallPath(game!, metadata.Manifest.Id);
+            var built = Build(folder, cmd != "pack", output);
             Require(Hash(Path.Combine(built.Payload, "plugin.json")) == identity, "Project metadata changed during build.");
             if (cmd == "install") Install(built.Payload, metadata, game!);
-            Console.WriteLine(built.Archive ?? built.Payload);
+            else Console.WriteLine(built.Archive ?? built.Payload);
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine("riz: " + error.Message); return 1; }

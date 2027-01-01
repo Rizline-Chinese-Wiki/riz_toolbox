@@ -58,6 +58,7 @@ var checks = new (string Name, Action Test)[]
     ("missing required plugin package stays loaded for host waiting and late readiness", WaitingPackage),
     ("extended package metadata round trips optional dependencies, conflicts and order", ExtendedManifest),
     ("extended metadata rejects cross-category duplicates, self references and bad ranges", InvalidExtendedManifest),
+    ("reloadable projects reject reserved IDs before discovery", ReloadableIds),
     ("package disk changes require restart and never overwrite updated user files", PackageUpdateDiagnostics)
 };
 int failures = 0;
@@ -422,6 +423,24 @@ static void AddManifestProperty<T>(string folder, string name, T value)
     var properties = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(file))!;
     properties[name] = JsonSerializer.SerializeToElement(value);
     File.WriteAllText(file, JsonSerializer.Serialize(properties));
+}
+
+static void ReloadableIds()
+{
+    using var root = new TempRoot();
+    var folder = root.Package("entry", 1);
+    var manifest = Path.Combine(folder, "plugin.json");
+    foreach (var prefix in new[] { "basic", "example", "probe", "tools" })
+    {
+        AddManifestProperty(folder, "id", prefix + ".timing");
+        AddManifestProperty(folder, "reloadable", false);
+        Check(!PluginPackageLoader.ReadManifest(manifest).Reloadable, "Non-reloadable package rejected.");
+        AddManifestProperty(folder, "reloadable", true);
+        try { PluginPackageLoader.ReadManifest(manifest); throw new InvalidOperationException("Reserved ID accepted."); }
+        catch (PackageException ex) when (ex.Code == "reload-layout") { }
+        AddManifestProperty(folder, "id", prefix + "s.timing");
+        Check(PluginPackageLoader.ReadManifest(manifest).Reloadable, "Similar author prefix rejected.");
+    }
 }
 
 static void PackageUpdateDiagnostics()

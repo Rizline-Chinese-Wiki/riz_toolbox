@@ -6,11 +6,21 @@ namespace RizToolbox.Creator;
 
 internal static partial class Program
 {
+    private static string NewInstallPath(string game, string id)
+    {
+        Installation.PlayerInstaller.EnsureDeveloperTarget(game, id);
+        var location = Data(game, "mods/" + id);
+        Require(!Directory.Exists(location) && !File.Exists(location), $"Already installed: {id}. For an opted-in mod, use riz dev.");
+        return location;
+    }
+
     internal static void Install(string source, PluginPackageMetadata info, string game)
     {
         var id = info.Manifest.Id;
-        var location = Data(game, "mods/" + id);
-        Require(!Directory.Exists(location) && !File.Exists(location), $"Already installed: {id}. For an opted-in mod, use riz dev.");
+        // Compilation can be slow. Hold the same lock as Player only while publishing,
+        // and repeat the pre-build ownership check after acquiring it.
+        using var gate = Installation.PlayerInstaller.AcquireDeveloperInstallLock(game);
+        var location = NewInstallPath(game, id);
         var stage = Data(game, "stage-" + Guid.NewGuid().ToString("N") + "/" + id);
         var root = Path.GetDirectoryName(stage)!;
         var image = PluginPackageLoader.InspectDirectory(source);
