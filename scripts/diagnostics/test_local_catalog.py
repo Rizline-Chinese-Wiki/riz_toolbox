@@ -668,7 +668,8 @@ class LocalCatalogTests(unittest.TestCase):
 
         def sample(stage, plugin=None):
             return dict(eventCode="log", context={"pluginId": plugin} if plugin else {},
-                        message=f"LOCAL transition stage={stage} elapsedMs=12.25 allocated=55 images=2")
+                        message=f"LOCAL transition stage={stage} elapsedMs=12.25 allocated=55 images=2 "
+                                "publicationChecks=3 nativeVerifyMs=4.50")
 
         expanded = [sample("earlier")]
         for row in rows:
@@ -692,7 +693,19 @@ class LocalCatalogTests(unittest.TestCase):
                           "returnToVerifiedList": ["retire-return"]})
         first = stages["requestToAccepted"][0]
         self.assertEqual((first["elapsedMs"], first["allocatedBytes"], first["fullImageAudits"]), (12.25, 55, 2))
+        self.assertEqual((first["publicationChecks"], first["nativeVerifyMs"]), (3, 4.5))
         self.assertLess(stages["retryToRunning"][1]["sequence"], stages["retryToRunning"][2]["sequence"])
+
+    def test_transition_timing_rejects_incomplete_counters_and_keeps_measured_zero(self):
+        rows = with_return()
+        position = next(i for i, row in enumerate(rows) if " dispatch before=" in row["message"]) + 1
+        prefix = "LOCAL transition stage=menu elapsedMs=10.00 allocated=0 images=0 publicationChecks=0"
+        rows[position:position] = [
+            dict(eventCode="log", context={}, message=prefix + suffix)
+            for suffix in ("", " nativeVerifyMs=-1.00", " nativeVerifyMs=2.00 extra", " nativeVerifyMs=0.00")]
+        report = check([dict(row, sequence=i) for i, row in enumerate(rows, 1)], "sample", action="Return")
+        sample, = report["transitionStages"]["requestToAccepted"]
+        self.assertEqual((sample["publicationChecks"], sample["nativeVerifyMs"]), (0, 0.0))
 
     def test_transition_timings_are_optional_and_cannot_prove_retirement(self):
         rows = with_return()
@@ -821,9 +834,19 @@ class LocalCatalogTests(unittest.TestCase):
         rows = with_return(True)
         for row in rows:
             row["timestamp"] = f"2026-12-16T11:23:{row['sequence']:02}.137Z"
+        first = next(row for row in rows if row["message"].endswith("running first"))
+        first["timestamp"] = "2026-12-16T11:23:05.637Z"
         timing = check(rows, "sample", action="RetryAndReturn")["observedLatencyMs"]
+        self.assertEqual(timing["requestToRunning"], 2500)
         self.assertEqual(timing["retryToRunning"], 3000)
+        for invalid in ("missing", rows[0]["timestamp"], rows[-1]["timestamp"]):
+            first["timestamp"] = invalid
+            partial = check(rows, "sample", action="RetryAndReturn")["observedLatencyMs"]
+            self.assertNotIn("requestToRunning", partial)
+            self.assertEqual(partial["retryToRunning"], 3000)
+            self.assertEqual(partial["returnToVerifiedList"], 2000)
         self.assertEqual(timing["returnToVerifiedList"], 2000)
+        first["timestamp"] = "2026-12-16T11:23:05.637Z"
         rows[-2]["timestamp"] = "missing"
         report = check(rows, "sample", action="RetryAndReturn")
         self.assertTrue(report["retired"])
@@ -1067,10 +1090,11 @@ class LocalCatalogTests(unittest.TestCase):
 
 class SongCycleEvidence(unittest.TestCase):
     @staticmethod
-    def visit(index, generation=None):
+    def visit(index, generation=None, deferred=False, **result_changes):
         if generation is None:
             generation = index + 2
-        rows = LocalCatalogTests.score_cards(OriginalResultPageEvidence.with_exit(False))
+        result = DeferredMusicEvidence.sample() if deferred else OriginalResultPageEvidence.with_exit(False)
+        rows = LocalCatalogTests.score_cards(result)
         for row in rows:
             msg = row["message"].replace("returned LevelList 7", f"returned LevelList {7 + 3 * index}")
             msg = msg.replace("running first", f"running run-{index}")
@@ -1083,18 +1107,21 @@ class SongCycleEvidence(unittest.TestCase):
                 song = "tide-signal" if index % 2 else "tide-signal-long"
                 result.update(Song=dict(Namespace="sample.local-library", Id=song),
                               Miss=1 if index % 2 else 14, Crashed=False, endReason="Completed")
+                result.update(result_changes)
                 msg = header + json.dumps(result)
             row["message"] = msg
         return rows
 
     @classmethod
-    def stream(cls, count):
-        rows = [row for i in range(count) for row in cls.visit(i)]
+    def stream(cls, count, changes=None):
+        changes = changes or {}
+        rows = [row for i in range(count) for row in cls.visit(i, **changes.get(i, {}))]
         return [dict(row, sequence=i) for i, row in enumerate(rows, 1)]
 
     @staticmethod
     def observations(count):
-        visits = [dict(listGeneration=7 + 3 * i, result=dict(Song=dict(Id="AB"[i % 2]))) for i in range(count)]
+        visits = [dict(listGeneration=7 + 3 * i, result=dict(Song=dict(Id="AB"[i % 2]), ChartId="easy"))
+                  for i in range(count)]
         rows = [dict(session="s", processId=7, fingerprint="f" * 64, active=["mod"], mode="Standard",
                      stage=f"{stage}-{i+1}", scene=scene, tick=10*i + j+1, generation=5+3*i + 2*j,
                      process=dict(processId=7, managedBytes=i, workingSetBytes=8, privateBytes=9,
@@ -1110,6 +1137,60 @@ class SongCycleEvidence(unittest.TestCase):
         self.assertEqual(groups["A"]["process"]["managedBytes"], list(range(0, 21, 2)))
         self.assertEqual(groups["A"]["ownershipDelta"], {"mod": {"Scopes": 1}})
         self.assertEqual(groups["B"]["ownershipDelta"], {})
+
+    def test_mixed_difficulties_keep_separate_counts_and_resource_baselines(self):
+        hard = dict(ChartId="hard", Miss=112)
+        failed = dict(hard, Miss=19, Crashed=True, endReason="Failed")
+        events = self.stream(7, {2: hard, 6: failed})
+        visits = check_song_cycles(events, "sample", 7, cycle_difficulties=True)["visits"]
+        self.assertEqual([v["result"]["ChartId"] for v in visits],
+                         ["easy", "easy", "hard", "easy", "easy", "easy", "hard"])
+        self.assertEqual([v["result"]["Miss"] for v in visits], [14, 1, 112, 1, 14, 1, 19])
+        self.assertEqual([v["testChart"]["scheduledTaps"] for v in visits[::2]], [14, 112, 14, 112])
+        self.assertEqual(visits[-1]["testChart"]["observedMisses"], 19)
+        rows, _ = self.observations(7)
+        rows[-1]["resources"][0]["Scopes"] += 1
+        groups = summarize_returns(rows, visits, 7, "s")["bySong"]
+        self.assertEqual({key: group["process"]["managedBytes"] for key, group in groups.items()},
+                         {"tide-signal-long": [0, 4], "tide-signal": [1, 3, 5], "tide-signal-long/hard": [2, 6]})
+        self.assertEqual(groups["tide-signal-long"]["ownershipDelta"], {})
+        self.assertEqual(groups["tide-signal-long/hard"]["ownershipDelta"], {"mod": {"Scopes": 1}})
+        del visits[2]["result"]["ChartId"]
+        with self.assertRaises(MissingEvidence):
+            summarize_returns(rows, visits, 7, "s")
+
+    def test_failed_hard_revisit_requires_the_matching_deferred_schedule(self):
+        failed = dict(ChartId="hard", Miss=19, Crashed=True, endReason="Failed", deferred=True)
+        rows = self.stream(5, {2: failed})
+        visits = check_song_cycles(rows, "sample", 5, cycle_difficulties=True)["visits"]
+        self.assertEqual(visits[2]["deferredMusic"], {"waitedMs": 720})
+        self.assertNotIn("deferredMusic", visits[4])
+        for name in ("LocalResultMusicWait ", "LocalResultMusicScheduled "):
+            with self.subTest(name=name), self.assertRaises(MissingEvidence):
+                check_song_cycles([r for r in rows if not r["message"].startswith(name)], "sample", 5,
+                                  cycle_difficulties=True)
+
+    def test_cycle_plan_rejects_consistent_but_unexpected_results(self):
+        hard = dict(ChartId="hard", Miss=112)
+        with self.assertRaises(MissingEvidence):
+            check_song_cycles(self.stream(3, {2: hard}), "sample", 3)
+        for changes in ({}, {0: hard}, {2: dict(ChartId="easy", Miss=112)}, {2: dict(hard, Miss=14)},
+                        {2: dict(hard, Miss=113, endReason="Failed", Crashed=True)},
+                        {1: dict(ChartId="hard"), 2: hard}, {1: dict(Miss=2), 2: hard},
+                        {1: dict(Bad=1), 2: hard}, {1: dict(endReason="Failed", Crashed=True), 2: hard},
+                        {0: dict(Miss=112), 2: hard}):
+            with self.subTest(changes=changes), self.assertRaises(MissingEvidence):
+                check_song_cycles(self.stream(3, changes), "sample", 3, cycle_difficulties=True)
+
+    def test_cycle_difficulties_requires_at_least_one_hard_visit(self):
+        args = ["check", "--events", ".", "--out", ".", "--session", "host", "--tag", "sample",
+                "--pid", "7", "--cycle-difficulties"]
+        for count in (None, 1, 2, 41):
+            argv = args if count is None else args + ["--song-cycles", str(count)]
+            with self.subTest(count=count), patch("sys.argv", argv), self.assertRaisesRegex(SystemExit, "--cycle-difficulties"):
+                main()
+        with self.assertRaises(MissingEvidence):
+            check_song_cycles(self.stream(2), "sample", 2, cycle_difficulties=True)
 
     def test_returns_reject_stale_partial_and_foreign_mod_samples(self):
         for edit in [dict(tick=2), dict(session="other"), dict(processId=8), dict(fingerprint="b"*64),

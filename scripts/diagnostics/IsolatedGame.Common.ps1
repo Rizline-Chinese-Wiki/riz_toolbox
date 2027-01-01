@@ -11,21 +11,35 @@ function Assert-IsolatedSteamClient {
         throw 'Start the Steam client before launching the isolated LOCAL fixture.'
     }
 }
-function Read-Status($path) {
-    # Release the file before decoding. The host may replace even a large
-    # Developer snapshot while the diagnostic client is reading it.
-    try {
-        $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+function Read-Status($path,[switch]$Wait,[string]$CopyTo) {
+    # A Windows replacement can briefly hide the path or deny sharing.
+    # Only retry opening the source. Never retry parsing, writing or commands.
+    if ($Wait) { $timer=[Diagnostics.Stopwatch]::StartNew() }
+    do {
         try {
-            $reader=[IO.StreamReader]::new($stream)
-            try { $text=$reader.ReadToEnd() } finally { $reader.Dispose() }
-        } finally { $stream.Dispose() }
-        $text | ConvertFrom-Json -ErrorAction Stop
-    } catch [IO.FileNotFoundException] {
-    } catch [IO.DirectoryNotFoundException] {
-    } catch [IO.IOException] {
-        if (!$IsWindows -or $_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }
-    }
+            $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+            break
+        } catch [IO.FileNotFoundException] {
+        } catch [IO.DirectoryNotFoundException] {
+        } catch [IO.IOException] {
+            if (!$IsWindows -or $_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }
+        }
+        if (!$Wait) { return }
+        # Match the command sender's budget for a two-second status tick.
+        if ($timer.ElapsedMilliseconds -ge 3000) { throw "Host status missing or busy after 3000 ms: $path" }
+        Start-Sleep -Milliseconds 25
+    } while ($true)
+    try {
+        if ($CopyTo) {
+            # Keep the original bytes for independent validation after shutdown.
+            $target=[IO.File]::Open($CopyTo,'CreateNew','Write','None')
+            try { $stream.CopyTo($target) } finally { $target.Dispose() }
+            return
+        }
+        $reader=[IO.StreamReader]::new($stream)
+        try { $text=$reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+    $text | ConvertFrom-Json -ErrorAction Stop
 }
 function Wait-Observation([int]$seconds, [scriptblock]$predicate, [string]$label) {
     $elapsed = [Diagnostics.Stopwatch]::StartNew()

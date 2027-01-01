@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$IsolatedGameDirectory, [Parameter(Mandatory
       [switch]$UsePlayerLocalOptIn, [string]$StandardPlayerZip, [switch]$TestPracticePause, [string]$RestoreDirectory,
       [switch]$LongChart, [switch]$DenseTail, [switch]$TestLatePlayback, [switch]$TestPauseRetry, [switch]$TestQueuedRetry,
       [switch]$TestResultPage, [switch]$TestResultMusic, [switch]$TestResultExit, [switch]$TestScoreCard,
-      [switch]$TestDeferredResultMusic, [ValidateRange(1,40)][int]$SongCycles=1,
+      [switch]$TestDeferredResultMusic, [ValidateRange(1,40)][int]$SongCycles=1, [switch]$CycleDifficulties,
       [ValidateRange(30,600)][int]$StartupTimeoutSeconds=120,
       [ValidateSet('Hidden','Shown')][string]$ObserverScore,
       [ValidateSet('Observe','Return','RetryAndReturn','PauseBack', IgnoreCase=$false)][string]$ResultAction='Observe')
@@ -50,6 +50,7 @@ if ($TestPauseRetry -and (!$IsolatedDesktop -or !$RunSong -or $LongChart -or $Te
 }
 if ($TestPracticePause -and !$StandardPlayerZip) { throw 'Practice pause verification requires the installed Standard LOCAL Player ZIP.' }
 $cycling=$SongCycles -gt 1
+if ($CycleDifficulties -and $SongCycles -lt 3) { throw '-CycleDifficulties needs at least three visits. Use -SongCycles 3 or more.' }
 if ($cycling -and (!$StandardPlayerZip -or $ResultAction -cne 'Return' -or $TestPracticePause -or
     !$TestResultPage -or !$TestResultExit -or !$TestResultMusic -or !$TestScoreCard)) {
     throw 'Song cycles require the Standard LOCAL Player, Return, score card and stock result page, music and exit checks.'
@@ -179,12 +180,7 @@ $verifyResult=$false
 $session=$null
 $tag=[guid]::NewGuid().ToString('N')
 function Send-Checked([string]$Action,[string]$Outcome='succeeded',[string]$PluginId=$id) {
-    # Status is replaced atomically. Retry only a missing read, never a command.
-    $snapshot=$null
-    for ($attempt=0; $attempt -lt 20 -and !$snapshot; $attempt++) {
-        $snapshot=Read-Status "$data/status.json"
-        if (!$snapshot) { Start-Sleep -Milliseconds 100 }
-    }
+    $snapshot=Read-Status "$data/status.json" -Wait
     if (!$snapshot) { throw "Status unavailable before $Action." }
     if ($child.HasExited -or $snapshot.stopped -or $snapshot.processResources.processId -ne $child.Id -or
         $snapshot.diagnostics.SessionId -cne $session) {
@@ -300,7 +296,8 @@ try {
     if ($UseInstalledFolderDemo) {
         # The observer does not register a song or resources of its own.
         $consumer=if ($cycling) {
-            "RizToolbox.Diagnostics.LocalSongProbe.Rotate(context, `"$tag`", $SongCycles)"
+            $rotateHard=$CycleDifficulties.IsPresent.ToString().ToLowerInvariant()
+            "RizToolbox.Diagnostics.LocalSongProbe.Rotate(context, `"$tag`", $SongCycles, cycleDifficulties: $rotateHard)"
         } else {
             "_ = new RizToolbox.Diagnostics.LocalSongProbe(context, null, `"$tag`"$probeOptions)"
         }
@@ -558,9 +555,15 @@ try {
     Wait-Observation 15 { @(Read-LocalFixtureEvents $data $session $tag | Where-Object Kind -ceq 'selected').Count -eq 2 } 'two distinct enable callbacks'
     [ordered]@{session=$session;pid=$child.Id;activations=2;protection=$ProbeProtection.IsPresent;launched=$false} |
         ConvertTo-Json -Compress | Tee-Object -FilePath "$Out/catalog.json"
+} catch {
+    # A second error in the independent verifier must not hide the first failure.
+    if ($verifyResult) { Write-Warning "LOCAL probe failed before cleanup: $($_.Exception.Message)" }
+    throw
 } finally {
+    $snapshotError=$null
     if ($child) {
-        Copy-Item -LiteralPath "$data/status.json" -Destination "$Out/latest.json" -ErrorAction SilentlyContinue
+        try { Read-Status "$data/status.json" -Wait:$verifyResult -CopyTo "$Out/latest.json" }
+        catch { $snapshotError=$_ }
         # A Unity scene load can delay processing a normal close request.
         # Give cleanup time to restore the fixture even if observation timed out.
         try { Close-IsolatedGame $child $game $Out -ExitWaitSeconds 120 -TestDesktop $testDesktop }
@@ -595,10 +598,12 @@ try {
     if ($verifyResult) {
         if ((Get-FileHash -LiteralPath $activation).Hash -cne (Get-FileHash -LiteralPath "$Out/activation.before.json").Hash -or
             (Test-Path -LiteralPath $target)) {throw 'Isolated LOCAL fixture was not restored.'}
+        if ($snapshotError) { throw $snapshotError }
         $events=Join-Path "$data/diagnostics" $session
         $expectedProvider=if ($UseInstalledFolderDemo) { 'sample.local-library' } else { $id }
         $timing=@()
         if ($cycling) { $timing+=@('--song-cycles',[string]$SongCycles) }
+        if ($CycleDifficulties) { $timing+='--cycle-difficulties' }
         if ($TestFolderActivation) { $timing+='--test-folder-activation' }
         if ($ResultAction -cin 'Return','RetryAndReturn') { $timing+='--test-result-page' }
         if ($ResultAction -cne 'PauseBack' -and

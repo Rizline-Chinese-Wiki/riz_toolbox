@@ -49,7 +49,8 @@ def transition_stages(rows, intervals):
         if row["eventCode"] != "log" or obj(row.get("context")).get("pluginId"):
             continue
         sample = re.fullmatch(r"LOCAL transition stage=([a-z][a-z0-9-]{0,63}) "
-                              r"elapsedMs=([0-9]{1,12}\.[0-9]{2}) allocated=([0-9]{1,19}) images=([0-9]{1,19})",
+                              r"elapsedMs=([0-9]{1,12}\.[0-9]{2}) allocated=([0-9]{1,19}) images=([0-9]{1,19}) "
+                              r"publicationChecks=([0-9]{1,19}) nativeVerifyMs=([0-9]{1,12}\.[0-9]{2})",
                               row["message"])
         if not sample or float(sample[2]) < 10:
             continue
@@ -57,9 +58,61 @@ def transition_stages(rows, intervals):
             if begin < row["sequence"] < end:
                 stages.setdefault(command, []).append(dict(
                     sequence=row["sequence"], stage=sample[1], elapsedMs=float(sample[2]),
-                    allocatedBytes=int(sample[3]), fullImageAudits=int(sample[4])))
+                    allocatedBytes=int(sample[3]), fullImageAudits=int(sample[4]),
+                    publicationChecks=int(sample[5]), nativeVerifyMs=float(sample[6])))
                 break
     return stages
+
+
+def observed_latency_ms(rows, intervals, outcome, *, pause_back, list_generation):
+    """Compare confirmed events only. Missing timestamps are not zero-duration operations."""
+    times = {row["sequence"]: row.get("timestamp") for row in rows}
+
+    def at(sequence):
+        try:
+            return timestamp(str(times.get(sequence)).replace("Z", "+00:00"))
+        except MissingEvidence:
+            return None
+
+    def ms(start, end):
+        return round((end - start).total_seconds() * 1000, 2)
+
+    start, ack = map(at, intervals["requestToAccepted"])
+    shown = at(outcome)
+    if None in (start, ack, shown) or not start <= ack <= shown:
+        return {}
+    elapsed = {"requestToAccepted": ms(start, ack)}
+    if not pause_back:
+        # Includes the song itself and must not be presented as loading time.
+        elapsed["acceptedToWindow"] = ms(ack, shown)
+    if "returnToVerifiedList" not in intervals:
+        return elapsed
+
+    # The first matching Level/run snapshot does not prove the HUD is visible.
+    entered = at(intervals["acceptedToRunning"][1])
+    if entered is not None and ack <= entered <= shown:
+        elapsed["requestToRunning"] = ms(start, entered)
+
+    begin, end = intervals["returnToVerifiedList"]
+    sent, verified = at(begin), at(end)
+    if sent is None or verified is None:
+        return elapsed
+    if not (ack <= sent <= shown <= verified if pause_back else shown <= sent <= verified):
+        return elapsed
+    # Unlike the scene event, verification includes a four-second stay on the list.
+    elapsed["returnToVerifiedList"] = ms(sent, verified)
+    changes = [row for row in rows if begin < row["sequence"] < end
+               and row["eventCode"] == "game.scene.changed" and not obj(row.get("context")).get("pluginId")]
+    if len(changes) == 1 and list_scene(changes[0], list_generation):
+        changed = at(changes[0]["sequence"])
+        if changed is not None and sent <= changed <= verified:
+            elapsed["returnToListScene"] = ms(sent, changed)
+    for key in ("retryToRunning", "pauseRetryToRunning"):
+        if key in intervals:
+            again, running = map(at, intervals[key])
+            if None not in (again, running) and shown <= again <= running <= sent:
+                elapsed[key] = ms(again, running)
+    return elapsed
 
 
 def check_folder_commands(batch, last, session):
@@ -429,6 +482,7 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             require(window_id == f"framework.local-result/local-result-{generation}" and window == sdk,
                     "The window and SDK result do not identify the same complete Tide Signal run.")
         attempts.append(dict(result=sdk, windowId=window_id))
+    list_generation = None
     commands = [(seq, msg) for seq, msg in events if msg.split(" ", 1)[0] in ("retry", "return", "returned")]
     if action == "Observe":
         require(not commands, "Unexpected command in a read-only observation.")
@@ -464,10 +518,11 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
         returned, at_list = once("returned")
         require(re.fullmatch(r"returned LevelList [1-9][0-9]*", at_list) and returned < finished,
                 "Missing the verified final list.")
+        list_generation = int(at_list.split()[-1])
         if pause_back:
             require(len(commands) == 1 and captured < returned, "Back must not dispatch a result action.")
             returning = pause_back_sequence(rows, events, starts[0][0], starts[0][1].split()[1],
-                                           shown, returned, int(at_list.split()[-1]))
+                                           shown, returned, list_generation)
         else:
             returning, message = once("return")
             require(len(commands) == count + 1 and message == f"return {sdk['localSessionId']}/{sdk['RunGeneration']}"
@@ -571,7 +626,10 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 report["resultMusic"] = check_result_music(music, closed, actions)
                 if result_exit:
                     report["resultExit"] = check_result_exit(native("LocalResultOutro"), music, closed)
-                if deferred_music:
+                # A Hard revisit may finish after the level audio or fail while it is still playing.
+                # If the game deferred the intro, require both matching receipts for that visit.
+                if deferred_music or (dense and continuing and (native("LocalResultMusicWait")
+                                                               or native("LocalResultMusicScheduled"))):
                     require(sdk["endReason"] == "Failed" and sdk["Crashed"] is True and sdk["Skipped"] is False,
                             "Deferred music requires a failed, unskipped LOCAL attempt.")
                     report["deferredMusic"] = check_deferred_music(
@@ -583,13 +641,13 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
             report["pauseBack"] = True
         if count == 2:
             report["retryLevelGeneration"] = retry_level
-            require(int(at_list.split()[-1]) > retry_level, "The list generation predates the retried Level.")
+            require(list_generation > retry_level, "The list generation predates the retried Level.")
         if pause_retry:
             # The input is first claimed. After the call drains, only the same
             # controller is allowed through once. Result write gates stay closed.
             require(delta(0, "NativeCalls") == 2 and delta(0, "Claimed") == delta(0, "Skipped") == 1
                     and delta(0, "OriginalCalls") == 1 and terminal == count
-                    and retry_level < menu["levelGeneration"] < int(at_list.split()[-1]),
+                    and retry_level < menu["levelGeneration"] < list_generation,
                     "No single isolated pause retry or an unexpected result for the interrupted run.")
             report["pauseRetry"] = menu
     if folder_activation:
@@ -600,13 +658,14 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
                 "The fixture must reach the empty song list before enabling the two folder plugins.")
         opened = check_folder_browser(rows, waits[0], requested)
         reopened = check_folder_browser(rows, returning, finished, reopening=True)
-        require(opened < reopened == int(at_list.split()[-1]), "The folder browser did not reopen in the returned scene.")
+        require(opened < reopened == list_generation, "The folder browser did not reopen in the returned scene.")
         report["folderBrowser"] = dict(initialSceneEvent=opened or None, returnedScene=reopened, indexed=1)
     if check_text_sections:
         require(action == "RetryAndReturn" and not pause_retry, "Text checks require two completed attempts.")
         report["textSections"] = text_sections(events, starts, captures, displayed, retry, returning, returned)
     intervals = {"requestToAccepted": (requested, accepted)}
     if action != "Observe":
+        intervals["acceptedToRunning"] = (accepted, starts[0][0])
         if count == 2:
             intervals["retryToRunning"] = (retry, next_start)
             if pause_retry:
@@ -615,49 +674,19 @@ def check(rows, tag, provider=OWNER, action="Observe", *, packed=False, dense=Fa
     stages = transition_stages(rows, intervals)
     if stages:
         report["transitionStages"] = stages
-    # These optional timings include the original game and the song itself.
-    times = {r["sequence"]: r.get("timestamp") for r in rows}
-    try:
-        start, ack, shown = (timestamp(str(times[i]).replace("Z", "+00:00"))
-                             for i in (requested, accepted, outcomes[0][0]))
-        if start <= ack <= shown:
-            report["observedLatencyMs"] = dict(requestToAccepted=round((ack - start).total_seconds() * 1000, 2))
-            if not pause_back:
-                report["observedLatencyMs"]["acceptedToWindow"] = round((shown - ack).total_seconds() * 1000, 2)
-            if action != "Observe":
-                # Verification includes the probe's four-second stay in LevelList.
-                sent, verified = (timestamp(str(times[i]).replace("Z", "+00:00"))
-                                  for i in (returning, returned))
-                if (ack <= sent <= shown <= verified if pause_back else shown <= sent <= verified):
-                    report["observedLatencyMs"]["returnToVerifiedList"] = round((verified - sent).total_seconds() * 1000, 2)
-                    # The host scene event precedes both the stability check and
-                    # any late cleanup. It does not prove the UI accepts input.
-                    changes = [row for row in rows if returning < row["sequence"] < returned
-                               and row["eventCode"] == "game.scene.changed" and not obj(row.get("context")).get("pluginId")]
-                    if len(changes) == 1 and list_scene(changes[0], int(at_list.split()[-1])):
-                        try:
-                            changed = timestamp(str(changes[0].get("timestamp")).replace("Z", "+00:00"))
-                        except MissingEvidence:
-                            changed = None
-                        if changed is not None and sent <= changed <= verified:
-                            report["observedLatencyMs"]["returnToListScene"] = round((changed - sent).total_seconds() * 1000, 2)
-                if count == 2:
-                    for key in ("retryToRunning", "pauseRetryToRunning"):
-                        if key not in intervals:
-                            continue
-                        again, running = (timestamp(str(times[i]).replace("Z", "+00:00")) for i in intervals[key])
-                        if shown <= again <= running <= sent:
-                            report["observedLatencyMs"][key] = round((running - again).total_seconds() * 1000, 2)
-    except MissingEvidence:
-        pass  # A missing timestamp does not substitute for any evidence above.
+    timings = observed_latency_ms(rows, intervals, outcomes[0][0], pause_back=pause_back,
+                                  list_generation=list_generation)
+    if timings:
+        report["observedLatencyMs"] = timings
     return report
 
 
-def check_song_cycles(rows, tag, count):
+def check_song_cycles(rows, tag, count, *, cycle_difficulties=False):
     """Check every return as a complete launch, retaining its original host evidence."""
     from local_soak import validate_tail
 
-    require(2 <= count <= 40 and rows and rows[0].get("sessionId")
+    require((3 if cycle_difficulties else 2) <= count <= 40, "Unexpected LOCAL song cycle count.")
+    require(rows and rows[0].get("sessionId")
             and all(r.get("sessionId") == rows[0]["sessionId"] for r in rows),
             "Missing or mixed LOCAL session for song cycles.")
     prefix = f"[{OWNER}] {tag} "
@@ -674,9 +703,11 @@ def check_song_cycles(rows, tag, count):
     for n, end in enumerate(ends):
         # Carry the last actual host reports, including their original sequence.
         part = sorted(baseline.values(), key=lambda row: row["sequence"]) + rows[start:end]
+        # The third visit of each four is the long Hard chart, regardless of the reported result.
         packed = n % 2 == 0
-        visit = check(part, tag, "sample.local-library", "Return", packed=packed, score_card=True, continuing=n > 0,
-                      result_page=True, result_music=True, result_exit=True)
+        dense = cycle_difficulties and n % 4 == 2
+        visit = check(part, tag, "sample.local-library", "Return", packed=packed, dense=dense, continuing=n > 0,
+                      score_card=True, result_page=True, result_music=True, result_exit=True)
         scene = int(next(r["message"] for r in part if marker(r, "returned")).split()[-1])
         run, = visit["runIds"]
         result = visit["result"]
@@ -692,9 +723,10 @@ def check_song_cycles(rows, tag, count):
         require(not visits or visit["officialScores"] == visits[0]["officialScores"],
                 "Official score digest changed between songs.")
         if packed:
-            visit["testChart"] = validate_tail(result, False)
+            visit["testChart"] = validate_tail(result, dense)
         else:
-            require(result["Miss"] == 1 and result["Score"] == 0 and result["endReason"] == "Completed"
+            require(result["Miss"] == 1 and all(result[k] == 0 for k in ("Score", "Perfect", "MaxPerfect", "Bad"))
+                    and result["endReason"] == "Completed"
                     and not result["Skipped"] and not result["Crashed"], "Expected the untouched one-note fixture.")
         runs.add(run)
         list_scene = scene
@@ -790,8 +822,12 @@ def main():
     parser.add_argument("--test-score-card", action="store_true")
     parser.add_argument("--observer-score", choices=("hidden", "shown"))
     parser.add_argument("--song-cycles", type=int, default=1)
+    parser.add_argument("--cycle-difficulties", action="store_true",
+                        help="Repeat long Easy, short Easy, long Hard, short Easy for 3 to 40 visits.")
     args = parser.parse_args()
     try:
+        require(not args.cycle_difficulties or 3 <= args.song_cycles <= 40,
+                "--cycle-difficulties requires --song-cycles 3..40.")
         require(not args.test_deferred_result_music or args.long_chart and args.dense_tail
                 and args.result_action == "Return" and args.test_result_page and args.test_result_music and args.test_result_exit,
                 "Deferred music requires a dense long chart, Return and explicit result page, music and exit checks.")
@@ -811,11 +847,11 @@ def main():
         if args.song_cycles != 1:
             require(args.provider == "sample.local-library" and args.result_action == "Return"
                     and args.test_result_page and args.test_result_music and args.test_result_exit and args.test_score_card
-                    and not (args.observer_score or args.long_chart or args.test_folder_activation or args.test_pause_retry
+                    and not (args.observer_score or args.long_chart or args.dense_tail or args.test_folder_activation or args.test_pause_retry
                              or args.check_text_sections or args.test_queued_retry or args.test_deferred_result_music),
                     "Song cycles require independent stock result pages and direct returns.")
             from local_soak import summarize_returns
-            report = check_song_cycles(rows, args.tag, args.song_cycles)
+            report = check_song_cycles(rows, args.tag, args.song_cycles, cycle_difficulties=args.cycle_difficulties)
             path = args.out / "player-mods.ndjson"
             require(path.is_file(), "Missing LOCAL scene resource samples.")
             resource_rows = [record(line, "scene sample") for line in path.read_text("utf-8-sig").splitlines()]
