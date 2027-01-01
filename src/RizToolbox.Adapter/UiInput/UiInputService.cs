@@ -56,7 +56,7 @@ internal interface IUiInputBackend : IDisposable
     IStockChoiceWindow OpenMenu(UiMenuPrompt menu) => throw new NotSupportedException("No stock list popup on this build.");
     void DrainClosingChoice() { }
     string SceneIdentity { get; }
-    IReadOnlyList<UiMountInfo> GetMounts();
+    IReadOnlyList<UiMountInfo> GetMounts(UiMountInfo? pendingSongList);
     IReadOnlyList<InputDeviceInfo> GetDevices();
     IUiNativeWindow Create(string qualifiedId, UiWindowDefinition definition);
     IUiNativeWindow CreateMainSettings(string qualifiedId, UiWindowDefinition definition)
@@ -99,6 +99,14 @@ internal sealed partial class UiInputService : IDisposable
     private long _uiSceneEpoch;
     private bool _disposed;
     internal bool IsDisposed => _disposed;
+    internal Func<bool>? LocalRunOwnsUi { get; init; }
+
+    // Unity can publish LevelList before the previous result and its listeners
+    // have retired. Avoid borrowing that transient card even when LoadOver is true.
+    private static readonly UiMountInfo Returning = new(UiMountIds.SongSelect, false, null,
+        "Waiting for the local session to return to song selection.", 0, "Borrowed song list.", ErrorCode.TargetMissing);
+    private bool SongListPending => LocalRunOwnsUi?.Invoke() == true;
+    private IReadOnlyList<UiMountInfo> Mounts() => _backend.GetMounts(SongListPending ? Returning : null);
     private long _order;
     private Window? _songs;
     internal UiInputService(IMainThreadDispatcher main, ILogger log, IUiInputBackend backend)
@@ -231,7 +239,7 @@ internal sealed partial class UiInputService : IDisposable
         { _owned.Add(resource); return resource; }
         internal int RetainedOwnedCount => _owned.Count;
         internal void Forget(IDisposable resource) => _owned.Remove(resource);
-        public IReadOnlyList<UiMountInfo> GetMounts() { var error = Check(); if (error is not null) return Array.Empty<UiMountInfo>(); return _owner._backend.GetMounts(); }
+        public IReadOnlyList<UiMountInfo> GetMounts() { var error = Check(); if (error is not null) return Array.Empty<UiMountInfo>(); return _owner.Mounts(); }
         public IReadOnlyList<InputDeviceInfo> GetDevices() { if (Check() is not null) return Array.Empty<InputDeviceInfo>(); return _owner._backend.GetDevices(); }
         public IReadOnlyList<InputBindingOwner> GetBindings() { if (Check() is not null) return Array.Empty<InputBindingOwner>(); return _owner._input.GetBindings(); }
         public IReadOnlyList<InputFocusInfo> GetFocusStack() { if (Check() is not null) return Array.Empty<InputFocusInfo>(); return _owner._input.GetFocusStack(); }
@@ -300,7 +308,7 @@ internal sealed partial class UiInputService : IDisposable
                 return Fail<IUiWindowHandle>(ErrorCode.Conflict, "The game's confirmation window owns input.");
             if (prompt is null)
             {
-                var mount = _owner._backend.GetMounts().SingleOrDefault(x => x.Id == definition.MountId);
+                var mount = _owner.Mounts().SingleOrDefault(x => x.Id == definition.MountId);
                 if (mount is null) return Fail<IUiWindowHandle>(ErrorCode.OperationUnsupported, "Unknown UI mount: " + definition.MountId);
                 if (!mount.Available) return Fail<IUiWindowHandle>(mount.FailureCode ?? ErrorCode.TargetMissing, mount.Reason ?? "UI mount has not appeared.");
             }

@@ -1,3 +1,4 @@
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
@@ -5,7 +6,7 @@ namespace RizToolbox.Adapter.AudioContent;
 
 // Supplied only after an external object/native-owner verifier has established
 // this pair. A scalar value is not a first-install or game Ready credential.
-internal readonly record struct NativeEngineCoroutineOwnerPair(long ManagedReceiver, long NativeOwner);
+internal readonly record struct NativeEngineCoroutineOwnerPair(long ManagedReceiver, long NativeOwner, int InstanceId = 0);
 internal sealed record NativeEngineWaitUntilChildSource(long ParentIdentityId, long ParentNode, long ParentNodeGeneration,
     ulong ParentExecuteSequence, ulong YieldSequence, long ManagedReceiver, long Enumerator);
 internal sealed record NativeEngineCoroutineIdentitySnapshot(long IdentityId, ulong StartSequence, long NativeOwner,
@@ -268,11 +269,13 @@ internal sealed class NativeEngineCoroutineIdentityLedger
     // Keep replacement generations out of LOCAL ownership. Reuse the same
     // node checks for synchronous Execute, Start output and final Release.
     internal Call CaptureReplacement(NativeEngineNodeFrame frame, NativeEngineCoroutineOwnerPair live,
-        NativeEngineWaitLedger.ReplacementStart? boundary = null)
+        NativeEngineWaitLedger.ReplacementStart? boundary = null, NativeRuntime.ActiveStartOwner? scene = null)
     {
         _main.VerifyAccess(); RequireKnown();
         if (!frame.IsValid || frame.Kind != NativeEngineNodeKind.Start || frame.Arg1 == IntPtr.Zero
-            || frame.Arg2 != IntPtr.Zero || frame.Arg3 == IntPtr.Zero || _reading
+            || (scene is { } sceneProof ? !sceneProof.Matches(frame, live.ManagedReceiver)
+                || _pairs.Any(p => p.InstanceId == 0 || p.InstanceId == sceneProof.InstanceId) : frame.Arg2 != IntPtr.Zero)
+            || frame.Arg3 == IntPtr.Zero || _reading
             || !IsOwnedReceiver(frame.Arg0.ToInt64()) || live.NativeOwner != frame.Arg0.ToInt64()
             || live.ManagedReceiver == 0 || _pairs.Any(p => p.ManagedReceiver == live.ManagedReceiver)
             || _knownNodes.Length != 0 || _identities.Any(i => i.Enumerator == frame.Arg1.ToInt64()
@@ -284,13 +287,38 @@ internal sealed class NativeEngineCoroutineIdentityLedger
         return CaptureCore(frame, _replacements ??= new(_main));
     }
 
+    // Taking the first yielded child does not make its parent a LOCAL node.
+    // Retain the same generation checks for its own Execute, output and Release.
+    internal Call? TryCaptureReplacementYield(Call outer, NativeEngineWaitLedger.ReplacementStart boundary,
+        NativeEngineNodeFrame frame)
+    {
+        _main.VerifyAccess(); RequireKnown();
+        if (_replacements is not { Unknown: false } live || _physicalOverflow || _untracked != 0 || _reading
+            || !frame.IsValid || frame.Kind != NativeEngineNodeKind.Start || boundary.Start is null
+            || !boundary.Start.Owner.IsForIdentityLedger(this) || !ReferenceEquals(outer.Owner, this)
+            || outer.Relevant || outer.Completed || outer.Disposed || !ReferenceEquals(outer.Parent, boundary.Execution)
+            || outer.Frame.Kind != NativeEngineNodeKind.Start || outer.Frame.Arg0 != frame.Arg0
+            || outer.NodeCall is not { StartedNodes.Count: 1 } parent || !ReferenceEquals(parent.Owner, live)
+            || _top is not { Relevant: false, Completed: false, Disposed: false, Frame.Kind: NativeEngineNodeKind.Execute } execute
+            || !ReferenceEquals(execute.Parent, outer) || !Exact(execute, execute.Frame)
+            || execute.NodeCall is not { ExecuteEntered: true, Node: { } node } running
+            || !live.IsCurrentCall(running) || !ReferenceEquals(running.Parent, parent)
+            || !ReferenceEquals(node.Start, parent) || !live.IsLatest(node) || node.Executions != 1
+            || node.FinalCleanup || node.DetachObserved || node.InlineCleanupUnproven
+            || _knownNodes.Length != 0 || _identities.Any(i => i.Enumerator == frame.Arg1.ToInt64()
+                || i.Node?.CanObserveNewGeneration != true)
+            || !boundary.Start.Owner.MatchesReplacementYield(boundary, outer.Frame, execute.Frame, node, frame))
+            return null;
+        return CaptureCore(frame, live);
+    }
+
     internal bool IsForeignNode(long owner, long enumerator, long node, ulong handle)
         => _replacements is { Unknown: false } live && live.LatestAt(node) is
                 { FinalCleanup: false, InlineCleanupUnproven: false } row
             && row.NativeOwner == owner && row.Enumerator == enumerator && row.Handle == handle;
 
     // The owner address alone still goes through RequireNewOwnedEntry. A
-    // later Start must prove its own managed parent, even at the same address.
+    // later Start must prove its own live receiver, even at the same address.
     internal Call? TryCaptureReplacementNode(NativeEngineNodeFrame frame)
     {
         if (_replacements is not { Unknown: false } live || frame.Kind == NativeEngineNodeKind.Start) return null;

@@ -135,6 +135,7 @@ internal sealed class RizlineAdapter : IGameAdapter, ISceneStatusSource
         var uiInput = new UiInputModule(api, main, log, events, developerDiagnostics, profile,
             () => _audioContent!.LocalContent, runs.AcquireObservedGameplayController)
         {
+            LocalRunOwnsUi = () => _audioContent!.RetainsResultUi,
             CurrentResult = () => runs.ReadCurrentResult().Result,
             HudRun = runs.CurrentHudRun,
             HudSnapshot = runs.ReadHudSnapshot

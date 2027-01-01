@@ -165,6 +165,7 @@ internal sealed class NativeEngineWaitLedger
     // the published Yield target. The source proof still comes from its live frames.
     private IntPtr YieldRelativeSite(int rva) => new(checked(_dispatcher.Identity.Target(NativeEngineWaitKind.Yield).ToInt64() + rva - 0x78fc50));
     internal IntPtr WaitUntilChildCaller => YieldRelativeSite(0x78fea2);
+    internal IntPtr NamedStartCaller => YieldRelativeSite(0x792a26);
     internal IntPtr CoroutineYieldCaller => YieldRelativeSite(0x78fc32);
     internal IntPtr InitialExecuteCaller => YieldRelativeSite(0x7924bf);
 
@@ -190,7 +191,28 @@ internal sealed class NativeEngineWaitLedger
             || parent.Start.Completed || parent.Start.Disposed || node.Executions <= 0 || node.FinalCleanup)
             return false;
 
-        var start = child.Frame; var parentFrame = parentExecute.Frame; var input = yield.Frame;
+        if (!MatchesYieldChild(child.Frame, parentExecute.Frame, node, boundary, yield, execute)) return false;
+        sequence = yield.Frame.Sequence; return true;
+    }
+
+    // External nodes deliberately have no LOCAL _nodeCall binding. Require
+    // their actual unbound wait stack and the very same initial Yield fields.
+    internal bool MatchesReplacementYield(ReplacementStart parent, NativeEngineNodeFrame outer,
+        NativeEngineNodeFrame parentFrame, NativeEngineCoroutineNodeLedger.NodeRecord node, NativeEngineNodeFrame child)
+    {
+        if (!IsUnboundStart(child) || _top is not { Parent: { Frame.Kind: NativeEngineWaitKind.Yield } yield } boundary
+            || yield.Parent is not { Frame.Kind: NativeEngineWaitKind.NodeExecute } execute
+            || !ReferenceEquals(execute.Parent, parent.Start) || !ReferenceEquals(parent.Start.Owner, this)
+            || _calls.Count != 4 + parent.SchedulerDepth + parent.ExecuteDepth
+            || !MatchesNode(parent.Start.Frame, outer) || outer.Caller != NamedStartCaller
+            || outer.Arg2 == IntPtr.Zero || !MatchesNode(execute.Frame, parentFrame)) return false;
+        return MatchesYieldChild(child, parentFrame, node, boundary, yield, execute);
+    }
+
+    private bool MatchesYieldChild(NativeEngineNodeFrame start, NativeEngineNodeFrame parentFrame,
+        NativeEngineCoroutineNodeLedger.NodeRecord node, Context boundary, Context yield, Context execute)
+    {
+        var input = yield.Frame;
         if (start.Kind != NativeEngineNodeKind.Start || start.Caller != WaitUntilChildCaller || start.Arg0.ToInt64() != node.NativeOwner
             || start.Arg1 == IntPtr.Zero || start.Arg1.ToInt64() == node.Enumerator || start.Arg2 != IntPtr.Zero || start.Arg3 == IntPtr.Zero
             || boundary.Frame.ExternalSequence != start.Sequence || boundary.Frame.Caller != start.Caller
@@ -201,7 +223,7 @@ internal sealed class NativeEngineWaitLedger
             || input.Node != input.Arg0 || input.NodeSnapshotFlags != 3 || input.NodeOwner.ToInt64() != node.NativeOwner
             || input.EnumeratorHandle != node.Handle || input.EnumeratorCache.ToInt64() != node.Enumerator || input.EnumeratorType != 2)
             return false;
-        sequence = input.Sequence; return true;
+        return true;
     }
 
     private Context RequireBoundary()

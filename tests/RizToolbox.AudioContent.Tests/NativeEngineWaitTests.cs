@@ -84,7 +84,7 @@ internal static class NativeEngineWaitTests
             Provider=initialization is null ? new(Tracker,101,
                 ()=>{++ProviderReads;return _providerRows.ToArray();},value=>_providerRows.Any(row=>row.SameRecord(value)))
                 : new(initialization,initialization.ControllerIdentity,initialization.ReadCancellationIdentities,initialization.IsCurrentCancellationIdentity);
-            Nodes=new(Main);Identities=new(Main,Nodes,new[]{Provider},new[]{new NativeEngineCoroutineOwnerPair(101,Owner)});
+            Nodes=new(Main);Identities=new(Main,Nodes,new[]{Provider},new[]{new NativeEngineCoroutineOwnerPair(101,Owner,-55)});
             Dispatcher=new(Bridge,new Logger());Ledger=new(Main,Identities,Nodes,Dispatcher,reportFailure);
             Binding=Dispatcher.Bind(receipt=>{LastReceipt=receipt;return Ledger.Capture(receipt);},Ledger.Complete,Ledger.ObservePhase,Ledger.ObserveFault);
             if (empty) return;
@@ -352,16 +352,18 @@ internal static class NativeEngineWaitTests
     {
         CheckPump(1, Mismatch.None);
         CheckPump(2, Mismatch.None);
+        CheckPump(0, Mismatch.None, named: true);
+        CheckPump(2, Mismatch.None, named: true);
         CheckPump(1, Mismatch.CallbackCaller);
         CheckPump(1, Mismatch.MissingCache);
         CheckPump(1, Mismatch.ExecutePayload);
     }
 
-    private static void CheckPump(int executes, Mismatch mismatch)
+    private static void CheckPump(int executes, Mismatch mismatch, bool named = false)
     {
         using var f = new F(empty: mismatch is not (Mismatch.WaitRow or Mismatch.SchedulerRow));
         using var binding = f.BindRows(out var bridges, out var rows, mismatch == Mismatch.Target);
-        var label = $"Pump with {executes} external Execute(s), {mismatch}";
+        var label = $"Pump with {executes} external Execute(s), {mismatch}, named={named}";
         const long manager = 0x4000, entry = 0x5100, foreignOwner = 0x22340000, foreignNode = 0x6100;
         const long newNode = 0x7100, newEnumerator = 2020;
         const NativeEngineSchedulerFlags snapshot = NativeEngineSchedulerFlags.SnapshotRequested | NativeEngineSchedulerFlags.SnapshotValid;
@@ -409,9 +411,10 @@ internal static class NativeEngineWaitTests
         void Start()
         {
             var side = Side(NativeEngineWaitKind.NodeStart, 90);
+            if (named) { side.Arg2 = new(77); side.Caller = f.Ledger.NamedStartCaller; }
             side.Arg0 = new(F.Owner); side.Arg1 = new(newEnumerator); side.Arg3 = new(0xe000);
             var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
-                Sequence = side.ExternalSequence, Arg0 = side.Arg0, Arg1 = side.Arg1, Arg3 = side.Arg3, Caller = side.Caller };
+                Sequence = side.ExternalSequence, Arg0 = side.Arg0, Arg1 = side.Arg1, Arg2 = side.Arg2, Arg3 = side.Arg3, Caller = side.Caller };
             var call = f.Begin(side);
             var fresh = new NativeEngineCoroutineOwnerPair(202, F.Owner);
             NativeEngineCoroutineIdentityLedger.Call? replacement = null;
@@ -429,10 +432,12 @@ internal static class NativeEngineWaitTests
                 if (accepted)
                 {
                     Check(parents.SchedulerDepth == (executes == 0 ? 1 : 2) && parents.ExecuteDepth == executes, label);
-                    replacement = f.Identities.CaptureReplacement(start, fresh, parents);
+                    RizToolbox.Runtime.NativeRuntime.ActiveStartOwner? proof = named
+                        ? new(start, new(fresh.ManagedReceiver, F.Owner, new(37)), -56) : null;
+                    replacement = f.Identities.CaptureReplacement(start, fresh, parents, proof);
                     Check(!replacement.Relevant && replacement.Identity is null && replacement.NodeCall is not null &&
                         !ReferenceEquals(replacement.NodeCall.Owner, f.Nodes), label);
-                    ReplacementNode(NativeEngineNodeKind.Execute);
+                    ReplacementNode(NativeEngineNodeKind.Execute, replacement, parents);
                 }
                 Check(!rows.Unknown && !f.Ledger.Unknown && f.Ledger.HasPendingWork() &&
                     rows.HasPendingWork() == (mismatch != Mismatch.Unpaired), label);
@@ -463,17 +468,63 @@ internal static class NativeEngineWaitTests
                 EnumeratorCache = frame.EnumeratorCache, EnumeratorType = frame.EnumeratorType, ReferenceCount = frame.ReferenceCount,
                 NodeSnapshotFlags = (uint)frame.SnapshotFlags
             });
-        void ReplacementNode(NativeEngineNodeKind kind)
+        void ReplacementNode(NativeEngineNodeKind kind, NativeEngineCoroutineIdentityLedger.Call? parent = null,
+            NativeEngineWaitLedger.ReplacementStart boundary = default)
         {
             var frame = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = kind,
-                Sequence = kind == NativeEngineNodeKind.Execute ? 91UL : 92UL, Caller = new(0xd200),
+                Sequence = kind == NativeEngineNodeKind.Execute ? 91UL : 98UL,
+                Caller = named && parent is not null ? f.Ledger.InitialExecuteCaller : new(0xd200),
                 Arg0 = new(newNode), Node = new(newNode), Owner = new(F.Owner),
                 SnapshotFlags = NativeEngineNodeSnapshotFlags.Requested | NativeEngineNodeSnapshotFlags.Valid,
                 EnumeratorHandle = 601, EnumeratorCache = new(newEnumerator), EnumeratorType = 2, ReferenceCount = 2 };
             var wait = BeginSide(frame);
             var identity = f.Identities.TryCaptureReplacementNode(frame);
             Check(identity is { Relevant: false, NodeCall.Node: not null }, label);
+            if (named && parent is not null) InitialYield(parent, boundary, frame);
             f.EndNode((wait, identity!), kind == NativeEngineNodeKind.Execute ? 1u : 0u);
+        }
+        void InitialYield(NativeEngineCoroutineIdentityLedger.Call parent, NativeEngineWaitLedger.ReplacementStart boundary,
+            NativeEngineNodeFrame execute)
+        {
+            var stack = boundary.Parents with { InsideInitialYield = true };
+            Check(stack.StartActivity == 2 && stack.ExecuteActivity == executes + 1 &&
+                stack.WaitActivity == boundary.Parents.WaitActivity + 6, label);
+            var yielded = f.Begin(f.Frame(NativeEngineWaitKind.Yield) with
+            {
+                Caller = f.Ledger.CoroutineYieldCaller, Arg0 = execute.Node, Arg1 = new(2021),
+                Node = execute.Node, NodeOwner = execute.Owner, EnumeratorHandle = execute.EnumeratorHandle,
+                EnumeratorCache = execute.EnumeratorCache
+            });
+            var side = Side(NativeEngineWaitKind.NodeStart, 93);
+            side.Arg0 = execute.Owner; side.Arg1 = yielded.Frame.Arg1; side.Arg3 = new(0xe010);
+            side.Caller = f.Ledger.WaitUntilChildCaller;
+            var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
+                Sequence = side.ExternalSequence, Arg0 = side.Arg0, Arg1 = side.Arg1, Arg3 = side.Arg3, Caller = side.Caller };
+            var scope = f.Begin(side);
+            Check(f.Identities.TryCaptureReplacementYield(parent, default, start) is null, label);
+            var wrong = start; wrong.Arg1 = execute.EnumeratorCache;
+            Check(f.Identities.TryCaptureReplacementYield(parent, boundary, wrong) is null, label);
+            wrong = start; wrong.Caller = execute.Caller;
+            Check(f.Identities.TryCaptureReplacementYield(parent, boundary, wrong) is null, label);
+            var child = f.Identities.TryCaptureReplacementYield(parent, boundary, start);
+            Check(child is { Relevant: false, Identity: null, NodeCall: not null }, label);
+            const long childNode = 0x7200;
+            void ChildNode(NativeEngineNodeKind kind, ulong sequence)
+            {
+                var frame = execute;
+                frame.Kind = kind; frame.Sequence = sequence; frame.Node = frame.Arg0 = new(childNode);
+                frame.EnumeratorHandle = 602; frame.EnumeratorCache = side.Arg1;
+                var wait = BeginSide(frame);
+                var call = f.Identities.TryCaptureReplacementNode(frame);
+                Check(call is { Relevant: false, NodeCall.Node: not null }, label);
+                f.EndNode((wait, call!), kind == NativeEngineNodeKind.Execute ? 1u : 0u);
+            }
+            ChildNode(NativeEngineNodeKind.Execute, 94);
+            f.EndNode((scope, child!), output: childNode);
+            Check(f.Identities.IsForeignNode(F.Owner, 2021, childNode, 602), label);
+            f.End(yielded);
+            ChildNode(NativeEngineNodeKind.Release, 95);
+            Check(!f.Identities.IsForeignNode(F.Owner, 2021, childNode, 602), label);
         }
         void Execute(int depth)
         {

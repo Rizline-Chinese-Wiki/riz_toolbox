@@ -10,7 +10,12 @@ internal readonly record struct NativeEngineStartParents(int SchedulerDepth, int
 {
     internal bool Supported => this is (0, 0) or (1, 0) or (2, 1 or 2);
     internal int SchedulerActivity => 2 * SchedulerDepth;
-    internal int WaitActivity => 2 * (1 + SchedulerDepth + ExecuteDepth);
+    // A named Start can immediately yield a second iterator. The adapter
+    // first proves Start -> Execute -> Yield -> Start on the same receiver.
+    internal bool InsideInitialYield { get; init; } = false;
+    internal int StartActivity => InsideInitialYield ? 2 : 1;
+    internal int ExecuteActivity => ExecuteDepth + (InsideInitialYield ? 1 : 0);
+    internal int WaitActivity => 2 * (1 + SchedulerDepth + ExecuteDepth + (InsideInitialYield ? 3 : 0));
 }
 
 /// <summary>One permanent process owner of the complete published native family bundle.
@@ -549,12 +554,12 @@ internal sealed class NativeEngineRuntimeCoordinator
                 if (_dispatchers[i] is not { } dispatcher) { known = false; continue; }
                 Add(dispatcher.ReadActivity(), (NativeEngineNodeKind)i switch
                 {
-                    NativeEngineNodeKind.Start => 1,
-                    NativeEngineNodeKind.Execute => parents.ExecuteDepth,
+                    NativeEngineNodeKind.Start => parents.StartActivity,
+                    NativeEngineNodeKind.Execute => parents.ExecuteActivity,
                     _ => 0
                 });
             }
-            if (_inline is not null) Add(_inline.ReadActivity(), 1);
+            if (_inline is not null) Add(_inline.ReadActivity(), parents.StartActivity);
             if (_scheduler is not null) Add(_scheduler.ReadActivity(), parents.SchedulerActivity);
             if (_wait is not null) Add(_wait.ReadActivity(), parents.WaitActivity);
         }

@@ -118,6 +118,7 @@ internal sealed partial class UiInputService
             // Live controls are already monitored by Window.Tick. This check is managed only.
             if (_disposed || _mount is not { } mount || _window?.HasControl(Button) == true || frame.ElapsedSeconds < _next ||
                 !_view.Active) return;
+            if (mount == UiMountIds.SongSelect && _owner.SongListPending) return;
             _next = frame.ElapsedSeconds + .5;
             ReleaseTab();
             _owner.SynchronizeScene();

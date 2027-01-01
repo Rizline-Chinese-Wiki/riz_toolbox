@@ -83,28 +83,43 @@ internal static class CoroutineObservationTests
         var frame = Frame(alias);
         var bridge = new Bridge(); var named = new Bridge();
         var other = Target() with { Address = IntPtr.Add(module, image.CoroutineStartRva(true)) };
-        ExactHookBroker.StartInvocation? Read() => ExactHookBroker.CurrentEnumeratorStart(f.Main, module, frame.Enumerator);
+        ExactHookBroker.StartWindow? Window(bool name = false) =>
+            ExactHookBroker.ReadStartWindow(f.Main, module, frame.Enumerator, name);
+        ExactHookBroker.StartInvocation? Read() => Window()?.Invocation;
         bool before = false, after = false;
         using var first = Bind(f, target, bridge, _ => { before = Read() is null; return new(); },
             (_, _, _) => after = Read() is null, alias: alias);
         using var second = Bind(f, other, named);
         var inOriginal = 0;
-        named.Original = _ => { Check(Read() is null); return 1; };
+        var idle = Window(true);
+        Check(Window() is null && idle is { Invocation: null } && idle.Value.SameAs(Window(true)!.Value));
+        named.Original = _ =>
+        {
+            Check(Window() is null);
+            Check(bridge.InFlight != 0 ? Window(true) is null : Window(true) is { Invocation: not null });
+            return 1;
+        };
         bridge.Original = input =>
         {
-            if (++inOriginal > 1) { Check(Read() is null); return 1; }
+            if (++inOriginal > 1) { Check(Window() is null); return 1; }
+            var beforeNested = Window()!.Value;
             var current = Read();
-            Check(current?.Receiver == input.Self && ExactHookBroker.CurrentEnumeratorStart(f.Main, module, new(1234)) is null);
+            Check(current?.Receiver == input.Self && ExactHookBroker.ReadStartWindow(f.Main, module, new(1234), false) is null);
             named.Invoke(Frame(other));
             bridge.Invoke(frame);
             var invalid = frame; invalid.Method = new IntPtr(0x707);
             bridge.Invoke(invalid); // No token for the inner Start.
+            Check(!beforeNested.SameAs(Window()!.Value));
             Check(ReferenceEquals(Read(), current) && current!.TryClaim() && !current.TryClaim());
             return 1;
         };
         Check(Read() is null && bridge.Invoke(frame) == 1 && before && after && inOriginal == 3 && Read() is null);
         named.Invoke(Frame(other));
-        Check(ExactHookBroker.CurrentEnumeratorStart(f.Main, IntPtr.Zero, frame.Enumerator) is null);
+        Check(ExactHookBroker.ReadStartWindow(f.Main, IntPtr.Zero, frame.Enumerator, false) is null);
+        Check(!idle!.Value.SameAs(Window(true)!.Value));
+        bridge.InFlight = 1; // A physical call with no token cannot be treated as idle.
+        Check(Window() is null && Window(true) is null);
+        bridge.InFlight = 0;
         bridge.Original = _ => throw new IOException("Start interrupted");
         Reject(() => bridge.Invoke(frame), "interrupted");
         Check(Read() is null);

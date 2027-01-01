@@ -20,6 +20,11 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     private static readonly HashSet<NativeEngineCoroutineRuntimeCoordinator> Owners = new();
     private readonly NativeRuntime _api;
     private readonly NativeLocalRunLaunchCoordinator _owner;
+    private sealed record SceneStart(NativeEngineCoroutineIdentityLedger.Call Call,
+        NativeEngineWaitLedger.ReplacementStart Boundary, ExactHookBroker.StartWindow Window);
+    private SceneStart? _sceneStart;
+    internal int VerifiedSceneStarts { get; private set; }
+    internal int VerifiedSceneChildren { get; private set; }
     internal int ReusedReceiverNodes => _identities?.ReusedReceiverNodes ?? 0;
     private readonly IMainThreadDispatcher _main;
     private readonly LocalRunLaunchCommitState _launch;
@@ -109,7 +114,8 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             };
             var nodes = new NativeEngineCoroutineNodeLedger(main);
             owner._identities = new(main, nodes, owner._providers,
-                owner._pairs.Select(pair => new NativeEngineCoroutineOwnerPair(pair.ManagedReceiver, pair.NativeOwner)).ToArray());
+                owner._pairs.Select((pair, i) => new NativeEngineCoroutineOwnerPair(pair.ManagedReceiver, pair.NativeOwner,
+                    api.ReadBehaviourId(owner._roots[i]!, pair.ManagedReceiver))).ToArray());
             owner._inline = new(main, owner._identities, nodes);
             owner._wait = new(main, owner._identities, nodes, waitDispatcher, owner.Fault);
             owner._identities.BindWaitUntilYieldSource(owner._wait, initial);
@@ -160,6 +166,7 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
 
     private void CompleteFrame(NodeContext context, NativeEngineNodeFrame frame, NativeEngineNodeCompletion completion)
     {
+        if (ReferenceEquals(_sceneStart?.Call, context.Identity)) _sceneStart = null;
         _identities!.Complete(context.Identity, frame, completion);
         try { context.Cleanup?.Complete(); }
         finally { context.WaitCleanup?.Complete(); }
@@ -220,12 +227,32 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     {
         var module = IntPtr.Zero;
         NativeEngineWaitLedger.ReplacementStart? boundary = null;
-        string? Blocked()
+        string? CloseBlock()
         {
             if (_activeCloseAttempted) return "closing";
             if (_activeSourceClosure is not { Production: true } seal) return "without-seal";
             if (!_owner.IsDrainedReturn(this, seal, out module)) return "return-not-drained";
             if (!ReceiverSourcesClosed()) return "sources";
+            return null;
+        }
+        if (_sceneStart is { } parent)
+        {
+            detail = "unverified initial Yield";
+            if (frame.Caller != _wait!.WaitUntilChildCaller || CloseBlock() is not null || !PreviousNodesRetired()
+                || !_runtime.OnlyActiveStart(parent.Boundary.Parents with { InsideInitialYield = true })
+                || ExactHookBroker.ReadStartWindow(_main, module, parent.Call.Frame.Arg1, true) is not { } still
+                || !parent.Window.SameAs(still)) return null;
+            var child = _identities!.TryCaptureReplacementYield(parent.Call, parent.Boundary, frame);
+            if (child is not null)
+            {
+                _sceneStart = null; // one initial Yield for this verified named Start
+                ++VerifiedSceneChildren;
+            }
+            return child;
+        }
+        string? Blocked()
+        {
+            if (CloseBlock() is { } reason) return reason;
             if (!_wait!.TryReadReplacementStart(frame, _scheduler!, out var current)) return "wait-boundary";
             if (boundary is { } previous && current != previous) return "changed-parent";
             boundary = current;
@@ -233,22 +260,47 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             return _runtime.OnlyActiveStart(current.Parents) ? null : "runtime-overlap";
         }
         if (Blocked() is { } why) { detail = why; return null; }
-        detail = "no matching managed enumerator Start";
-        if (!frame.IsValid || frame.Arg2 != IntPtr.Zero
-            || ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1) is not { } start) return null;
-        detail = "retained or mismatched receiver";
-        if (_pairs.Any(pair => pair.ManagedReceiver == start.Receiver.ToInt64())) return null;
+        bool named = frame.Arg2 != IntPtr.Zero;
+        detail = "invalid or ambiguous Start boundary";
+        if (!frame.IsValid || frame.Arg3 == IntPtr.Zero
+            || ExactHookBroker.ReadStartWindow(_main, module, frame.Arg1, named) is not { } window) return null;
+        var start = window.Invocation;
+        if (start is not null && _pairs.Any(pair => pair.ManagedReceiver == start.Receiver.ToInt64()))
+        { detail = "retained receiver"; return null; }
 
-        NativeUnityCoroutineOwner live;
-        using (var root = _api.Root(start.Receiver))
-            live = _api.ReadUnityCoroutineOwner(root, start.Receiver.ToInt64(), RequireKnown);
+        // Unity can activate a named behaviour without the public managed
+        // overload. Accept only its observed call site in the verified player.
+        // A method name by itself never identifies the returned iterator.
+        detail = "unverified Start caller";
+        if (named ? frame.Caller != _wait!.NamedStartCaller : start is null) return null;
+        using var root = start is null ? _api.FindActiveStartOwner(frame.Arg0, RequireKnown)
+            : _api.Root(start.Receiver);
+        detail = "mismatched receiver";
+        if (root is null) return null;
+        var receiver = (start?.Receiver ?? root.Target).ToInt64();
+        var live = _api.ReadUnityCoroutineOwner(root, receiver, RequireKnown);
         if (live.NativeOwner != frame.Arg0.ToInt64()) return null;
+        var instance = named ? _api.ReadBehaviourId(root, receiver) : 0;
         VerifyReceivers();
         if (Blocked() is { } later) { detail = "again-" + later; return null; }
-        detail = "managed invocation no longer sole or already claimed";
-        if (!ReferenceEquals(ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1), start)
-            || !start.TryClaim()) return null;
-        return _identities!.CaptureReplacement(frame, new(live.ManagedReceiver, live.NativeOwner), boundary);
+        NativeRuntime.ActiveStartOwner? active = null;
+        if (named)
+        {
+            detail = "named owner changed";
+            if (!_api.ConfirmActiveStartOwner(root, live, instance, RequireKnown)) return null;
+            if (Blocked() is { } changed) { detail = "confirm-" + changed; return null; }
+            active = new(frame, live, instance);
+        }
+        detail = "Start changed or already claimed";
+        if (ExactHookBroker.ReadStartWindow(_main, module, frame.Arg1, named) is not { } current
+            || !window.SameAs(current) || (start is not null && !start.TryClaim())) return null;
+        var call = _identities!.CaptureReplacement(frame, new(live.ManagedReceiver, live.NativeOwner), boundary, active);
+        if (active.HasValue)
+        {
+            _sceneStart = new(call, boundary!.Value, window);
+            ++VerifiedSceneStarts;
+        }
+        return call;
     }
 
     internal bool IsIssuedObserverRetirementAuthority(NativeEngineCoroutineObserverRetirementAuthority authority,

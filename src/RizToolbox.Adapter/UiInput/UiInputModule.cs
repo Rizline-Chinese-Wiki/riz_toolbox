@@ -11,6 +11,7 @@ internal sealed class UiInputModule : IAdapterModule
     private readonly IMainThreadDispatcher _main;
     private readonly ILogger _log;
     private readonly IEventBus _events;
+    internal Func<bool>? LocalRunOwnsUi { get; init; }
     internal Func<RunFinished?>? CurrentResult { get; init; }
     internal Func<HudRun?>? HudRun { get; init; }
     internal Func<GameStateSnapshot?>? HudSnapshot { get; init; }
@@ -42,7 +43,16 @@ internal sealed class UiInputModule : IAdapterModule
     public ModuleProbe Probe()
     {
         if (_cleanupFailure is not null) return ModuleProbe.Unsupported("Previous UI cleanup is unconfirmed; process restart is required.");
-        try { _service ??= new(_main, _log, _backend()) { CurrentResult = CurrentResult, HudRun = HudRun, HudSnapshot = HudSnapshot }; _service.Tick(); return ModuleProbe.Available; }
+        try
+        {
+            _service ??= new(_main, _log, _backend())
+            {
+                LocalRunOwnsUi = LocalRunOwnsUi, CurrentResult = CurrentResult,
+                HudRun = HudRun, HudSnapshot = HudSnapshot
+            };
+            _service.Tick();
+            return ModuleProbe.Available;
+        }
         catch (NotSupportedException ex) { return ModuleProbe.Unsupported(ex.Message); }
         catch (Exception ex) { return ModuleProbe.Waiting(ex.Message); }
     }

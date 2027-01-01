@@ -239,7 +239,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
         }
         catch { canvas.Dispose(); throw; }
     }
-    public IReadOnlyList<UiMountInfo> GetMounts()
+    public IReadOnlyList<UiMountInfo> GetMounts(UiMountInfo? pendingSongList)
     {
         _main.VerifyAccess(); var mounts = new List<UiMountInfo> {
             new(UiMountIds.Overlay, !_disposed && !_overlayCleanupUnconfirmed && (_overlayCanvas is null || Alive(_overlayCanvas.Target)),
@@ -256,7 +256,7 @@ internal sealed partial class NativeUiInputBackend : IUiInputBackend
             _lastMenuIdentity = null;
             mounts.Add(new(UiMountIds.MainMenu, false, null, ex.Message, _mountGeneration, "Borrowed actual menu Canvas.", ex is NotSupportedException ? ErrorCode.UnsupportedSignature : ErrorCode.TargetMissing));
         }
-        mounts.Add(DescribeSongSelectMount());
+        mounts.Add(pendingSongList ?? DescribeSongSelectMount());
         return Array.AsReadOnly(mounts.ToArray());
     }
     public IReadOnlyList<InputDeviceInfo> GetDevices()

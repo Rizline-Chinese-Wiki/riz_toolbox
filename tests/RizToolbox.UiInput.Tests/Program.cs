@@ -793,8 +793,18 @@ var checks = new (string Name, Action Run)[]
         Equal(reads, f.Backend.SceneReads);
         Equal(0, f.Backend.TreeReads);
         f.Backend.SongSelectReady = true;
+        f.Returning = true;
         f.Events.Publish(new FrameUpdate(1.6));
+        Check(first.ReadButtons(true).Value!.All(row => row.State == MenuButtonState.Waiting));
+        var deferred = f.Ui("b").GetMounts();
+        Check(deferred.Single(x => x.Id == UiMountIds.Overlay).Available);
+        Check(deferred.Single(x => x.Id == UiMountIds.SongSelect) is { Available: false, FailureCode: ErrorCode.TargetMissing });
+        Equal(0, f.Backend.LiveWindows);
+        f.Returning = false;
+        f.Events.Publish(new FrameUpdate(1.61));
+        Equal(2, f.Backend.LiveWindows);
         f.Events.Publish(new FrameUpdate(2.5));
+        Equal(2, f.Backend.LiveWindows);
         Check(first.ReadButtons(true).Value!.All(row => row.State == MenuButtonState.Attached &&
             row.MountId == UiMountIds.SongSelect && row.FailureCode is null));
         Equal(1, f.Log.Messages.Count(x => x.Contains("Stock tab b/same attached") && x.Contains("TargetMissing")));
@@ -2515,6 +2525,7 @@ sealed class Fixture : IDisposable
                 { LeftDisplay = new(0, "123,456"), RightDisplay = new(1, "98.23%") }
         };
     }
+    public bool Returning;
     public UiInputService Service { get; }
     public PluginHost Host { get; }
     public EventHub Events { get; }
@@ -2522,6 +2533,7 @@ sealed class Fixture : IDisposable
     {
         var events = Events = new EventHub(Log); Service = new(Main, Log, Backend)
         {
+            LocalRunOwnsUi = () => Returning,
             CurrentResult = () => Result,
             HudRun = () => Playing,
             HudSnapshot = () => { ++SampleCount; return Counters; }
@@ -2609,14 +2621,14 @@ sealed partial class Backend : IUiInputBackend, IStockResultBackend
     }
     public bool SongSelectReady = true;
     public long SongCanvasGeneration = 1;
-    public IReadOnlyList<UiMountInfo> GetMounts()
+    public IReadOnlyList<UiMountInfo> GetMounts(UiMountInfo? pendingSongList)
     {
         var scene = SceneIdentity.Split(':', 2)[1];
         var menu = MenuReady && scene is ("MainMenu" or "FakeMainMenu");
         var song = SongSelectReady && scene == "LevelList";
         return new[] { new UiMountInfo(UiMountIds.Overlay, true, scene, null, 1, "owned"),
             new UiMountInfo(UiMountIds.MainMenu, menu, menu ? scene : null, menu ? null : "menu absent", 2, "borrowed"),
-            new UiMountInfo(UiMountIds.SongSelect, song, song ? scene : null, song ? null : "card absent", SongCanvasGeneration, "borrowed") };
+            pendingSongList ?? new UiMountInfo(UiMountIds.SongSelect, song, song ? scene : null, song ? null : "card absent", SongCanvasGeneration, "borrowed") };
     }
     public IReadOnlyList<InputDeviceInfo> GetDevices() => new[] { new InputDeviceInfo(InputDeviceKind.Keyboard, KeyboardReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "test", "keyboard unavailable"), new InputDeviceInfo(InputDeviceKind.Mouse, InputSupport.RuntimeAvailable, "test", null), new InputDeviceInfo(InputDeviceKind.Gamepad, GamepadReady ? InputSupport.RuntimeAvailable : InputSupport.Unsupported, "synthetic digital gamepad", "fixture unavailable") };
     public bool ChoiceSupported = true;

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using RizToolbox.Runtime.Hooks;
 
 namespace RizToolbox.Runtime;
 
@@ -10,6 +11,102 @@ internal readonly record struct NativeUnityCoroutineOwnerObservation(long Manage
 
 internal sealed partial class NativeRuntime
 {
+    // Unity can start a coroutine directly during scene activation, bypassing
+    // both managed StartCoroutine methods. The frame's pointer is only a key:
+    // never dereference it, create a wrapper, or ask Unity to load an asset.
+    internal readonly record struct ActiveStartOwner(NativeEngineNodeFrame Start, NativeUnityCoroutineOwner Owner, int InstanceId)
+    {
+        internal bool Matches(NativeEngineNodeFrame frame, long receiver) =>
+            Start.IsValid && Start.Kind == NativeEngineNodeKind.Start && Start.Arg2 != IntPtr.Zero
+            && InstanceId != 0 && receiver != 0
+            && Owner.ManagedReceiver == receiver && Owner.ManagedClass != IntPtr.Zero
+            && frame.Kind == NativeEngineNodeKind.Start && frame.IsValid && frame.Arg0 != IntPtr.Zero
+            && frame.Arg0.ToInt64() == Owner.NativeOwner && frame.Sequence == Start.Sequence
+            && frame.Caller == Start.Caller && frame.Arg0 == Start.Arg0 && frame.Arg1 == Start.Arg1
+            && frame.Arg2 == Start.Arg2 && frame.Arg3 == Start.Arg3;
+    }
+
+    internal int ReadBehaviourId(RootHandle root, long receiver)
+    {
+        VerifyAccess();
+        var unity = Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
+        var id = Method(unity, "GetInstanceID", 0);
+        if (_methodClass(id) != unity || DescribeReturnType(id) != "System.Int32")
+            throw new UnsupportedSignatureException("Unity Object.GetInstanceID changed.");
+        var current = root.Target;
+        if (receiver == 0 || current.ToInt64() != receiver)
+            throw new TargetExpiredException("The original behaviour changed before GetInstanceID.");
+        var instance = Unbox<int>(Invoke(id, current));
+        if (instance == 0 || root.Target != current)
+            throw new TargetExpiredException("The original behaviour has no stable instance ID.");
+        return instance;
+    }
+
+    // Only reached for a direct Unity start after both old objects have gone.
+    // Keep the unique root alive through the caller's final boundary check.
+    internal RootHandle? FindActiveStartOwner(IntPtr nativeOwner, Action guard)
+    {
+        VerifyAccess(); guard();
+        if (nativeOwner == IntPtr.Zero) return null;
+        var unity = Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
+        var mono = Class("UnityEngine.CoreModule.dll", "UnityEngine", "MonoBehaviour");
+        RequireAssignable(unity, mono);
+        var cached = InspectExactDeclaredReadField(unity, "m_CachedPtr", "System.IntPtr", false, 0x10);
+        ValidateUnityBackingScalar(cached, "IntPtr", NativeValueKind.IntPtr, 24, IntPtr.Size);
+        var find = Method(unity, "FindObjectsOfType", 1, true, new[] { "System.Type" });
+        if (_methodClass(find) != unity || DescribeReturnType(find) != "UnityEngine.Object[]")
+            throw new UnsupportedSignatureException("Unity object discovery signature changed.");
+
+        guard();
+        using var type = Root(Type(mono));
+        guard();
+        using var active = Root(Invoke(find, IntPtr.Zero, Arg.Ref(type.Target)));
+        guard();
+        var array = ObjectClass(active.Target);
+        var element = ReadGraphExport<Ptr1>("il2cpp_class_get_element_class")(array);
+        if (element != unity && element != mono)
+            throw new UnsupportedSignatureException("Unexpected Unity behaviour vector.");
+        using var slot = new Arg(IntPtr.Size);
+        RootHandle? match = null;
+        try
+        {
+            ReadRootedReferenceArrayCore(active, array, element, MaximumReadOnlyReferenceArrayLength,
+                MaximumReadOnlyReferenceArrayLength, Inspect, guard);
+            guard();
+            var selected = match;
+            match = null;
+            return selected;
+        }
+        finally { match?.Dispose(); }
+
+        void Inspect(int _, IntPtr token)
+        {
+            if (token == IntPtr.Zero) return;
+            using var item = Root(token);
+            var value = item.Target;
+            RequireAssignable(mono, ObjectClass(value));
+            _fieldGet(value, cached.Field, slot.Pointer);
+            if (Marshal.ReadIntPtr(slot.Pointer) != nativeOwner) return;
+            if (match is not null)
+                throw new UnsupportedSignatureException("More than one active behaviour has the same native address.");
+            match = Root(value);
+        }
+    }
+
+    internal bool ConfirmActiveStartOwner(RootHandle root, NativeUnityCoroutineOwner expected, int instanceId, Action guard)
+    {
+        guard();
+        var unity = Class("UnityEngine.CoreModule.dll", "UnityEngine", "Object");
+        var resolve = Method(unity, "FindObjectFromInstanceID", 1, true, new[] { "System.Int32" });
+        if (_methodClass(resolve) != unity || DescribeReturnType(resolve) != "UnityEngine.Object")
+            throw new UnsupportedSignatureException("Unity instance lookup signature changed.");
+        if (instanceId == 0 || ReadBehaviourId(root, expected.ManagedReceiver) != instanceId) return false;
+        guard();
+        if (Invoke(resolve, IntPtr.Zero, Arg.Value(instanceId)) != root.Target) return false;
+        guard();
+        return ReadUnityCoroutineOwner(root, expected.ManagedReceiver, guard) == expected;
+    }
+
     /// <summary>Reads the official Object.m_CachedPtr field from an already rooted
     /// MonoBehaviour. The pinned Start icall loads the same receiver+0x10 value
     /// before passing RCX to the engine Start. No native owner/node is dereferenced,

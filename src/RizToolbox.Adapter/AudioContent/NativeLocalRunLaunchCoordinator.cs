@@ -503,6 +503,8 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 localSessionId = id.SessionId, runGeneration = id.RunGeneration, stage,
                 trackerCalls = tracker.Calls, nodeCalls = nodes.Calls,
                 reusedReceiverNodes = _engineCoroutines.ReusedReceiverNodes,
+            verifiedSceneStarts = _engineCoroutines.VerifiedSceneStarts,
+            verifiedSceneChildren = _engineCoroutines.VerifiedSceneChildren,
                 execute = nodes.Nodes.Sum(n => n.ExecuteCalls),
                 release = nodes.Nodes.Sum(n => n.ReleaseCalls),
                 detach = nodes.Nodes.Sum(n => n.DetachCalls),

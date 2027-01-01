@@ -1,5 +1,6 @@
 using RizToolbox.Adapter.AudioContent;
 using RizToolbox.Core;
+using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 
 // Actual identity/node ledgers and actual three tracker implementations. Native
@@ -51,7 +52,7 @@ internal static class NativeEngineCoroutineIdentityTests
         internal const long NativeOwner = 0x12340000;
         private ulong _next;
         internal Harness(bool add = true)
-        { if (add) Provider.Add(); Nodes = new(Main); Ledger = new(Main, Nodes, new[] { Provider.Description }, new[] { new NativeEngineCoroutineOwnerPair(101, NativeOwner) }); }
+        { if (add) Provider.Add(); Nodes = new(Main); Ledger = new(Main, Nodes, new[] { Provider.Description }, new[] { new NativeEngineCoroutineOwnerPair(101, NativeOwner, -55) }); }
         internal NativeEngineNodeFrame Start(long owner = NativeOwner, long enumerator = 1001) => new() {
             Version=1,Size=112,Kind=NativeEngineNodeKind.Start,Arg0=new(owner),Arg1=new(enumerator),Arg3=new(0x9000),Caller=new(0x8000),Sequence=++_next };
         internal NativeEngineNodeFrame Node(NativeEngineNodeKind kind = NativeEngineNodeKind.Execute, long node = 301,
@@ -165,6 +166,30 @@ internal static class NativeEngineCoroutineIdentityTests
         var after = f.Ledger.Read();
         Check(!after.Unknown && after.Calls == before.Calls && after.Nodes.Calls == before.Nodes.Calls
             && after.Identities.Single() == before.Identities.Single() && after.Outstanding == 0);
+
+        // A named start carries a method name instead of the managed iterator.
+        // Only independent scene evidence for this exact frame can qualify.
+        using var scene = new Harness(false);
+        var current = scene.Start(enumerator: 9002);
+        current.Arg2 = new(77);
+        var receipt = new NativeRuntime.ActiveStartOwner(current, new(202, Harness.NativeOwner, new(37)), -56);
+        void RejectReceipt(NativeRuntime.ActiveStartOwner value) =>
+            Throws<InvalidOperationException>(() => scene.Ledger.CaptureReplacement(current, fresh, scene: value));
+        RejectReceipt(receipt with { InstanceId = 0 });
+        RejectReceipt(receipt with { InstanceId = -55 });
+        RejectReceipt(receipt with { Owner = receipt.Owner with { ManagedReceiver = 101 } });
+        RejectReceipt(receipt with { Owner = receipt.Owner with { NativeOwner = 999 } });
+        var other = current; other.Sequence++;
+        RejectReceipt(receipt with { Start = other });
+        other = current; other.Arg1 = new(8080);
+        RejectReceipt(receipt with { Start = other });
+        other = current; other.Arg2 = IntPtr.Zero;
+        RejectReceipt(receipt with { Start = other });
+        var byName = scene.Ledger.CaptureReplacement(current, fresh, scene: receipt);
+        scene.Return(scene.Ledger.TryCaptureReplacementNode(scene.Node(enumerator: 9002, handle: 502))!);
+        scene.Return(byName, output: 301);
+        scene.Return(scene.Ledger.TryCaptureReplacementNode(scene.Node(NativeEngineNodeKind.Release, enumerator: 9002, handle: 502))!, raw: 0);
+        Check(!scene.Ledger.Unknown && scene.Ledger.ReusedReceiverNodes == 1 && scene.Ledger.Read().Nodes.Calls == 0);
 
         using var mismatch = new Harness(false);
         var wrong = mismatch.Ledger.CaptureReplacement(mismatch.Start(enumerator: 2002), fresh);
