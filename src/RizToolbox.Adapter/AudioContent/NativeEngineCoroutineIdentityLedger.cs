@@ -235,19 +235,52 @@ internal sealed class NativeEngineCoroutineIdentityLedger
             || frame.Node != IntPtr.Zero && Volatile.Read(ref _knownNodes).Contains(frame.Node.ToInt64())) Fault(reason);
     }
 
+    // The wait stack includes scheduler calls. The identity ledger sees only
+    // nodes, in the same order. Do not skip an intervening Start or an owned
+    // Execute just because a matching enumerator is visible farther out.
+    internal bool MatchForeignExecutions(NativeEngineNodeFrame start,
+        IReadOnlyList<NativeEngineWaitLedger.Context> chain, NativeEngineStartParents parents,
+        out Call? current, out NativeEngineNodeFrame outer)
+    {
+        _main.VerifyAccess();
+        current = _top;
+        outer = default;
+        if (Unknown || _physicalOverflow || _untracked != 0 || _physicalDepth != parents.ExecuteDepth
+            || chain.Count != 1 + parents.SchedulerDepth + parents.ExecuteDepth) return false;
+        var call = current;
+        for (var i = chain.Count - 2; i >= parents.SchedulerDepth; --i)
+        {
+            if (call is not { Relevant: false, Completed: false, Disposed: false, NodeCall: null, Identity: null }
+                || !ReferenceEquals(call.Owner, this) || call.Thread != Environment.CurrentManagedThreadId) return false;
+            var execute = call.Frame;
+            if (!execute.IsValid || execute.Kind != NativeEngineNodeKind.Execute || IsRelevantFrame(execute)
+                || execute.SnapshotFlags != (NativeEngineNodeSnapshotFlags.Requested | NativeEngineNodeSnapshotFlags.Valid)
+                || execute.Node == IntPtr.Zero || execute.Owner == IntPtr.Zero || execute.EnumeratorType != 2
+                || execute.EnumeratorHandle == 0 || execute.EnumeratorCache == IntPtr.Zero
+                || execute.EnumeratorCache == start.Arg1 || !NativeEngineWaitLedger.MatchesNode(chain[i].Frame, execute))
+                return false;
+            outer = execute;
+            call = call.Parent;
+        }
+        return call is null;
+    }
+
     // Keep replacement generations out of LOCAL ownership. Reuse the same
     // node checks for synchronous Execute, Start output and final Release.
-    internal Call CaptureReplacement(NativeEngineNodeFrame frame, NativeEngineCoroutineOwnerPair live)
+    internal Call CaptureReplacement(NativeEngineNodeFrame frame, NativeEngineCoroutineOwnerPair live,
+        NativeEngineWaitLedger.ReplacementStart? boundary = null)
     {
         _main.VerifyAccess(); RequireKnown();
         if (!frame.IsValid || frame.Kind != NativeEngineNodeKind.Start || frame.Arg1 == IntPtr.Zero
-            || frame.Arg2 != IntPtr.Zero || frame.Arg3 == IntPtr.Zero || _top is not null || _reading
+            || frame.Arg2 != IntPtr.Zero || frame.Arg3 == IntPtr.Zero || _reading
             || !IsOwnedReceiver(frame.Arg0.ToInt64()) || live.NativeOwner != frame.Arg0.ToInt64()
             || live.ManagedReceiver == 0 || _pairs.Any(p => p.ManagedReceiver == live.ManagedReceiver)
             || _knownNodes.Length != 0 || _identities.Any(i => i.Enumerator == frame.Arg1.ToInt64()
                 || i.Node?.CanObserveNewGeneration != true) || _providers.Any(p => p.Read().Count != 0))
             throw new InvalidOperationException("Replacement Start conflicts with a retained LOCAL identity.");
         RequireKnown();
+        if (!ReferenceEquals(_top, boundary?.Execution) || boundary is { } proof && !proof.IsCurrent(this, frame))
+            throw new InvalidOperationException("Replacement Start lost its current physical parent.");
         return CaptureCore(frame, _replacements ??= new(_main));
     }
 

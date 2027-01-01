@@ -203,6 +203,7 @@ internal static class NativeEngineRuntimeSchedulerTests
         var f=new Fixture();var wait=new WaitBridge(f);var owner=ShareWait(f,wait);var dispatcher=owner.RequireWaitObservation();
         Check(ReferenceEquals(owner,ShareWait(f,wait))&&ReferenceEquals(dispatcher,owner.RequireWaitObservation())&&wait.Attaches==1);
         Refuse(()=>owner.RequirePublishedWaitImage());
+        Refuse(() => owner.RequireLaunchObservations());
         Check(!owner.Unknown&&owner.ReadActivity() is {Known:true,InFlight:0});
 
         // A total of four is insufficient if any physical channel differs.
@@ -227,6 +228,27 @@ internal static class NativeEngineRuntimeSchedulerTests
         mask.Nodes[(int)NativeEngineNodeKind.Detach].NativeInFlight = 0;
         start.NativeInFlight = 1;
         Check(runtime.OnlyActiveStart());
+        var pump = mask.Scheduler[(int)NativeEngineSchedulerKind.Pump];
+        var callback = mask.Scheduler[(int)NativeEngineSchedulerKind.Callback];
+        var execute = mask.Nodes[(int)NativeEngineNodeKind.Execute];
+        pump.NativeInFlight = 2;
+        boundary.InFlight = 4;
+        Check(runtime.OnlyActiveStart(new(1, 0)) && !runtime.OnlyActiveStart());
+        callback.NativeInFlight = 2;
+        for (var depth = 1; depth <= 2; depth++)
+        {
+            execute.NativeInFlight = depth;
+            boundary.InFlight = 6 + 2 * depth;
+            Check(runtime.OnlyActiveStart(new(2, depth)) && !runtime.OnlyActiveStart(new(1, 0)));
+            // Same total, but one unaccounted callback instead of a wait.
+            callback.NativeInFlight++;
+            boundary.InFlight--;
+            Check(!runtime.OnlyActiveStart(new(2, depth)) && !runtime.Unknown);
+            callback.NativeInFlight--;
+        }
+        pump.NativeInFlight = callback.NativeInFlight = execute.NativeInFlight = 0;
+        boundary.InFlight = 2;
+        Check(runtime.OnlyActiveStart() && !runtime.OnlyActiveStart(new(2, 0)));
         boundary.Known = false;
         Check(!runtime.OnlyActiveStart() && runtime.Unknown);
         boundary.Known = true;

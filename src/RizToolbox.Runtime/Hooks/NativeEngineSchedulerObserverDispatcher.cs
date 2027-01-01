@@ -44,6 +44,7 @@ internal sealed class NativeEngineSchedulerObserverDispatcher
             (_owner,_call)=(owner,call);
         }
         internal NativeEngineSchedulerFrame Frame=>_call.Frame;
+        internal IntPtr Target => _owner._identities[(int)_call.Frame.Kind].Target;
         internal ScopeProof? Parent=>_call.Parent?.Proof;
         internal NativeEngineSchedulerRowFrame? CurrentRow=>_call.OpenRow;
         internal bool IsCurrent=>ReferenceEquals(_top,_call) && _call.Thread==Environment.CurrentManagedThreadId

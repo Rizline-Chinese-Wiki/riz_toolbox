@@ -81,12 +81,7 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             throw new InvalidOperationException("Engine adoption requires the exact three preactivation tracker owners.");
         // Inline cleanup must have an exact physical observer before retaining
         // any launch-specific native roots or claiming local-play capability.
-        runtime.RequireInlineObservation();
-        var schedulerDispatcher = runtime.RequireSchedulerObservation();
-        var schedulerImage = runtime.RequirePublishedSchedulerImage().ToInt64();
-        var waitDispatcher = runtime.RequireWaitObservation();
-        if (runtime.RequirePublishedWaitImage().ToInt64() != schedulerImage)
-            throw new UnsupportedSignatureException("Wait and scheduler observation must share the same published fixed image.");
+        var (schedulerDispatcher, waitDispatcher, schedulerImage) = runtime.RequireLaunchObservations();
         var owner = new NativeEngineCoroutineRuntimeCoordinator(coordinator, api, main, launch, runtime, activeDestruction, cutoutEvents, cancellation);
         lock (Gate)
         {
@@ -224,15 +219,18 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
     private NativeEngineCoroutineIdentityLedger.Call? TryCaptureReplacement(NativeEngineNodeFrame frame, out string detail)
     {
         var module = IntPtr.Zero;
+        NativeEngineWaitLedger.ReplacementStart? boundary = null;
         string? Blocked()
         {
             if (_activeCloseAttempted) return "closing";
             if (_activeSourceClosure is not { Production: true } seal) return "without-seal";
             if (!_owner.IsDrainedReturn(this, seal, out module)) return "return-not-drained";
             if (!ReceiverSourcesClosed()) return "sources";
-            if (!_wait!.OnlyUnboundStart(frame)) return "wait-boundary";
+            if (!_wait!.TryReadReplacementStart(frame, _scheduler!, out var current)) return "wait-boundary";
+            if (boundary is { } previous && current != previous) return "changed-parent";
+            boundary = current;
             if (!PreviousNodesRetired()) return "nodes";
-            return _runtime.OnlyActiveStart() ? null : "runtime-overlap";
+            return _runtime.OnlyActiveStart(current.Parents) ? null : "runtime-overlap";
         }
         if (Blocked() is { } why) { detail = why; return null; }
         detail = "no matching managed enumerator Start";
@@ -250,7 +248,7 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         detail = "managed invocation no longer sole or already claimed";
         if (!ReferenceEquals(ExactHookBroker.CurrentEnumeratorStart(_main, module, frame.Arg1), start)
             || !start.TryClaim()) return null;
-        return _identities!.CaptureReplacement(frame, new(live.ManagedReceiver, live.NativeOwner));
+        return _identities!.CaptureReplacement(frame, new(live.ManagedReceiver, live.NativeOwner), boundary);
     }
 
     internal bool IsIssuedObserverRetirementAuthority(NativeEngineCoroutineObserverRetirementAuthority authority,

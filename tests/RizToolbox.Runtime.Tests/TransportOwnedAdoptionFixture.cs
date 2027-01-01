@@ -643,9 +643,24 @@ public static class TransportOwnedAdoptionFixture
             Stage("post-adoption.activity.end");
             Check(activity.Known && activity.InFlight == 0 && !coordinator.Unknown && coordinator.InlineAvailable,
                 "The exact production composition must adopt all family transports and remain known/quiescent.");
-            coordinator.RequireInlineObservation(); _ = coordinator.RequireSchedulerObservation(); _ = coordinator.RequireWaitObservation();
-            Check(Address(coordinator.RequirePublishedWaitImage()) == owner.TargetModule,
-                "All attached family dispatchers must refer to the same exact published owned image.");
+            // Compare both paths against the same real publication. The new read must
+            // return the same live observers and perform both full boundary checks.
+            var beforeSeparate = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+            coordinator.RequireInlineObservation();
+            var separateScheduler = coordinator.RequireSchedulerObservation();
+            var schedulerBase = coordinator.RequirePublishedSchedulerImage();
+            var separateWait = coordinator.RequireWaitObservation();
+            var waitBase = coordinator.RequirePublishedWaitImage();
+            var beforeJoint = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+            var launchChannels = coordinator.RequireLaunchObservations();
+            var afterJoint = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+            Check(Address(waitBase) == owner.TargetModule && schedulerBase == waitBase
+                && launchChannels.Image == waitBase.ToInt64()
+                && ReferenceEquals(launchChannels.Scheduler, separateScheduler)
+                && ReferenceEquals(launchChannels.Wait, separateWait)
+                && afterJoint - beforeJoint == 2 && beforeJoint - beforeSeparate > 2 && !owner.Unknown,
+                $"Launch observers must share both full publication checks: {beforeJoint - beforeSeparate} -> {afterJoint - beforeJoint}.");
+            Stage($"post-adoption.channel-checks.{beforeJoint - beforeSeparate}-to-{afterJoint - beforeJoint}");
             Stage("post-adoption.full-family-image.end");
             Stage("sharing.reacquire-owner.begin");
             var repeatedOwner = NativeEngineTransportFirstInstall.RequireOwnedPublished(paths, hashes);

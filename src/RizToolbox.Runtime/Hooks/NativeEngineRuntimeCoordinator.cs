@@ -4,6 +4,15 @@ namespace RizToolbox.Runtime.Hooks;
 
 internal enum NativeEngineRuntimeStatus { CapabilityUnavailable, Ready, Unknown }
 
+// The adapter proves the live parent chain. These counts only check that
+// no other physical call is present during the same synchronous read.
+internal readonly record struct NativeEngineStartParents(int SchedulerDepth, int ExecuteDepth)
+{
+    internal bool Supported => this is (0, 0) or (1, 0) or (2, 1 or 2);
+    internal int SchedulerActivity => 2 * SchedulerDepth;
+    internal int WaitActivity => 2 * (1 + SchedulerDepth + ExecuteDepth);
+}
+
 /// <summary>One permanent process owner of the complete published native family bundle.
 /// Logical consumers subscribe to the existing dispatchers; detaching a consumer
 /// never detaches a native callback or abandons a captured completion duty.</summary>
@@ -399,6 +408,22 @@ internal sealed class NativeEngineRuntimeCoordinator
         return _wait;
     }
 
+    // One synchronous read, before any per-run roots or subscriptions are acquired.
+    // The wait image already checks the scheduler targets against the same publication.
+    internal (NativeEngineSchedulerObserverDispatcher Scheduler, NativeEngineWaitObserverDispatcher Wait, long Image)
+        RequireLaunchObservations()
+    {
+        if (_publicationOwner is not NativeEngineTransportFirstInstall publication)
+            throw new UnsupportedSignatureException("Launch observation requires a published engine transport.");
+
+        return publication.VerifyOperation(() =>
+        {
+            RequireInlineObservation();
+            var image = RequirePublishedWaitImage();
+            return (_scheduler!, _wait!, image.ToInt64());
+        });
+    }
+
     internal IntPtr RequirePublishedWaitImage()
     {
         _ = RequireWaitObservation();
@@ -471,27 +496,25 @@ internal sealed class NativeEngineRuntimeCoordinator
         }
     }
 
-    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity() => ReadActivity(out _);
+    internal ExactHookBroker.ManagedBoundaryActivity ReadActivity() => ReadActivity(out _, default);
 
-    internal bool OnlyActiveStart()
-    {
-        var total = ReadActivity(out var singleStart);
-        return total is { Known: true, InFlight: 4 } && singleStart;
-    }
+    internal bool OnlyActiveStart(NativeEngineStartParents parents = default)
+        => parents.Supported && ReadActivity(out var singleStart, parents).Known && singleStart;
 
-    private ExactHookBroker.ManagedBoundaryActivity ReadActivity(out bool singleStart)
+    private ExactHookBroker.ManagedBoundaryActivity ReadActivity(out bool singleStart, NativeEngineStartParents parents)
     {
         try
         {
             return _publicationOwner is NativeEngineTransportFirstInstall publication
-                ? publication.ReadVerifiedActivity(this, out singleStart) : ReadActivityCore(out singleStart);
+                ? publication.ReadVerifiedActivity(this, out singleStart, parents) : ReadActivityCore(out singleStart, parents);
         }
         catch { MarkUnknown(); singleStart = false; return new(0, false); }
     }
 
     // Called only by the concrete V5 owner's synchronous activity reader. It
     // performs actual dispatcher/GetInfo reads, never a caller-supplied action.
-    internal ExactHookBroker.ManagedBoundaryActivity ReadPublishedActivityCore(NativeEngineTransportFirstInstall actualOwner, out bool singleStart)
+    internal ExactHookBroker.ManagedBoundaryActivity ReadPublishedActivityCore(NativeEngineTransportFirstInstall actualOwner,
+        out bool singleStart, NativeEngineStartParents parents)
     {
         if (!ReferenceEquals(_publicationOwner, actualOwner) || Unknown)
         {
@@ -499,16 +522,16 @@ internal sealed class NativeEngineRuntimeCoordinator
             throw new UnsupportedSignatureException("V5 activity coordinator does not own this exact retained publication.");
         }
         actualOwner.RequireActivityReader(this);
-        return ReadActivityCore(out singleStart);
+        return ReadActivityCore(out singleStart, parents);
     }
 
     // Read each physical channel once inside the same verified V5 boundary.
-    // Start needs one node and one inline call, plus both sides of its wait boundary.
-    private ExactHookBroker.ManagedBoundaryActivity ReadActivityCore(out bool singleStart)
+    // Scheduler and Wait each count the native call and its managed observer.
+    private ExactHookBroker.ManagedBoundaryActivity ReadActivityCore(out bool singleStart, NativeEngineStartParents parents)
     {
         long count = 0;
         var known = !Unknown;
-        var matches = _inline is not null && _wait is not null;
+        var matches = _inline is not null && _wait is not null && (parents.SchedulerDepth == 0 || _scheduler is not null);
         void Add(ExactHookBroker.ManagedBoundaryActivity activity, int expected)
         {
             if (!activity.Known || activity.InFlight < 0 || count > long.MaxValue - activity.InFlight)
@@ -524,11 +547,16 @@ internal sealed class NativeEngineRuntimeCoordinator
             for (var i = 0; i < _dispatchers.Length; i++)
             {
                 if (_dispatchers[i] is not { } dispatcher) { known = false; continue; }
-                Add(dispatcher.ReadActivity(), i == (int)NativeEngineNodeKind.Start ? 1 : 0);
+                Add(dispatcher.ReadActivity(), (NativeEngineNodeKind)i switch
+                {
+                    NativeEngineNodeKind.Start => 1,
+                    NativeEngineNodeKind.Execute => parents.ExecuteDepth,
+                    _ => 0
+                });
             }
             if (_inline is not null) Add(_inline.ReadActivity(), 1);
-            if (_scheduler is not null) Add(_scheduler.ReadActivity(), 0);
-            if (_wait is not null) Add(_wait.ReadActivity(), 2);
+            if (_scheduler is not null) Add(_scheduler.ReadActivity(), parents.SchedulerActivity);
+            if (_wait is not null) Add(_wait.ReadActivity(), parents.WaitActivity);
         }
         catch { known = false; }
         if (!known) MarkUnknown();

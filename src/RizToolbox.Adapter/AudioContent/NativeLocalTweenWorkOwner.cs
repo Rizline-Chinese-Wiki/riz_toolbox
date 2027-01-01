@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -564,7 +565,10 @@ internal sealed partial class NativeLocalTweenWorkOwner : INativeTweenAdmissionO
             if (value is null) return null;
             if (value.Object == 0 || value.Array == 0 || value.Class == 0 || value.Count < 0 || value.Version < 0
                 || value.Count > value.CapacityItems.Count) throw new InvalidOperationException("Tween container has no complete bounded actual vector.");
-            return value with { CapacityItems = Array.AsReadOnly(value.CapacityItems.ToArray()) };
+            // Native reads own an immutable copy of every slot. Other backends can
+            // supply a read-only view over mutable storage, so snapshot those here.
+            return value.CapacityItems is ImmutableArray<long> ? value
+                : value with { CapacityItems = value.CapacityItems.ToImmutableArray() };
         }
         return manager with { Playing = Container(manager.Playing), Scheduled = Container(manager.Scheduled), Ready = Container(manager.Ready) };
     }

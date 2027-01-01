@@ -16,6 +16,8 @@ internal sealed record NativeLocalActiveConsumerAssessment(bool MayClose,
 {
     // A scheduling hint, never an authority to close a run or release a root.
     internal bool OnlyListenerPending { get; init; }
+    internal bool WaitingForScene { get; init; }
+    internal bool EngineDrained => MayClose || OnlyListenerPending || WaitingForScene;
 }
 
 /// <summary>Read-only facts from the coordinator's actual retained owner. An
@@ -105,6 +107,13 @@ internal sealed class NativeLocalActiveConsumersEndedVerifier : ILocalRunConsume
         if (!valid) reason = "Malformed consumer evidence. " + reason;
         return new(ready, Array.AsReadOnly(checks.ToArray()), Bounded(reason))
         {
+            WaitingForScene = valid && checks.All(row => row.Obligation switch
+            {
+                NativeLocalActiveConsumerObligation.AsyncConsumers => row.State == NativeLocalActiveConsumerProofState.Pending,
+                NativeLocalActiveConsumerObligation.UnityEventConsumers => row.State is NativeLocalActiveConsumerProofState.Proven
+                    or NativeLocalActiveConsumerProofState.Pending,
+                _ => row.State == NativeLocalActiveConsumerProofState.Proven
+            }),
             OnlyListenerPending = valid && checks.All(row => row.State == (row.Obligation == NativeLocalActiveConsumerObligation.UnityEventConsumers
                 ? NativeLocalActiveConsumerProofState.Pending : NativeLocalActiveConsumerProofState.Proven))
         };

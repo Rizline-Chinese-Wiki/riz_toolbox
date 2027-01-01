@@ -228,9 +228,23 @@ internal sealed partial class NativeRuntime
         return value;
     }
 
+    // Only fixed export names reach this reader. Recheck the address on every read,
+    // but avoid rebuilding the same managed delegate for every field or array.
+    private Dictionary<(string, Type), (IntPtr Address, Delegate Call)>? _graphExports;
+
     private T ReadGraphExport<T>(string name) where T : Delegate
     {
-        try { return Api<T>(name); }
+        VerifyAccess();
+        try
+        {
+            var address = _exports(name);
+            var cache = _graphExports ??= new();
+            var key = (name, typeof(T));
+            if (cache.TryGetValue(key, out var bound) && bound.Address == address) return (T)bound.Call;
+            var call = Marshal.GetDelegateForFunctionPointer<T>(address);
+            cache[key] = (address, call);
+            return call;
+        }
         catch (EntryPointNotFoundException error)
         { throw new UnsupportedSignatureException("Read-only graph observation requires official " + name + ": " + error.Message); }
     }

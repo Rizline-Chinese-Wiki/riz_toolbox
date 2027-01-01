@@ -88,15 +88,16 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
         return MayRetireTrackedObserverRoots() && ReceiverSourcesClosed() && GenerationsEnded();
     }
 
-    private bool GenerationsEnded() => !_wait!.HasPendingWork() && PreviousNodesRetired();
+    // A replacement Start verifies its exact external Pump separately. Closing
+    // the old run still requires no outstanding activity of either kind.
+    private bool GenerationsEnded() => !_wait!.HasPendingWork() && !_scheduler!.HasPendingWork() && PreviousNodesRetired();
 
     private bool PreviousNodesRetired()
     {
         var identities = _identities!.Read(); var inline = _inline!.Read();
-        var schedulerPending = _scheduler!.HasPendingWork();
         if (identities.Unknown || identities.Outstanding != 0 || identities.Untracked != 0
             || identities.Nodes.Unknown || identities.Nodes.Outstanding != 0 || identities.Nodes.Untracked != 0
-            || inline.Unknown || inline.Outstanding != 0 || schedulerPending
+            || inline.Unknown || inline.Outstanding != 0
             || identities.Nodes.Nodes.Count != identities.Identities.Count)
             return false;
         for (var i = 0; i < identities.Identities.Count; ++i)
@@ -105,7 +106,7 @@ internal sealed partial class NativeEngineCoroutineRuntimeCoordinator
             if (!NativeEngineCoroutineObserverRetirement.HasRetainedSource(identities, selected)
                 || !HasReceiver(selected)
                 || !NativeEngineCoroutineObserverRetirement.HasFinalNode(identities, selected, requireInlineProof: true)
-                || !_scheduler.MayRetireNodeGeneration(selected) || !_wait!.MayRetireNodeGeneration(selected)) return false;
+                || !_scheduler!.MayRetireNodeGeneration(selected) || !_wait!.MayRetireNodeGeneration(selected)) return false;
         }
         return ReceiverSourcesClosed();
     }

@@ -86,21 +86,58 @@ internal sealed class NativeEngineWaitLedger
         }
         catch(Exception error){call.Failed=true;Fault(error.Message,call.Frame);}return call;
     }
-    private static bool MatchesNode(NativeEngineWaitFrame current, NativeEngineNodeFrame node)
+    internal static bool MatchesNode(NativeEngineWaitFrame current, NativeEngineNodeFrame node)
         => current.Kind == (NativeEngineWaitKind)((uint)node.Kind + 3) && current.ExternalSequence == node.Sequence
             && current.Arg0 == node.Arg0 && current.Arg1 == node.Arg1 && current.Arg2 == node.Arg2
             && current.Arg3 == node.Arg3 && current.Caller == node.Caller;
 
-    // Before the node observer runs the wait bridge has already entered.
-    // This is never an idle/retirement proof: normal Close still requires zero.
-    internal bool OnlyUnboundStart(NativeEngineNodeFrame frame)
+    // The wait bridge enters just before the node observer. A returned UI
+    // can start fresh work directly, from a Pump, or from its callback. Keep
+    // every physical parent live: this is not proof of an idle runtime.
+    internal readonly record struct ReplacementStart(Context Start, NativeEngineSchedulerRowLedger Scheduler,
+        NativeEngineCoroutineIdentityLedger.Call? Execution, NativeEngineStartParents Parents)
+    {
+        internal int SchedulerDepth => Parents.SchedulerDepth;
+        internal int ExecuteDepth => Parents.ExecuteDepth;
+
+        internal bool IsCurrent(NativeEngineCoroutineIdentityLedger identities, NativeEngineNodeFrame frame)
+            => Start is not null && Scheduler is not null && Start.Owner.IsForIdentityLedger(identities)
+                && Start.Owner.TryReadReplacementStart(frame, Scheduler, out var current) && this == current;
+    }
+
+    private bool IsUnboundStart(NativeEngineNodeFrame frame)
     {
         _main.VerifyAccess();
-        return frame.Kind == NativeEngineNodeKind.Start && frame.IsValid && !Unknown && _untracked == 0
-            && _calls.Count == 1 && _top is { Parent: null, Failed: false, Completed: false, Disposed: false } call
-            && ReferenceEquals(_calls[0], call) && ReferenceEquals(_dispatcher.CurrentBoundaryScope, call.Scope)
-            && call._nodeCall is null && call._operations.Count == 0 && MatchesNode(call.Frame, frame)
-            && _records.All(row => row.Retired);
+        if (frame.Kind != NativeEngineNodeKind.Start || !frame.IsValid || Unknown || _untracked != 0
+            || _top is not { } start || !ReferenceEquals(_dispatcher.CurrentBoundaryScope, start.Scope)
+            || !MatchesNode(start.Frame, frame) || _records.Any(row => !row.Retired)) return false;
+        Context? parent = null;
+        foreach (var call in _calls)
+        {
+            if (call.Failed || call.Completed || call.Disposed || call._nodeCall is not null
+                || call._dispatch is not null || call._callback is not null || call._cleanup is not null
+                || call._operations.Count != 0 || call.Frame.SourceSequence != 0 || call.Frame.OperationSequence != 0
+                || !ReferenceEquals(call.Parent, parent) || !ReferenceEquals(call.Scope.Parent, parent?.Scope)) return false;
+            parent = call;
+        }
+        return ReferenceEquals(parent, start);
+    }
+
+    internal bool OnlyUnboundStart(NativeEngineNodeFrame frame) => IsUnboundStart(frame) && _calls.Count == 1;
+
+    internal bool TryReadReplacementStart(NativeEngineNodeFrame frame, NativeEngineSchedulerRowLedger scheduler,
+        out ReplacementStart result)
+    {
+        result = default;
+        if (!IsUnboundStart(frame)) return false;
+        var schedulers = 0;
+        while (_calls[schedulers].Frame.Kind is NativeEngineWaitKind.SchedulerPump or NativeEngineWaitKind.SchedulerCallback)
+            ++schedulers; // IsUnboundStart verified the final NodeStart.
+        var parents = new NativeEngineStartParents(schedulers, _calls.Count - 1 - schedulers);
+        if (!parents.Supported || !_identities.MatchForeignExecutions(frame, _calls, parents, out var execution, out var outer)
+            || !scheduler.MatchForeignPump(_identities, _calls, schedulers, outer)) return false;
+        result = new(_top!, scheduler, execution, parents);
+        return true;
     }
 
     // Invoked immediately after the old actual identity Capture, while its

@@ -91,6 +91,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             else if (_activeReturnRequest != request)
                 throw new InvalidOperationException("Active return changed its exact session, controller or result generation.");
             var previous = _activeConsumerAssessment;
+            // PumpRequestedActiveReturn already polled this operation on this
+            // tick. Keep the hooks and roots while Unity loads. On completion
+            // run the full verifier again, including its pre-close recheck.
+            if (previous?.WaitingForScene == true && !_activeReturnMenuRestored
+                && _activeReturnOperation is { Attempted: true, CleanupUnknown: false }
+                && _sceneTransition is { CleanupUnknown: false } && current.ProviderWithdrawn
+                && NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current)) return;
             if (!_host.TryRetireActive(_session!, _activeConsumersVerifier!, out var closed) || !closed)
             {
                 // Use only this pass's assessment. Keep the mapping and all roots
@@ -103,6 +110,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                     sources.ValidateFor(_reservation!.State, _controller!);
                     if (_unityEvents!.TryEndReturnedObservation(_reservation.State, sources)) return;
                 }
+                traceSteps?.Step("retire-wait");
                 ReportReturnWait();
                 return;
             }
@@ -157,9 +165,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         sources.ValidateFor(_reservation.State, _controller);
         var current = _host.Sessions.Read(_session);
         return current.ProviderWithdrawn && NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current)
-            && last.Checks.All(row => row.State == NativeLocalActiveConsumerProofState.Proven
-                || row.State == NativeLocalActiveConsumerProofState.Pending
-                    && row.Obligation is NativeLocalActiveConsumerObligation.UnityEventConsumers or NativeLocalActiveConsumerObligation.AsyncConsumers);
+            && last.EngineDrained;
     }
 
     internal bool IsIssuedActiveConsumersVerifier(NativeLocalActiveConsumersEndedVerifier verifier,

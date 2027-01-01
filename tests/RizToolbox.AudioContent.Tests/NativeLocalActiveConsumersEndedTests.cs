@@ -12,6 +12,7 @@ internal static class NativeLocalActiveConsumersEndedTests
     internal static readonly (string Name, Action Test)[] Cases = {
         ("Active consumer assessment requires every distinct mandatory owner obligation", MandatoryCoverage),
         ("Returned listener withdrawal waits for all independent consumers and cannot itself authorize Close", ListenerLast),
+        ("Only a protected scene wait may defer repeat verification and never authorize Close", SceneWait),
         ("Each active consumer Unknown Pending or Missing obligation independently prevents Close", EachIncomplete),
         ("Duplicate malformed or unknown consumer obligation evidence cannot mint completeness", Malformed),
         ("Active return identity binds session controller result scene and result generation", ExactReturn),
@@ -57,6 +58,32 @@ internal static class NativeLocalActiveConsumersEndedTests
                 Check(!value.MayClose); Check(value.Evidence.Contains(kind.ToString(), StringComparison.Ordinal));
             }
     }
+    private static void SceneWait()
+    {
+        var rows = Complete();
+        var scene = Array.FindIndex(rows, row => row.Obligation == NativeLocalActiveConsumerObligation.AsyncConsumers);
+        var listener = Array.FindIndex(rows, row => row.Obligation == NativeLocalActiveConsumerObligation.UnityEventConsumers);
+        Check(NativeLocalActiveConsumersEndedVerifier.Assess(rows) is { EngineDrained: true, WaitingForScene: false });
+        rows[scene] = rows[scene] with { State = NativeLocalActiveConsumerProofState.Pending };
+        Check(NativeLocalActiveConsumersEndedVerifier.Assess(rows) is { WaitingForScene: true, MayClose: false });
+        rows[listener] = rows[listener] with { State = NativeLocalActiveConsumerProofState.Pending };
+        Check(NativeLocalActiveConsumersEndedVerifier.Assess(rows) is
+            { EngineDrained: true, WaitingForScene: true, MayClose: false, OnlyListenerPending: false });
+        foreach (var row in rows)
+        {
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Where(x => x != row)).EngineDrained);
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Append(row)).EngineDrained);
+            Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Select(x => x != row ? x : x with
+                { State = NativeLocalActiveConsumerProofState.Unknown })).EngineDrained);
+            if (row != rows[scene] && row != rows[listener])
+                Check(!NativeLocalActiveConsumersEndedVerifier.Assess(rows.Select(x => x != row ? x : x with
+                    { State = NativeLocalActiveConsumerProofState.Pending })).EngineDrained);
+        }
+        rows[scene] = rows[scene] with { State = NativeLocalActiveConsumerProofState.Proven };
+        Check(NativeLocalActiveConsumersEndedVerifier.Assess(rows) is
+            { EngineDrained: true, WaitingForScene: false, MayClose: false, OnlyListenerPending: true });
+    }
+
     private static void ListenerLast()
     {
         var rows = Complete();

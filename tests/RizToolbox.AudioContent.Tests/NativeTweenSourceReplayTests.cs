@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using RizToolbox.Adapter.AudioContent;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
@@ -24,6 +25,7 @@ internal static partial class NativeTweenWorkObservationTests
         ("Tween manager capture promotes a new owned slot and ignores an unanchored foreign manager", SourceManagerOwnership),
         ("Tween activity on a second manager does not make the first manager's queue local", SourceTwoManagers),
         ("Tween shared manager replays foreign transfers from both queue reads without scanning LOCAL effects", SourceSharedTransfer),
+        ("Tween snapshots reuse immutable slots and detach mutable capacity tails", SourceCapacityOwnership),
         ("Tween keeps a bounded recent history across thousands of verified foreign queue transfers", SourceSharedTransferHistory),
         ("Tween shared manager replays ordinary Ready and nested Scheduled appends without local admission", SourceSharedAdds),
         ("Tween shared manager ordinary Add verifies full-capacity growth and respects skipped calls", SourceSharedAddGrowth),
@@ -415,6 +417,24 @@ internal static partial class NativeTweenWorkObservationTests
         bad.End(moved);
         Check(bad.Owner.Unknown && bad.FreedRoots == 0 && bad.Owner.Read().Current!.Managers.Single().Ready!.Count == 1);
         Equal((2, 0, 0), bad.BoundaryReads);
+    }
+
+    private static void SourceCapacityOwnership()
+    {
+        var mutable = new long[4];
+        IReadOnlyList<long> frozen = ImmutableArray.Create(0L, 0L, 0L, 0L);
+        var graph = SourceGraph();
+        var manager = graph.Managers.Single();
+        var input = manager with
+        {
+            Scheduled = manager.Scheduled! with { CapacityItems = Array.AsReadOnly(mutable) },
+            Ready = manager.Ready! with { CapacityItems = frozen }
+        };
+        using var f = new SourceFixture(graph with { Managers = new[] { input } });
+        var snapshot = f.Owner.Read().Current!.Managers.Single();
+        mutable[3] = 111;
+        Check(snapshot.Scheduled!.CapacityItems.Count == 4 && snapshot.Scheduled.CapacityItems[3] == 0);
+        Check(ReferenceEquals(frozen, snapshot.Ready!.CapacityItems));
     }
 
     private static void SourceSharedTransferHistory()

@@ -485,6 +485,52 @@ internal sealed class NativeEngineSchedulerRowLedger
         }
         return true;
     }
+    // A Pump may continue unrelated game work after all LOCAL rows have
+    // retired. Match its actual open scheduler frames to the wait bridge,
+    // leaving HasPendingWork() unchanged for close and unsubscription.
+    internal bool MatchForeignPump(NativeEngineCoroutineIdentityLedger identities,
+        IReadOnlyList<NativeEngineWaitLedger.Context> chain, int depth, NativeEngineNodeFrame execute)
+    {
+        _main.VerifyAccess();
+        if (!ReferenceEquals(_identities, identities) || Unknown || _untracked != 0 || _calls.Count != depth
+            || _rows.Any(row => row.State != NativeEngineSchedulerRowState.Retired)) return false;
+        if (depth == 0) return _top is null;
+        if (depth is not (1 or 2) || chain.Count <= depth || _top is null
+            || !ReferenceEquals(_dispatcher.CurrentOriginalScope, _top.Scope)) return false;
+        Context? parent = null;
+        for (var i = 0; i < depth; i++)
+        {
+            var call = _calls[i];
+            var frame = call.Frame;
+            var wait = chain[i].Frame;
+            if (!ReferenceEquals(call.Parent, parent) || !ReferenceEquals(call.Scope.Parent, parent?.Scope)
+                || call.Completed || call.Disposed || call.Failed || call.WaitCallback is not null || call._row is not null
+                || call._retire.Count != 0 || call._pending.Count != 0 || call.Scope.CurrentRow is not null
+                || frame.Kind != (i == 0 ? NativeEngineSchedulerKind.Pump : NativeEngineSchedulerKind.Callback)
+                || wait.Kind != (NativeEngineWaitKind)((uint)frame.Kind + 7) || wait.ExternalSequence != frame.Sequence
+                || wait.Target != call.Scope.Target || wait.Caller != frame.Caller || wait.Arg0 != frame.Arg0
+                || wait.Arg1 != frame.Arg1 || wait.Arg2 != frame.Arg2 || wait.Arg3 != frame.Arg3) return false;
+            parent = call;
+        }
+        if (!ReferenceEquals(_top, parent)) return false;
+        var pump = _calls[0].Frame;
+        if (depth == 1) return true;
+
+        // The original callback tail-calls Execute(node, 0). Match the
+        // consumed row and the outer Execute, not a deeper child node.
+        var callback = _top.Frame;
+        const NativeEngineSchedulerFlags source = NativeEngineSchedulerFlags.SourceConsume | NativeEngineSchedulerFlags.SnapshotCached;
+        return (callback.Flags & source) == source && HasRecord(callback.Flags)
+            && callback.SourceSequence > pump.Sequence && callback.SourceSequence < callback.Sequence
+            && callback.Manager == pump.Arg0 && callback.Manager != IntPtr.Zero
+            && callback.Caller == (callback.Record.Repeat != 0 ? _callers.RepeatCallback : _callers.PumpCallback)
+            && callback.Record.Callback == _callback && callback.NodeSnapshotFlags == 3
+            && callback.Arg1 == callback.Record.Payload && callback.Arg1 == execute.Node && execute.Arg1 == IntPtr.Zero
+            && callback.Arg0 == execute.Owner && callback.NodeOwner == execute.Owner
+            && callback.EnumeratorHandle == execute.EnumeratorHandle && callback.EnumeratorCache == execute.EnumeratorCache
+            && callback.EnumeratorType == execute.EnumeratorType;
+    }
+
     // Retirement needs the current pending state at every boundary, but
     // never consumes the diagnostic copy of every historical row.
     internal bool HasPendingWork() => ReadPendingState().Pending;
