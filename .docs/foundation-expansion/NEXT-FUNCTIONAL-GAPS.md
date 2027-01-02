@@ -3,7 +3,7 @@
 ## 当前入口（2027-01-02）
 
 RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
-`7e3ddc7d`，GitHub Actions Run 573
+`3d7ce00b`，GitHub Actions Run 574
 已通过。两轮连续 LOCAL 证据位于
 [`focused-cycle.json`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/focused-cycle.json)，
 其 SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18`。
