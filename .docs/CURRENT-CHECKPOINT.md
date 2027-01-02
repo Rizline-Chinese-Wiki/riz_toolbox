@@ -3,8 +3,8 @@
 ## 1 月 2 日，RC271 离线交付候选已闭合
 
 当前源码分支为 `codex/lean-publication-and-return`，最新提交为
-`0fca5009f448d40f263430bd585ee542bda0cfb1`。Steam 27110683 基线的 Player、Creator、LOCAL
-交付和隔离验证均已完成，GitHub Actions build `53244606703` 已成功通过。
+`d97aafd664e5754f2991ae99e9df41f77982f70a`。Steam 27110683 基线的 Player、Creator、LOCAL
+交付和隔离验证均已完成，GitHub Actions Run 566 已成功通过。
 
 - Player 包 226 个文件、9 个随包模组，包指纹为
   `49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34`。
@@ -18,6 +18,11 @@
   SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18`。
 
 这两轮 LOCAL 证据使用隔离副本的前台保持脚本，以排除测试夹具失焦触发原版自动暂停。此前的失焦失败记录已归档，不能当作产品失败，也不能替代真实 Steam UI 或失焦恢复验收。
+
+本批又用命令行控制在同一隔离副本完成一次暂停、继续、暂停、重试和返回流程。原版结果入口
+`LevelOverControl.SetDetails` 被调用 2 次，重试后 `RunGeneration=3` 正常完成并回到 `LevelList`，控制最大间隔
+37.041 ms，未出现超过 50 ms 的停顿，官方成绩摘要保持不变。证据见
+[`cli-control-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1/)。
 
 ## 当前交付边界与下一步
 
