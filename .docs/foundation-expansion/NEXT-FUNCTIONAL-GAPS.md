@@ -1,5 +1,22 @@
 # B01–B19：下一批实际功能缺口
 
+## 当前入口（2027-01-02）
+
+RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
+`7ce599dd41f560bb4bf2782d95b044aac24bab26`，GitHub Actions build
+`53246703753` 已通过。两轮连续 LOCAL 证据位于
+[`focused-cycle.json`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/focused-cycle.json)，
+其 SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18`。
+
+本页以下历史条目保留作背景，不能作为当前源码或当前包的验收依据。下一批只处理尚未闭合的功能和证据：
+
+- 真实 Steam UI 的普通 Player 画面、鼠标、手柄、长时间游玩和失焦恢复。
+- B01–B19 中尚未完成的生产功能，尤其是完整 Speed/Seek、实际 DSP 调度和本地谱生产结算边界。
+- fixed native body、真实 Dobby、formal Fresh/provider 以及生产级原版扩展点。
+- Player/Creator 发布清单、安装升级回归和 PR #266 的最终合并流程。
+
+已通过的 RC271 离线交付、隔离升级、Creator 独立 SDK 编译和两轮 LOCAL 流程不要重复施工。真实游戏结果必须来自当前源码和当前包，不能借用旧版本日志。
+
 ## 12 月 5 日，适配新版基础功能并测帧时间
 
 普通预览包已经单独通过实际游戏首帧。先迁移新版原生按键捕获与结算来源，再用同一首歌检查开局、结算和暂停恢复后的帧间隔。高级 V5 发行路径以及 Seek、变速仍需按新版接入和验收。[首帧与安装记录](../../docs/validation/steam-27110683/README.md)
