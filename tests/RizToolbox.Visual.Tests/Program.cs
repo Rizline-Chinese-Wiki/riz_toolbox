@@ -7,6 +7,104 @@ using RizToolbox.Sdk;
 using static Assert;
 
 var tests=new (string Name,Action Run)[]{
+    ("Only scoped visual consumers trigger discovery, including read-only views", () =>
+    {
+        foreach (var kind in new[] { VisualTargetKind.Sprite, VisualTargetKind.Font })
+        {
+            using var f = new Fixture(kind);
+            var target = f.Add();
+            void Tick() => Check(VisualModule.Reconcile(f.Service, true).Ready);
+            Tick(); Tick();
+            Equal(0, f.Backend.Calls);
+            Equal(0, target.Reads);
+
+            using var first = f.Context();
+            using var second = f.Context("test.b");
+            var a = f.Service.ForPlugin(first);
+            Equal(1, a.GetTargets().Count);
+            var b = f.Service.ForPlugin(second);
+            Equal(1, f.Backend.Calls);
+            first.Dispose();
+            f.Add("late");
+            Tick();
+            Equal(2, b.GetTargets().Count);
+            Equal(2, f.Backend.Calls);
+            second.Dispose();
+            Tick();
+            Equal(1, target.Released);
+            var idle = f.AccessSnapshot();
+            Tick(); Tick();
+            Equal(idle, f.AccessSnapshot());
+
+            using var reopened = f.Context();
+            Equal(2, f.Service.ForPlugin(reopened).GetTargets().Count);
+            Equal(3, f.Backend.Calls);
+        }
+    }),
+    ("A nested visual request cannot publish a partially scanned or retiring target", () =>
+    {
+        using var f = new Fixture();
+        var target = f.Add();
+        using var owner = f.Context();
+        using var other = f.Context("test.b");
+        var refused = 0;
+        void Nested()
+        {
+            Throws<InvalidOperationException>(() => f.Service.ForPlugin(other));
+            ++refused;
+        }
+        f.Backend.DiscoveryTargets = () => { Nested(); return f.Backend.Targets; };
+        Equal(1, f.Service.ForPlugin(owner).GetTargets().Count);
+        f.Backend.DiscoveryTargets = null;
+        target.BeforeRelease = Nested;
+        owner.Dispose();
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(2, refused);
+        target.BeforeRelease = null;
+        Equal(1, f.Service.ForPlugin(other).GetTargets().Count);
+    }),
+    ("A failed first visual discovery releases partial roots and does not keep polling", () =>
+    {
+        using var f = new Fixture();
+        var target = f.Add();
+        f.Backend.ThrowAfterYield = 1;
+        using var first = f.Context();
+        var owned = 0;
+        first.OnOwn = _ => ++owned;
+        Throws<IOException>(() => f.Service.ForPlugin(first));
+        Equal(0, owned);
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(1, target.Released);
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(1, f.Backend.Calls);
+        first.Dispose();
+        f.Backend.ThrowAfterYield = null;
+        using var next = f.Context();
+        Equal(1, f.Service.ForPlugin(next).GetTargets().Count);
+        Equal(2, f.Backend.Calls);
+    }),
+    ("Waiting bindings still discover, restore on scope exit and then stop scanning", () =>
+    {
+        using var f = new Fixture();
+        using var scope = f.Context();
+        var view = f.Service.ForPlugin(scope);
+        var asset = f.Sprite(view);
+        var intent = Need(view.BindOverride(new(Key: "late"), asset));
+        var target = f.Add();
+        target.Aliases.Add("late");
+        Check(VisualModule.Reconcile(f.Service, false).Ready);
+        Equal(VisualBindingState.Waiting, intent.LastSnapshot.State);
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(VisualBindingState.Bound, intent.LastSnapshot.State);
+        Check(target.Original != target.Current);
+        scope.Dispose();
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(target.Original, target.Current);
+        Equal(1, target.Released);
+        var idle = f.AccessSnapshot();
+        Check(VisualModule.Reconcile(f.Service, true).Ready);
+        Equal(idle, f.AccessSnapshot());
+    }),
     ("Sprite binding selects the textured overload shared by LOCAL covers and SDK assets",()=>{
         var signature = NativeTexturedSprite.Signature;
         Check(signature.SequenceEqual(new[] { "UnityEngine.Texture2D", "UnityEngine.Rect", "UnityEngine.Vector2", "System.Single" }));
@@ -563,8 +661,14 @@ var tests=new (string Name,Action Run)[]{
         f.Refresh();NeedTarget(readOnly,late.Alias);Equal(1,target.Released);
     }),
     ("Target cache is bounded and every retained game root is released",()=>{
-        using var f=new Fixture();for(var i=0;i<VisualResourceService.MaximumTargets+10;i++)f.Add(i.ToString());f.Refresh();using var c=f.Context();Equal(VisualResourceService.MaximumTargets,f.Service.ForPlugin(c).GetTargets().Count);
-        f.Service.Dispose();Equal(VisualResourceService.MaximumTargets,f.Backend.Targets.Sum(x=>x.Released));Check(f.Backend.Targets.All(x=>x.Original.Destroyed==0));
+        using var f = new Fixture();
+        for (var i = 0; i < VisualResourceService.MaximumTargets + 10; i++) f.Add(i.ToString());
+        using var c = f.Context();
+        Equal(VisualResourceService.MaximumTargets, f.Service.ForPlugin(c).GetTargets().Count);
+        Equal(1, f.Backend.Calls);
+        f.Service.Dispose();
+        Equal(VisualResourceService.MaximumTargets, f.Backend.Targets.Sum(x => x.Released));
+        Check(f.Backend.Targets.All(x => x.Retained == x.Released && x.Original.Destroyed == 0));
     }),
     ("Service responsibility admission fails before native roots and returns its slot after normal shutdown",()=>{
         using var main=new MainThreadDispatcher();var retirement=new VisualResourceRetirement(main,new Logger(),1);

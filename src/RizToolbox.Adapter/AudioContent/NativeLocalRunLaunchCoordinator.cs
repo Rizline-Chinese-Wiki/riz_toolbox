@@ -277,7 +277,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                 _reservation.State, _initialCoroutines, _terminalCoroutines, _cutoutCoroutines); }
             catch (NativeCoroutineCancellationObserver.CaptureException error) { _coroutineCancellation = error.Responsibility; throw; }
             traceSteps?.Step("cancel-observers");
-            try { _engineCoroutines = NativeEngineCoroutineRuntimeCoordinator.Capture(_api, _main, _reservation.State,
+            try { _engineCoroutines = NativeEngineCoroutineRuntimeCoordinator.Capture(this, _api, _main, _reservation.State,
                 _factoryController!, _initialCoroutines, _terminalCoroutines, _cutoutCoroutines, _engineRuntime!,
                 _activeDestruction!, _cutoutEvents!, _coroutineCancellation!); }
             catch (NativeEngineCoroutineRuntimeCoordinator.CaptureException error) { _engineCoroutines = error.Responsibility; throw; }
@@ -502,6 +502,9 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             {
                 localSessionId = id.SessionId, runGeneration = id.RunGeneration, stage,
                 trackerCalls = tracker.Calls, nodeCalls = nodes.Calls,
+                reusedReceiverNodes = _engineCoroutines.ReusedReceiverNodes,
+            verifiedSceneStarts = _engineCoroutines.VerifiedSceneStarts,
+            verifiedSceneChildren = _engineCoroutines.VerifiedSceneChildren,
                 execute = nodes.Nodes.Sum(n => n.ExecuteCalls),
                 release = nodes.Nodes.Sum(n => n.ReleaseCalls),
                 detach = nodes.Nodes.Sum(n => n.DetachCalls),

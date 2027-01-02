@@ -98,31 +98,39 @@ internal static partial class Program
         Console.WriteLine(local ? "LOCAL 安装记录、SDK 和游戏配置已核对。独立引擎使用 LOCAL 的构建指纹。" :
             "Player 运行时与 Creator 构建记录一致。");
         Console.WriteLine(installed.ObserversInstalled ? "be.789 观察插件已安装，归属与当前 Loader 一致。" : "be.789 观察插件未安装。");
-        Console.WriteLine(StartupSummary(game));
-        if (HostOverviewNotice(game) is { } notice) Console.WriteLine(notice);
+        var startup = StartupSummary(game);
+        Console.WriteLine(startup.Summary);
+        if (HostOverviewNotice(game, startup.ProcessId) is { } notice) Console.WriteLine(notice);
         else Script("Get-RizCapabilities", "-GameDirectory", game, "-Overview");
     }
 
-    internal static string? HostOverviewNotice(string game)
+    internal static string? HostOverviewNotice(string game, int? startupProcess)
     {
         var path = Data(game, "status.json");
-        if (!File.Exists(path)) return "No host snapshot yet. Start Rizline from Steam to collect one.";
+        if (!File.Exists(path)) return "暂无宿主快照，请先从 Steam 启动游戏。";
         // A normal shutdown leaves a final receipt. The live overview rejects that format.
         // Match Get-RizCapabilities' 32 MiB limit and allow the host to replace its snapshot.
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (file.Length > 32 * 1024 * 1024) throw new InvalidDataException("宿主快照过大，无法读取概览。");
         using var status = JsonDocument.Parse(file);
-        return status.RootElement.TryGetProperty("stopped", out var stopped) && stopped.ValueKind == JsonValueKind.True
-            ? "最近的快照显示宿主已停止，暂无实时概览。" : null;
+        var snapshot = status.RootElement;
+        if (snapshot.TryGetProperty("stopped", out var stopped) && stopped.ValueKind == JsonValueKind.True)
+            return "最近的快照显示宿主已停止，暂无实时概览。";
+        // An exit before the first Unity tick can leave the previous run’s active snapshot on disk.
+        if (startupProcess is null || !snapshot.TryGetProperty("processResources", out var process) ||
+            process.ValueKind != JsonValueKind.Object || !process.TryGetProperty("processId", out var id) ||
+            id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var actual) || actual != startupProcess)
+            return "无法将宿主快照与最近一次启动的进程匹配，已略过实时概览。请在游戏进入菜单后重试。";
+        return null;
     }
 
-    internal static string StartupSummary(string game)
+    internal static (string Summary, int? ProcessId) StartupSummary(string game)
     {
-        const string unavailable = "无法读取最近一次启动计时。";
+        (string, int?) unavailable = ("无法读取最近一次启动计时。", null);
         try
         {
             var path = Data(game, "runtime-startup.json");
-            if (!File.Exists(path)) return "暂无启动记录。";
+            if (!File.Exists(path)) return ("暂无启动记录。", null);
             var snapshot = Document(path);
             if (snapshot.GetProperty("schemaVersion").GetInt32() != 1) return unavailable;
             static DateTimeOffset? Utc(JsonElement source, string name)
@@ -144,7 +152,7 @@ internal static partial class Program
                 runtime.TryGetProperty("IsValid", out var valid) && valid.ValueKind == JsonValueKind.False)
                 header += " | 运行配置无效，已关闭可选写入";
             if (!snapshot.TryGetProperty("timings", out var t) || t.ValueKind == JsonValueKind.Null)
-                return header + " | 无分段计时";
+                return (header + " | 无分段计时", pid);
 
             var observedMs = t.GetProperty("observedMs").GetInt64();
             if (observedMs < 0) return unavailable;
@@ -167,10 +175,11 @@ internal static partial class Program
                 estimate = (entry - origin).Ticks / TimeSpan.TicksPerMillisecond;
 
             static string Ms(long? value) => value.HasValue ? $"{value} ms" : "暂无数据";
-            return header + Environment.NewLine +
+            var summary = header + Environment.NewLine +
                 $"  系统时间估算  进程启动 → 托管入口 {Ms(estimate)}" + Environment.NewLine +
                 $"  单调计时  托管入口 → 宿主首回调 {Ms(entered)} | 宿主初始化 {Ms(end - start)} | 首个 Tick {Ms(returned - end)}" +
                 (attached is null ? "" : Environment.NewLine + $"  独立计时  托管入口 → 传输附着 {Ms(attached)}");
+            return (summary, pid);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
             or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)

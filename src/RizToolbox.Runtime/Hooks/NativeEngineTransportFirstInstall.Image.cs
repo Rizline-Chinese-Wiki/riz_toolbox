@@ -58,10 +58,20 @@ internal sealed partial class NativeEngineTransportFirstInstall
             }
         }
 
-        internal byte[] Read(IntPtr address, int bytes, IntPtr module, uint protection)
+        internal bool Matches(IntPtr address, ReadOnlySpan<byte> expected, IntPtr module, uint protection)
         {
-            Verify(address, bytes, module, protection);
-            return CopyVerifiedRange(address, bytes);
+            Verify(address, expected.Length, module, protection);
+            Span<byte> actual = expected.Length <= 1024 ? stackalloc byte[expected.Length] : new byte[expected.Length];
+            CopyVerifiedRange(address, actual);
+            return actual.SequenceEqual(expected);
+        }
+
+        internal ulong ReadUInt64(IntPtr address, IntPtr module, uint protection)
+        {
+            Verify(address, sizeof(ulong), module, protection);
+            Span<byte> value = stackalloc byte[sizeof(ulong)];
+            CopyVerifiedRange(address, value);
+            return BinaryPrimitives.ReadUInt64LittleEndian(value);
         }
     }
 
@@ -70,14 +80,18 @@ internal sealed partial class NativeEngineTransportFirstInstall
     private static byte[] ReadMemory(IntPtr address, int bytes, IntPtr module, uint protection)
     {
         Memory(address, bytes, module, protection);
-        return CopyVerifiedRange(address, bytes);
-    }
-    private static byte[] CopyVerifiedRange(IntPtr address, int bytes)
-    {
         var data = new byte[bytes];
-        if (!ReadProcessMemory(GetCurrentProcess(), address, data, (nuint)bytes, out var read) || read != (nuint)bytes)
-            throw new UnsupportedSignatureException("Cannot copy the exact native publication memory range.");
+        CopyVerifiedRange(address, data);
         return data;
+    }
+
+    private static unsafe void CopyVerifiedRange(IntPtr address, Span<byte> destination,
+        string error = "Cannot copy the exact native publication memory range.")
+    {
+        fixed (byte* buffer = destination)
+            if (!ReadProcessMemory(GetCurrentProcess(), address, buffer, (nuint)destination.Length, out var read)
+                || read != (nuint)destination.Length)
+                throw new UnsupportedSignatureException(error);
     }
 
     private sealed partial class ModuleFacts
@@ -146,13 +160,15 @@ internal sealed partial class NativeEngineTransportFirstInstall
         }
         private ushort U16(int at) => BinaryPrimitives.ReadUInt16LittleEndian(Data.AsSpan(at, 2));
         private uint U32(int at) => BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(at, 4));
-        internal byte[] Disk(uint rva, int bytes)
+        // Persist a copy only for plans that retain the bytes beyond this check.
+        internal byte[] Disk(uint rva, int bytes) => DiskView(rva, bytes).ToArray();
+        internal ReadOnlySpan<byte> DiskView(uint rva, int bytes)
         {
             if (bytes <= 0) throw new UnsupportedSignatureException("Invalid bounded disk RVA request.");
-            if ((ulong)rva + (ulong)bytes <= _headerSize) return Data.AsSpan(checked((int)rva), bytes).ToArray();
+            if ((ulong)rva + (ulong)bytes <= _headerSize) return Data.AsSpan(checked((int)rva), bytes);
             foreach (var section in _sections)
                 if (rva >= section.Rva && (ulong)rva - section.Rva + (ulong)bytes <= section.Bytes)
-                    return Data.AsSpan(checked((int)(section.Raw + rva - section.Rva)), bytes).ToArray();
+                    return Data.AsSpan(checked((int)(section.Raw + rva - section.Rva)), bytes);
             throw new UnsupportedSignatureException("Native RVA does not have a complete held file-backed range.");
         }
         internal void VerifyCurrent()
@@ -166,13 +182,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             var diskHeader = Data.AsSpan(0, checked((int)Math.Min(_headerSize, 4096)));
             Memory(Handle, diskHeader.Length, Handle, 0x02);
             Span<byte> mappedHeader = stackalloc byte[diskHeader.Length];
-            unsafe
-            {
-                fixed (byte* buffer = mappedHeader)
-                    if (!ReadProcessMemory(GetCurrentProcess(), Handle, buffer, (nuint)mappedHeader.Length, out var read)
-                        || read != (nuint)mappedHeader.Length)
-                        throw new UnsupportedSignatureException("Cannot copy the exact native publication memory range.");
-            }
+            CopyVerifiedRange(Handle, mappedHeader);
             var imageBaseOffset = checked((int)U32(0x3c) + 48); // NT signature + file header + PE32+ ImageBase offset.
             if (imageBaseOffset < 0 || imageBaseOffset > diskHeader.Length - sizeof(ulong))
                 throw new UnsupportedSignatureException("The complete PE32+ ImageBase field is outside the held header range.");
@@ -280,13 +290,13 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 throw new UnsupportedSignatureException("The complete fixed ordinary import edge set is missing, duplicated or unterminated.");
             return edges;
         }
-        internal byte[] Unwind(Function function)
+        internal ReadOnlySpan<byte> Unwind(Function function)
         {
-            var header = Disk(function.Unwind, 4); var flags = header[0] >> 3;
+            var header = DiskView(function.Unwind, 4); var flags = header[0] >> 3;
             if ((header[0] & 7) != 1 || (flags & ~7) != 0 || ((flags & 4) != 0 && (flags & 3) != 0))
                 throw new UnsupportedSignatureException("Unsupported or contradictory native unwind metadata.");
             var bytes = (4 + header[2] * 2 + 3) & ~3;
-            return Disk(function.Unwind, checked(bytes + ((flags & 4) != 0 ? 12 : (flags & 3) != 0 ? 4 : 0)));
+            return DiskView(function.Unwind, checked(bytes + ((flags & 4) != 0 ? 12 : (flags & 3) != 0 ? 4 : 0)));
         }
         private Function Root(Function function)
         {
@@ -296,8 +306,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 if (!seen.Add(function)) throw new UnsupportedSignatureException("Cyclic native unwind chain.");
                 var bytes = Unwind(function); if ((bytes[0] >> 3 & 4) == 0) return function;
                 var at = bytes.Length - 12;
-                function = new(BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at)), BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 4)),
-                    BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(at + 8)));
+                function = new(BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(at)), BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(at + 4)),
+                    BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(at + 8)));
                 if (!_functions.Contains(function)) throw new UnsupportedSignatureException("Native unwind chain leaves its held static function table.");
             }
             throw new UnsupportedSignatureException("Native unwind chain exceeds the fixed bound.");
@@ -338,13 +348,15 @@ internal sealed partial class NativeEngineTransportFirstInstall
             var entry = RtlLookupFunctionEntry(Address(address), out var imageBase, IntPtr.Zero);
             if (entry == IntPtr.Zero || imageBase != Address(Handle))
                 throw new UnsupportedSignatureException("Actual source/original has no matching OS static unwind registration.");
-            var bytes = entries.Read(entry, 12, Handle, 0x02);
+            Span<byte> bytes = stackalloc byte[12];
+            entries.Verify(entry, bytes.Length, Handle, 0x02);
+            CopyVerifiedRange(entry, bytes);
             if (BinaryPrimitives.ReadUInt32LittleEndian(bytes) != function.Begin
-                || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)) != function.End
-                || BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8)) != function.Unwind)
+                || BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4)) != function.End
+                || BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(8)) != function.Unwind)
                 throw new UnsupportedSignatureException("Actual OS unwind tuple differs from independently held static metadata.");
             var unwind = Unwind(function);
-            if (!metadata.Read(Pointer(Address(Handle) + function.Unwind), unwind.Length, Handle, 0x02).AsSpan().SequenceEqual(unwind))
+            if (!metadata.Matches(Pointer(Address(Handle) + function.Unwind), unwind, Handle, 0x02))
                 throw new UnsupportedSignatureException("Actual source/original unwind metadata differs from its full held chain bytes.");
         }
     }

@@ -2,9 +2,9 @@
 
 **开发预览 · Windows x64 · Steam 27110683 · SDK 1.8.0**
 
-[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[本次验收](validation/steam-27110683-creator-song-cycles-20261231/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
+[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
 
-**RC266**　Creator 首页现在从一个可运行的 Fast / Late 模组开始。已用 Player 实测导入、重试和卸载。另在同一进程完成 20 次本地谱换曲。[RC265 玩家包](validation/steam-27110683-lean-judgements-20261231/)保持不变，升级前请看 [SDK 变更](validation/steam-27110683-sdk-result-20261231/)。
+**RC271**　Player、Creator、交付类型、隔离升级和带前台守护的两轮连续 LOCAL 曲目流程已按同一源码提交重新验收。旧的无前台守护运行曾因启动失焦触发原版自动暂停，已归档为测试夹具问题。当前连续换曲和 1 轮 Player 启停离线流程通过，真实 Steam UI、实际切窗和正式版本升级路径仍未闭合，见 [RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md) 和 [Player soak](validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/README.md)。
 
 **升级提醒**　随包模组已重编。第三方模组如果引用旧预览版 SDK 程序集 `1.0.0.0`，宿主会单独拒绝加载并提示重编。玩家可向作者获取新版 ZIP。作者请同步更新模组和依赖，参阅[操作结果与错误处理](Operation-errors.md)。
 
@@ -31,7 +31,7 @@ Player 安装运行时，Creator 提供 SDK、模板与调试工具。官方模�
 | 进阶开发 | [开发面板](../templates/author-kit/guides/Diagnostics.md#打开开发面板)、原版回调、依赖和冲突诊断 | F10 和实机布局、Unity 类型绑定、第三方原生扩展与成绩隔离 |
 | 内容与发行 | 单曲与主题 ZIP、Player 和 Creator 成套构建 | 连续换曲后的内存增长、音画与帧耗时 |
 
-**当前优先级**　减少开局、重试和返回的等待，复查换曲时的内存和句柄变化。变速须显式选择 `--riztoolbox-playback-rate` 且当局已就绪。任意时间跳转和在线模组商店暂缓。
+**当前优先级**　减少开局、重试和返回的等待，复查换曲时的内存和句柄变化。连续 21 局观察到的约 103 MiB 进程私有内存差异尚不足以认定泄漏，资源计数已回到基线，下一步先做隔离分配剖析，再决定是否优化退场验证。变速须显式选择 `--riztoolbox-playback-rate` 且当局已就绪。任意时间跳转和在线模组商店暂缓。
 
 ## 怎样判断某项能力能否使用
 

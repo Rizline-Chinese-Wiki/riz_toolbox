@@ -10,6 +10,9 @@ internal static class NativeEngineWaitTests
 {
     internal static readonly(string Name,Action Test)[] Cases={
         ("Wait independent scalar layouts and source offsets match ABI1",Layout),
+        ("Wait isolates exactly one unbound physical replacement Start without granting retirement",ReplacementBoundary),
+        ("Wait replacement Start requires a paired live Pump and no older duties", ReplacementPump),
+        ("Wait replacement Start under a consumed callback matches its foreign Execute chain", ReplacementCallback),
         ("Wait four-phase publication remains a per-node obligation without Unknown",Publication),
         ("Wait partial publication and missing old-reference stage retain duty",PartialPublication),
         ("Wait owner null still requires real cleanup and outer Dispatch Dispose",OwnerNullCleanup),
@@ -51,9 +54,9 @@ internal static class NativeEngineWaitTests
     {
         internal Func<NativeEngineSchedulerFrame,nuint> Enter=null!;internal Action<NativeEngineSchedulerFrame,nuint,NativeEngineSchedulerCompletion> Exit=null!;
         public NativeEngineSchedulerChannelIdentity Identity{get;}
-        internal MBridge(int kind,IntPtr callback)
+        internal MBridge(int kind,IntPtr target)
         {Identity=new((NativeEngineSchedulerKind)kind,2,(ulong)kind+20,NativeThread.CurrentId,
-            kind==5?callback:new(0x70000+kind*0x100),new(0x80000+kind*0x100),new(0x90000+kind*0x100),new(0xa0000),
+            target,new(0x80000+kind*0x100),new(0x90000+kind*0x100),new(0xa0000),
             kind==4?new(){SitePc=new(0xb0000),RelayReturnPc=new(0xc0000)}:default,
             kind==4?new(){SitePc=new(0xb0010),RelayReturnPc=new(0xc0010)}:default);}
         public void Attach(Func<NativeEngineSchedulerFrame,nuint> enter,Action<NativeEngineSchedulerFrame,nuint,NativeEngineSchedulerCompletion> exit,Action<NativeEngineSchedulerRowFrame>? row)
@@ -74,15 +77,17 @@ internal static class NativeEngineWaitTests
         private readonly List<NativeCoroutineCancellationIdentity> _providerRows=new();
         private long _currentNode=Node,_currentEnumerator=1001;
         private ulong _sequence,_nodeSequence,_event,_operation=100,_mSequence;
-        internal F(bool startClearsWait=false, NativeLocalInitializationCoroutineTracker? initialization=null, Action<string>? reportFailure=null)
+        internal F(bool startClearsWait=false, NativeLocalInitializationCoroutineTracker? initialization=null, Action<string>? reportFailure=null,
+            bool empty=false)
         {
-            _providerRows.Add(new(Tracker,101,0,1,1001,0,false,false,true,false,false,true));
+            if (!empty) _providerRows.Add(new(Tracker,101,0,1,1001,0,false,false,true,false,false,true));
             Provider=initialization is null ? new(Tracker,101,
                 ()=>{++ProviderReads;return _providerRows.ToArray();},value=>_providerRows.Any(row=>row.SameRecord(value)))
                 : new(initialization,initialization.ControllerIdentity,initialization.ReadCancellationIdentities,initialization.IsCurrentCancellationIdentity);
-            Nodes=new(Main);Identities=new(Main,Nodes,new[]{Provider},new[]{new NativeEngineCoroutineOwnerPair(101,Owner)});
+            Nodes=new(Main);Identities=new(Main,Nodes,new[]{Provider},new[]{new NativeEngineCoroutineOwnerPair(101,Owner,-55)});
             Dispatcher=new(Bridge,new Logger());Ledger=new(Main,Identities,Nodes,Dispatcher,reportFailure);
             Binding=Dispatcher.Bind(receipt=>{LastReceipt=receipt;return Ledger.Capture(receipt);},Ledger.Complete,Ledger.ObservePhase,Ledger.ObserveFault);
+            if (empty) return;
             if (initialization is not null)
             {
                 _currentEnumerator=1002;
@@ -181,13 +186,20 @@ internal static class NativeEngineWaitTests
             var call=BeginNode(NativeEngineNodeKind.Release,source.Frame.Sequence,operation,flag);var cleanup=Ledger.CaptureCleanup(call.Identity.NodeCall!);Check(cleanup is not null);
             if(clear)Clear(call,wait);EndNode(call,clear?0u:1u,cleanup:cleanup,abnormal:abnormal);
         }
+        internal NativeEngineSchedulerObserverDispatcher.Binding BindRows(out MBridge[] bridges,
+            out NativeEngineSchedulerRowLedger rows, bool wrongPumpTarget = false)
+        {
+            bridges=Enumerable.Range(0,6).Select(i=>new MBridge(i,
+                wrongPumpTarget && i==(int)NativeEngineSchedulerKind.Pump ? new IntPtr(0x73100) :
+                Bridge.Identity.Target((NativeEngineWaitKind)((int)NativeEngineWaitKind.SchedulerRegister+i)))).ToArray();
+            var m=new NativeEngineSchedulerObserverDispatcher(bridges,new Logger());
+            rows=new NativeEngineSchedulerRowLedger(Main,Identities,Nodes,m,Bridge.Identity.Target(NativeEngineWaitKind.SchedulerCallback),Bridge.Identity.Target(NativeEngineWaitKind.NodeRelease),
+                new(new(0x9100),new(0x9110),new(0x9120),new(0x9200),new(0x9210),new(0x9220)),Ledger.TryClaimCallback);
+            return m.Bind(rows.Capture,rows.Complete,rows.ObserveRow,rows.ObserveFault);
+        }
         internal void Callback(Physical dispatch,ulong operation,Action? original=null,bool conflicting=false)
         {
-            var bridges=Enumerable.Range(0,6).Select(i=>new MBridge(i,Bridge.Identity.Target(NativeEngineWaitKind.SchedulerCallback))).ToArray();
-            var m=new NativeEngineSchedulerObserverDispatcher(bridges,new Logger());
-            var rows=new NativeEngineSchedulerRowLedger(Main,Identities,Nodes,m,Bridge.Identity.Target(NativeEngineWaitKind.SchedulerCallback),Bridge.Identity.Target(NativeEngineWaitKind.NodeRelease),
-                new(new(0x9100),new(0x9110),new(0x9120),new(0x9200),new(0x9210),new(0x9220)),Ledger.TryClaimCallback);
-            using var binding=m.Bind(rows.Capture,rows.Complete,rows.ObserveRow,rows.ObserveFault);
+            using var binding=BindRows(out var bridges,out var rows);
             var external=++_mSequence;var side=Frame(NativeEngineWaitKind.SchedulerCallback,external:external,source:dispatch.Frame.Sequence,operation:operation,extra:NativeEngineWaitFlags.SourceDispatch);
             side.Arg0=new(Owner);side.Arg1=new(Node);var call=Begin(side);var identity=bridges[5].Identity;
             var mf=new NativeEngineSchedulerFrame{Version=1,Size=256,Kind=NativeEngineSchedulerKind.Callback,Flags=NativeEngineSchedulerFlags.MainThread|NativeEngineSchedulerFlags.ParentMatched,
@@ -302,6 +314,273 @@ internal static class NativeEngineWaitTests
         Check(Marshal.OffsetOf<NativeEngineWaitFrame>(nameof(NativeEngineWaitFrame.ExternalSequence)).ToInt32()==64
             &&Marshal.OffsetOf<NativeEngineWaitFrame>(nameof(NativeEngineWaitFrame.Tuple)).ToInt32()==192
             &&Marshal.OffsetOf<NativeEngineWaitPhaseFrame>(nameof(NativeEngineWaitPhaseFrame.SourceExternalSequence)).ToInt32()==280);}
+    private static void ReplacementBoundary()
+    {
+        using var f = new F();
+        var physical = f.Frame(NativeEngineWaitKind.NodeStart, external: 90);
+        physical.Arg0 = new(F.Owner); physical.Arg1 = new(2020); physical.Arg3 = new(0xe000);
+        var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
+            Sequence = 90, Arg0 = physical.Arg0, Arg1 = physical.Arg1, Arg3 = physical.Arg3, Caller = physical.Caller };
+        Check(!f.Ledger.OnlyUnboundStart(start));
+        var scope = f.Begin(physical);
+        Check(f.Ledger.OnlyUnboundStart(start) && f.Ledger.HasPendingWork());
+        var stale = start; stale.Sequence--;
+        Check(!f.Ledger.OnlyUnboundStart(stale));
+        var other = start; other.Arg1 = new(2021);
+        Check(!f.Ledger.OnlyUnboundStart(other));
+        void Finish(Physical call) => f.End(call, 1,
+            (uint)(NativeEngineNodeExitFlags.Returned | NativeEngineNodeExitFlags.ReturnByteValid), 1,
+            outputFlags: (uint)(NativeEngineNodeOutputFlags.Requested | NativeEngineNodeOutputFlags.Read));
+        var nested = f.Begin(f.Frame(NativeEngineWaitKind.NodeStart, external: 91));
+        Check(!f.Ledger.OnlyUnboundStart(start));
+        Finish(nested);
+        Check(f.Ledger.OnlyUnboundStart(start));
+        Finish(scope);
+        Check(!f.Ledger.OnlyUnboundStart(start) && !f.Ledger.HasPendingWork());
+    }
+    private enum Mismatch { None, Unpaired, Sequence, Argument, Target, ExtraParent, WaitRow, SchedulerRow,
+        CallbackCaller, MissingCache, ExecutePayload }
+
+    private static void ReplacementPump()
+    {
+        foreach (var mismatch in new[] { Mismatch.None, Mismatch.Unpaired, Mismatch.Sequence, Mismatch.Argument,
+            Mismatch.Target, Mismatch.ExtraParent, Mismatch.WaitRow, Mismatch.SchedulerRow })
+            CheckPump(0, mismatch);
+    }
+
+    private static void ReplacementCallback()
+    {
+        CheckPump(1, Mismatch.None);
+        CheckPump(2, Mismatch.None);
+        CheckPump(0, Mismatch.None, named: true);
+        CheckPump(2, Mismatch.None, named: true);
+        CheckPump(1, Mismatch.CallbackCaller);
+        CheckPump(1, Mismatch.MissingCache);
+        CheckPump(1, Mismatch.ExecutePayload);
+    }
+
+    private static void CheckPump(int executes, Mismatch mismatch, bool named = false)
+    {
+        using var f = new F(empty: mismatch is not (Mismatch.WaitRow or Mismatch.SchedulerRow));
+        using var binding = f.BindRows(out var bridges, out var rows, mismatch == Mismatch.Target);
+        var label = $"Pump with {executes} external Execute(s), {mismatch}, named={named}";
+        const long manager = 0x4000, entry = 0x5100, foreignOwner = 0x22340000, foreignNode = 0x6100;
+        const long newNode = 0x7100, newEnumerator = 2020;
+        const NativeEngineSchedulerFlags snapshot = NativeEngineSchedulerFlags.SnapshotRequested | NativeEngineSchedulerFlags.SnapshotValid;
+        var callback = f.Bridge.Identity.Target(NativeEngineWaitKind.SchedulerCallback);
+        var cleanup = f.Bridge.Identity.Target(NativeEngineWaitKind.NodeRelease);
+
+        NativeEngineSchedulerFrame Frame(NativeEngineSchedulerKind kind, ulong sequence, ulong parent = 0)
+        {
+            var channel = bridges[(int)kind].Identity;
+            return new() { Version = 1, Size = 256, Kind = kind, Slot = channel.Slot, ThreadId = channel.MainThreadId,
+                Flags = NativeEngineSchedulerFlags.MainThread | NativeEngineSchedulerFlags.ParentMatched,
+                Epoch = channel.Epoch, Depth = parent == 0 ? 1u : 2u, Sequence = sequence, ParentSequence = parent,
+                RootSequence = parent == 0 ? sequence : parent, Caller = new(0xa000), Tree = new(manager + 0x30) };
+        }
+        // These side frames have no Dispatch/Batch source or published wait of their own.
+        NativeEngineWaitFrame Side(NativeEngineWaitKind kind, ulong sequence) => f.Frame(kind, wait: 0, external: sequence) with
+        {
+            Node = default, NodeOwner = default, EnumeratorHandle = 0, EnumeratorCache = default,
+            EnumeratorType = 0, ReferenceCount = 0, NodeSnapshotFlags = 0, Tuple = default
+        };
+        void Invoke(NativeEngineSchedulerFrame frame, Action? body = null)
+        {
+            var side = Side((NativeEngineWaitKind)((int)NativeEngineWaitKind.SchedulerRegister + (int)frame.Kind), frame.Sequence);
+            side.Arg0 = frame.Arg0; side.Arg1 = frame.Arg1; side.Arg2 = frame.Arg2; side.Arg3 = frame.Arg3; side.Caller = frame.Caller;
+            if (frame.Kind == NativeEngineSchedulerKind.Pump && mismatch == Mismatch.Sequence) side.ExternalSequence++;
+            if (frame.Kind == NativeEngineSchedulerKind.Pump && mismatch == Mismatch.Argument) side.Arg0 += 8;
+            if (frame.Kind == NativeEngineSchedulerKind.Callback && mismatch == Mismatch.CallbackCaller) side.Caller += 8;
+            var wait = f.Begin(side);
+            var bridge = bridges[(int)frame.Kind];
+            var paired = mismatch != Mismatch.Unpaired;
+            var token = paired ? bridge.Enter(frame) : default;
+            try { body?.Invoke(); }
+            finally
+            {
+                var done = new NativeEngineSchedulerCompletion { Version = 1, Size = 48,
+                    Flags = NativeEngineSchedulerExitFlags.Returned | NativeEngineSchedulerExitFlags.RawRaxValid };
+                if (frame.Kind == NativeEngineSchedulerKind.Register)
+                {
+                    done.RawRax = (ulong)frame.OutputSlot.ToInt64(); done.OutputEntry = new(entry); done.OutputFlags = 3;
+                }
+                if (paired) bridge.Exit(frame, token, done);
+                f.End(wait, done.RawRax, (uint)done.Flags, (uint)done.RawRax, done.OutputEntry.ToInt64(), done.OutputFlags);
+            }
+        }
+        void Start()
+        {
+            var side = Side(NativeEngineWaitKind.NodeStart, 90);
+            if (named) { side.Arg2 = new(77); side.Caller = f.Ledger.NamedStartCaller; }
+            side.Arg0 = new(F.Owner); side.Arg1 = new(newEnumerator); side.Arg3 = new(0xe000);
+            var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
+                Sequence = side.ExternalSequence, Arg0 = side.Arg0, Arg1 = side.Arg1, Arg2 = side.Arg2, Arg3 = side.Arg3, Caller = side.Caller };
+            var call = f.Begin(side);
+            var fresh = new NativeEngineCoroutineOwnerPair(202, F.Owner);
+            NativeEngineCoroutineIdentityLedger.Call? replacement = null;
+            NativeEngineWaitLedger.ReplacementStart parents = default;
+            try
+            {
+                Check(!f.Ledger.OnlyUnboundStart(start) && f.Ledger.HasPendingWork() &&
+                    rows.HasPendingWork() == (mismatch != Mismatch.Unpaired), label);
+                var wrong = start; wrong.Sequence--;
+                Check(!f.Ledger.TryReadReplacementStart(wrong, rows, out _), label);
+                wrong = start; wrong.Arg1 = new(2021);
+                Check(!f.Ledger.TryReadReplacementStart(wrong, rows, out _), label);
+                var accepted = f.Ledger.TryReadReplacementStart(start, rows, out parents);
+                Check(accepted == (mismatch == Mismatch.None), label);
+                if (accepted)
+                {
+                    Check(parents.SchedulerDepth == (executes == 0 ? 1 : 2) && parents.ExecuteDepth == executes, label);
+                    RizToolbox.Runtime.NativeRuntime.ActiveStartOwner? proof = named
+                        ? new(start, new(fresh.ManagedReceiver, F.Owner, new(37)), -56) : null;
+                    replacement = f.Identities.CaptureReplacement(start, fresh, parents, proof);
+                    Check(!replacement.Relevant && replacement.Identity is null && replacement.NodeCall is not null &&
+                        !ReferenceEquals(replacement.NodeCall.Owner, f.Nodes), label);
+                    ReplacementNode(NativeEngineNodeKind.Execute, replacement, parents);
+                }
+                Check(!rows.Unknown && !f.Ledger.Unknown && f.Ledger.HasPendingWork() &&
+                    rows.HasPendingWork() == (mismatch != Mismatch.Unpaired), label);
+            }
+            finally
+            {
+                if (replacement is not null) f.EndNode((call, replacement), output: newNode);
+                else f.End(call, 1, (uint)(NativeEngineNodeExitFlags.Returned | NativeEngineNodeExitFlags.ReturnByteValid), 1,
+                    outputFlags: (uint)(NativeEngineNodeOutputFlags.Requested | NativeEngineNodeOutputFlags.Read));
+            }
+            Check(!f.Ledger.TryReadReplacementStart(start, rows, out _) && f.Ledger.HasPendingWork(), label);
+            if (replacement is not null)
+            {
+                Check(f.Identities.IsForeignNode(F.Owner, newEnumerator, newNode, 601), label);
+                ReplacementNode(NativeEngineNodeKind.Release);
+                Check(!f.Identities.IsForeignNode(F.Owner, newEnumerator, newNode, 601), label);
+                var rejected = false;
+                try { f.Identities.CaptureReplacement(start, fresh, parents); }
+                catch (InvalidOperationException) { rejected = true; }
+                Check(rejected && !f.Identities.Unknown, label);
+            }
+        }
+        Physical BeginSide(NativeEngineNodeFrame frame) =>
+            f.Begin(Side(frame.Kind == NativeEngineNodeKind.Execute ? NativeEngineWaitKind.NodeExecute : NativeEngineWaitKind.NodeRelease,
+                frame.Sequence) with
+            {
+                Arg0 = frame.Arg0, Caller = frame.Caller, Node = frame.Node, NodeOwner = frame.Owner, EnumeratorHandle = frame.EnumeratorHandle,
+                EnumeratorCache = frame.EnumeratorCache, EnumeratorType = frame.EnumeratorType, ReferenceCount = frame.ReferenceCount,
+                NodeSnapshotFlags = (uint)frame.SnapshotFlags
+            });
+        void ReplacementNode(NativeEngineNodeKind kind, NativeEngineCoroutineIdentityLedger.Call? parent = null,
+            NativeEngineWaitLedger.ReplacementStart boundary = default)
+        {
+            var frame = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = kind,
+                Sequence = kind == NativeEngineNodeKind.Execute ? 91UL : 98UL,
+                Caller = named && parent is not null ? f.Ledger.InitialExecuteCaller : new(0xd200),
+                Arg0 = new(newNode), Node = new(newNode), Owner = new(F.Owner),
+                SnapshotFlags = NativeEngineNodeSnapshotFlags.Requested | NativeEngineNodeSnapshotFlags.Valid,
+                EnumeratorHandle = 601, EnumeratorCache = new(newEnumerator), EnumeratorType = 2, ReferenceCount = 2 };
+            var wait = BeginSide(frame);
+            var identity = f.Identities.TryCaptureReplacementNode(frame);
+            Check(identity is { Relevant: false, NodeCall.Node: not null }, label);
+            if (named && parent is not null) InitialYield(parent, boundary, frame);
+            f.EndNode((wait, identity!), kind == NativeEngineNodeKind.Execute ? 1u : 0u);
+        }
+        void InitialYield(NativeEngineCoroutineIdentityLedger.Call parent, NativeEngineWaitLedger.ReplacementStart boundary,
+            NativeEngineNodeFrame execute)
+        {
+            var stack = boundary.Parents with { InsideInitialYield = true };
+            Check(stack.StartActivity == 2 && stack.ExecuteActivity == executes + 1 &&
+                stack.WaitActivity == boundary.Parents.WaitActivity + 6, label);
+            var yielded = f.Begin(f.Frame(NativeEngineWaitKind.Yield) with
+            {
+                Caller = f.Ledger.CoroutineYieldCaller, Arg0 = execute.Node, Arg1 = new(2021),
+                Node = execute.Node, NodeOwner = execute.Owner, EnumeratorHandle = execute.EnumeratorHandle,
+                EnumeratorCache = execute.EnumeratorCache
+            });
+            var side = Side(NativeEngineWaitKind.NodeStart, 93);
+            side.Arg0 = execute.Owner; side.Arg1 = yielded.Frame.Arg1; side.Arg3 = new(0xe010);
+            side.Caller = f.Ledger.WaitUntilChildCaller;
+            var start = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Start,
+                Sequence = side.ExternalSequence, Arg0 = side.Arg0, Arg1 = side.Arg1, Arg3 = side.Arg3, Caller = side.Caller };
+            var scope = f.Begin(side);
+            Check(f.Identities.TryCaptureReplacementYield(parent, default, start) is null, label);
+            var wrong = start; wrong.Arg1 = execute.EnumeratorCache;
+            Check(f.Identities.TryCaptureReplacementYield(parent, boundary, wrong) is null, label);
+            wrong = start; wrong.Caller = execute.Caller;
+            Check(f.Identities.TryCaptureReplacementYield(parent, boundary, wrong) is null, label);
+            var child = f.Identities.TryCaptureReplacementYield(parent, boundary, start);
+            Check(child is { Relevant: false, Identity: null, NodeCall: not null }, label);
+            const long childNode = 0x7200;
+            void ChildNode(NativeEngineNodeKind kind, ulong sequence)
+            {
+                var frame = execute;
+                frame.Kind = kind; frame.Sequence = sequence; frame.Node = frame.Arg0 = new(childNode);
+                frame.EnumeratorHandle = 602; frame.EnumeratorCache = side.Arg1;
+                var wait = BeginSide(frame);
+                var call = f.Identities.TryCaptureReplacementNode(frame);
+                Check(call is { Relevant: false, NodeCall.Node: not null }, label);
+                f.EndNode((wait, call!), kind == NativeEngineNodeKind.Execute ? 1u : 0u);
+            }
+            ChildNode(NativeEngineNodeKind.Execute, 94);
+            f.EndNode((scope, child!), output: childNode);
+            Check(f.Identities.IsForeignNode(F.Owner, 2021, childNode, 602), label);
+            f.End(yielded);
+            ChildNode(NativeEngineNodeKind.Release, 95);
+            Check(!f.Identities.IsForeignNode(F.Owner, 2021, childNode, 602), label);
+        }
+        void Execute(int depth)
+        {
+            if (depth == executes) { Start(); return; }
+            var node = new IntPtr(foreignNode + depth + (mismatch == Mismatch.ExecutePayload ? 8 : 0));
+            var frame = new NativeEngineNodeFrame { Version = 1, Size = 112, Kind = NativeEngineNodeKind.Execute,
+                Sequence = (ulong)(80 + depth), Caller = new(0xd100 + depth), Arg0 = node, Node = node, Owner = new(foreignOwner + depth),
+                SnapshotFlags = NativeEngineNodeSnapshotFlags.Requested | NativeEngineNodeSnapshotFlags.Valid,
+                EnumeratorHandle = (ulong)(501 + depth), EnumeratorCache = new(1101 + depth), EnumeratorType = 2, ReferenceCount = 2 };
+            var wait = BeginSide(frame);
+            var identity = f.Identities.Capture(frame);
+            try { Check(!identity.Relevant && identity.NodeCall is null, label); Execute(depth + 1); }
+            finally { f.EndNode((wait, identity)); }
+        }
+
+        if (mismatch == Mismatch.WaitRow) f.Publish();
+        if (mismatch == Mismatch.SchedulerRow)
+        {
+            var register = Frame(NativeEngineSchedulerKind.Register, 10);
+            register.Flags |= snapshot;
+            register.Arg0 = register.Tree; register.Arg1 = register.OutputSlot = new(0xb000); register.Arg2 = register.SourceRecord = new(0xc000);
+            register.Record = new() { Payload = new(F.Node), Callback = callback, Cleanup = cleanup, OwnerId = 7 };
+            register.NodeOwner = new(F.Owner); register.EnumeratorHandle = 401; register.EnumeratorCache = new(1001);
+            register.EnumeratorType = 2; register.ReferenceCount = 2; register.NodeSnapshotFlags = 3;
+            Invoke(register);
+            Check(rows.Read().Rows == 1 && rows.HasPendingWork() && !rows.Unknown, label);
+        }
+        var outer = mismatch == Mismatch.ExtraParent ? f.Begin(f.Frame(NativeEngineWaitKind.Yield)) : null;
+        var pump = Frame(NativeEngineSchedulerKind.Pump, 11);
+        pump.Arg0 = pump.Manager = new(manager);
+        Invoke(pump, () =>
+        {
+            if (executes == 0) { Start(); return; }
+            var consume = Frame(NativeEngineSchedulerKind.Consume, 12, pump.Sequence);
+            consume.Flags |= snapshot;
+            consume.Arg0 = consume.Manager = pump.Manager; consume.Arg2 = consume.Entry = new(entry); consume.SourceRecord = new(entry + 0x20);
+            consume.Record = new() { Payload = new(foreignNode), Callback = callback, Cleanup = cleanup, OwnerId = 8 };
+            consume.NodeOwner = new(foreignOwner); consume.EnumeratorHandle = 501; consume.EnumeratorCache = new(1101);
+            consume.EnumeratorType = 2; consume.ReferenceCount = 2; consume.NodeSnapshotFlags = 3;
+            Invoke(consume);
+            var next = Frame(NativeEngineSchedulerKind.Callback, 13, pump.Sequence);
+            next.Flags |= snapshot | NativeEngineSchedulerFlags.SourceConsume;
+            if (mismatch != Mismatch.MissingCache) next.Flags |= NativeEngineSchedulerFlags.SnapshotCached;
+            next.SourceSequence = consume.Sequence; next.Caller = new(0x9100); next.Arg0 = next.NodeOwner = consume.NodeOwner;
+            next.Arg1 = consume.Record.Payload; next.Manager = consume.Manager; next.Entry = consume.Entry;
+            next.SourceRecord = consume.SourceRecord; next.Record = consume.Record; next.EnumeratorHandle = consume.EnumeratorHandle;
+            next.EnumeratorCache = consume.EnumeratorCache; next.EnumeratorType = 2; next.ReferenceCount = 2; next.NodeSnapshotFlags = 3;
+            Invoke(next, () => Execute(0));
+        });
+        if (outer is not null) f.End(outer);
+        Check(f.Identities.Read() is { Unknown: false, Outstanding: 0 } && !f.Ledger.Unknown && !rows.Unknown &&
+            rows.Read().Outstanding == 0 && f.Open.Count == 0 &&
+            f.Ledger.HasPendingWork() == (mismatch == Mismatch.WaitRow) &&
+            rows.HasPendingWork() == (mismatch == Mismatch.SchedulerRow), label);
+    }
+
     private static void Publication()
     {using var f=new F();Check(!f.Ledger.HasPendingWork()); f.Publish();var value=f.Ledger.Read();Check(f.Ledger.HasPendingWork()&&!value.Unknown&&value.Pending&&value.Records.Single() is{Committed:true,ReferenceReturned:false,State:NativeEngineWaitState.Published});
         Check(!f.Ledger.MayRetireNodeGeneration(f.Identities.Read().Identities.Single())&&!value.EngineCancelled&&!value.FutureClosed);}

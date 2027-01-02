@@ -11,8 +11,59 @@ internal sealed partial class ExactHookBroker
             Path.Combine(Path.GetDirectoryName(typeof(ExactHookBroker).Assembly.Location)!, "RizToolbox.JudgeContext.dll"), kind, _log),
             capture, after, fault, automaticAlias);
 
-    internal sealed record CoroutineInvocation(long Sequence, Sink[]? Ordinary,
+    internal record CoroutineInvocation(long Sequence, Sink[]? Ordinary,
         List<(Sink Sink, IDisposable Context, bool Native)> Contexts);
+
+    // Borrow the arguments only for the duration of this original. MoveNext
+    // and factories do not carry an extra frame. Only the first claimant wins.
+    internal sealed record StartInvocation(long Sequence, List<(Sink Sink, IDisposable Context, bool Native)> Contexts,
+        IntPtr Receiver, IntPtr Enumerator) : CoroutineInvocation(Sequence, null, Contexts)
+    {
+        private bool _claimed;
+        internal bool TryClaim()
+        {
+            if (_claimed) return false;
+            return _claimed = true;
+        }
+    }
+
+    // An idle public API is different from a call without its token. Unity can
+    // activate a component directly. Keep both entry counters across the read
+    // so even an intervening start which has already returned is observable.
+    internal readonly record struct StartWindow(StartInvocation? Invocation, long DirectCalls, long NamedCalls)
+    {
+        internal bool SameAs(StartWindow other) => ReferenceEquals(Invocation, other.Invocation)
+            && DirectCalls == other.DirectCalls && NamedCalls == other.NamedCalls;
+    }
+
+    internal static StartWindow? ReadStartWindow(IMainThreadDispatcher main, IntPtr module, IntPtr enumerator, bool named)
+    {
+        main.VerifyAccess();
+        if (module == IntPtr.Zero || enumerator == IntPtr.Zero) return null;
+        Entry? Original(bool byName)
+        {
+            var address = IntPtr.Add(module, NativeFirstInstallImageProfile.Updated.CoroutineStartRva(byName));
+            return Entries.TryGetValue(address, out var entry) && ReferenceEquals(entry.NativeMain, main)
+                && entry.NativeInstallFailure is null && entry.Target.Abi == ExactHookAbi.CoroutineStartReference1
+                && (entry.CoroutineMethodAlias == IntPtr.Zero) == byName
+                && entry.CoroutineBridge is { Kind: NativeCoroutineKind.Start } bridge
+                && ReadCoroutineActivity(entry, bridge) is { Known: true } activity
+                && activity.InFlight == entry.CoroutineInvocations.Count ? entry : null;
+        }
+        lock (Gate)
+        {
+            if (Original(false) is not { } direct || Original(true) is not { } byName
+                || direct.Target.DeclaringClass != byName.Target.DeclaringClass) return null;
+            var matching = (named ? byName : direct).CoroutineInvocations;
+            var other = (named ? direct : byName).CoroutineInvocations;
+            if (other.Count != 0 || matching.Count > 1 || (!named && matching.Count == 0)) return null;
+            var start = matching.Values.SingleOrDefault() as StartInvocation;
+            // A string argument does not certify the resulting iterator.
+            if (matching.Count == 1 && (start is null || start.Receiver == IntPtr.Zero
+                || start.Enumerator == IntPtr.Zero || (!named && start.Enumerator != enumerator))) return null;
+            return new(start, Interlocked.Read(ref direct.NativeCalls), Interlocked.Read(ref byName.NativeCalls));
+        }
+    }
 
     internal sealed partial class Binding
     {
@@ -175,7 +226,9 @@ internal sealed partial class ExactHookBroker
                             }
                             catch (Exception error) { Interlocked.Exchange(ref entry.CoroutineUnknown, 1); SafeLog(sink, "Coroutine shared Boolean capture failed.", error); }
             }
-            entry.CoroutineInvocations.Add(token, new(sequence, ordinary, contexts));
+            entry.CoroutineInvocations.Add(token, frame.Kind == NativeCoroutineKind.Start
+                ? new StartInvocation(sequence, contexts, frame.Self, frame.Enumerator)
+                : new CoroutineInvocation(sequence, ordinary, contexts));
             if (ordinary is not null) foreach (var sink in ordinary) SafeDeliver(sink, HookPhase.Before, sequence, 0, 0);
             return token;
         }

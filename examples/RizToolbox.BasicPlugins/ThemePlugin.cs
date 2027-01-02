@@ -39,7 +39,7 @@ public sealed partial class ThemePlugin
         if (!Ready(runtime) || !_configurationReady || !_settings.Enabled || !runtime.HasScene || _cleanupUnconfirmed) return;
         if (_library?.Current is { } pack)
         {
-            if (_assets is not { IsActive:true }) BindAssets(runtime,pack);
+            if (_assets is not { IsActive:true } || _needImages || _needFonts) BindAssets(runtime,pack);
             if (pack.Color is null) return;
         }
         if (_themeScope is { IsActive: false }) ReleaseTheme();

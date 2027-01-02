@@ -65,7 +65,7 @@ def validate_tail(result, dense_tail):
 
 
 def summarize_returns(rows, visits, pid, session):
-    """Compare resource ownership on the same screen after every completed song."""
+    """Compare returns to the same screen, song and chart difficulty."""
     require(len(rows) == len(visits) * 2 and len(visits) >= 2, "Missing LOCAL scene observations.")
     keys = ("Scopes", "RetainedOwnedResources", "CachedServiceViews")
     process_keys = ("managedBytes", "workingSetBytes", "privateBytes", "handleCount", "gen2Collections")
@@ -93,19 +93,23 @@ def summarize_returns(rows, visits, pid, session):
                         for r in resources)
                 and {r["PluginId"] for r in resources} == set(active),
                 f"Incomplete resource evidence on LOCAL return {n+1}.")
-        song = visits[n]["result"]["Song"]["Id"]
-        returns.setdefault(song, []).append((usage, {r["PluginId"]: r for r in resources}))
+        result = visits[n]["result"]
+        song, chart = result["Song"]["Id"], result.get("ChartId")
+        require(chart in ("easy", "hard"), f"Missing or unexpected LOCAL chart on return {n+1}.")
+        returns.setdefault((song, chart), []).append((usage, {r["PluginId"]: r for r in resources}))
 
     # A process can retain a heap or a song cache. Report process trends and
     # changed ownership separately without turning a high-water mark into a leak.
     groups = {}
-    for song, samples in returns.items():
+    for (song, chart), samples in returns.items():
         first, last = samples[0][1], samples[-1][1]
         changes = {p: {k: last[p][k] - first[p][k] for k in keys if last[p][k] != first[p][k]}
                    for p in active}
-        groups[song] = dict(samples=len(samples),
-                            process={k: [u[k] for u, _ in samples] for k in process_keys},
-                            ownershipDelta={p: diff for p, diff in changes.items() if diff})
+        # Keep the existing Easy keys for reports and scripts that read bySong.
+        key = song if chart == "easy" else f"{song}/{chart}"
+        groups[key] = dict(samples=len(samples),
+                           process={k: [u[k] for u, _ in samples] for k in process_keys},
+                           ownershipDelta={p: diff for p, diff in changes.items() if diff})
     return dict(fingerprint=build, mods=len(active), bySong=groups)
 
 

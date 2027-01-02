@@ -86,6 +86,60 @@ internal sealed class NativeEngineWaitLedger
         }
         catch(Exception error){call.Failed=true;Fault(error.Message,call.Frame);}return call;
     }
+    internal static bool MatchesNode(NativeEngineWaitFrame current, NativeEngineNodeFrame node)
+        => current.Kind == (NativeEngineWaitKind)((uint)node.Kind + 3) && current.ExternalSequence == node.Sequence
+            && current.Arg0 == node.Arg0 && current.Arg1 == node.Arg1 && current.Arg2 == node.Arg2
+            && current.Arg3 == node.Arg3 && current.Caller == node.Caller;
+
+    // The wait bridge enters just before the node observer. A returned UI
+    // can start fresh work directly, from a Pump, or from its callback. Keep
+    // every physical parent live: this is not proof of an idle runtime.
+    internal readonly record struct ReplacementStart(Context Start, NativeEngineSchedulerRowLedger Scheduler,
+        NativeEngineCoroutineIdentityLedger.Call? Execution, NativeEngineStartParents Parents)
+    {
+        internal int SchedulerDepth => Parents.SchedulerDepth;
+        internal int ExecuteDepth => Parents.ExecuteDepth;
+
+        internal bool IsCurrent(NativeEngineCoroutineIdentityLedger identities, NativeEngineNodeFrame frame)
+            => Start is not null && Scheduler is not null && Start.Owner.IsForIdentityLedger(identities)
+                && Start.Owner.TryReadReplacementStart(frame, Scheduler, out var current) && this == current;
+    }
+
+    private bool IsUnboundStart(NativeEngineNodeFrame frame)
+    {
+        _main.VerifyAccess();
+        if (frame.Kind != NativeEngineNodeKind.Start || !frame.IsValid || Unknown || _untracked != 0
+            || _top is not { } start || !ReferenceEquals(_dispatcher.CurrentBoundaryScope, start.Scope)
+            || !MatchesNode(start.Frame, frame) || _records.Any(row => !row.Retired)) return false;
+        Context? parent = null;
+        foreach (var call in _calls)
+        {
+            if (call.Failed || call.Completed || call.Disposed || call._nodeCall is not null
+                || call._dispatch is not null || call._callback is not null || call._cleanup is not null
+                || call._operations.Count != 0 || call.Frame.SourceSequence != 0 || call.Frame.OperationSequence != 0
+                || !ReferenceEquals(call.Parent, parent) || !ReferenceEquals(call.Scope.Parent, parent?.Scope)) return false;
+            parent = call;
+        }
+        return ReferenceEquals(parent, start);
+    }
+
+    internal bool OnlyUnboundStart(NativeEngineNodeFrame frame) => IsUnboundStart(frame) && _calls.Count == 1;
+
+    internal bool TryReadReplacementStart(NativeEngineNodeFrame frame, NativeEngineSchedulerRowLedger scheduler,
+        out ReplacementStart result)
+    {
+        result = default;
+        if (!IsUnboundStart(frame)) return false;
+        var schedulers = 0;
+        while (_calls[schedulers].Frame.Kind is NativeEngineWaitKind.SchedulerPump or NativeEngineWaitKind.SchedulerCallback)
+            ++schedulers; // IsUnboundStart verified the final NodeStart.
+        var parents = new NativeEngineStartParents(schedulers, _calls.Count - 1 - schedulers);
+        if (!parents.Supported || !_identities.MatchForeignExecutions(frame, _calls, parents, out var execution, out var outer)
+            || !scheduler.MatchForeignPump(_identities, _calls, schedulers, outer)) return false;
+        result = new(_top!, scheduler, execution, parents);
+        return true;
+    }
+
     // Invoked immediately after the old actual identity Capture, while its
     // NodeCall is the exact live stack top. Start may not have a node yet.
     internal void BindNodeCall(NativeEngineCoroutineNodeLedger.Call call)
@@ -93,10 +147,8 @@ internal sealed class NativeEngineWaitLedger
         _main.VerifyAccess();ArgumentNullException.ThrowIfNull(call);
         try
         {
-            var current=RequireBoundary();var expected=(NativeEngineWaitKind)((uint)call.Frame.Kind+3);
-            if(current.Frame.Kind!=expected||current.Frame.ExternalSequence!=call.Frame.Sequence||!_nodes.IsCurrentCall(call)
-                ||!ReferenceEquals(call.Owner,_nodes)||current.Frame.Arg0!=call.Frame.Arg0||current.Frame.Arg1!=call.Frame.Arg1
-                ||current.Frame.Arg2!=call.Frame.Arg2||current.Frame.Arg3!=call.Frame.Arg3||current.Frame.Caller!=call.Frame.Caller
+            var current=RequireBoundary();
+            if(!MatchesNode(current.Frame, call.Frame) || !_nodes.IsCurrentCall(call) || !ReferenceEquals(call.Owner, _nodes)
                 ||current._nodeCall is{} prior&&!ReferenceEquals(prior,call))throw new InvalidOperationException("Wait boundary is not the actual captured node call.");
             current._nodeCall=call;
         }
@@ -113,6 +165,7 @@ internal sealed class NativeEngineWaitLedger
     // the published Yield target. The source proof still comes from its live frames.
     private IntPtr YieldRelativeSite(int rva) => new(checked(_dispatcher.Identity.Target(NativeEngineWaitKind.Yield).ToInt64() + rva - 0x78fc50));
     internal IntPtr WaitUntilChildCaller => YieldRelativeSite(0x78fea2);
+    internal IntPtr NamedStartCaller => YieldRelativeSite(0x792a26);
     internal IntPtr CoroutineYieldCaller => YieldRelativeSite(0x78fc32);
     internal IntPtr InitialExecuteCaller => YieldRelativeSite(0x7924bf);
 
@@ -138,7 +191,28 @@ internal sealed class NativeEngineWaitLedger
             || parent.Start.Completed || parent.Start.Disposed || node.Executions <= 0 || node.FinalCleanup)
             return false;
 
-        var start = child.Frame; var parentFrame = parentExecute.Frame; var input = yield.Frame;
+        if (!MatchesYieldChild(child.Frame, parentExecute.Frame, node, boundary, yield, execute)) return false;
+        sequence = yield.Frame.Sequence; return true;
+    }
+
+    // External nodes deliberately have no LOCAL _nodeCall binding. Require
+    // their actual unbound wait stack and the very same initial Yield fields.
+    internal bool MatchesReplacementYield(ReplacementStart parent, NativeEngineNodeFrame outer,
+        NativeEngineNodeFrame parentFrame, NativeEngineCoroutineNodeLedger.NodeRecord node, NativeEngineNodeFrame child)
+    {
+        if (!IsUnboundStart(child) || _top is not { Parent: { Frame.Kind: NativeEngineWaitKind.Yield } yield } boundary
+            || yield.Parent is not { Frame.Kind: NativeEngineWaitKind.NodeExecute } execute
+            || !ReferenceEquals(execute.Parent, parent.Start) || !ReferenceEquals(parent.Start.Owner, this)
+            || _calls.Count != 4 + parent.SchedulerDepth + parent.ExecuteDepth
+            || !MatchesNode(parent.Start.Frame, outer) || outer.Caller != NamedStartCaller
+            || outer.Arg2 == IntPtr.Zero || !MatchesNode(execute.Frame, parentFrame)) return false;
+        return MatchesYieldChild(child, parentFrame, node, boundary, yield, execute);
+    }
+
+    private bool MatchesYieldChild(NativeEngineNodeFrame start, NativeEngineNodeFrame parentFrame,
+        NativeEngineCoroutineNodeLedger.NodeRecord node, Context boundary, Context yield, Context execute)
+    {
+        var input = yield.Frame;
         if (start.Kind != NativeEngineNodeKind.Start || start.Caller != WaitUntilChildCaller || start.Arg0.ToInt64() != node.NativeOwner
             || start.Arg1 == IntPtr.Zero || start.Arg1.ToInt64() == node.Enumerator || start.Arg2 != IntPtr.Zero || start.Arg3 == IntPtr.Zero
             || boundary.Frame.ExternalSequence != start.Sequence || boundary.Frame.Caller != start.Caller
@@ -149,7 +223,7 @@ internal sealed class NativeEngineWaitLedger
             || input.Node != input.Arg0 || input.NodeSnapshotFlags != 3 || input.NodeOwner.ToInt64() != node.NativeOwner
             || input.EnumeratorHandle != node.Handle || input.EnumeratorCache.ToInt64() != node.Enumerator || input.EnumeratorType != 2)
             return false;
-        sequence = input.Sequence; return true;
+        return true;
     }
 
     private Context RequireBoundary()

@@ -91,6 +91,13 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
             else if (_activeReturnRequest != request)
                 throw new InvalidOperationException("Active return changed its exact session, controller or result generation.");
             var previous = _activeConsumerAssessment;
+            // PumpRequestedActiveReturn already polled this operation on this
+            // tick. Keep the hooks and roots while Unity loads. On completion
+            // run the full verifier again, including its pre-close recheck.
+            if (previous?.WaitingForScene == true && !_activeReturnMenuRestored
+                && _activeReturnOperation is { Attempted: true, CleanupUnknown: false }
+                && _sceneTransition is { CleanupUnknown: false } && current.ProviderWithdrawn
+                && NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current)) return;
             if (!_host.TryRetireActive(_session!, _activeConsumersVerifier!, out var closed) || !closed)
             {
                 // Use only this pass's assessment. Keep the mapping and all roots
@@ -103,6 +110,7 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
                     sources.ValidateFor(_reservation!.State, _controller!);
                     if (_unityEvents!.TryEndReturnedObservation(_reservation.State, sources)) return;
                 }
+                traceSteps?.Step("retire-wait");
                 ReportReturnWait();
                 return;
             }
@@ -145,6 +153,21 @@ internal sealed partial class NativeLocalRunLaunchCoordinator
         if (!NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current))
             throw new InvalidOperationException("The exact active return is no longer protected or has a different result generation.");
     }
+    // This read is only a prerequisite for classifying a foreign Start
+    // between ticks. It cannot issue a release, close the run or unprotect it.
+    internal bool IsDrainedReturn(NativeEngineCoroutineRuntimeCoordinator engine, NativeLocalActiveSourceClosureSeal sources, out IntPtr module)
+    {
+        _main.VerifyAccess(); module = _module;
+        if (_busy || _phase != NativeLocalRunLaunchPhase.AwaitingFactoryRetirement
+            || !ReferenceEquals(engine, _engineCoroutines) || !ReferenceEquals(sources, _activeSourceClosure)
+            || _activeReturnRequest is not { } request || _activeConsumerAssessment is not { } last
+            || _session is null || _controller is null || _reservation is null) return false;
+        sources.ValidateFor(_reservation.State, _controller);
+        var current = _host.Sessions.Read(_session);
+        return current.ProviderWithdrawn && NativeLocalActiveConsumersEndedVerifier.MatchesProtectedReturn(request, current)
+            && last.EngineDrained;
+    }
+
     internal bool IsIssuedActiveConsumersVerifier(NativeLocalActiveConsumersEndedVerifier verifier,
         LocalRunProtectionHost host, LocalRunSessionRegistry.SessionHandle session, object issuer,
         LocalRunRetirementRequest request)

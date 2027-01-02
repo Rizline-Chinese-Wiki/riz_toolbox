@@ -68,15 +68,26 @@ try {
     $done = 'Replayed 8 events, 2 starts and 2 results.'
     $result = Invoke-RecordedCheck ($run + @('--with',$CompanionProject)) @($done,
         'Scene 5 RizToolbox.LocalRetry', "My observer started $a", "My observer finished ${b}: 98765",
+        "My observer timing ${a}: Fast 5, Late 3", "My observer timing ${b}: unavailable",
         "SDK finished ${a}: 345678", "SDK started $b")
-    if ([regex]::Matches($result, 'My observer started ').Count -ne 2) {throw 'Unexpected event repetition.'}
+    if ([regex]::Matches($result, 'My observer started ').Count -ne 2 -or
+        [regex]::Matches($result, 'My observer timing ').Count -ne 2) {throw 'Unexpected event repetition.'}
     $null = Invoke-RecordedCheck @('new',$timing,'--template','timing','--id','studio.recorded') 'Created'
     $null = Invoke-RecordedCheck @('dev',$timing,'--offline','--preview','--replay',$log,'--once') @($done,'Fast 5    Late 3','本局未采集到判定数据')
     $null = Invoke-RecordedCheck @('dev',$timing,'--game',$env:RIZ_GAME,'--replay',$log) 'Use --replay only' -Reject
     if ($before -cne ((Get-FileHash $first,$last,$header).Hash -join '/')) {throw 'Modified input logs.'}
 
-    # Faults at the end of a recording must reject it before any author code runs.
+    # Ignore an unlinked result even with timing. Preserve an explicit zero on the next run.
     $clean = [IO.File]::ReadAllText($last)
+    $unlinked = $rows[4] | ConvertFrom-Json -AsHashtable
+    [void]$unlinked.context.Remove('runId')
+    $unlinked.message = $unlinked.message.Replace("RunId = $a,", 'RunId = ,').Replace('AssociatedWithObservedStart = True', 'AssociatedWithObservedStart = False')
+    $variant = $clean.Replace($rows[4], ($unlinked | ConvertTo-Json -Depth 5 -Compress))
+    [IO.File]::WriteAllText($last,$variant.Replace('Timing = ,','Timing = ResultTiming { Fast = 0, Late = 0 },'))
+    $single = Invoke-RecordedCheck $run @($done,"My observer finished ${b}: 98765","My observer timing ${b}: Fast 0, Late 0")
+    if ([regex]::Matches($single,'My observer (?:finished|timing) ').Count -ne 2) {throw 'Reported an unlinked result.'}
+
+    # Faults at the end of a recording must reject it before any author code runs.
     foreach ($case in @(
         @{before=$gameplay; after=('9'*32); expect='Mismatched game session'},
         @{before=$session; after='different'; expect='Mixed sessions'},

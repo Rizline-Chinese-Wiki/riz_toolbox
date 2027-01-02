@@ -30,11 +30,15 @@ public sealed partial class PlayerInstaller : IPackageInstaller
         path.StartsWith(Requests, StringComparison.Ordinal) &&
             Regex.IsMatch(path[Requests.Length..], @"\A[0-9a-f]{32}\.json\z");
 
+    /// <summary>Serialize first-time deployment with Player maintenance. Hot reload stays in the running host.</summary>
+    public static IDisposable AcquireDeveloperInstallLock(string game) => Enter(Root(game));
+
     /// <summary>Creator can redeploy its own loose mod DLLs. Player and ZIP imports
     /// have file receipts which would be invalidated by an in-place replacement.</summary>
     public static void EnsureDeveloperTarget(string game, string id)
     {
         var root = Root(game);
+        Require(!Path.Exists(Under(root, Transaction.Journal)), "安装事务尚未完成，请先用 Player 恢复。");
         var receipt = Receipts + id + ".json";
         Require(IsCatalogRecord(receipt) && !Comparison.Equals(id, PanelId), "开发面板与保留 ID 请通过原安装方式更新。");
         var path = Under(root, receipt);

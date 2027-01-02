@@ -195,7 +195,7 @@ internal static partial class Program
             {
                 public void Dispose() => owner.Text = null;
             }
-            public IReadOnlyList<UiMountInfo> GetMounts() => [];
+            public IReadOnlyList<UiMountInfo> GetMounts(UiMountInfo? pendingSongList) => [];
             public IReadOnlyList<InputDeviceInfo> GetDevices() => [];
             public IReadOnlyList<GameNavigationTarget> GetNavigationTargets() => [];
             public Result Navigate(string id) => Result.Fail(new(ErrorCode.OperationUnsupported, "No navigation in preview."));

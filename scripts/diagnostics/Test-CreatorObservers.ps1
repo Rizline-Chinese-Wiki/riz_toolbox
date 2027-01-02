@@ -172,6 +172,12 @@ public sealed class Plugin : RizMod
     foreach ($line in 'Typed ShowScore=False','My observer started offline-1','SDK started offline-1','My observer finished offline-2: 800000','SDK finished offline-2: 800000') {
         Assert-ObserverCheck ([regex]::Matches($testZip,[regex]::Escape($line)).Count -eq 1) "Archive missed or repeated $line."
     }
+    foreach ($transcript in $log,$changed,$testZip) {
+        $timings = [regex]::Matches($transcript,'My observer timing [^\r\n]+')
+        Assert-ObserverCheck ($timings.Count -eq 2 -and
+            $timings[0].Value -ceq 'My observer timing offline-1: Fast 3, Late 1' -and
+            $timings[1].Value -ceq 'My observer timing offline-2: unavailable') "Unexpected observer timing. $transcript"
+    }
     Assert-ObserverCheck ((Get-FileHash $received).Hash -eq $zipHash -and [IO.File]::ReadAllText($config).Contains('ShowRunId = false') -and
         !$testZip.Contains('Observer settings:')) 'Archive test modified source settings or the ZIP.'
 

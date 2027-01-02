@@ -10,7 +10,7 @@ internal sealed partial class NativeCoroutineCancellationObserver : INativeLocal
         _main.VerifyAccess(); _activeObserverRetirement ??= new(_main, this, context);
         void Facts()
         {
-            var value = _ledger.Read();
+            var value = _ledger.ReadRetentionState();
             if (Unknown || value.Unknown || value.Pending || value.Outstanding != 0 || !value.CanConfirmRequestIdle
                 || value.HasObservedRequests && !value.EngineCancelled || _launch.CoroutineCancellationPending)
                 throw new InvalidOperationException("Stop observers retain an exact request/engine-completion obligation.");

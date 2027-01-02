@@ -33,6 +33,7 @@ internal static class NativeEngineSchedulerRowTests
         ,("Scheduler bounded history preserves current reused keys and exact retired node identity",BoundedHistory)
         ,("Scheduler active registration limit cannot evict a live entry",LiveLimit)
         ,("Scheduler released allocation reused by another receiver never lends local identity",ReleasedNode)
+        ,("Scheduler requires a proven replacement after owner address recycling and rejects post-release replay",ReplacementRow)
         ,("Scheduler live, same-owner, stale and incomplete node identities remain unconfirmed",RejectedReuse)
         ,("Scheduler observed foreign address reuse masks a retired row and leaves old cleanup owned",ForeignReuse)
         ,("Scheduler rejects foreign overwrites of live rows, missing Register and mismatched output receipts",ForeignOverwrite)
@@ -77,12 +78,13 @@ internal static class NativeEngineSchedulerRowTests
         internal readonly List<Physical> Open=new();
         internal NativeEngineSchedulerObserverDispatcher.Observation? LastReceipt;
         internal int ProviderReads;
+        internal bool Withdrawn;
         private ulong _sequence,_nodeSequence,_rowEvent;
         internal F()
         {
             var row=new NativeCoroutineCancellationIdentity(Tracker,101,0,1,1001,0,false,false,true,false,false,true);
             Nodes=new(Main);Identities=new(Main,Nodes,new[]{new NativeCoroutineCancellationIdentityProvider(Tracker,101,
-                ()=>{++ProviderReads;return new[]{row};},value=>row.SameRecord(value))},new[]{new NativeEngineCoroutineOwnerPair(101,NativeOwner)});
+                ()=>{++ProviderReads;return Withdrawn ? Array.Empty<NativeCoroutineCancellationIdentity>() : new[]{row};},value=>row.SameRecord(value))},new[]{new NativeEngineCoroutineOwnerPair(101,NativeOwner)});
             var s=Identities.Capture(NodeFrame(NativeEngineNodeKind.Start));var e=Identities.Capture(NodeFrame(NativeEngineNodeKind.Execute));
             Identities.Complete(e,e.Frame,NodeDone(NativeEngineNodeKind.Execute));e.Dispose();
             Identities.Complete(s,s.Frame,NodeDone(NativeEngineNodeKind.Start,output:Node));s.Dispose();
@@ -153,6 +155,24 @@ internal static class NativeEngineSchedulerRowTests
                 ParentSequence=drain.Frame.ParentSequence,RootSequence=drain.Frame.RootSequence,RowSequence=rowSequence,EventSequence=++_rowEvent,
                 Tree=new(Tree),Manager=new(Manager),Entry=new(entry),SitePc=site.SitePc,RelayReturnPc=site.RelayReturnPc,Record=record??Record(),
                 NodeOwner=new(NativeOwner),EnumeratorHandle=401,EnumeratorCache=new(1001),EnumeratorType=2,ReferenceCount=2,NodeSnapshotFlags=3});
+        }
+        internal void Replacement(bool release)
+        {
+            var kind = release ? NativeEngineNodeKind.Release : NativeEngineNodeKind.Execute;
+            var frame = NodeFrame(kind); frame.EnumeratorCache = new(4001); frame.EnumeratorHandle = 402;
+            var call = Identities.TryCaptureReplacementNode(frame);
+            Check(call is not null && !call.Relevant);
+            Identities.Complete(call!, frame, NodeDone(kind, release ? 0u : 1u));
+            call!.Dispose();
+        }
+        internal void StartReplacement()
+        {
+            Withdrawn = true;
+            var frame = NodeFrame(NativeEngineNodeKind.Start); frame.Arg1 = new(4001);
+            var start = Identities.CaptureReplacement(frame, new(202, NativeOwner));
+            Replacement(release: false);
+            Identities.Complete(start, frame, NodeDone(frame.Kind, output: Node));
+            start.Dispose();
         }
         private NativeEngineNodeFrame NodeFrame(NativeEngineNodeKind kind)
         {
@@ -433,6 +453,25 @@ internal static class NativeEngineSchedulerRowTests
         var snapshot = f.Rows.Read();
         Check(!snapshot.Unknown && !snapshot.Pending && snapshot.Records.Single().State == NativeEngineSchedulerRowState.Retired
             && f.ProviderReads == reads && f.Nodes.Read().Nodes.Single().FinalCleanupObserved);
+    }
+    private static void ReplacementRow()
+    {
+        using var f = new F();
+        EndNode(f, 0);
+        f.StartReplacement();
+        void Send(NativeEngineSchedulerKind kind)
+        {
+            var frame = OtherNode(f, kind);
+            frame.NodeOwner = new(F.NativeOwner); frame.EnumeratorHandle = 402;
+            if (kind == NativeEngineSchedulerKind.Register) f.End(f.Begin(frame), 0xb000, 701);
+            else f.End(f.Begin(frame));
+        }
+        Send(NativeEngineSchedulerKind.Register);
+        Send(NativeEngineSchedulerKind.Remove);
+        Check(!f.Rows.Unknown && !f.Rows.Read().Pending && f.Rows.Read().Rows == 1);
+        f.Replacement(release: true);
+        Send(NativeEngineSchedulerKind.Register);
+        Check(f.Rows.Unknown);
     }
     private static void RejectedReuse()
     {

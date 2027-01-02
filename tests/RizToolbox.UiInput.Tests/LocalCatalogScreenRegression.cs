@@ -179,7 +179,11 @@ internal static partial class LocalCatalogScreenRegression
             f.Events.Publish(new FrameUpdate(1));
             Verify(f.Backend.LiveWindows == 0, "no overlay fallback while the stock card is loading");
             f.Backend.SongSelectReady = true;
+            f.Returning = true;
             f.Events.Publish(new FrameUpdate(2));
+            Verify(f.Backend.LiveWindows == 0, "do not borrow the stock card while a local result still owns the return");
+            f.Returning = false;
+            f.Events.Publish(new FrameUpdate(3));
             Verify(f.Backend.LiveWindows == 1 && f.Backend.Last.MountId == UiMountIds.SongSelect
                 && f.Backend.Last.Controls.Count == 1,
                 "mount just the entry on the loaded stock card canvas without proof configuration");
@@ -201,16 +205,16 @@ internal static partial class LocalCatalogScreenRegression
             Verify(batchLookups == 0 && page.Shown.Songs.Single() is { Title: "Independent author song", Song.Artist: "Fixture composer" }
                 && page.Shown.SelectedIndex == 0 && page.Shown.ChartIndex == 0,
                 "present and select the existing author song without starting a validation provider");
-            f.Events.Publish(new FrameUpdate(3));
+            f.Events.Publish(new FrameUpdate(4));
             Verify(play.Calls == 0 && page.Shown.CanPlay, "selection never starts a run");
             page.Pending = new(UiSongCommandKind.Play);
             f.Service.Tick();
             page.Pending = new(UiSongCommandKind.Play);
             f.Service.Tick();
-            f.Events.Publish(new FrameUpdate(3.01));
+            f.Events.Publish(new FrameUpdate(4.01));
             Verify(play.Calls == 0 && !page.Shown.CanPlay && page.Shown.Notice.Contains("正在加载"), "let the loading state render");
-            f.Events.Publish(new FrameUpdate(3.02));
-            f.Events.Publish(new FrameUpdate(3.03));
+            f.Events.Publish(new FrameUpdate(4.02));
+            f.Events.Publish(new FrameUpdate(4.03));
             Verify(play.Calls == 1 && play.Last is { } launch && ReferenceEquals(launch.Song, song.Snapshot) && launch.Chart.Id == "easy",
                 "dispatch the exact selection after the player's click");
             Verify(f.Host.Disable(id).Success && f.Backend.LiveWindows == 0 && page.Disposed && song.IsPublished,

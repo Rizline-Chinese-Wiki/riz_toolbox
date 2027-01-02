@@ -350,7 +350,7 @@ internal sealed class NativeTweenRetirementContext
         private readonly BatchNative _batch;
         internal LoadedTransport(NativeFirstInstall ready)
         {
-            ready.VerifyReady();
+            // BindProduction has just acquired the producer with a full audit.
             T Export<T>(string name) where T : Delegate
             { var value = NativeLibrary.GetExport(ready.HelperModule, name); HookTargetValidation.VerifyExecutable(value, ready.HelperModule); return Marshal.GetDelegateForFunctionPointer<T>(value); }
             _acquire = Export<AcquireNative>("RizTweenRetirement_Acquire"); _verify = Export<CutNative>("RizTweenRetirement_Verify");

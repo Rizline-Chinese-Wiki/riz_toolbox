@@ -308,6 +308,15 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     private Result? PlaySupport() => _context.GetService<ILocalCatalogSelectionService>(
         AudioContentCapabilityIds.LocalCatalogSelection).Service?.CheckPlaySupport();
 
+    private bool HasCurrentPlayMount()
+    {
+        var requiredMount = _observeResults ? UiMountIds.SongSelect : UiMountIds.Overlay;
+        if (_windowMount != requiredMount || _window?.IsAlive != true || (_observeResults && !_showSongs)) return false;
+        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service;
+        return ui?.GetMounts().Any(x => x.Id == requiredMount && x.Available && x.Scene == "LevelList" &&
+            (!_observeResults || x.Generation == _songMountGeneration)) == true;
+    }
+
     private void RequestPlay(bool prepare)
     {
         if (_queuedPlay is not null) return;
@@ -325,12 +334,7 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
             SetNotice(support?.Error?.Message ?? "LOCAL selection unavailable.", "当前环境仅支持浏览");
             return;
         }
-        var requiredMount = _observeResults ? UiMountIds.SongSelect : UiMountIds.Overlay;
-        if (_windowMount != requiredMount || _window?.IsAlive != true || (_observeResults && !_showSongs))
-        { SetNotice("Open the song list to request play.", "选曲页正在切换，请稍后再试"); return; }
-        var ui = _context.GetService<IOwnedUiService>(UiInputCapabilityIds.Windows).Service;
-        if (ui?.GetMounts().Any(x => x.Id == requiredMount && x.Available && x.Scene == "LevelList" &&
-                (!_observeResults || x.Generation == _songMountGeneration)) != true)
+        if (!HasCurrentPlayMount())
         { SetNotice("Open the song list to request play.", "选曲页正在切换，请稍后再试"); return; }
         if (prepare)
         {
@@ -525,10 +529,15 @@ internal sealed partial class LocalCatalogRuntimeProbe : IDisposable
     }
     private void SceneChanged(GameSceneChanged change)
     {
-        // Native scene detection may precede this sampled public event. A window
-        // created in that gap can still be live; retire it before forgetting its ID.
-        CloseWindow();
         _sceneGeneration = change.SceneGeneration;
+        // The native mount may have already restored LOCAL before this sampled
+        // event. Closing that same page would expose the underlying stock card.
+        if (_observeResults && !_returnToSongs && change.PreviousScene == "Level" && change.Scene == "LevelList")
+        {
+            try { if (_entry?.GetText().Success == true && HasCurrentPlayMount()) return; }
+            catch (Exception error) { Log("RETURN MOUNT CHECK FAILED", error.Message); }
+        }
+        CloseWindow();
         _nextPoll = 0;
         _returnCardChecks = _returnToSongs && change.Scene == "LevelList" ? 20 : 0;
         _nextCardCheck = 0;

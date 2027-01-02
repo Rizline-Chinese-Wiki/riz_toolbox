@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using RizToolbox.Core.Diagnostics;
+using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
 
 namespace RizToolbox.Adapter;
@@ -44,21 +45,28 @@ internal sealed class AdapterSlowDiagnostics
     internal sealed class TransitionTime
     {
         private readonly ILogger _log;
-        private long _clock, _allocations, _audits;
+        private long _clock, _allocations, _audits, _publicationChecks, _nativeTicks;
         internal TransitionTime(ILogger log) { _log = log; Reset(); }
         private void Reset()
         {
             _allocations = GC.GetAllocatedBytesForCurrentThread();
-            _audits = RizToolbox.Runtime.Hooks.NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+            _audits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits();
+            _publicationChecks = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies();
+            _nativeTicks = NativeEngineTransportFirstInstall.ReadThreadNativeVerifyTicks();
             _clock = Stopwatch.GetTimestamp();
         }
         internal void Step(string phase)
         {
             var elapsed = (Stopwatch.GetTimestamp() - _clock) * 1000.0 / Stopwatch.Frequency;
             var allocated = GC.GetAllocatedBytesForCurrentThread() - _allocations;
-            var audits = RizToolbox.Runtime.Hooks.NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - _audits;
-            if (elapsed >= 10) _log.TryLog(LogLevel.Info, FormattableString.Invariant(
-                $"LOCAL transition stage={phase} elapsedMs={elapsed:F2} allocated={allocated} images={audits}"));
+            if (elapsed >= 10)
+            {
+                var audits = NativePlaybackExecutableSeal.ReadThreadFullImageAudits() - _audits;
+                var checks = NativeEngineTransportFirstInstall.ReadThreadFullPublicationVerifies() - _publicationChecks;
+                var nativeMs = (NativeEngineTransportFirstInstall.ReadThreadNativeVerifyTicks() - _nativeTicks) * 1000.0 / Stopwatch.Frequency;
+                _log.TryLog(LogLevel.Info, FormattableString.Invariant(
+                    $"LOCAL transition stage={phase} elapsedMs={elapsed:F2} allocated={allocated} images={audits} publicationChecks={checks} nativeVerifyMs={nativeMs:F2}"));
+            }
             Reset();
         }
     }

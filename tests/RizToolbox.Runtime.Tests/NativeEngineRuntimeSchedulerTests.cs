@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -7,6 +8,7 @@ using RizToolbox.Sdk;
 internal static class NativeEngineRuntimeSchedulerTests
 {
     internal static readonly (string Name, Action Run)[] Cases = {
+        ("Wait and scheduler callbacks compare the full native frame without reflection", TypedFrameEquality),
         ("Engine runtime scheduler shares six physical attachments and one actual dispatcher", SharedSixChannels),
         ("Engine runtime scheduler freezes the initial bridge members against caller list mutation", FrozenBridgeMembers),
         ("Engine runtime scheduler rejects late and replacement responsibility without extra Attach", RefuseLateAndReplacement),
@@ -21,6 +23,31 @@ internal static class NativeEngineRuntimeSchedulerTests
     };
     private static void Check(bool value, string reason = "Engine runtime scheduler regression failed.")
     { if (!value) throw new InvalidOperationException(reason); }
+    private static void TypedFrameEquality()
+    {
+        Verify<NativeEngineWaitTuple>(32);
+        Verify<NativeEngineWaitFrame>(240);
+        Verify<NativeEngineSchedulerRecord>(64);
+        Verify<NativeEngineSchedulerFrame>(256);
+
+        static void Verify<T>(int size) where T : unmanaged
+        {
+            Check(typeof(IEquatable<T>).IsAssignableFrom(typeof(T)), $"{typeof(T).Name} needs typed equality.");
+            T value = default;
+            var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref value, 1));
+            Check(bytes.Length == size && Marshal.SizeOf<T>() == size, "Native layout changed.");
+            var comparer = EqualityComparer<T>.Default;
+            Check(comparer.Equals(value, default));
+            // The four ABI layouts have no padding. Even reserved bytes are part of a receipt.
+            for (var i = 0; i < size; i++)
+            {
+                bytes[i] = 1;
+                Check(!comparer.Equals(value, default), $"{typeof(T).Name} ignored byte {i}.");
+                bytes[i] = 0;
+            }
+        }
+    }
+
     private static void Refuse(Action action)
     {
         try { action(); }
@@ -39,14 +66,14 @@ internal static class NativeEngineRuntimeSchedulerTests
         private Func<NativeEngineNodeFrame, nuint>? _enter;
         private Action<NativeEngineNodeFrame, nuint, NativeEngineNodeCompletion>? _exit;
         private ulong _sequence;
-        private long _inFlight;
+        internal long NativeInFlight;
         internal int Attaches;
         public NativeEngineNodeChannelIdentity Identity { get; }
         internal NodeBridge(NativeEngineNodeKind kind) => Identity = new(kind, (uint)kind + 4,
             new(0x1000 + (int)kind * 0x100), new(0x2000 + (int)kind * 0x100), new(0x3000 + (int)kind * 0x100), 7);
         public void Attach(Func<NativeEngineNodeFrame, nuint> enter, Action<NativeEngineNodeFrame, nuint, NativeEngineNodeCompletion> exit)
         { Check(++Attaches == 1); (_enter, _exit) = (enter, exit); }
-        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() => new(_inFlight, true);
+        public ExactHookBroker.ManagedBoundaryActivity ReadActivity() => new(NativeInFlight, true);
         internal void Call()
         {
             var kind = Identity.Kind;
@@ -59,12 +86,12 @@ internal static class NativeEngineRuntimeSchedulerTests
                 frame.EnumeratorCache = new(1001); frame.EnumeratorType = 2; frame.ReferenceCount = 1;
                 frame.SnapshotFlags = NativeEngineNodeSnapshotFlags.Requested | NativeEngineNodeSnapshotFlags.Valid;
             }
-            ++_inFlight; var token = _enter!(frame);
+            ++NativeInFlight; var token = _enter!(frame);
             _exit!(frame, token, new() { Version = 1, Size = 32,
                 Flags = NativeEngineNodeExitFlags.Returned | (kind == NativeEngineNodeKind.Detach ? 0 : NativeEngineNodeExitFlags.ReturnByteValid),
                 RawReturn = kind == NativeEngineNodeKind.Detach ? 0u : 0x80u,
                 OutputFlags = kind == NativeEngineNodeKind.Start ? NativeEngineNodeOutputFlags.Requested | NativeEngineNodeOutputFlags.Read : 0 });
-            --_inFlight;
+            --NativeInFlight;
         }
     }
     private sealed class SchedulerBridge : INativeEngineSchedulerContextBridge
@@ -176,7 +203,56 @@ internal static class NativeEngineRuntimeSchedulerTests
         var f=new Fixture();var wait=new WaitBridge(f);var owner=ShareWait(f,wait);var dispatcher=owner.RequireWaitObservation();
         Check(ReferenceEquals(owner,ShareWait(f,wait))&&ReferenceEquals(dispatcher,owner.RequireWaitObservation())&&wait.Attaches==1);
         Refuse(()=>owner.RequirePublishedWaitImage());
+        Refuse(() => owner.RequireLaunchObservations());
         Check(!owner.Unknown&&owner.ReadActivity() is {Known:true,InFlight:0});
+
+        // A total of four is insufficient if any physical channel differs.
+        var mask = new Fixture();
+        var start = mask.Nodes[(int)NativeEngineNodeKind.Start];
+        var inline = new NativeEngineRuntimeSubscriptionLifetimeTests.SideBridge(start.Identity);
+        var boundary = new WaitBridge(mask);
+        var runtime = NativeEngineRuntimeCoordinator.ShareControlled(mask.Key, mask.Nodes, new Logger(),
+            inline, mask.Scheduler, boundary);
+        start.NativeInFlight = inline.NativeInFlight = 1;
+        boundary.InFlight = 2;
+        var before = inline.Reads;
+        Check(runtime.OnlyActiveStart() && inline.Reads == before + 1);
+        boundary.InFlight = 1;
+        mask.Scheduler[0].NativeInFlight = 1;
+        Check(!runtime.OnlyActiveStart() && !runtime.Unknown);
+        mask.Scheduler[0].NativeInFlight = 0;
+        boundary.InFlight = 2;
+        start.NativeInFlight = 0;
+        mask.Nodes[(int)NativeEngineNodeKind.Detach].NativeInFlight = 1;
+        Check(!runtime.OnlyActiveStart() && !runtime.Unknown);
+        mask.Nodes[(int)NativeEngineNodeKind.Detach].NativeInFlight = 0;
+        start.NativeInFlight = 1;
+        Check(runtime.OnlyActiveStart());
+        var pump = mask.Scheduler[(int)NativeEngineSchedulerKind.Pump];
+        var callback = mask.Scheduler[(int)NativeEngineSchedulerKind.Callback];
+        var execute = mask.Nodes[(int)NativeEngineNodeKind.Execute];
+        pump.NativeInFlight = 2;
+        boundary.InFlight = 4;
+        Check(runtime.OnlyActiveStart(new(1, 0)) && !runtime.OnlyActiveStart());
+        callback.NativeInFlight = 2;
+        for (var depth = 1; depth <= 2; depth++)
+        {
+            execute.NativeInFlight = depth;
+            boundary.InFlight = 6 + 2 * depth;
+            Check(runtime.OnlyActiveStart(new(2, depth)) && !runtime.OnlyActiveStart(new(1, 0)));
+            // Same total, but one unaccounted callback instead of a wait.
+            callback.NativeInFlight++;
+            boundary.InFlight--;
+            Check(!runtime.OnlyActiveStart(new(2, depth)) && !runtime.Unknown);
+            callback.NativeInFlight--;
+        }
+        pump.NativeInFlight = callback.NativeInFlight = execute.NativeInFlight = 0;
+        boundary.InFlight = 2;
+        Check(runtime.OnlyActiveStart() && !runtime.OnlyActiveStart(new(2, 0)));
+        boundary.Known = false;
+        Check(!runtime.OnlyActiveStart() && runtime.Unknown);
+        boundary.Known = true;
+        Check(!runtime.OnlyActiveStart() && runtime.Unknown);
     }
     private static void WaitReplacement()
     {

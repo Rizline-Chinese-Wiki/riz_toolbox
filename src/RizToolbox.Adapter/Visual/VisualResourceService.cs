@@ -88,8 +88,46 @@ internal sealed partial class VisualResourceService:IDisposable
         _targets=new(main,log);_mutations=new(_targets,main,log);_targets.Invalidated+=OnIntentTargetInvalidated;_retirement=retirement??new(main,log);
         _responsibility=_retirement.Reserve(_kind);
     }
+    private int _views;
+
     internal IVisualResourceService ForPlugin(IPluginContext context)
-    {Verify();var gate=context.Own(new ScopeGate(_main,context));return new View(this,context,gate);}
+    {
+        Verify();
+        context.MainThread.VerifyAccess();
+        // Optional capabilities stay dormant. Discover before publishing the first view,
+        // including when the previous scene's views have all expired between ticks.
+        if (_refreshing) throw new InvalidOperationException("Visual targets are changing.");
+        if (_views == 0)
+        {
+            Refresh();
+            Verify();
+        }
+        var gate = new ScopeGate(this, context);
+        try
+        {
+            context.Own(gate);
+            gate.Verify();
+            return new View(this, context, gate);
+        }
+        catch
+        {
+            gate.Dispose();
+            throw;
+        }
+    }
+
+    internal void RefreshViews(bool discover)
+    {
+        _main.VerifyAccess();
+        if (_views != 0) Refresh(discover);
+        else if (!_refreshing && (_bindings.Count != 0 || _admissionHistory.Count != 0))
+        {
+            _refreshing = true;
+            try { ReleaseTargets(); }
+            finally { _refreshing = false; MaybeReleaseResponsibility(); }
+        }
+    }
+
     internal const string CleanupPendingReason="CapabilityUnavailable: VisualCleanupPending: previous native assignments are isolated; resources and budget are retained.";
     internal const string CleanupQuarantinedReason="CapabilityUnavailable: VisualCleanupQuarantined: an unknown root/budget free remains isolated; process restart is required.";
     internal bool CleanupPending { get { _main.VerifyAccess();return _retirement.HasPending(_kind); } }
@@ -462,11 +500,18 @@ internal sealed partial class VisualResourceService:IDisposable
         if(!result.Success){if(!_disposed){entry.References--;entry.ConsumerReferences--;}if(!binding.Channel.Valid)Remove(binding,false);else PinSnapshot(binding);Sweep();return Result<IMutationLease<VisualAsset>>.Fail(WithContext(result.Error!,target.Key));}
         PinSnapshot(binding);return Result<IMutationLease<VisualAsset>>.Ok(new OverrideLease(this,gate,entry,result.Value!));
     }
+    private void ReleaseTargets()
+    {
+        foreach (var binding in _bindings.Values.ToArray()) Remove(binding, true);
+        _admissionHistory.Clear();
+    }
+
     public void Dispose()
     {
         _main.VerifyAccess();if(_disposed)return;_disposed=true;
         StopIntents(Error(ErrorCode.ScopeExpired,"The visual provider has ended."));
-        foreach(var binding in _bindings.Values.ToArray())Remove(binding,true);_mutations.Dispose();_targets.Dispose();_admissionHistory.Clear();
+        ReleaseTargets();
+        _mutations.Dispose();_targets.Dispose();
         // Logical leases expire immediately. Physical attachment pins and failed destruction keep
         // their native roots/dependencies/budget in process retirement after this service is gone.
         foreach(var entry in _assets.Values){entry.References-=entry.ConsumerReferences;entry.ConsumerReferences=0;entry.LeaseOwners.Clear();}
@@ -477,10 +522,19 @@ internal sealed partial class VisualResourceService:IDisposable
     private static string LoadFailure(Exception error)=>"资源加载失败，原资源保留。 "+error.Message;
     private sealed class ScopeGate:IDisposable
     {
-        private readonly IMainThreadDispatcher _hostMain,_scopeMain;private readonly IPluginContext _context;private bool _active=true;
+        private readonly IMainThreadDispatcher _hostMain,_scopeMain;private readonly IPluginContext _context;
+        private VisualResourceService? _owner;
         private readonly IPluginScope? _scope;private readonly CancellationToken _lifetime;
-        internal ScopeGate(IMainThreadDispatcher hostMain,IPluginContext context)
-        { _hostMain=hostMain;_scopeMain=context.MainThread;_context=context;_scope=context as IPluginScope;_lifetime=context is IScopedPluginContext scoped?scoped.Lifetime:default; }
+        internal ScopeGate(VisualResourceService owner, IPluginContext context)
+        {
+            _hostMain = owner._main;
+            _scopeMain = context.MainThread;
+            _context = context;
+            _scope = context as IPluginScope;
+            _lifetime = context is IScopedPluginContext scoped ? scoped.Lifetime : default;
+            _owner = owner;
+            owner._views++;
+        }
         internal bool SameScope(ScopeGate other)=>ReferenceEquals(_context,other._context);
         // IsMainThread, active state and the captured cancellation token are
         // scalar checks. In particular, an expired ScopedDispatcher.VerifyAccess
@@ -488,12 +542,18 @@ internal sealed partial class VisualResourceService:IDisposable
         internal ErrorCode? Check()
         {
             if(!_hostMain.IsMainThread||!_scopeMain.IsMainThread)return ErrorCode.WrongThread;
-            return !_active||_scope?.IsActive==false||_lifetime.IsCancellationRequested?ErrorCode.ScopeExpired:null;
+            return _owner is null || _scope?.IsActive==false||_lifetime.IsCancellationRequested?ErrorCode.ScopeExpired:null;
         }
-        internal void Verify(){_scopeMain.VerifyAccess();if(!_active)throw new ObjectDisposedException("VisualPluginScope");}
+        internal void Verify(){_scopeMain.VerifyAccess();if (_owner is null) throw new ObjectDisposedException("VisualPluginScope");}
         // The host deactivates the whole scope tree before disposing owned resources.
         // Cleanup requires its thread, while user operations still require a live scope.
-        public void Dispose(){_hostMain.VerifyAccess();_active=false;}
+        public void Dispose()
+        {
+            _hostMain.VerifyAccess();
+            if (_owner is null) return;
+            _owner._views--;
+            _owner = null;
+        }
     }
     private sealed class View:IVisualResourceService
     {

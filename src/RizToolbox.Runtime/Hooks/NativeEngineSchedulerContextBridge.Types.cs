@@ -9,13 +9,13 @@ internal enum NativeEngineSchedulerKind : uint { Register, Remove, Consume, Pump
 [Flags] internal enum NativeEngineSchedulerExitFlags : uint
 { Returned=1, Abnormal=2, EnterFaulted=4, RawRaxValid=8, MissingRow=16, Unknown=32 }
 internal enum NativeEngineSchedulerRowKind : uint { Begin, End, Abnormal }
-[StructLayout(LayoutKind.Sequential)] internal struct NativeEngineSchedulerRecord
+[StructLayout(LayoutKind.Sequential)] internal record struct NativeEngineSchedulerRecord
 {
     internal ulong DueTimeBits; internal long Frame; internal uint IntervalBits, Repeat;
     internal IntPtr Payload, Callback, Cleanup; internal uint OwnerId, Category, CreationTag, Reserved;
     internal bool IsValid => Reserved == 0 && Repeat <= byte.MaxValue;
 }
-[StructLayout(LayoutKind.Sequential)] internal struct NativeEngineSchedulerFrame
+[StructLayout(LayoutKind.Sequential)] internal record struct NativeEngineSchedulerFrame
 {
     internal uint Version, Size; internal NativeEngineSchedulerKind Kind; internal NativeEngineSchedulerFlags Flags;
     internal uint Slot, ThreadId, Depth, Reserved;

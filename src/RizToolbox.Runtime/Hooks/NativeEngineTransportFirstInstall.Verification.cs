@@ -15,7 +15,8 @@ internal sealed partial class NativeEngineTransportFirstInstall
     // inside this one read; no successful result is reused by the next call.
     // Each boundary owns its region cursors and rereads all covered bytes.
     // Keep separate live byte/protection/RF/graph/Kernel checks and sticky Unknown.
-    internal ExactHookBroker.ManagedBoundaryActivity ReadVerifiedActivity(NativeEngineRuntimeCoordinator coordinator)
+    internal ExactHookBroker.ManagedBoundaryActivity ReadVerifiedActivity(NativeEngineRuntimeCoordinator coordinator,
+        out bool singleStart, NativeEngineStartParents parents)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
         lock (_gate)
@@ -32,7 +33,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
                 _activityCoordinator = coordinator;
                 _verificationDepth = checked(previousDepth + 1);
                 VerifyActivityLiveBoundary();
-                var activity = coordinator.ReadPublishedActivityCore(this);
+                var activity = coordinator.ReadPublishedActivityCore(this, out singleStart, parents);
                 if (!activity.Known || activity.InFlight < 0 || Unknown)
                     throw new UnsupportedSignatureException("Actual V5 activity or its retained coordinator became Unknown.");
                 VerifyActivityLiveBoundary();
@@ -102,7 +103,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
         foreach (var module in _modules) module.VerifyCurrent();
         VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage();
         VerifySitesAndResources(); VerifyRuntimeFunctions();
-        VerifyFamilies(out _);
+        VerifyFamilies();
     }
 
     private void RequireActivityThread()
@@ -151,7 +152,7 @@ internal sealed partial class NativeEngineTransportFirstInstall
             foreach (var module in _modules) module.BeginActivityBoundary(this);
             foreach (var module in _modules) module.VerifyCurrent();
             VerifyShape(); VerifyModulesAndGraph(); VerifyTypedAndCoverage();
-            VerifySitesAndResources(); VerifyRuntimeFunctions(); VerifyFamilies(out _);
+            VerifySitesAndResources(); VerifyRuntimeFunctions(); VerifyFamilies();
             VerifyActivityPublication();
         }
         finally { foreach (var module in _modules) module.EndActivityBoundary(); }

@@ -13,6 +13,7 @@ internal static class TweenGraphReadRegression
         ("Tween queue metadata rejects foreign generic fields and incompatible array element layouts", QueueRejection),
         ("Rooted reference arrays preserve every null duplicate and capacity slot using the official header", Arrays),
         ("Rooted reference arrays reject partial malformed and changed observations while retaining adopted roots", ArrayRejection),
+        ("Warm graph bindings still reject withdrawn and changed array exports", ExportChanges),
         ("Graph reads reject stale descriptors missing official exports expired roots and worker access", Admission)
     };
 
@@ -220,6 +221,22 @@ internal static class TweenGraphReadRegression
         Check(changedRoot.Target == changed.PlayingArray && changed.Base.ActiveRoots == 1); changed.NoInvocations();
     }
 
+    private static void ExportChanges()
+    {
+        using var f = new Fixture(); using var root = f.Api.Root(f.PlayingArray);
+        int Read() => f.Api.ReadRootedReferenceArrayWithPublication(root, f.ArrayClass.Class, f.TweenClass.Class,
+            8, (_, _) => { }).Length;
+        Check(Read() == 4 && Read() == 4);
+        f.MissingExport = "il2cpp_array_length";
+        Throws<UnsupportedSignatureException>(() => Read());
+        f.MissingExport = null;
+        f.UseByteCountAsLength(true);
+        Throws<UnsupportedSignatureException>(() => Read());
+        f.UseByteCountAsLength(false);
+        Check(Read() == 4 && f.Base.ActiveRoots == 1);
+        f.NoInvocations();
+    }
+
     private static void Admission()
     {
         foreach (var name in new[] { "il2cpp_field_get_parent", "il2cpp_class_instance_size", "il2cpp_class_get_image", "il2cpp_class_get_rank",
@@ -365,6 +382,8 @@ internal static class TweenGraphReadRegression
         private uint Rank(IntPtr cls) { Metadata(); return _classes[cls].Rank; }
         private IntPtr ElementClass(IntPtr cls) { Metadata(); return _classes[cls].Element; }
         private int ElementSize(IntPtr cls) { Metadata(); return ElementBytes; }
+        internal void UseByteCountAsLength(bool swap) =>
+            Bind("il2cpp_array_length", "ArraySize", swap ? nameof(ArrayBytes) : nameof(ArrayLength));
         private uint ArrayLength(IntPtr array) { Metadata(); return 4; }
         private uint ArrayBytes(IntPtr array) { Metadata(); return checked((uint)(32 + ArrayByteAdjustment)); }
         private uint ObjectSize(IntPtr array) { Metadata(); return checked((uint)(72 + ArrayObjectAdjustment)); }

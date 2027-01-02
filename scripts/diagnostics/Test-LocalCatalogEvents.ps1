@@ -168,6 +168,36 @@ function New-FixtureEvent([int]$Index, [string]$Text, [string]$Source='fixture.l
 }
 try {
     $null=New-Item -Path $directory -ItemType Directory -Force
+    & {
+        # Publish on the first missed read without timers, jobs or a player.
+        $source="$root/status.json"
+        $copy="$root/latest.json"
+        $json='{"processResources":{"processId":123},"diagnostics":{"SessionId":"'+$session+'"}}'
+        $locked=$null
+        function Start-Sleep([int]$Milliseconds) {
+            if ($locked -and $locked.CanRead) { $locked.Dispose(); return }
+            if ([IO.File]::Exists($source)) { throw 'Retried a non-transient status error.' }
+            [IO.File]::WriteAllText($source,$json+"`r`n",[Text.UTF8Encoding]::new($true))
+        }
+        if ($null -ne (Read-Status $source) -or [IO.File]::Exists($source)) { throw 'A normal poll waited for status.' }
+        Read-Status $source -Wait -CopyTo $copy
+        if ((Get-FileHash -LiteralPath $source).Hash -cne (Get-FileHash -LiteralPath $copy).Hash -or
+            (Read-Status $copy).diagnostics.SessionId -cne $session) { throw 'Lost the original host status.' }
+        if ($IsWindows) {
+            $locked=[IO.File]::Open($source,'Open','Read','None')
+            try {
+                $status=Read-Status $source -Wait
+                if ($locked.CanRead -or $status.processResources.processId -ne 123) { throw 'Missed a transient sharing violation.' }
+            } finally { $locked.Dispose() }
+        }
+        [IO.File]::WriteAllText($source,'{}')
+        try {
+            Read-Status $source -Wait -CopyTo $copy
+            throw 'Existing status evidence overwritten.'
+        } catch [IO.IOException] { }
+        if ((Read-Status $copy).processResources.processId -ne 123) { throw 'Replaced the saved snapshot.' }
+        'PASS LOCAL transient status read, exact snapshot and write error propagation'
+    }
     # No game, window, desktop or input is created in CI. A missing player
     # must never fall back to the caller's desktop.
     $desktop=[RizControlProbeWindow]::new()
@@ -251,7 +281,7 @@ try {
     if ($events.Count -ne 6 -or $events[-1].Kind -cne 'finished') { throw 'Completed record not observed.' }
     if (!(Test-LocalFixtureProgress $events selected)) { throw 'Completed selection was missed.' }
     $entry = [ordered]@{sequence=9; sessionId=$session; timestamp='2026-12-18T00:50:46.1234567+00:00'
-        level='Info'; eventCode='log'; message='LOCAL transition stage=menu elapsedMs=20.13 allocated=128 images=1'}
+        level='Info'; eventCode='log'; message='LOCAL transition stage=menu elapsedMs=20.13 allocated=128 images=1 publicationChecks=2 nativeVerifyMs=1.25'}
     $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath $two
     $entry.sequence=10
     $entry.context=@{pluginId='foreign'}
@@ -271,7 +301,7 @@ try {
     catch { if ($_.Exception.Message -notlike 'Out-of-order LOCAL*') {throw} }
     'PASS LOCAL markers across two files, unrelated rows, partial writes and duplicate sequences'
 } finally {
-    foreach ($item in $one,$two,"$root/trace.log","$root/transition.log",$directory,(Join-Path $root 'diagnostics'),$root) {
+    foreach ($item in $one,$two,"$root/status.json","$root/latest.json","$root/trace.log","$root/transition.log",$directory,(Join-Path $root 'diagnostics'),$root) {
         if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -ErrorAction Stop }
     }
 }

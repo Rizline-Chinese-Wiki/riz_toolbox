@@ -1,4 +1,47 @@
-# 当前续接点（2026-12-21，优先读本页）
+# 当前续接点（2027-01-02，优先读本页）
+
+## 1 月 2 日，RC271 离线交付候选已闭合
+
+当前源码分支为 `codex/lean-publication-and-return`，最新提交为
+`87c1217`。Steam 27110683 基线的 Player、Creator、LOCAL
+交付和隔离验证均已完成，GitHub Actions Run 587 已成功通过。
+
+- Player 包 226 个文件、9 个随包模组，包指纹为
+  `49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34`。
+- Player fresh install 109 项通过，交付类型检查为 Player 84、Runtime 424、Lines 9，退休
+  Adapter 类型 268 个，体积减少 30.11%。
+- Creator 观察和独立 SDK 消费者通过，包含 follow 6、replay 15、be.789 128，进程退出码 0。
+- 隔离升级保留 9 项用户选择，没有删除用户内容。
+- 同一隔离进程完成两轮 LOCAL 连续流程，2 首曲目、1 次切曲、RunGeneration 1/2、结果页、
+  结果音乐、返回选曲和成绩摘要均通过，进程退出码 0。证据见
+  [`focused-cycle.json`](../docs/validation/steam-27110683-rc271-player-creator-20270102/focused-cycle.json)，
+  SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18`。
+
+这两轮 LOCAL 证据使用隔离副本的前台保持脚本，以排除测试夹具失焦触发原版自动暂停。此前的失焦失败记录已归档，不能当作产品失败，也不能替代真实 Steam UI 或失焦恢复验收。
+
+本批又用命令行控制在同一隔离副本完成一次暂停、继续、暂停、重试和返回流程。原版结果入口
+`LevelOverControl.SetDetails` 被调用 2 次，重试后 `RunGeneration=3` 正常完成并回到 `LevelList`，控制最大间隔
+29.7811 ms，未出现超过 50 ms 的停顿，官方成绩摘要保持不变。证据见
+[`pause-retry-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-retry-r1/)。
+命令行入口和边界清单见 [`CLI-control-coverage.md`](../docs/CLI-control-coverage.md)。
+当前源码的 LOCAL 诊断回归为 81/81，宿主命令发送器离线场景为 44/44。
+随后用同一隔离副本补测 `Pause → Back`，结果通过原版暂停菜单路径回到 `LevelList`，
+本地结果已退休，官方成绩摘要保持不变。证据见
+[`pause-back-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
+随后完成标准 Player 的 1 轮轻量启停 soak。默认组合、全量组合和空组合的 10 秒窗口均为
+0 个不小于 50 ms 的间隔，逐模组停用阶段的资源计数均回到 0。证据见
+[`player-soak-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/)。
+当前 Player 包又用 CLI 完成一轮 `Pause → Resume → Pause → Retry → Return`，两次结果页均来自
+`LevelOverControl.SetDetails`，重试后 `RunGeneration=3`，最大控制间隔 30.8097 ms，超过 50 ms
+的间隔为 0。证据见
+[`cli-control-r2`](../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r2/)。
+
+## 当前交付边界与下一步
+
+- PR [#266](https://github.com/Rizline-Chinese-Wiki/riz_toolbox/pull/266) 已指向上述提交，状态为 open、Draft、可合并。PR 正文仍需登录 GitHub 后同步 RC271 结果，再转为 Ready 并合并。
+- 真实 Steam UI、普通 Player 的鼠标/手柄、长时间游玩和失焦恢复尚未纳入本批证据。
+- B01–B19、生产级 fixed native body、真实 Dobby、formal Fresh/provider、完整 Speed/Seek 仍未整体完成。
+- 后续离线工作优先维护 Player/Creator 发行清单和独立 SDK 示例，真实游戏验收单独安排，不能使用旧包或旧实测替代当前源码证据。
 
 当前进度只维护在 [0.4 开发清单](../docs/ROADMAP-0.4.md#平台重构)。[Creator 实机重载](../docs/validation/steam-27110683-creator-reload-20261221/)和[同批 Player 安装及 LOCAL 同局观察](../docs/validation/steam-27110683-player-creator-alignment-20261221/)已在隔离副本通过。下文早期的替换 DLL 试验仅用于定位插件扫描问题。
 

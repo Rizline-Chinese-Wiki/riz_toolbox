@@ -306,6 +306,42 @@ internal static partial class LocalCatalogScreenRegression
         browser.Send(new(UiSongCommandKind.Chart, 99));
         browser.Send(new(UiSongCommandKind.Select, -4));
         Verify(browser.View.ChartIndex == 14 && browser.Play.Attempts == 1, "reject non-existent native slots");
+
+        StockSongPage ReturnBeforeSceneEvent()
+        {
+            browser.PlayAfterFrame();
+            browser.Visit("Level");
+            captured = captured with { Score = captured.Score + 1 };
+            browser.Play.Capture(captured);
+            browser.Play.Retire();
+            browser.EnterNativeScene("LevelList");
+            browser.Poll();
+            Verify(browser.Selected.Song == song.Snapshot && browser.View.ChartIndex == 14 &&
+                browser.View.LastResult == captured, "the live card can return before the sampled scene event");
+            return browser.Page;
+        }
+
+        // Do not use Visit("LevelList") here. Its simulated click would hide a lost page.
+        var restored = ReturnBeforeSceneEvent();
+        browser.ReportScene("LevelList");
+        Verify(!restored.Disposed && ReferenceEquals(restored, browser.Page) && browser.LiveWindows == 1 &&
+            browser.View.ChartIndex == 14 && browser.View.LastResult == captured && browser.Play.Attempts == 2,
+            "late notification keeps the same page without briefly restoring the official card");
+
+        var replaced = ReturnBeforeSceneEvent();
+        browser.ReplaceCard();
+        browser.ReportScene("LevelList");
+        Verify(replaced.Disposed && browser.OfficialPage && browser.Play.Attempts == 3,
+            "a replacement canvas cannot inherit the old LOCAL page");
+
+        Verify(browser.BrowserService().ShowChart(song.Snapshot.Song, song.Snapshot.Revision, "chart-14").Success,
+            "the player can still explicitly select the same LOCAL chart on the new canvas");
+        var exited = ReturnBeforeSceneEvent();
+        browser.Click("back");
+        browser.ReportScene("LevelList");
+        browser.Poll();
+        Verify(exited.Disposed && browser.OfficialPage && browser.Play.Attempts == 4,
+            "a late event cannot undo the player's explicit return to the official list");
     });
 
     internal static void QueuedBrowserPlay() => WithResultBrowser(browser =>
@@ -334,9 +370,20 @@ internal static partial class LocalCatalogScreenRegression
 
     internal static void RunStandardBrowserPlayerRetries() => WithResultBrowser(browser =>
     {
-        using var song = browser.Publish("harbor", "Harbor Signal", "easy", "Original Easy");
+        using var song = browser.PublishMany(2);
+        var row = song.Snapshot;
+        var easy = row.Charts[0];
+        var hard = row.Charts[1];
+        var easyKey = easy.ScoreKey!;
+        var hardKey = hard.ScoreKey!;
         browser.Visit("LevelList");
-        browser.Click("song-0");
+        browser.WaitForRecords(hardKey);
+        var api = browser.BrowserService();
+        Verify(easyKey != hardKey && api.ReadScore(easyKey) is { Success: true, Value: null } &&
+            api.ReadScore(hardKey) is { Success: true, Value: null }, "both difficulties start without records");
+        // Start on the second chart so a retry that falls back to the first cannot pass.
+        Verify(api.ShowChart(row.Song, row.Revision, hard.Id).Success && browser.View.ChartIndex == 1,
+            "select the non-default difficulty before retrying");
         browser.PlayAfterFrame();
         browser.Visit("Level");
         var original = browser.Play.Observation;
@@ -359,11 +406,45 @@ internal static partial class LocalCatalogScreenRegression
         browser.Play.Retire();
         browser.Visit("LevelList");
         Verify(browser.View.LastResult == final, "the card shows the final retry only");
-        Verify(browser.View.LocalRecord is { Clears: 2, Best.Score: 811, Latest.Score: 555 },
+        var hardRecord = browser.View.LocalRecord;
+        Verify(hardRecord is { SessionOnly: false, Clears: 2, Best.Score: 811, Best.Miss: 0,
+                Latest.Score: 555, Latest.Miss: 6, Latest.EndReason: RunEndReason.Completed } &&
+            hardRecord.ScoreKey == hardKey && api.ReadScore(hardKey).Value == hardRecord,
             "a completed retry precursor is counted once while the pause retry contributes nothing");
         Verify(browser.Play.Attempts == 1 && browser.Play.Observation.Read().Error?.Code == ErrorCode.ScopeExpired,
             "the browser never requests an additional launch when following a player retry");
-    });
+
+        Verify(api.ShowChart(row.Song, row.Revision, easy.Id).Success && browser.View.ChartIndex == 0 &&
+            browser.View.LastResult is null && browser.View.LocalRecord is null &&
+            api.ReadScore(easyKey) is { Success: true, Value: null }, "the retry leaves the other difficulty untouched");
+        void FinishEasy(long score, int miss, RunEndReason reason)
+        {
+            browser.PlayAfterFrame();
+            browser.Visit("Level");
+            browser.Play.Capture(new(null, null, score, 1, 4, 1, 0, miss, reason == RunEndReason.Failed, false)
+                { EndReason = reason });
+            browser.Play.Retire();
+            browser.Visit("LevelList");
+        }
+        FinishEasy(422, 5, RunEndReason.Completed);
+        FinishEasy(900, 7, RunEndReason.Failed);
+        var easyRecord = browser.View.LocalRecord;
+        Verify(easyRecord is { SessionOnly: false, Clears: 1, Best.Score: 422, Best.Miss: 5,
+                Latest.Score: 900, Latest.Miss: 7, Latest.EndReason: RunEndReason.Failed } &&
+            easyRecord.ScoreKey == easyKey && api.ReadScore(easyKey).Value == easyRecord &&
+            api.ReadScore(hardKey).Value == hardRecord, "a higher failed score only updates the selected chart's latest run");
+
+        browser.Restart();
+        browser.WaitForRecords(hardKey);
+        var restored = browser.BrowserService();
+        Verify(restored.ReadScore(easyKey).Value == easyRecord && restored.ReadScore(hardKey).Value == hardRecord,
+            "both complete score records survive browser reactivation");
+        Verify(restored.ShowChart(row.Song, row.Revision, easy.Id).Success && browser.View.ChartIndex == 0 &&
+            browser.View.LocalRecord == easyRecord && browser.View.LastResult is null, "restore the failed run and its earlier best");
+        Verify(restored.ShowChart(row.Song, row.Revision, hard.Id).Success && browser.View.ChartIndex == 1 &&
+            browser.View.LocalRecord == hardRecord && browser.View.LastResult is null && browser.Play.Attempts == 3,
+            "switch back to the retry record without launching another run");
+    }, storage: true);
 
     internal static void RunStandardBrowserResultCleanup() => WithResultBrowser(browser =>
     {
@@ -720,13 +801,26 @@ internal static partial class LocalCatalogScreenRegression
             Verify(Play.Attempts == before + 1, "dispatch the pending play once");
         }
 
-        internal void Visit(string scene)
+        internal bool OfficialPage => LiveWindows == 1 && Has("open-local") && !Has("favorites-filter") &&
+            _fixture.Backend.Last.Page is not { Disposed: false };
+
+        internal void EnterNativeScene(string scene)
         {
             _fixture.Backend.SceneIdentity = $"{++_sceneGeneration}:{scene}";
             _fixture.Service.Tick();
+        }
+
+        internal void ReportScene(string scene)
+        {
             _fixture.Events.Publish(new GameSceneChanged(_scene, scene) { SceneGeneration = _sceneGeneration });
             _scene = scene;
             Poll();
+        }
+
+        internal void Visit(string scene)
+        {
+            EnterNativeScene(scene);
+            ReportScene(scene);
             if (scene == "LevelList" && Has("open-local") && _fixture.Backend.Last.Page is not { Disposed: false }) Click("open-local");
         }
 

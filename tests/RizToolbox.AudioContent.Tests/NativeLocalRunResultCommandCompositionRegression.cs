@@ -147,7 +147,7 @@ internal static partial class NativeLocalRunResultSinkRegression
     {
         internal int Disposals;
         public string SceneIdentity => "controlled-host-ui";
-        public IReadOnlyList<UiMountInfo> GetMounts() => new[] { new UiMountInfo(UiMountIds.Overlay, true, "controlled", null, 1, "host") };
+        public IReadOnlyList<UiMountInfo> GetMounts(UiMountInfo? pendingSongList) => new[] { new UiMountInfo(UiMountIds.Overlay, true, "controlled", null, 1, "host") };
         public IReadOnlyList<InputDeviceInfo> GetDevices() => Array.Empty<InputDeviceInfo>();
         public IUiNativeWindow Create(string id, UiWindowDefinition definition) => throw new NotSupportedException();
         public UiInputFrame Capture(IReadOnlyList<InputBindingOwner> bindings) => new(Array.Empty<InputBinding>(), null, false, false, false, InputActionContext.Menu);

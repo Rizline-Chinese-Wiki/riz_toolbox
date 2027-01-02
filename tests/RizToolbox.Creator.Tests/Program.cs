@@ -57,11 +57,11 @@ try
     string Report(string json)
     {
         File.WriteAllText(startupFile, json);
-        var report = Cli.StartupSummary(startupRoot.FullName);
+        var report = Cli.StartupSummary(startupRoot.FullName).Summary;
         Expect(!report.Contains("private"), "Raw startup details were disclosed.");
         return report;
     }
-    Expect(Cli.StartupSummary(startupRoot.FullName).Contains("暂无启动记录"), "Missing startup record.");
+    Expect(Cli.StartupSummary(startupRoot.FullName).Summary.Contains("暂无启动记录"), "Missing startup record.");
     const string receipt = """
         {"schemaVersion":1,"processId":42,"observedAtUtc":"2026-10-25T01:02:04+00:00","detail":"private",
          "timings":{"managedStartedAtUtc":"2026-10-25T01:02:03.125Z","processStartedAtUtc":"2026-10-25T01:02:03Z",
@@ -100,21 +100,50 @@ try
     Console.WriteLine("PASS optional startup timings, partial failures and independent transport attachment");
 
     var statusFile = Path.Combine(Path.GetDirectoryName(startupFile)!, "status.json");
-    Expect(Cli.HostOverviewNotice(startupRoot.FullName) != null, "A missing snapshot requested the live overview.");
+    string? Overview() => Cli.HostOverviewNotice(startupRoot.FullName, Cli.StartupSummary(startupRoot.FullName).ProcessId);
+    Expect(Overview() != null, "A missing snapshot requested the live overview.");
     File.WriteAllText(statusFile, """{"revision":3,"stopped":true,"stopReason":"private"}""");
-    var stopped = Cli.HostOverviewNotice(startupRoot.FullName);
+    var stopped = Overview();
     Expect(stopped != null && stopped.Contains("宿主已停止") && !stopped.Contains("private"),
         "A stopped snapshot requested the live overview or disclosed the stop reason.");
-    File.WriteAllText(statusFile, """{"revision":4,"stopped":false}""");
-    Expect(Cli.HostOverviewNotice(startupRoot.FullName) == null, "A live snapshot lost its overview.");
+    File.WriteAllText(startupFile, receipt);
+    File.WriteAllText(statusFile, """{"stopped":false,"processResources":{"processId":41},"scene":"private"}""");
+    var stale = Overview();
+    Expect(stale != null && stale.Contains("进程") && !stale.Contains("private"), "A previous process was reported as live.");
+    foreach (var status in new[] { "{}", """{"processResources":null}""", """{"processResources":{"processId":"42"}}""" })
+    {
+        File.WriteAllText(statusFile, status);
+        Expect(Overview() != null, "An unidentifiable snapshot requested the live overview.");
+    }
+    File.WriteAllText(statusFile, """{"revision":4,"stopped":false,"processResources":{"processId":42}}""");
+    Expect(Overview() == null, "A live snapshot lost its overview.");
+    File.Delete(startupFile);
+    Expect(Overview() != null, "A host without a matching startup record was reported as live.");
     Console.WriteLine("PASS offline doctor handles stopped host snapshots");
+    Console.WriteLine("PASS doctor only shows the host overview for the matching startup process");
 
     if (args is [var folder])
     {
         var game = sandbox.CreateSubdirectory("isolated install").FullName;
         var metadata = PluginPackageLoader.InspectDirectory(folder).Metadata;
+        var data = Path.Combine(game, "BepInEx", "RizToolbox");
+        var mods = Path.Combine(data, "mods");
+        using (File.Open(Path.Combine(game, ".riz_toolbox.install.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            try { Cli.Install(folder, metadata, game); throw new Exception("Deployment ignored Player maintenance."); }
+            catch (IOException) { }
+        }
+        Expect(!Directory.Exists(data), "An install blocked by maintenance created a staging directory.");
+
+        // A missing payload does not free an ID still owned by a Player import.
+        var receipts = Directory.CreateDirectory(Path.Combine(data, "package-receipts"));
+        var orphanReceipt = Path.Combine(receipts.FullName, metadata.Manifest.Id + ".json");
+        File.WriteAllText(orphanReceipt, "preserve");
+        try { Cli.Install(folder, metadata, game); throw new Exception("Deployment claimed an imported ID."); }
+        catch (InvalidDataException) { }
+        Expect(!Directory.Exists(mods) && File.ReadAllText(orphanReceipt) == "preserve", "Changed an imported mod.");
+        File.Delete(orphanReceipt);
         Cli.Install(folder, metadata, game);
-        var mods = Path.Combine(game, "BepInEx", "RizToolbox", "mods");
         var installed = Directory.GetDirectories(mods).Single();
         Expect(PluginPackageLoader.InspectDirectory(installed).Metadata.Manifest.Id == metadata.Manifest.Id,
             "Unexpected installation.");

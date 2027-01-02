@@ -48,10 +48,11 @@ internal sealed class LocalSongProbe
 
     // Reuse the one-song probe without resetting its fields or accumulating
     // selections, callbacks and result handles on the plugin's root scope.
-    internal static void Rotate(IPluginContext context, string tag, int songs)
+    internal static void Rotate(IPluginContext context, string tag, int songs, bool cycleDifficulties = false)
     {
         if (context is not IScopedPluginContext parent || songs is < 2 or > 40)
             throw new ArgumentException("Use 2 to 40 songs on a scoped host.");
+        if (cycleDifficulties && songs < 3) throw new ArgumentException("Need two visits to the multi-chart song.");
         var index = 0;
         var scope = parent.CreateScope("song-0");
         var active = new LocalSongProbe(scope, null, tag, packedFolder: true);
@@ -65,7 +66,8 @@ internal sealed class LocalSongProbe
                 if (++index == songs) return;
                 scope = parent.CreateScope($"song-{index}");
                 active = new LocalSongProbe(scope, null, tag, packedFolder: index % 2 == 0,
-                    arrival: list, baseline: active._before);
+                    // Revisit the same published song on Hard, then Easy. The short song stays on Easy.
+                    denseTail: cycleDifficulties && index % 4 == 2, arrival: list, baseline: active._before);
             }
             catch (Exception error) { active.Finish("switch failed " + error.Message); }
         }));
@@ -406,11 +408,15 @@ internal sealed class LocalSongProbe
                     || !song.Charts.Any(c => c.Id == "hard" && c.HasPlaybackContent
                         && c.Playback is { DifficultyIndex: 1, MaxHit: 112 })))
                 { Finish("wrong packed difficulties"); return; }
+                var chart = song.Charts.Single(c => c.Id == _difficulty);
+                if (!LocalScoreRecord.IsKey(chart.ScoreKey) || song.Charts.Count(c => c.ScoreKey == chart.ScoreKey) != 1)
+                { Finish("missing or shared score key"); return; }
                 var selected = service.SelectRevision(song, _difficulty);
                 if (!selected.Success || selected.Value is null) { Finish("selection refused " + selected.Error?.Message); return; }
                 _selection = _context.Own(selected.Value);
                 if (!_selection.IsCurrent || _selection.Snapshot.Song.Revision != song.Revision
-                    || _selection.Snapshot.Song.Song != song.Song || _selection.Snapshot.Chart.Id != _difficulty)
+                    || _selection.Snapshot.Song.Song != song.Song || _selection.Snapshot.Chart.Id != _difficulty
+                    || _selection.Snapshot.Chart.ScoreKey != chart.ScoreKey)
                 { Finish("wrong folder revision"); return; }
                 Report("selected");
             }
@@ -669,7 +675,9 @@ internal sealed class LocalSongProbe
         if (_testPractice) ObserveText(_runId!, "popup");
         // The dense fixture can reach LevelOver while the song is still playing.
         // Only its automated Return waits for the song tail and the result loop.
-        if (seconds - _received < (_testDeferredResultMusic ? 30 : _testLoop ? 9 : 2)) return;
+        var waitForTail = _testDeferredResultMusic
+            || (_testLoop && _difficulty == "hard" && actual.Result.EndReason == RunEndReason.Failed);
+        if (seconds - _received < (waitForTail ? 30 : _testLoop ? 9 : 2)) return;
         var after = ScoreDigest(out _);
         if (after is null) return;
         if (after != _before) { Finish("changed after=" + after); return; }
@@ -692,7 +700,7 @@ internal sealed class LocalSongProbe
         }
         var response = _result.RequestReturn();
         if (!response.Success && response.Error is { KnownCode: ErrorCode.NotReady, Retryable: true }
-            && seconds - _received < (_testDeferredResultMusic ? 45 : 30)) return;
+            && seconds - _received < (waitForTail ? 45 : 30)) return;
         if (!response.Success)
         { Finish("return refused " + response.Error?.Code + " " + response.Error?.Message); return; }
         _returning = true;

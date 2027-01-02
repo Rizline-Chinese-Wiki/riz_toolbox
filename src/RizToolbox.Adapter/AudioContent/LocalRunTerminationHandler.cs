@@ -361,19 +361,7 @@ internal sealed class LocalRunTerminationHandler : ILocalRunBoundaryHandler, INa
                     // obligations. No view or callbacks exist on this route.
                     if (entry.Result.Copy is { Skipped: true, Crashed: false, EndReason: RunEndReason.Skipped }
                         && _commands?.TryReturnFromBack(entry.Session, entry.Result) == true) continue;
-                    entry.PresentAttempted = true;
-                    var publishing = true;
-                    try
-                    {
-                        _sink!.Present(entry.Session, entry.Result, presentation => {
-                            _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(presentation);
-                            if (!publishing || !_busy || !entry.PresentAttempted || entry.Presentation is not null)
-                                throw new InvalidOperationException("An owned result presentation must publish exactly once synchronously.");
-                            entry.Presentation = presentation;
-                        });
-                    }
-                    finally { publishing = false; }
-                    if (entry.Presentation is null) throw new InvalidOperationException("The result sink returned without publishing its owned presentation.");
+                    PresentResult(entry, entry.Result);
                 }
                 catch (NativeLocalResultCaptureException error)
                 {
@@ -385,6 +373,23 @@ internal sealed class LocalRunTerminationHandler : ILocalRunBoundaryHandler, INa
             }
         }
         finally { _busy = false; }
+    }
+    // Capturing entry in Tick would allocate a closure for every slot, even when empty.
+    private void PresentResult(Work entry, LocalRunCapturedResult result)
+    {
+        entry.PresentAttempted = true;
+        var publishing = true;
+        try
+        {
+            _sink!.Present(entry.Session, result, presentation => {
+                _main.VerifyAccess(); ArgumentNullException.ThrowIfNull(presentation);
+                if (!publishing || !_busy || !entry.PresentAttempted || entry.Presentation is not null)
+                    throw new InvalidOperationException("An owned result presentation must publish exactly once synchronously.");
+                entry.Presentation = presentation;
+            });
+        }
+        finally { publishing = false; }
+        if (entry.Presentation is null) throw new InvalidOperationException("The result sink returned without publishing its owned presentation.");
     }
     private void Retire(int slot, Work entry)
     {

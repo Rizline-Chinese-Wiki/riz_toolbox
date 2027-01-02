@@ -13,6 +13,7 @@ internal static class NativePublicationRegression
         ("Exact publication rejects malformed metadata and argument buffers before allocation or notification", ExactRejections),
         ("Publication seams reject foreign threads before consuming inputs or reserving process responsibility", ThreadAdmission),
         ("Publication fixed 128-argument 129-root bounds and 32-call capacity reject before native work", PublicationBounds),
+        ("Only empty publication records move between calls and nested owners stay independent", RecordReuse),
         ("Ordinary Invoke and NewExact retain their existing output and failure cleanup contracts", OrdinaryCompatibility),
         // Last five preserve unknown responsibility. Never reset, force-free or retry these records.
         ("Publisher exceptions do not implicitly free notified outputs and retain bounded failed receipt responsibility", PublisherFailures),
@@ -183,6 +184,39 @@ internal static class NativePublicationRegression
         finally { foreach (var call in calls) call.Dispose(); }
         Check(NativePublicationCall.RetainedCallCount == baseline && native.ActiveRoots == 0);
     }
+    private static (Array Roots, Array Arguments, Array Failures) Records(NativePublicationCall call)
+    {
+        Array Read(string name) => (Array)typeof(NativePublicationCall).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(call)!;
+        return (Read("_roots"), Read("_arguments"), Read("_failures"));
+    }
+    private static void RecordReuse()
+    {
+        using var native = Reference();
+        var baseline = NativePublicationCall.RetainedCallCount;
+        var previous = new NativePublicationCall(() => { }, new[] { A.Ref(native.OtherObject) });
+        previous.Root(() => native.Api.Root(native.Instance));
+        var records = Records(previous);
+        previous.Dispose();
+        Check(Records(previous) is { Roots.Length: 0, Arguments.Length: 0, Failures.Length: 0 });
+        using (var current = new NativePublicationCall(() => { }, Array.Empty<A>()))
+        {
+            Check(Records(current) == records && records.Roots.Cast<object?>().All(x => x is null)
+                && records.Arguments.Cast<object?>().All(x => x is null) && records.Failures.Cast<object?>().All(x => x is null));
+            var root = current.Root(() => {
+                using var nested = new NativePublicationCall(() => { }, Array.Empty<A>());
+                var other = Records(nested);
+                Check(other.Roots != records.Roots && other.Arguments != records.Arguments && other.Failures != records.Failures);
+                Check(NativePublicationCall.RetainedCallCount == baseline + 2);
+                return native.Api.Root(native.Instance);
+            });
+            Throws<InvalidOperationException>(() => previous.Root(() => native.Api.Root(native.Instance)));
+            Throws<InvalidOperationException>(() => previous.TransferRoot(root));
+            Throws<InvalidOperationException>(previous.Dispose);
+            Check(root.Target == native.Instance && native.ActiveRoots == 1 && native.NewRoots == 2);
+        }
+        Check(native.ActiveRoots == 0 && native.FreedRoots == 2 && NativePublicationCall.RetainedCallCount == baseline);
+    }
     private static void OrdinaryCompatibility()
     {
         var baseline = NativePublicationCall.RetainedCallCount;
@@ -206,6 +240,9 @@ internal static class NativePublicationRegression
         using (var native = Reference())
         {
             var baseline = NativePublicationCall.RetainedCallCount; var unconfirmed = NativePublicationCall.UnconfirmedPublicationCount;
+            var prior = new NativePublicationCall(() => { }, Array.Empty<A>());
+            var unavailable = Records(prior);
+            prior.Dispose();
             NativeRuntime.RootHandle? recorded = null;
             Throws<IOException>(() => native.Api.InvokeReferenceWithPublication(native.Method, native.Instance, pointer => {
                 recorded = native.Api.Root(pointer); throw new IOException("Publisher recorded before throwing.");
@@ -213,6 +250,9 @@ internal static class NativePublicationRegression
             Check(recorded!.Target == native.Result && native.ActiveRoots == 1 && native.Invocations == 1);
             Check(NativePublicationCall.RetainedCallCount == baseline + 1 && NativePublicationCall.UnconfirmedPublicationCount == unconfirmed + 1);
             recorded.Dispose(); var attempts = native.FreeHandleAttempts; Collect(); Check(native.FreeHandleAttempts == attempts && native.ActiveRoots == 0);
+            using var next = new NativePublicationCall(() => { }, Array.Empty<A>());
+            var fresh = Records(next);
+            Check(fresh.Roots != unavailable.Roots && fresh.Arguments != unavailable.Arguments && fresh.Failures != unavailable.Failures);
         }
         using (var native = Constructor())
         {
@@ -233,8 +273,17 @@ internal static class NativePublicationRegression
         using var native = Reference(n => n.Object); native.FailFreeHandle = failedHandle;
         var baseline = NativePublicationCall.RetainedCallCount; var roots = NativePublicationCall.RetainedRootRecordCount;
         NativeRuntime.RootHandle? recorded = null; var argument = A.Ref(native.OtherObject);
-        Throws<AggregateException>(() => native.Api.InvokeReferenceWithPublication(native.Method, native.Instance,
+        var failure = Throws<AggregateException>(() => native.Api.InvokeReferenceWithPublication(native.Method, native.Instance,
             pointer => recorded = native.Api.Root(pointer), argument));
+        var owner = (NativePublicationCall)failure.Data["NativePublicationCleanupOwner"]!;
+        var retained = Records(owner);
+        using (var next = new NativePublicationCall(() => { }, Array.Empty<A>()))
+        {
+            var fresh = Records(next);
+            Check(fresh.Roots != retained.Roots && fresh.Arguments != retained.Arguments && fresh.Failures != retained.Failures);
+            Throws<InvalidOperationException>(owner.Dispose);
+            Check(Records(owner) == retained && retained.Failures.GetValue(0) is Exception);
+        }
         Check(recorded!.Target == native.Result && native.ActiveRoots == 1 && native.FreeHandleAttempts == 2);
         Check(NativePublicationCall.RetainedCallCount == baseline + 1 && NativePublicationCall.RetainedRootRecordCount == roots + 1);
         Throws<ObjectDisposedException>(() => _ = argument.Pointer);
@@ -273,9 +322,9 @@ internal static class NativePublicationRegression
     private static void Collect() { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
     private static void Check(bool condition)
     { if (!condition) throw new InvalidOperationException("Native publication invariant failed."); }
-    private static void Throws<T>(Action action) where T : Exception
+    private static T Throws<T>(Action action) where T : Exception
     {
-        try { action(); } catch (T) { return; }
+        try { action(); } catch (T error) { return error; }
         throw new InvalidOperationException("Expected " + typeof(T).Name);
     }
 }

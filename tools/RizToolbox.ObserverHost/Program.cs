@@ -207,7 +207,7 @@ internal static partial class Program
             preview?.LeaveLevel();
             var result = new RunFinished(run, "creator-easy", n * 400000, n * .4, 10, 8, 0, 2, false, false)
                 { SessionId = state.Session, Revision = revision, SceneGeneration = scene,
-                  Timing = preview != null && n == 1 ? new ResultTiming(3, 1) : null,
+                  Timing = n == 1 ? new ResultTiming(3, 1) : null,
                   AssociatedWithObservedStart = true, EndReason = RunEndReason.Completed };
             events.Publish(result);
             if (preview != null)

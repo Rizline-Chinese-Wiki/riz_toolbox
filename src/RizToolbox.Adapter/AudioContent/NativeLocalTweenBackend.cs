@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using RizToolbox.Runtime;
 using RizToolbox.Runtime.Hooks;
 using RizToolbox.Sdk;
@@ -232,7 +233,7 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     {
         if (action == 0) return Array.Empty<NativeTweenDelegateObservation>();
         var list = Reference(action, _delegates, nullable: true, verification);
-        var entries = list == 0 ? new[] { action } : ReadArray(list, _delegateArrayClass,
+        var entries = list == 0 ? ImmutableArray.Create(action) : ReadArray(list, _delegateArrayClass,
             Native(() => _api.Class("mscorlib.dll", "System", "Delegate"), verification), verification);
         var observations = new List<NativeTweenDelegateObservation>();
         foreach (var entry in entries)
@@ -272,8 +273,8 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
         {
             var items = ReadArray(playing, _managerFields["playingTweens"].FieldClass, _tweenClass, verification);
             if (working > items.Length || track > items.Length) throw new UnsupportedSignatureException("Playing array is shorter than its actual track state.");
-            playingGraph = new(playing, playing, ObjectClass(Pointer(playing, verification), verification).ToInt64(), working, 0, System.Array.AsReadOnly(items));
-            foreach (var item in items.Where(item => item != 0)) _tweens.Add(item);
+            playingGraph = new(playing, playing, ObjectClass(Pointer(playing, verification), verification).ToInt64(), working, 0, items);
+            foreach (var item in items) if (item != 0) _tweens.Add(item);
         }
         var scheduled = ReadQueue(manager, _managerFields["scheduledTweens"], NativeTweenQueueKind.List, verification);
         var ready = ReadQueue(manager, _managerFields["readyTweens"], NativeTweenQueueKind.Stack, verification);
@@ -293,8 +294,8 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
         if (Value<int>(queue, layout.SizeField, verification) != count || Value<int>(queue, layout.VersionField, verification) != version
             || Reference(queue, layout.BackingField, false, verification) != array)
             throw new InvalidOperationException("Tween queue size/version/backing changed during read-only capture.");
-        foreach (var item in items.Where(item => item != 0)) _tweens.Add(item);
-        return new(queue, array, actual.ToInt64(), count, version, System.Array.AsReadOnly(items));
+        foreach (var item in items) if (item != 0) _tweens.Add(item);
+        return new(queue, array, actual.ToInt64(), count, version, items);
     }
     private NativeTweenInfoObservation ReadTween(long tween, GraphRead? verification)
     {
@@ -328,12 +329,15 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             Value<bool>(tween, _tweenFields["isOver"], verification), effects);
     }
     private static int Bits(float value) => BitConverter.SingleToInt32Bits(value);
-    private long[] ReadArray(long array, IntPtr arrayClass, IntPtr elementClass, GraphRead? verification)
+    private ImmutableArray<long> ReadArray(long array, IntPtr arrayClass, IntPtr elementClass, GraphRead? verification)
     {
         RequireKnown(verification);
         var result = _api.ReadRootedReferenceArrayWithPublication(Root(array), arrayClass, elementClass, MaximumItems,
             (_, pointer) => Hold(pointer, IntPtr.Zero, nullable: true, published: true, verification));
-        RequireKnown(verification); return result.Items.Select(pointer => pointer.ToInt64()).ToArray();
+        RequireKnown(verification);
+        var items = ImmutableArray.CreateBuilder<long>(result.Length);
+        for (var i = 0; i < result.Length; i++) items.Add(result.Items[i].ToInt64());
+        return items.MoveToImmutable();
     }
     private long Reference(long owner, NativeExactReadField field, bool nullable) => Reference(owner, field, nullable, null);
     private long Reference(long owner, NativeExactReadField field, bool nullable, GraphRead? verification)
@@ -344,7 +348,12 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
         RequireKnown(verification); return result;
     }
     private T Value<T>(long owner, NativeExactReadField field, GraphRead? verification) where T : struct
-        => Native(() => _api.ReadExactField<T>(Root(owner), field, verification?.Fields), verification);
+    {
+        RequireKnown(verification);
+        var value = _api.ReadExactField<T>(Root(owner), field, verification?.Fields);
+        RequireKnown(verification);
+        return value;
+    }
     private long Hold(IntPtr pointer, IntPtr expected, bool nullable = false, bool published = true, GraphRead? verification = null)
     {
         _main.VerifyAccess(); RequireRetirementRootsReadable(); if (!published) RequireKnown(verification);
@@ -358,7 +367,7 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
             _roots[slot] = _api.Root(pointer); _slots.Add(identity, slot);
         }
         RequireKnown(verification);
-        var retained = Native(() => Root(identity).Target, verification);
+        var retained = ReadRetainedTarget(identity, verification);
         if (retained != pointer || expected != IntPtr.Zero && ObjectClass(retained, verification) != expected)
             throw new UnsupportedSignatureException("The independently retained Tween reference differs from its exact identity/class.");
         return identity;
@@ -395,8 +404,17 @@ internal sealed partial class NativeLocalTweenBackend : INativeLocalTweenBackend
     }
     private void RequireRetirementRootsReadable()
     { if (_retirementRootReleaseStarted || _owner?.RetiredRootsUnavailable == true) throw new InvalidOperationException("Tween backend roots have entered permanent retirement."); }
+    // Keep the checks around each live read. Capturing identity in Hold would
+    // allocate a closure even for every unused slot of the native queue.
+    private IntPtr ReadRetainedTarget(long identity, GraphRead? verification)
+    {
+        RequireKnown(verification);
+        var target = Root(identity).Target;
+        RequireKnown(verification);
+        return target;
+    }
     private IntPtr Pointer(long identity, GraphRead? verification = null)
-    { var pointer = Native(() => Root(identity).Target, verification); if (pointer.ToInt64() != identity) throw new TargetExpiredException("Tween root identity changed."); return pointer; }
+    { var pointer = ReadRetainedTarget(identity, verification); if (pointer.ToInt64() != identity) throw new TargetExpiredException("Tween root identity changed."); return pointer; }
     private IntPtr ObjectClass(IntPtr pointer, GraphRead? verification = null) => Native(() => _api.ObjectClass(pointer), verification);
     private T Native<T>(Func<T> read, GraphRead? verification = null)
     { RequireKnown(verification); var value = read(); RequireKnown(verification); return value; }

@@ -9,7 +9,8 @@ internal sealed class VisualModule:BuiltinModule
 {
     private readonly VisualTargetKind _kind;private readonly VisualFileAccess _files;private readonly VisualResourceBudget _budget;
     private readonly VisualResourceRetirement _retirement;
-    private VisualResourceService? _service;private double _ticks;
+    private VisualResourceService? _service;
+    private int _ticks;
     internal VisualModule(NativeRuntime api,IMainThreadDispatcher main,ILogger log,VisualTargetKind kind,
         Func<string,string?> packageDirectoryByPluginId,Func<string,string?> dataDirectoryByPluginId,VisualResourceBudget? sharedBudget=null,VisualResourceRetirement? retirement=null)
         :base(api,main,log,Define(kind))
@@ -50,32 +51,26 @@ internal sealed class VisualModule:BuiltinModule
     }
     public override ModuleProbe Probe()
     {
-        if(_retirement.HasQuarantined(_kind))return ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason);
-        if(_retirement.HasPending(_kind))return ModuleProbe.Waiting("Visual cleanup pending; previous native attachments remain isolated and rooted.");
-        _service??=new(Main,Log,_kind,new NativeVisualBackend(Api,Main,_kind,Log),_files,_budget,_retirement);
-        return Reconcile(_service,true);
+        if (_retirement.HasQuarantined(_kind)) return ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason);
+        if (_retirement.HasPending(_kind)) return ModuleProbe.Waiting(VisualResourceService.CleanupPendingReason);
+        // Resolve Unity types now. Merely declaring an optional capability does not need any scene objects.
+        _service ??= new(Main, Log, _kind, new NativeVisualBackend(Api, Main, _kind, Log), _files, _budget, _retirement);
+        return ModuleProbe.Available;
     }
-    public override void Register(ModuleRegistration registration)=>registration.RegisterScoped<IVisualResourceService>(Capability(_kind),context=>_service!.ForPlugin(context));
-    public override ModuleProbe Tick()
+
+    public override void Register(ModuleRegistration registration) =>
+        registration.RegisterScoped<IVisualResourceService>(Capability(_kind), context => _service!.ForPlugin(context));
+
+    public override ModuleProbe Tick() => Reconcile(_service!, ++_ticks % 5 == 0);
+
+    internal static ModuleProbe Reconcile(VisualResourceService service, bool discover)
     {
-        if(_retirement.HasQuarantined(_kind))return ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason);
-        if(_retirement.HasPending(_kind))return ModuleProbe.Waiting("Visual cleanup pending; previous native attachments remain isolated and rooted.");
-        // Full Resources scan every five ticks; ownership/read-back reconciliation still runs every tick.
-        return Reconcile(_service!,++_ticks%5==0);
-    }
-    internal static ModuleProbe Reconcile(VisualResourceService service,bool discover)
-    {
-        if(service.CleanupQuarantined)return ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason);
-        if(service.CleanupPending)return ModuleProbe.Waiting(VisualResourceService.CleanupPendingReason);
-        service.Refresh(discover);
-        // Refresh may retire an unreadable/unloaded target while others remain. Withdraw
-        // in this same adapter tick, before host FrameUpdate subscribers can query it.
-        // Probe reaches this point only after the required symbols, backend construction and
-        // bounded discovery succeeded. No eligible receiver is a normal Waiting intent state;
-        // withdrawing that verified provider would otherwise destroy every pending intent.
-        return service.CleanupQuarantined?ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason):
-            service.CleanupPending?ModuleProbe.Waiting(VisualResourceService.CleanupPendingReason):
-            ModuleProbe.Available;
+        if (service.CleanupQuarantined) return ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason);
+        if (service.CleanupPending) return ModuleProbe.Waiting(VisualResourceService.CleanupPendingReason);
+        service.RefreshViews(discover);
+        // Loss of the last target can start physical cleanup. Withdraw before this frame reaches plugins.
+        return service.CleanupQuarantined ? ModuleProbe.Unsupported(VisualResourceService.CleanupQuarantinedReason) :
+            service.CleanupPending ? ModuleProbe.Waiting(VisualResourceService.CleanupPendingReason) : ModuleProbe.Available;
     }
     public override void Release()
     {

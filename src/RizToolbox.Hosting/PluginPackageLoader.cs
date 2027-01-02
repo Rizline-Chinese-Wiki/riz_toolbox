@@ -7,7 +7,23 @@ namespace RizToolbox.Hosting;
 public static class PluginPackageLoader
 {
     /// <summary>Creator and Player use the same version, dependency and entry declaration checks as discovery.</summary>
-    public static PluginPackageMetadata ReadManifest(string manifestPath) => PackageManifestReader.Read(manifestPath);
+    public static PluginPackageMetadata ReadManifest(string manifestPath)
+    {
+        var metadata = PackageManifestReader.Read(manifestPath);
+        if (metadata.Reloadable) CheckReloadableId(metadata.Manifest.Id);
+        return metadata;
+    }
+
+    /// <summary>Creator checks the same reserved prefixes before writing a reloadable project.</summary>
+    public static void CheckReloadableId(string id)
+    {
+        if (id.StartsWith("basic.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("example.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("probe.", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("tools.", StringComparison.OrdinalIgnoreCase))
+            throw new PackageException("reload-layout",
+                $"The ID '{id}' is reserved for built-in or diagnostic mods. Choose another ID such as studio.timing for a reloadable mod.");
+    }
 
     /// <summary>Checks a single staged package without executing any plugin code.</summary>
     public static DiscoveredPluginPackage InspectDirectory(string path)
@@ -119,11 +135,7 @@ public static class PluginPackageLoader
             !candidate.Fingerprints.ContainsKey("plugin.json") ||
             !candidate.Fingerprints.TryGetValue(meta.EntryAssembly, out var expected) ||
             Path.GetFileName(meta.EntryAssembly) != meta.EntryAssembly ||
-            Path.GetFileName(candidate.DirectoryPath) != id ||
-            id.StartsWith("basic.", StringComparison.OrdinalIgnoreCase) ||
-            id.StartsWith("example.", StringComparison.OrdinalIgnoreCase) ||
-            id.StartsWith("probe.", StringComparison.OrdinalIgnoreCase) ||
-            id.StartsWith("tools.", StringComparison.OrdinalIgnoreCase))
+            Path.GetFileName(candidate.DirectoryPath) != id)
             throw new PackageException("reload-layout", "Reloadable mods require mods/<plugin-id>/ with only plugin.json and one external managed DLL.");
         using var file = File.OpenRead(candidate.EntryPath);
         if (file.Length is <= 0 or > 32 * 1024 * 1024)
@@ -190,7 +202,7 @@ public static class PluginPackageLoader
         var fingerprints = PackageFileSnapshot.Capture(folder);
         var files = EnumerateSafeFiles(folder).ToArray();
         var manifestPath = Path.Combine(folder, "plugin.json");
-        var metadata = PackageManifestReader.Read(manifestPath);
+        var metadata = ReadManifest(manifestPath);
         var relative = metadata.EntryAssembly;
         if (Path.IsPathRooted(relative) || relative.Contains(':') || relative.Contains('\\') ||
             relative.Split('/').Any(x => x is "" or "." or "..") || !relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))

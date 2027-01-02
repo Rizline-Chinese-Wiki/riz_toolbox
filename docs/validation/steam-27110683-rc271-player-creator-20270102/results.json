@@ -1,0 +1,42 @@
+{
+  "date": "2027-01-02",
+  "revision": "19a691e1f01e0fea85ec120a88347e205a74bbfa",
+  "target": "steam-27110683",
+  "package": {
+    "fingerprint": "49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34",
+    "files": 226,
+    "mods": 9,
+    "playerExecutableSha256": "e5c163f0f8a86bb0e26652fdf74b00d2cc831bc5137381e4430dd0eb51c5578f",
+    "playerBundleSha256": "fa11903262e45f1969307ddde2f1452708a29cc50ddadfcdcaf0516720c9c469",
+    "creatorSha256": "dc64a042c4afbc9d96a2959e7b24172597799bfc5bb99b89c5cb6d0c320ed6b5",
+    "localArchiveSha256": "9301c3bdbf04454ff00501dee5a0f75516f7678f4d767357fa5e57f415df08cb"
+  },
+  "offline": {
+    "playerFreshChecks": 109,
+    "deliveryTypeChecks": { "player": 84, "runtime": 424, "lines": 9, "retiredAdapterTypes": 268, "sizeReductionPercent": 30.11 },
+    "creatorObservers": { "follow": 6, "replay": 15, "be789": 128, "exitCode": 0 },
+    "isolatedUpgrade": { "before": "9abcf5c0747cda7aa1efe086df2ac398c18e8be180ee0d22cb1f59a768e93425", "after": "49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34", "changedFiles": 226, "choicesPreserved": 9, "removed": 0, "preservedUserContent": 0 }
+  },
+  "isolatedLive": {
+    "gameRoot": "D:\\riz-m2\\local-27110683-1216\\fresh-standard-r40\\game",
+    "steamGameStarted": false,
+    "firstCycle": "passed",
+    "secondCycle": "passed-with-focused-cli-guard",
+    "continuousCycles": {
+      "passed": true,
+      "songs": 2,
+      "switches": 1,
+      "runGenerations": [1, 2],
+      "session": "20270102T034549353Z-21d9fdeb85db445c989a1031969438f6",
+      "processId": 12980,
+      "processExitCode": 0,
+      "focusSamples": "application.isFocused=true",
+      "officialScoreDigest": "ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B",
+      "evidence": "focused-cycle.json",
+      "evidenceSha256": "70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18"
+    },
+    "realGameUi": false,
+    "note": "The earlier unfocused run remains archived as a harness failure. The focused CLI run completed both cycles with the same source and package. It does not replace real Steam UI or focus-loss acceptance."
+  },
+  "status": "rc-offline-validation-complete-real-steam-ui-pending"
+}

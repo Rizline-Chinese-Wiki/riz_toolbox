@@ -12,6 +12,7 @@ using static Assert;
 internal static class LocalRunTerminationHandlerRegression
 {
     internal static readonly (string Name, Action Test)[] Cases = {
+        ("Idle termination ticks scan empty slots without allocating", IdleTicks),
         ("Confirmed pause Back retains the capture and queues one return without a window", VerifiedBack),
         ("Skip, crash and natural completion still present their result without a matched Back", BackIsNotSkip),
         ("Termination admission requires an exact committed controller, five gates and explicit sink/commands", Admission),
@@ -39,6 +40,16 @@ internal static class LocalRunTerminationHandlerRegression
         ("Result presentation must publish synchronously and late publication is rejected", LatePresentation),
         ("Unknown host command and retirement disposal failures are sticky and never repeated", CommandAndCleanupFailure)
     };
+    private static void IdleTicks()
+    {
+        using var f = new Fixture(register: false);
+        Check(!f.Handler.HasPendingWork);
+        for (var i = 0; i < 32; i++) f.Handler.Tick();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 128; i++) f.Handler.Tick();
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Equal(0, f.Sink.Presents);
+    }
     private static void Admission()
     {
         using var f = new Fixture(register: false, commit: false);
