@@ -3,8 +3,8 @@
 ## 1 月 2 日，RC271 离线交付候选已闭合
 
 当前源码分支为 `codex/lean-publication-and-return`，最新提交为
-`7c1f2729`。Steam 27110683 基线的 Player、Creator、LOCAL
-交付和隔离验证均已完成，GitHub Actions Run 578 已成功通过。
+`900aba2d`。Steam 27110683 基线的 Player、Creator、LOCAL
+交付和隔离验证均已完成，GitHub Actions Run 579 已成功通过。
 
 - Player 包 226 个文件、9 个随包模组，包指纹为
   `49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34`。
@@ -21,8 +21,8 @@
 
 本批又用命令行控制在同一隔离副本完成一次暂停、继续、暂停、重试和返回流程。原版结果入口
 `LevelOverControl.SetDetails` 被调用 2 次，重试后 `RunGeneration=3` 正常完成并回到 `LevelList`，控制最大间隔
-37.041 ms，未出现超过 50 ms 的停顿，官方成绩摘要保持不变。证据见
-[`cli-control-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1/)。
+29.7811 ms，未出现超过 50 ms 的停顿，官方成绩摘要保持不变。证据见
+[`pause-retry-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-retry-r1/)。
 命令行入口和边界清单见 [`CLI-control-coverage.md`](../docs/CLI-control-coverage.md)。
 当前源码的 LOCAL 诊断回归为 81/81，宿主命令发送器离线场景为 44/44。
 随后用同一隔离副本补测 `Pause → Back`，结果通过原版暂停菜单路径回到 `LevelList`，

@@ -3,7 +3,7 @@
 ## 当前入口（2027-01-02）
 
 RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
-`7c1f2729`，GitHub Actions Run 578
+`900aba2d`，GitHub Actions Run 579
 已通过。两轮连续 LOCAL 证据位于
 [`focused-cycle.json`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/focused-cycle.json)，
 其 SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18`。
@@ -12,6 +12,8 @@ RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
 命令行入口和当前边界见 [`CLI-control-coverage.md`](../../docs/CLI-control-coverage.md)。
 暂停菜单 `Back` 的隔离流程已补测通过，证据见
 [`pause-back-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
+标准 Player 的 CLI 暂停、继续、重试和返回流程也已补测通过，证据见
+[`pause-retry-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-retry-r1/)。
 
 本页以下历史条目保留作背景，不能作为当前源码或当前包的验收依据。下一批只处理尚未闭合的功能和证据：
 
