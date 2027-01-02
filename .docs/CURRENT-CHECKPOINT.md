@@ -25,6 +25,9 @@
 [`cli-control-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1/)。
 命令行入口和边界清单见 [`CLI-control-coverage.md`](../docs/CLI-control-coverage.md)。
 当前源码的 LOCAL 诊断回归为 81/81，宿主命令发送器离线场景为 44/44。
+随后用同一隔离副本补测 `Pause → Back`，结果通过原版暂停菜单路径回到 `LevelList`，
+本地结果已退休，官方成绩摘要保持不变。证据见
+[`pause-back-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
 
 ## 当前交付边界与下一步
 

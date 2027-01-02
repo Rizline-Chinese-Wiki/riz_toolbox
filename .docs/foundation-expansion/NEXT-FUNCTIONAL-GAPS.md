@@ -10,6 +10,8 @@ RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
 
 命令行控制补充证据见 [`cli-control-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1/)。
 命令行入口和当前边界见 [`CLI-control-coverage.md`](../../docs/CLI-control-coverage.md)。
+暂停菜单 `Back` 的隔离流程已补测通过，证据见
+[`pause-back-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
 
 本页以下历史条目保留作背景，不能作为当前源码或当前包的验收依据。下一批只处理尚未闭合的功能和证据：
 
