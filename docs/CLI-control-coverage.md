@@ -40,17 +40,14 @@ try {
 finally { Pop-Location }
 ```
 
-若已有一份完整的 LOCAL 证据目录，可用 `check_local_catalog.py` 复核返回、结果
-和进程关闭字段；该命令只读取文件并写出报告：
+当前仓库附带的 `cli-control-r1` 记录也可以直接做一个只读闭环断言：
 
 ```powershell
-python -B scripts/diagnostics/check_local_catalog.py `
-  --events docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1/host `
-  --out docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1 `
-  --session <session-id> --tag fixture.local-catalog `
-  --pid <recorded-process-id> --provider sample.local-library `
-  --result-action RetryAndReturn --test-result-page
+$p = 'docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r1'
+python -B -c "import json,pathlib; p=pathlib.Path(r'$p'); c=json.load((p/'catalog.json').open()); q=json.load((p/'closure.json').open()); assert c['resultAction']=='RetryAndReturn' and c['returnedTo']=='LevelList' and c['localLevelOverClaims']==2; assert q['closed'] is True and q['exitCode']==0; print('CLI control evidence: PASS')"
 ```
 
 该复核中的 `closure.json` 只能证明记录的进程已结束；它不是一个可以发送给
-游戏进程的 CLI `close` 命令。
+游戏进程的 CLI `close` 命令。对新采集的完整事件目录，仍可按其参数运行
+`scripts/diagnostics/check_local_catalog.py`；该脚本只读取事件和证据文件，不发送
+控制请求。
