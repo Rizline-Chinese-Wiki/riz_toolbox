@@ -4,7 +4,7 @@
 
 当前源码分支为 `codex/lean-publication-and-return`，最新提交为
 `7e3ddc7d`。Steam 27110683 基线的 Player、Creator、LOCAL
-交付和隔离验证均已完成，GitHub Actions Run 569 已成功通过。
+交付和隔离验证均已完成，GitHub Actions Run 573 已成功通过。
 
 - Player 包 226 个文件、9 个随包模组，包指纹为
   `49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34`。
