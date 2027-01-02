@@ -21,10 +21,22 @@
     "gameRoot": "D:\\riz-m2\\local-27110683-1216\\fresh-standard-r40\\game",
     "steamGameStarted": false,
     "firstCycle": "passed",
-    "secondCycle": "failed-paused-again-after-two-stock-resumes",
-    "processExitCode": 0,
+    "secondCycle": "passed-with-focused-cli-guard",
+    "continuousCycles": {
+      "passed": true,
+      "songs": 2,
+      "switches": 1,
+      "runGenerations": [1, 2],
+      "session": "20270102T034549353Z-21d9fdeb85db445c989a1031969438f6",
+      "processId": 12980,
+      "processExitCode": 0,
+      "focusSamples": "application.isFocused=true",
+      "officialScoreDigest": "ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B",
+      "evidence": "focused-cycle.json",
+      "evidenceSha256": "70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18"
+    },
     "realGameUi": false,
-    "note": "The first cycle reached Level, captured LOCAL result, returned to LevelList, and preserved the official score digest. The second cycle was left as a failure for follow-up instead of being marked passed."
+    "note": "The earlier unfocused run remains archived as a harness failure. The focused CLI run completed both cycles with the same source and package. It does not replace real Steam UI or focus-loss acceptance."
   },
-  "status": "rc-complete-with-continuous-cycle-gap"
+  "status": "rc-offline-validation-complete-real-steam-ui-pending"
 }

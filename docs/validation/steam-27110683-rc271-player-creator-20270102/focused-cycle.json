@@ -1,0 +1,649 @@
+{
+  "songs": 2,
+  "switches": 1,
+  "visits": [
+    {
+      "launched": true,
+      "result": {
+        "localSessionId": "f6f6241904d64e13b53123544c7b24a3",
+        "Song": {
+          "Namespace": "sample.local-library",
+          "Id": "tide-signal-long"
+        },
+        "SongRevision": 2,
+        "ChartId": "easy",
+        "RunGeneration": 1,
+        "Score": 0,
+        "RawCompletion": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 14,
+        "Crashed": false,
+        "Skipped": false,
+        "endReason": "Completed"
+      },
+      "windowId": "LevelOver/1/-15264",
+      "protection": true,
+      "localLevelOverClaims": 1,
+      "originalResultCalls": 0,
+      "officialScores": {
+        "count": 471,
+        "recorded": 40,
+        "positive": 39,
+        "unplayed": 431,
+        "sha256": "ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B",
+        "unchanged": true
+      },
+      "scoreCard": {
+        "charts": 3,
+        "recorded": 0,
+        "selected": "unplayed",
+        "labels": 4
+      },
+      "restoredCard": {
+        "charts": 3,
+        "recorded": 0,
+        "selected": "unplayed",
+        "labels": 4
+      },
+      "resultPage": {
+        "surface": "LevelOverControl.SetDetails",
+        "claims": 1,
+        "retired": 1,
+        "retries": 0,
+        "returns": 1
+      },
+      "runIds": [
+        "a7656c4eda6c4d1b8bcb877a059f87b2"
+      ],
+      "resultAction": "Return",
+      "attempts": [
+        {
+          "result": {
+            "localSessionId": "f6f6241904d64e13b53123544c7b24a3",
+            "Song": {
+              "Namespace": "sample.local-library",
+              "Id": "tide-signal-long"
+            },
+            "SongRevision": 2,
+            "ChartId": "easy",
+            "RunGeneration": 1,
+            "Score": 0,
+            "RawCompletion": 0,
+            "Perfect": 0,
+            "MaxPerfect": 0,
+            "Bad": 0,
+            "Miss": 14,
+            "Crashed": false,
+            "Skipped": false,
+            "endReason": "Completed"
+          },
+          "windowId": "LevelOver/1/-15264"
+        }
+      ],
+      "returnedTo": "LevelList",
+      "retired": true,
+      "resultMusic": {
+        "pages": 1,
+        "introSeconds": [
+          1.6
+        ]
+      },
+      "resultExit": {
+        "pages": 1,
+        "fadeMs": [
+          125
+        ],
+        "loopSeconds": [
+          7.6506577
+        ]
+      },
+      "transitionStages": {
+        "requestToAccepted": [
+          {
+            "sequence": 95,
+            "stage": "initial-bridges",
+            "elapsedMs": 1170.32,
+            "allocatedBytes": 4188544,
+            "fullImageAudits": 72,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 96,
+            "stage": "bundle",
+            "elapsedMs": 182.62,
+            "allocatedBytes": 2868896,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 97,
+            "stage": "reserve",
+            "elapsedMs": 40.93,
+            "allocatedBytes": 110248,
+            "fullImageAudits": 80,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 98,
+            "stage": "inactive-controller",
+            "elapsedMs": 22.92,
+            "allocatedBytes": 54144,
+            "fullImageAudits": 12,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 99,
+            "stage": "parameters",
+            "elapsedMs": 24.76,
+            "allocatedBytes": 146904,
+            "fullImageAudits": 8,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 100,
+            "stage": "terminal-coroutines",
+            "elapsedMs": 97.34,
+            "allocatedBytes": 4517664,
+            "fullImageAudits": 115,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 101,
+            "stage": "cutout-events",
+            "elapsedMs": 19.42,
+            "allocatedBytes": 54856,
+            "fullImageAudits": 3,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 102,
+            "stage": "cutout-coroutines",
+            "elapsedMs": 44.62,
+            "allocatedBytes": 1833728,
+            "fullImageAudits": 46,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 103,
+            "stage": "unity-events",
+            "elapsedMs": 244.0,
+            "allocatedBytes": 2644584,
+            "fullImageAudits": 23,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 104,
+            "stage": "tween",
+            "elapsedMs": 1068.59,
+            "allocatedBytes": 4629288,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 105,
+            "stage": "destruction",
+            "elapsedMs": 12.69,
+            "allocatedBytes": 68120,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 106,
+            "stage": "initial-coroutines",
+            "elapsedMs": 34.13,
+            "allocatedBytes": 924360,
+            "fullImageAudits": 23,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 107,
+            "stage": "cancel-observers",
+            "elapsedMs": 50.1,
+            "allocatedBytes": 127216,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 108,
+            "stage": "engine-coordinator",
+            "elapsedMs": 273.04,
+            "allocatedBytes": 2848472,
+            "fullImageAudits": 0,
+            "publicationChecks": 4,
+            "nativeVerifyMs": 196.22
+          },
+          {
+            "sequence": 109,
+            "stage": "menu",
+            "elapsedMs": 20.45,
+            "allocatedBytes": 87832,
+            "fullImageAudits": 12,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 110,
+            "stage": "activation",
+            "elapsedMs": 134.14,
+            "allocatedBytes": 1296400,
+            "fullImageAudits": 48,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          }
+        ],
+        "returnToVerifiedList": [
+          {
+            "sequence": 214,
+            "stage": "retire-wait",
+            "elapsedMs": 92.73,
+            "allocatedBytes": 642984,
+            "fullImageAudits": 12,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 220,
+            "stage": "retire-graph",
+            "elapsedMs": 66.11,
+            "allocatedBytes": 881664,
+            "fullImageAudits": 24,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 221,
+            "stage": "retire-factory",
+            "elapsedMs": 68.64,
+            "allocatedBytes": 611176,
+            "fullImageAudits": 8,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 222,
+            "stage": "retire-observers",
+            "elapsedMs": 800.37,
+            "allocatedBytes": 8759944,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 223,
+            "stage": "retire-return",
+            "elapsedMs": 15.25,
+            "allocatedBytes": 127280,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 225,
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 279.86,
+            "allocatedBytes": 2946248,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 226,
+            "stage": "retire-prefab",
+            "elapsedMs": 10.97,
+            "allocatedBytes": 95840,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 227,
+            "stage": "validate-retired",
+            "elapsedMs": 18.99,
+            "allocatedBytes": 103936,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          }
+        ]
+      },
+      "observedLatencyMs": {
+        "requestToAccepted": 4486.56,
+        "acceptedToWindow": 129605.08,
+        "requestToRunning": 7215.4,
+        "returnToVerifiedList": 10007.46,
+        "returnToListScene": 2719.02
+      },
+      "testChart": {
+        "scheduledTaps": 14,
+        "tapsPerSecond": 1,
+        "observedMisses": 14,
+        "endReason": "Completed"
+      },
+      "listGeneration": 5
+    },
+    {
+      "launched": true,
+      "result": {
+        "localSessionId": "f6f6241904d64e13b53123544c7b24a3",
+        "Song": {
+          "Namespace": "sample.local-library",
+          "Id": "tide-signal"
+        },
+        "SongRevision": 1,
+        "ChartId": "easy",
+        "RunGeneration": 2,
+        "Score": 0,
+        "RawCompletion": 0,
+        "Perfect": 0,
+        "MaxPerfect": 0,
+        "Bad": 0,
+        "Miss": 1,
+        "Crashed": false,
+        "Skipped": false,
+        "endReason": "Completed"
+      },
+      "windowId": "LevelOver/2/-29752",
+      "protection": true,
+      "localLevelOverClaims": 1,
+      "originalResultCalls": 0,
+      "officialScores": {
+        "count": 471,
+        "recorded": 40,
+        "positive": 39,
+        "unplayed": 431,
+        "sha256": "ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B",
+        "unchanged": true
+      },
+      "scoreCard": {
+        "charts": 3,
+        "recorded": 0,
+        "selected": "unplayed",
+        "labels": 4
+      },
+      "restoredCard": {
+        "charts": 3,
+        "recorded": 0,
+        "selected": "unplayed",
+        "labels": 4
+      },
+      "resultPage": {
+        "surface": "LevelOverControl.SetDetails",
+        "claims": 1,
+        "retired": 1,
+        "retries": 0,
+        "returns": 1
+      },
+      "runIds": [
+        "623fc441f0904174a9d58df34b562528"
+      ],
+      "resultAction": "Return",
+      "attempts": [
+        {
+          "result": {
+            "localSessionId": "f6f6241904d64e13b53123544c7b24a3",
+            "Song": {
+              "Namespace": "sample.local-library",
+              "Id": "tide-signal"
+            },
+            "SongRevision": 1,
+            "ChartId": "easy",
+            "RunGeneration": 2,
+            "Score": 0,
+            "RawCompletion": 0,
+            "Perfect": 0,
+            "MaxPerfect": 0,
+            "Bad": 0,
+            "Miss": 1,
+            "Crashed": false,
+            "Skipped": false,
+            "endReason": "Completed"
+          },
+          "windowId": "LevelOver/2/-29752"
+        }
+      ],
+      "returnedTo": "LevelList",
+      "retired": true,
+      "resultMusic": {
+        "pages": 1,
+        "introSeconds": [
+          1.6
+        ]
+      },
+      "resultExit": {
+        "pages": 1,
+        "fadeMs": [
+          94
+        ],
+        "loopSeconds": [
+          7.7999773
+        ]
+      },
+      "transitionStages": {
+        "requestToAccepted": [
+          {
+            "sequence": 244,
+            "stage": "bundle",
+            "elapsedMs": 16.76,
+            "allocatedBytes": 1343424,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 245,
+            "stage": "reserve",
+            "elapsedMs": 28.06,
+            "allocatedBytes": 104832,
+            "fullImageAudits": 80,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 246,
+            "stage": "inactive-controller",
+            "elapsedMs": 12.6,
+            "allocatedBytes": 195904,
+            "fullImageAudits": 12,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 247,
+            "stage": "unity-events",
+            "elapsedMs": 101.41,
+            "allocatedBytes": 1637280,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 248,
+            "stage": "tween",
+            "elapsedMs": 600.23,
+            "allocatedBytes": 4257176,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 249,
+            "stage": "cancel-observers",
+            "elapsedMs": 39.91,
+            "allocatedBytes": 108112,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 250,
+            "stage": "engine-coordinator",
+            "elapsedMs": 263.19,
+            "allocatedBytes": 2828328,
+            "fullImageAudits": 0,
+            "publicationChecks": 4,
+            "nativeVerifyMs": 219.41
+          },
+          {
+            "sequence": 251,
+            "stage": "activation",
+            "elapsedMs": 35.32,
+            "allocatedBytes": 1195360,
+            "fullImageAudits": 48,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          }
+        ],
+        "returnToVerifiedList": [
+          {
+            "sequence": 299,
+            "stage": "retire-wait",
+            "elapsedMs": 39.41,
+            "allocatedBytes": 607176,
+            "fullImageAudits": 12,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 304,
+            "stage": "retire-graph",
+            "elapsedMs": 72.03,
+            "allocatedBytes": 881136,
+            "fullImageAudits": 24,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 305,
+            "stage": "retire-factory",
+            "elapsedMs": 66.72,
+            "allocatedBytes": 609552,
+            "fullImageAudits": 8,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 306,
+            "stage": "retire-observers",
+            "elapsedMs": 860.61,
+            "allocatedBytes": 8757584,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 307,
+            "stage": "retire-return",
+            "elapsedMs": 13.38,
+            "allocatedBytes": 126872,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 311,
+            "stage": "validate-observers",
+            "elapsedMs": 10.89,
+            "allocatedBytes": 95688,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          },
+          {
+            "sequence": 312,
+            "stage": "retire-menu-and-globals",
+            "elapsedMs": 286.03,
+            "allocatedBytes": 2944976,
+            "fullImageAudits": 0,
+            "publicationChecks": 0,
+            "nativeVerifyMs": 0.0
+          }
+        ]
+      },
+      "observedLatencyMs": {
+        "requestToAccepted": 1343.02,
+        "acceptedToWindow": 14981.41,
+        "requestToRunning": 3909.88,
+        "returnToVerifiedList": 9968.85,
+        "returnToListScene": 2239.63
+      },
+      "listGeneration": 7
+    }
+  ],
+  "runIds": [
+    "a7656c4eda6c4d1b8bcb877a059f87b2",
+    "623fc441f0904174a9d58df34b562528"
+  ],
+  "officialScores": {
+    "count": 471,
+    "recorded": 40,
+    "positive": 39,
+    "unplayed": 431,
+    "sha256": "ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B",
+    "unchanged": true
+  },
+  "resources": {
+    "fingerprint": "49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34",
+    "mods": 10,
+    "bySong": {
+      "tide-signal-long": {
+        "samples": 1,
+        "process": {
+          "managedBytes": [
+            123916800
+          ],
+          "workingSetBytes": [
+            797884416
+          ],
+          "privateBytes": [
+            1066831872
+          ],
+          "handleCount": [
+            2490
+          ],
+          "gen2Collections": [
+            7
+          ]
+        },
+        "ownershipDelta": {}
+      },
+      "tide-signal": {
+        "samples": 1,
+        "process": {
+          "managedBytes": [
+            157892272
+          ],
+          "workingSetBytes": [
+            833929216
+          ],
+          "privateBytes": [
+            1089916928
+          ],
+          "handleCount": [
+            2507
+          ],
+          "gen2Collections": [
+            7
+          ]
+        },
+        "ownershipDelta": {}
+      }
+    }
+  },
+  "session": "20270102T034549353Z-21d9fdeb85db445c989a1031969438f6",
+  "pid": 12980
+}
