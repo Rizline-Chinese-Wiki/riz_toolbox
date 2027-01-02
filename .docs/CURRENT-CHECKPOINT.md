@@ -3,7 +3,7 @@
 ## 1 月 2 日，RC271 离线交付候选已闭合
 
 当前源码分支为 `codex/lean-publication-and-return`，最新提交为
-`d1ca18bf0aadff53669362922ea6eb9636023781`。Steam 27110683 基线的 Player、Creator、LOCAL
+`6c4f4f293ad8f92f8ccc2620ce1c9c96e954e87e`。Steam 27110683 基线的 Player、Creator、LOCAL
 交付和隔离验证均已完成，GitHub Actions build `53244606703` 已成功通过。
 
 - Player 包 226 个文件、9 个随包模组，包指纹为
