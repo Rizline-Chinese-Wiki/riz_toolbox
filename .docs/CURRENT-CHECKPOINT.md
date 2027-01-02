@@ -28,6 +28,9 @@
 随后用同一隔离副本补测 `Pause → Back`，结果通过原版暂停菜单路径回到 `LevelList`，
 本地结果已退休，官方成绩摘要保持不变。证据见
 [`pause-back-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
+随后完成标准 Player 的 1 轮轻量启停 soak。默认组合、全量组合和空组合的 10 秒窗口均为
+0 个不小于 50 ms 的间隔，逐模组停用阶段的资源计数均回到 0。证据见
+[`player-soak-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/)。
 
 ## 当前交付边界与下一步
 

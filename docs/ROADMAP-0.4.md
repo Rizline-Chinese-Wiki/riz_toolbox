@@ -4,7 +4,7 @@
 
 [安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
 
-**RC271**　Player、Creator、交付类型、隔离升级和带前台守护的两轮连续 LOCAL 曲目流程已按同一源码提交重新验收。旧的无前台守护运行曾因启动失焦触发原版自动暂停，已归档为测试夹具问题。当前连续换曲离线流程通过，真实 Steam UI、实际切窗和正式版本升级路径仍未闭合，见 [RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md)。
+**RC271**　Player、Creator、交付类型、隔离升级和带前台守护的两轮连续 LOCAL 曲目流程已按同一源码提交重新验收。旧的无前台守护运行曾因启动失焦触发原版自动暂停，已归档为测试夹具问题。当前连续换曲和 1 轮 Player 启停离线流程通过，真实 Steam UI、实际切窗和正式版本升级路径仍未闭合，见 [RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md) 和 [Player soak](validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/README.md)。
 
 **升级提醒**　随包模组已重编。第三方模组如果引用旧预览版 SDK 程序集 `1.0.0.0`，宿主会单独拒绝加载并提示重编。玩家可向作者获取新版 ZIP。作者请同步更新模组和依赖，参阅[操作结果与错误处理](Operation-errors.md)。
 

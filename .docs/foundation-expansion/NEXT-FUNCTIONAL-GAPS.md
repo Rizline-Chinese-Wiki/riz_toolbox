@@ -14,6 +14,8 @@ RC271 的 Player、Creator、LOCAL 交付已完成离线验收，最新提交为
 [`pause-back-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-back-r1/)。
 标准 Player 的 CLI 暂停、继续、重试和返回流程也已补测通过，证据见
 [`pause-retry-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/pause-retry-r1/)。
+标准 Player 的 1 轮轻量启停与稳态基线也已通过，证据见
+[`player-soak-r1`](../../docs/validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/)。
 
 本页以下历史条目保留作背景，不能作为当前源码或当前包的验收依据。下一批只处理尚未闭合的功能和证据：
 

@@ -19,6 +19,7 @@ Player、Creator、交付类型检查、隔离升级和带前台窗口守护的�
 | 单轮本地曲 | Tide Signal Long / Easy 完成一次开局、结算、返回选曲。官方曲卡 471 首，记录 40 首，摘要哈希保持 `ACE3758C00362B2EB5D5DA96F09BCB374E09D2B4C8C00402908518864096394B` |
 | 连续本地曲 | 带 Win32 前台守护的 CLI 验证完成 2/2 轮。RunGeneration 1 为 Tide Signal Long / Easy、Miss 14，RunGeneration 2 为 Tide Signal / Easy、Miss 1。两轮均自动暂停一次、原版 Resume 一次、原版 `LevelOverControl.SetDetails` 结算、Return 到 `LevelList`，官方成绩摘要未变。机器记录见 [`focused-cycle.json`](focused-cycle.json)，SHA-256 为 `70C4F788B1A01B2CA876A45A56F5F4491DCC277006870B7D9FF0882F727D6C18` |
 | CLI 暂停/重试 | 标准 Player 隔离回归完成 `Pause → Resume → Pause → Retry → Return`。两次结果页均由 `LevelOverControl.SetDetails` 处理，重试后 `RunGeneration=3`，最大控制间隔 29.7811 ms，官方成绩摘要未变。证据见 [`pause-retry-r1`](pause-retry-r1/) |
+| Player soak | 1 轮标准 Player 逐模组启停完成。默认、全量和空组合各 10 秒窗口均无不小于 50 ms 的间隔，停用阶段资源计数回到 0。证据见 [`player-soak-r1`](player-soak-r1/) |
 
 ## CLI 控制补充
 
