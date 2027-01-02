@@ -2,9 +2,9 @@
 
 **开发预览 · Windows x64 · Steam 27110683 · SDK 1.8.0**
 
-[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[本次验收](validation/steam-27110683-creator-song-cycles-20261231/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
+[安装和更新 Player](Player.md)　·　[用 Creator 做第一个模组](../templates/author-kit/README.md)　·　[SDK 参考](SDK.md)　·　[RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md)　·　[截至 RC263 的记录](validation/steam-27110683-through-rc263.md)
 
-**RC266**　Creator 首页现在从一个可运行的 Fast / Late 模组开始。已用 Player 实测导入、重试和卸载。另在同一进程完成 20 次本地谱换曲。[RC265 玩家包](validation/steam-27110683-lean-judgements-20261231/)保持不变，升级前请看 [SDK 变更](validation/steam-27110683-sdk-result-20261231/)。
+**RC271**　Player、Creator、交付类型和隔离升级已按同一源码提交重新验收。首轮 LOCAL 曲目已走通开局、结算和返回选曲，连续第二轮仍有自动暂停后恢复失败，见 [RC271 验收](validation/steam-27110683-rc271-player-creator-20270102/README.md)。这是开发预览包，连续换曲和真实 Steam UI 仍未闭合。
 
 **升级提醒**　随包模组已重编。第三方模组如果引用旧预览版 SDK 程序集 `1.0.0.0`，宿主会单独拒绝加载并提示重编。玩家可向作者获取新版 ZIP。作者请同步更新模组和依赖，参阅[操作结果与错误处理](Operation-errors.md)。
 
