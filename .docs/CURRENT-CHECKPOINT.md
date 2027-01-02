@@ -3,8 +3,8 @@
 ## 1 月 2 日，RC271 离线交付候选已闭合
 
 当前源码分支为 `codex/lean-publication-and-return`，最新提交为
-`5589e03`。Steam 27110683 基线的 Player、Creator、LOCAL
-交付和隔离验证均已完成，GitHub Actions Run 583 已成功通过。
+`8cbe959`。Steam 27110683 基线的 Player、Creator、LOCAL
+交付和隔离验证均已完成，GitHub Actions Run 585 已成功通过。
 
 - Player 包 226 个文件、9 个随包模组，包指纹为
   `49598efa690c5e81ea554644f52d801c943035bad79f33e357e69972a4db1e34`。
@@ -31,6 +31,10 @@
 随后完成标准 Player 的 1 轮轻量启停 soak。默认组合、全量组合和空组合的 10 秒窗口均为
 0 个不小于 50 ms 的间隔，逐模组停用阶段的资源计数均回到 0。证据见
 [`player-soak-r1`](../docs/validation/steam-27110683-rc271-player-creator-20270102/player-soak-r1/)。
+当前 Player 包又用 CLI 完成一轮 `Pause → Resume → Pause → Retry → Return`，两次结果页均来自
+`LevelOverControl.SetDetails`，重试后 `RunGeneration=3`，最大控制间隔 30.8097 ms，超过 50 ms
+的间隔为 0。证据见
+[`cli-control-r2`](../docs/validation/steam-27110683-rc271-player-creator-20270102/cli-control-r2/)。
 
 ## 当前交付边界与下一步
 
